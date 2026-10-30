@@ -23,7 +23,7 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
+import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
   interface Window {
@@ -104,7 +104,7 @@ export default function ViewUrlSync() {
         if (
           firstHydration &&
           isDefaultChatLaunch(location) &&
-          (pendingAgentThread() || v2CardSurfaceView() === "cards")
+          (pendingAgentThread() || cardSurfaceView() === "cards")
         ) {
           setHydrated(true)
           return

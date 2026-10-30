@@ -23,7 +23,7 @@ import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import V2ConnectorChatSurface from "@/components/v2/V2ConnectorChatSurface"
+import ConnectorChatSurface from "@/components/shell/ConnectorChatSurface"
 import {
   canSendLocally,
   isLocalSessionID,
@@ -409,7 +409,7 @@ export function LocalChatSurface() {
           keyed
         >
           {(id) => (
-            <V2ConnectorChatSurface
+            <ConnectorChatSurface
               session={
                 localSessions().find((row) => row.id === id) || {
                   id,

@@ -20,7 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { v2ChatHeaderTitle } from "@/components/v2/v2ChatHeaderTitle"
+import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import { useLiveMode, useOptionalLiveMode } from "@/contexts/LiveModeContext"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { computerLiveBridge } from "@/desktop/desktopComputerLive"
@@ -246,7 +246,7 @@ export function LiveModeButton(props: {
         }
         aria-keyshortcuts={shortcutAriaKeyShortcuts(binding())}
       >
-        <AudioLines class="v2-icon" aria-hidden="true" />
+        <AudioLines class="brand-icon" aria-hidden="true" />
       </TooltipTrigger>
       <TooltipContent>
         <span class="inline-flex items-center gap-2">
@@ -280,7 +280,7 @@ export function useLiveAgentLabel(): () => string | null {
   const kgID = useActiveGraphKgID()
   return createMemo(() => {
     if (kgID() === undefined) return null
-    return v2ChatHeaderTitle(
+    return chatHeaderTitle(
       activeThreadId(),
       sessions(),
       sidebarAgents(),

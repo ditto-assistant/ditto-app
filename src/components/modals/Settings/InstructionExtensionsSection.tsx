@@ -210,7 +210,7 @@ export default function InstructionExtensionsSection() {
   }
   return (
     <section
-      class="v2-instructions-editor space-y-4"
+      class="instructions-editor space-y-4"
       data-testid="instruction-extensions"
     >
       <div>
@@ -220,7 +220,7 @@ export default function InstructionExtensionsSection() {
           message.
         </p>
       </div>
-      <div class="v2-instructions-scope space-y-1">
+      <div class="instructions-scope space-y-1">
         <label
           id="instruction-scope-label"
           for="instruction-scope"
@@ -451,7 +451,7 @@ export default function InstructionExtensionsSection() {
                 </div>
               )}
             </For>
-            <div class="v2-instructions-save-bar flex flex-wrap items-center gap-3">
+            <div class="instructions-save-bar flex flex-wrap items-center gap-3">
               <Button
                 variant="outline"
                 disabled={view().settings.extensions.length >= 16}

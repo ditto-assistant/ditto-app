@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
@@ -244,7 +244,7 @@ export default function DesktopCapabilities() {
           {failed()}
         </p>
       </Show>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Local memory"))}
         description={t(
           msg(
@@ -362,9 +362,9 @@ export default function DesktopCapabilities() {
             )}
           </For>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Ditto Code with local memory"))}
         description={t(
           msg(
@@ -486,9 +486,9 @@ export default function DesktopCapabilities() {
             )}
           </For>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Coding engines"))}
         description={t(
           msg(
@@ -544,9 +544,9 @@ export default function DesktopCapabilities() {
             )}
           </For>
         </ul>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Terminal"))}
         description={t(
           msg("A shell in Ditto Code's project folder on this computer.")
@@ -594,9 +594,9 @@ export default function DesktopCapabilities() {
             </form>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Browser"))}
         description={t(
           msg(
@@ -676,9 +676,9 @@ export default function DesktopCapabilities() {
             />
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("OmniSynth"))}
         description={t(
           msg(
@@ -727,7 +727,7 @@ export default function DesktopCapabilities() {
             </Button>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

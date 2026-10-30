@@ -1,12 +1,12 @@
 import { queryData } from "@/lib/queryData"
-import "./V2UsageSettings.css"
+import "./UsageSettings.css"
 import {
   ExternalLink,
   KeyRound,
   Loader2,
   ShieldCheck,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -27,9 +27,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -90,7 +90,7 @@ const ProviderRow: Component<{
       aria-pressed={props.selected ? "true" : "false"}
       aria-controls={props.detailID}
       class={cn(
-        "v2-usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
         props.selected
           ? "border-primary/60 bg-accent text-foreground"
           : "border-foreground/50 bg-secondary hover:bg-accent"
@@ -541,9 +541,9 @@ const APIKeysTabContent: Component<{
   }
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       class={cn(
-        "v2-api-keys-settings min-w-0",
+        "api-keys-settings min-w-0",
         props.focusProvider && "is-harness-setup"
       )}
       bodyClass={cn(
@@ -572,9 +572,9 @@ const APIKeysTabContent: Component<{
         )
       }
     >
-      <div class="v2-usage-provider-toolbar v2-settings-toolbar min-w-0 overflow-x-auto">
+      <div class="v2-usage-provider-toolbar settings-toolbar min-w-0 overflow-x-auto">
         <div
-          class="v2-usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
+          class="usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"
           aria-label={t(msg("Provider category"))}
         >
@@ -605,7 +605,7 @@ const APIKeysTabContent: Component<{
             (keysQuery.isPending && !keysLoaded())
           }
         >
-          <div class="v2-usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
+          <div class="usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
           </div>
@@ -616,7 +616,7 @@ const APIKeysTabContent: Component<{
             (keysQuery.isError && !keysLoaded())
           }
         >
-          <V2SettingsEmpty
+          <SettingsEmpty
             class="flex-1"
             title={<T>Couldn't load API keys</T>}
             description={<T>Check your connection and try again.</T>}
@@ -634,9 +634,9 @@ const APIKeysTabContent: Component<{
           />
         </Match>
         <Match when={true}>
-          <div class="v2-usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
+          <div class="usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
             <div
-              class="v2-usage-provider-list min-h-0 min-w-0 overflow-y-auto"
+              class="usage-provider-list min-h-0 min-w-0 overflow-y-auto"
               role="region"
               aria-label={t(msg("Available providers"))}
               tabindex={0}
@@ -668,10 +668,10 @@ const APIKeysTabContent: Component<{
                   id={detailID}
                   role="region"
                   aria-label={provider().displayName}
-                  class="v2-usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
+                  class="usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
                   data-scroll-reset-guard
                 >
-                  <div class="v2-usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
+                  <div class="usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex min-w-0 flex-wrap items-center gap-2">
                         <ProviderMark providerID={provider().id} />
@@ -985,7 +985,7 @@ const APIKeysTabContent: Component<{
           </div>
         </Match>
       </Switch>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 

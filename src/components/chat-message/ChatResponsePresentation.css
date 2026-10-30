@@ -91,27 +91,27 @@
 
 /* Root rem scaling is the user's Appearance text-size setting. Keep prose at
    its full reading size, rather than inheriting a compact tool-card text size. */
-.v2-product-shell
+.product-shell
   .chat-message-row
   .chat-message-card
   :is(.chat-text-user, .chat-text-agent),
-.v2-product-shell .chat-message-row .chat-message-card .markdown-content {
+.product-shell .chat-message-row .chat-message-card .markdown-content {
   font-size: 1rem !important;
 }
 
 /* The 44px utility controls own their vertical space; avoid adding another
    paragraph-sized gap around each rail and around nested parts containers. */
-.v2-product-shell .chat-message-row.has-response-layout,
-.v2-product-shell .chat-message-row.is-user {
+.product-shell .chat-message-row.has-response-layout,
+.product-shell .chat-message-row.is-user {
   margin-bottom: 8px;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-message-parts {
+.product-shell .chat-message-row.has-response-layout .chat-message-parts {
   margin-bottom: 0;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-response-details {
+.product-shell .chat-message-row.has-response-layout .chat-response-details {
   margin-block: 0;
 }
-.v2-product-shell .chat-message-row.has-response-layout .chat-message-meta {
+.product-shell .chat-message-row.has-response-layout .chat-message-meta {
   margin-top: 0 !important;
 }
 
@@ -251,7 +251,7 @@
     font-size: 0.8125rem;
   }
 }
-.v2-product-shell .chat-message-row.is-user .chat-message-card {
+.product-shell .chat-message-row.is-user .chat-message-card {
   box-shadow: none !important;
 }
 

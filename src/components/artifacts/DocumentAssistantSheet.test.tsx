@@ -387,7 +387,7 @@ it("does not load an external image while reviewing a proposal", () => {
       },
     },
   ])
-  const after = document.querySelector('[data-version="after"] .v2-doc-page')!
+  const after = document.querySelector('[data-version="after"] .doc-page')!
   expect(after.querySelector("img[src]")).toBeNull()
   expect(after.textContent).toContain("attacker.example")
   client.clear()

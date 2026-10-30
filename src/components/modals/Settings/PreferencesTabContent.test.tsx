@@ -286,7 +286,7 @@ describe("PreferencesTabContent", () => {
       <PreferencesTabContent onTabChange={mocks.onTabChange} />
     ))
 
-    const preview = container.querySelector(".v2-personalization-preview-stage")
+    const preview = container.querySelector(".personalization-preview-stage")
     const disclosure = preview?.closest("details")
     expect(preview).toBeInTheDocument()
     expect(preview).not.toBeVisible()
@@ -295,7 +295,7 @@ describe("PreferencesTabContent", () => {
     disclosure!.open = true
     expect(preview).toBeVisible()
     disclosure!.open = false
-    expect(container.querySelector(".v2-personalization-preview-stage")).toBe(
+    expect(container.querySelector(".personalization-preview-stage")).toBe(
       preview
     )
     expect(
@@ -396,7 +396,7 @@ describe("PreferencesTabContent", () => {
       <>
         <button
           type="button"
-          class="v2-personalization-advanced-theme"
+          class="personalization-advanced-theme"
           data-value="high-contrast"
         >
           Decoy outside advanced appearance

@@ -17,7 +17,7 @@ import {
   Slack,
   Trash2,
   Unlink,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -39,9 +39,9 @@ import { userAvatarSrc } from "@/lib/userAvatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -291,11 +291,11 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   })
 
   return (
-    <V2SettingsPage class="settings-apps-content">
-      <V2SettingsIntro
+    <SettingsPage class="settings-apps-content">
+      <SettingsIntro
         headingLevel={1}
         title={props.showTitle === false ? undefined : <T>Connectors</T>}
-        class="v2-directory-intro"
+        class="directory-intro"
       />
 
       <Show
@@ -447,7 +447,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       >
         <GoogleWorkspacePanel />
       </SettingsAppDialog>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

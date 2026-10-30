@@ -7,7 +7,7 @@ import {
   type WorkflowTemplateOffer,
 } from "@/api/workflowTemplates"
 import { Button } from "@/components/ui/button"
-import { ChevronRight, Loader2, Sparkles } from "@/components/v2/V2AppIcons"
+import { ChevronRight, Loader2, Sparkles } from "@/components/shell/AppIcons"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import { Plural, T } from "@/i18n"

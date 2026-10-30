@@ -10,7 +10,7 @@ import {
   Search,
   Star,
   Terminal,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -27,9 +27,9 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -139,8 +139,11 @@ function isSelectedModel(model: LLMModel, selected: string): boolean {
   return selected === dittoCodeModelRef(model) || selected === model.name
 }
 
-function SettingsGroup(props: { title: string; children: JSX.Element }) {
-  return <V2SettingsGroup title={props.title}>{props.children}</V2SettingsGroup>
+function DittoCodeSettingsGroup(props: {
+  title: string
+  children: JSX.Element
+}) {
+  return <SettingsGroup title={props.title}>{props.children}</SettingsGroup>
 }
 
 function SettingsSection(props: {
@@ -151,14 +154,14 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="v2-settings-row v2-settings-row-expanded">
-      <span class="v2-settings-row-icon">
+    <div class="settings-row settings-row-expanded">
+      <span class="settings-row-icon">
         <Icon class="h-4 w-4" />
       </span>
-      <div class="v2-settings-row-content">
-        <h3 class="v2-settings-row-title">{props.title}</h3>
-        <p class="v2-settings-row-description">{props.description}</p>
-        <div class="v2-settings-row-controls">{props.children}</div>
+      <div class="settings-row-content">
+        <h3 class="settings-row-title">{props.title}</h3>
+        <p class="settings-row-description">{props.description}</p>
+        <div class="settings-row-controls">{props.children}</div>
       </div>
     </div>
   )
@@ -405,8 +408,8 @@ const DittoCodeTabContent: Component = () => {
     draftInstructions() !== dittoCode.customInstructions
 
   return (
-    <V2SettingsPage>
-      <div class="v2-settings-stack">
+    <SettingsPage>
+      <div class="settings-stack">
         <Loading fallback={null}>
           <Show when={window.dittoDesktop?.legacyImport}>
             <DesktopLegacyImport />
@@ -421,7 +424,7 @@ const DittoCodeTabContent: Component = () => {
             <DesktopDevicesPanel />
           </Show>
         </Loading>
-        <SettingsGroup title={t(msg("Ditto Code"))}>
+        <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
               title={t(msg("Default harness"))}
@@ -689,9 +692,9 @@ const DittoCodeTabContent: Component = () => {
               </div>
             </div>
           </SettingsSection>
-        </SettingsGroup>
+        </DittoCodeSettingsGroup>
       </div>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

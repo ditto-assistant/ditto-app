@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "288542e1c4db0108e52a623e604fb8d86dda314c267909cfed34d97171636c29",
+    "destinationSha256": "9cd092f61e56182b5926c2b296405168eb08627b3a29ac47089f32d77ddcd581",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697)."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

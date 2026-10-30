@@ -1377,7 +1377,7 @@ function ScenePanel(props: { scene: Scene }) {
           props.scene.view ? `dt-pad-md ${VIEW_SURFACE_CLASS}` : "dt-pad-md"
         }
       />
-      <div class="ditto-a2ui v2-portal-scope">
+      <div class="ditto-a2ui portal-scope">
         <div
           class="dt-pad-md dt-col dt-gap-xs"
           style={{ "border-top": "1px solid var(--border)" }}
@@ -1458,7 +1458,7 @@ export default function A2UIDemo() {
 
   return (
     <div
-      class="v2-product-shell"
+      class="product-shell"
       style={{
         "min-height": "100vh",
         // The --v2-* tokens are scoped to this shell, so the page background

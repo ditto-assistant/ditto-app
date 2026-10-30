@@ -5,7 +5,7 @@ import {
   Check,
   Loader2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import type { AgentTransfer } from "@/api/chatAgents"

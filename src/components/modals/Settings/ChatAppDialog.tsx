@@ -1051,7 +1051,18 @@ const ConnectForm: Component<{
 
         <Match when={!challenge() && props.connector.authKind === "oauth"}>
           <p class="text-xs text-muted-foreground">
-            <T>You'll authorize read-only access, then land back here.</T>
+            <Show
+              when={props.connector.id === "slack"}
+              fallback={
+                <T>You'll authorize read-only access, then land back here.</T>
+              }
+            >
+              <T>
+                Ditto can read your Slack conversations and files, send messages
+                and upload files as you, and manage conversations. Review the
+                requested permissions in Slack before connecting.
+              </T>
+            </Show>
           </p>
         </Match>
 

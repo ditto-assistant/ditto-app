@@ -635,7 +635,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 : undefined
             }
           >
-            <DialogHeader class="v2-model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
+            <DialogHeader class="model-picker-header gap-0 space-y-0 px-4 py-3 border-b sticky top-0 bg-background z-10">
               <DialogTitle class="text-base font-semibold">
                 <T>Models</T>
               </DialogTitle>
@@ -648,10 +648,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       <section
         ref={(element) => (listScrollRef = element)}
         onScroll={handleListScroll}
-        class="v2-model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
+        class="model-picker h-full min-h-0 w-full overflow-y-auto overscroll-contain"
         aria-label={t(msg("Models"))}
       >
-        <div class="v2-model-picker-header flex shrink-0 items-center justify-between gap-2 px-3">
+        <div class="model-picker-header flex shrink-0 items-center justify-between gap-2 px-3">
           <h2 class="text-base font-semibold">
             <T>Models</T>
           </h2>
@@ -672,7 +672,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   return (
     <>
       <PickerSurface>
-        <div class="v2-model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
+        <div class="model-picker-controls shrink-0 border-b bg-background px-3 py-2.5">
           <Show when={resourceBilling.snapshot()}>
             <AutoModelControl
               class="mb-2.5"
@@ -849,7 +849,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               if (props.presentation !== "drawer") handleListScroll()
             }}
             class={cn(
-              "v2-model-picker-results",
+              "model-picker-results",
               props.presentation === "drawer"
                 ? "overflow-visible"
                 : "min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -906,7 +906,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     </div>
                   }
                 >
-                  <div class="v2-model-picker-list py-1.5 px-2 flex flex-col gap-1">
+                  <div class="model-picker-list py-1.5 px-2 flex flex-col gap-1">
                     <For each={pickerSections()}>
                       {(section) => (
                         <section class="space-y-1">

@@ -1,6 +1,6 @@
 import { createSignal, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import {
   desktopIdentity,
@@ -51,7 +51,7 @@ export default function DesktopTeleport() {
 
   return (
     <Show when={api}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Teleport from this computer"))}
         description={t(
           msg(
@@ -111,7 +111,7 @@ export default function DesktopTeleport() {
             </p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

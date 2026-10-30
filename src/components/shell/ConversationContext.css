@@ -1,0 +1,190 @@
+.context-pane {
+  background: var(--v2-canvas);
+}
+.context-pane.is-narrow {
+  position: relative;
+  grid-column: 1;
+  grid-row: 2;
+  z-index: 40;
+  border: 0;
+}
+.studio-shell .header-context-drawer .context-pane.is-header-drawer {
+  flex: 1 1 auto;
+  width: 100%;
+  max-height: none;
+  border: 0;
+  background: transparent;
+}
+.context-pane__header {
+  flex: none;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--v2-line);
+}
+.context-pane__title-row {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.context-pane__title-row h2 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+.context-pane__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 8px;
+  color: var(--v2-muted);
+}
+.context-pane__close {
+  margin-right: -10px;
+}
+
+.context-overview {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px;
+  scrollbar-gutter: stable;
+}
+.conversation-context {
+  color: var(--v2-ink);
+  font-size: 14px;
+}
+.contact-context-slot:has(> .conversation-context:empty) {
+  display: none;
+}
+.conversation-context section + section {
+  margin-top: 24px;
+}
+.conversation-context h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.conversation-context h3 > span {
+  color: var(--v2-muted);
+  font-weight: 400;
+}
+.context-empty,
+.context-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--v2-muted);
+}
+.context-note button {
+  text-decoration: underline;
+}
+.context-file,
+.context-source,
+.context-recall {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  min-height: 56px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  text-decoration: none;
+  color: inherit;
+}
+.context-file > span,
+.context-source > span,
+.context-recall__content {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+.context-file strong,
+.context-source strong,
+.context-recall strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.context-file small,
+.context-source small,
+.context-recall small {
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.context-file > svg,
+.context-source > svg,
+.context-recall > svg,
+.context-recall__icon {
+  flex: none;
+  color: var(--v2-muted);
+}
+.context-recall__icon {
+  display: flex;
+  align-self: flex-start;
+  padding-top: 2px;
+}
+.context-recall__excerpt {
+  font-size: 13px;
+  line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.context-load-more {
+  min-height: 44px;
+  margin-top: 12px;
+  color: var(--v2-muted);
+  text-align: left;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.context-load-more:disabled {
+  opacity: 0.6;
+}
+.context-file:hover,
+.context-source:hover,
+.context-recall:hover,
+.context-pane__close:hover {
+  background: var(--v2-control-hover);
+  color: var(--v2-ink);
+}
+.context-load-more:hover {
+  color: var(--v2-ink);
+}
+.context-pane button:focus-visible,
+.context-pane a:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.context-pane [hidden] {
+  display: none !important;
+}
+.context-pane__contact-panel .chat-contact-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.context-memories-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.context-memories-label > span {
+  color: var(--v2-muted);
+  font-weight: 400;
+}

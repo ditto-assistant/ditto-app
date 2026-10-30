@@ -1,5 +1,5 @@
 import { useFeature } from "@/hooks/useFeatures"
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
   AtSign,
@@ -33,7 +33,7 @@ import {
   Volume2,
   Waypoints,
   Wrench,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
   ChatAppConnectionsCard,

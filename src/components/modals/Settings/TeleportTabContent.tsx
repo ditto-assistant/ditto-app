@@ -45,7 +45,7 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
-import { V2SettingsPage } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsPage } from "@/components/shell/SettingsPrimitives"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -388,7 +388,7 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage class="v2-teleport-settings-page grid-cols-1">
+    <SettingsPage class="teleport-settings-page grid-cols-1">
       <Show when={window.dittoDesktop?.identity}>
         <Loading fallback={null}>
           <DesktopTeleport />
@@ -683,7 +683,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

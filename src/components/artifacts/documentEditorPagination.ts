@@ -149,7 +149,7 @@ const sameBreaks = (a: DocumentPageBreak[], b: DocumentPageBreak[]) =>
 
 const readPageBreaks = (view: EditorView): DocumentPageBreak[] => {
   const root = view.dom as HTMLElement
-  if (root.closest(".v2-doc-wide")) return []
+  if (root.closest(".doc-wide")) return []
 
   const win = root.ownerDocument.defaultView
   if (!win) return []
@@ -223,7 +223,7 @@ const createDecorations = (
         pageBreak.pos,
         () => {
           const spacer = document.createElement("div")
-          spacer.className = "v2-doc-page-break"
+          spacer.className = "doc-page-break"
           spacer.setAttribute("data-document-page-break", "true")
           spacer.setAttribute("aria-hidden", "true")
           spacer.contentEditable = "false"
@@ -295,7 +295,7 @@ export const DocumentPagination = Extension.create({
               ? undefined
               : new win.ResizeObserver(schedule)
           resizeObserver?.observe(initialView.dom)
-          const shell = initialView.dom.closest<HTMLElement>(".v2-doc-editor")
+          const shell = initialView.dom.closest<HTMLElement>(".doc-editor")
           if (shell && shell !== initialView.dom) resizeObserver?.observe(shell)
           initialView.dom.addEventListener("load", schedule, true)
           win.addEventListener("resize", schedule)

@@ -14,7 +14,7 @@ import {
   requiresEmailVerificationForAccess,
 } from "@/lib/authAccess"
 import { isNativePlatform } from "@/lib/platform"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 
 function WebNewsletterOfferCard() {
   const location = useLocation()
@@ -114,7 +114,7 @@ function WebNewsletterOfferCard() {
   }))
   return (
     <Show when={requested()}>
-      <V2SettingsGroup title={<T>Your newsletter offer</T>}>
+      <SettingsGroup title={<T>Your newsletter offer</T>}>
         <div class="space-y-3 p-4" data-testid="newsletter-offer">
           <p class="text-sm">
             <T>
@@ -204,7 +204,7 @@ function WebNewsletterOfferCard() {
             </Show>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

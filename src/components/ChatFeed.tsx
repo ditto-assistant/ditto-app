@@ -1,6 +1,6 @@
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
-import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
+import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type Component,
@@ -22,7 +22,7 @@ import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
-import { ArrowLeft, ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
+import { ArrowLeft, ChevronDown, Loader2 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
 import {
@@ -76,13 +76,13 @@ import {
 } from "@/lib/navigationSpaces"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { V2CodeTaskBar } from "@/components/code/V2CodeTaskBar"
+import { CodeTaskBar } from "@/components/code/CodeTaskBar"
 import {
   codeThreadJobId,
   isCodeThreadMetadata,
   setActiveCodeThreadId,
 } from "@/lib/codeThreads"
-import { V2CodeSurface } from "@/components/code/V2CodeSurface"
+import { CodeSurface } from "@/components/code/CodeSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
@@ -178,27 +178,25 @@ import {
   AgentTasksSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
-import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
-import V2FilesSurface from "@/components/v2/V2FilesSurface"
-import V2StudioEntrySurface from "@/components/v2/V2StudioEntrySurface"
-import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import V2AccountSurface from "@/components/v2/V2AccountSurface"
-import { V2Glyph } from "@/components/v2/V2Brand"
-import V2HomeSurface, {
-  V2ThreadEmptyState,
-} from "@/components/v2/V2HomeSurface"
+import FriendsSurface from "@/components/shell/FriendsSurface"
+import FilesSurface from "@/components/files/FilesSurface"
+import StudioEntrySurface from "@/components/shell/StudioEntrySurface"
+import { useFilesDirectory } from "@/components/files/FilesDirectory"
+import AccountSurface from "@/components/shell/AccountSurface"
+import { Glyph } from "@/components/shell/Brand"
+import HomeSurface, { ThreadEmptyState } from "@/components/shell/HomeSurface"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
-import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatComposer"
-import V2ConnectorChatSurface, {
-  V2ConnectorChatSkeleton,
-} from "@/components/v2/V2ConnectorChatSurface"
-import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
+import TemporaryChatSurface from "@/components/shell/TemporaryChatSurface"
+import { temporaryChatScrollControl } from "@/components/shell/temporaryChatComposer"
+import ConnectorChatSurface, {
+  ConnectorChatSkeleton,
+} from "@/components/shell/ConnectorChatSurface"
+import ConnectorDestinationToggle from "@/components/shell/ConnectorDestinationToggle"
 import {
   closeConnectorDittoChat,
   connectorDittoChatSessionID,
   openConnectorDittoChat,
-} from "@/components/v2/v2ConnectorDittoChatState"
+} from "@/components/shell/connectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import { connectorPrivateHistoryMessages } from "@/lib/connectorChat"
 import type { Session } from "@/api/sessions"
@@ -206,17 +204,17 @@ import {
   useConnectorAutoSync,
   useConnectorSurfaceDecision,
 } from "@/hooks/useConnectorMessages"
-import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
-import { GenUICardModal } from "@/components/v2/GenUICardModal"
-import { openV2CardModal, v2OpenCardModalID } from "@/components/v2/v2CardModal"
-import { V2NotificationsSurface } from "@/components/v2/V2NotificationsPanel"
+import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
+import { type AttentionCard } from "@/components/notifications/attentionCard"
+import { GenUICardModal } from "@/components/shell/GenUICardModal"
+import { openCardModal, openCardModalID } from "@/components/shell/cardModal"
+import { NotificationsSurface } from "@/components/notifications/NotificationsPanel"
 import {
-  ingestV2SocketNotification,
-  removeV2Notification,
-  setV2NotificationScope,
-  upsertV2Notification,
-} from "@/components/v2/v2Notifications"
+  ingestSocketNotification,
+  removeNotification,
+  setNotificationScope,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import { useChatNotificationPresence } from "@/lib/notificationPresence"
 import {
   refreshNotificationInbox,
@@ -224,11 +222,11 @@ import {
 } from "@/hooks/useNotificationInbox"
 import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
-  setV2CardReceiptScope,
-  setV2CardSurfaceScope,
-  showV2Chat,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+  cardSurfaceView,
+  setCardReceiptScope,
+  setCardSurfaceScope,
+  showChat,
+} from "@/components/files/cardSurfaceState"
 import {
   canOwnAttentionDeckSlot,
   generativeCardMetadata,
@@ -236,7 +234,7 @@ import {
   matchGenerativeCard,
   renderGenerativeCard,
 } from "@/components/chat-message/GenerativeCardRuntime"
-import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY, shouldShowComposer } from "@/lib/shell"
 import {
   createChatFeedFailedPrompts,
   createChatFeedModeration,
@@ -293,7 +291,7 @@ const ConnectorDittoContextBar: Component<{
         <ArrowLeft size={16} aria-hidden="true" />
       </button>
       <span class="connector-ditto-context-avatar" aria-hidden="true">
-        <V2Glyph size={20} />
+        <Glyph size={20} />
       </span>
       <div class="connector-ditto-context-copy">
         <strong>{t(msg("Private chat with Ditto"))}</strong>
@@ -361,15 +359,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   )
   onCleanup(() => setActiveCodeThreadId(null))
-  const filesDirectory = useV2FilesDirectory()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const filesDirectory = useFilesDirectory()
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
 
   // --- Native connector chat (external threads with a connector origin) ---
   // A connector-backed thread renders the dedicated 1:1 view when the v5
   // per-message endpoint has rows. Empty WhatsApp chats use that view too so
   // they can show the history-recovery state; other empty chats or errors
   // fall through to the legacy batch-card ChatFeed unchanged. The
-  // hook here and the one inside V2ConnectorChatSurface share a query key, so
+  // hook here and the one inside ConnectorChatSurface share a query key, so
   // this branch decision costs no extra fetch — and it `select`s down to a
   // count, so it does not also keep the whole transcript in a second store.
   const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
@@ -463,7 +461,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   const showComposer = () =>
     !localSelection() &&
-    shouldShowV2Composer(
+    shouldShowComposer(
       mainSurface(),
       filesDirectory.view(),
       isDesktop(),
@@ -474,7 +472,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // the Ditto composer would send to the Ditto agent, not the platform.
     (!connectorChatSession() || !!connectorDittoSession()) &&
     // Full-screen Notifications owns the pane without a composer.
-    v2CardSurfaceView() !== "cards"
+    cardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
     showComposer() || (mainSurface() === "new-chat" && !isDesktop())
   const hasMobileCompactionDrawer = () =>
@@ -485,7 +483,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     !pendingAgentThread()
   const attentionCardCache = new Map<
     string,
-    { fingerprint: string; card: V2AttentionCard }
+    { fingerprint: string; card: AttentionCard }
   >()
   const [mainScrollToBottomControl, setMainScrollToBottomControl] =
     createSignal<ScrollToBottomControl | null>(null)
@@ -617,10 +615,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     () => [authUser()?.uid, activeKgID()] as const,
     ([uid, kgID]) => {
-      setV2CardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
+      setCardSurfaceScope(uid && kgID !== undefined ? `${uid}:${kgID}` : "")
       // Notification read-state follows the account, not the graph: seeing an
       // agent finish is seen regardless of which workspace is active.
-      setV2NotificationScope(uid ?? "")
+      setNotificationScope(uid ?? "")
     }
   )
   // The DURABLE half of the same feed. Mounted next to the socket wiring below
@@ -647,7 +645,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     (client) => {
       if (!client) return
       const stop = client.onEvent((event) => {
-        ingestV2SocketNotification(event, {
+        ingestSocketNotification(event, {
           userId: authUser()?.uid ?? "",
         })
         // The frame already put the row in the store; this reconciles the
@@ -680,7 +678,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     () => `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? ""}`,
     (scope) => {
-      setV2CardReceiptScope(scope)
+      setCardReceiptScope(scope)
     }
   )
   // Tell the notification store which conversation is on screen. The server
@@ -696,7 +694,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // null threadId is the default conversation, whose server id is "main".
     sessionId: activeAgentID(),
     surface: mainSurface(),
-    cardsOpen: v2CardSurfaceView() === "cards",
+    cardsOpen: cardSurfaceView() === "cards",
     // Connector transcripts (and their loading skeleton) hide Ditto replies.
     // Only private mode on a resolved connector actually displays those rows.
     transcriptVisible:
@@ -705,7 +703,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   }))
 
   const returnToRegularConversation = (): void => {
-    const target = showV2Chat()
+    const target = showChat()
     if (target && target.threadId !== activeThreadId()) {
       setActiveThreadId(target.threadId)
     }
@@ -725,7 +723,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (!target) return
       // Leave the notifications surface if it is covering the transcript,
       // otherwise the thread opens behind it and nothing appears to happen.
-      if (v2CardSurfaceView() === "cards") showV2Chat()
+      if (cardSurfaceView() === "cards") showChat()
       // The main conversation is represented as a null threadId client-side
       // while the server names it "main"; translate back at the boundary.
       setActiveThreadId(
@@ -1211,13 +1209,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   )
   const collectedAttentionCards = createMemo<{
-    cards: V2AttentionCard[]
+    cards: AttentionCard[]
     freshCardIDs: string[]
     answers: { uiId: string; label: string; response: string }[]
   }>(() => {
     if (!hasGenUICardSurface())
       return { cards: [], freshCardIDs: [], answers: [] }
-    const cards: V2AttentionCard[] = []
+    const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
     const collect = (
       messageID: string,
@@ -1252,7 +1250,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         // stacked a duplicate row for each identity of the same card.
         const notificationID = `genui:${typeof uiId === "string" ? uiId : id}`
         if (!metadata.complete) {
-          upsertV2Notification({
+          upsertNotification({
             id: notificationID,
             kind: "gen_ui",
             title: metadata.title,
@@ -1261,10 +1259,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             cardUI: typeof uiId === "string" ? uiId : undefined,
           })
         } else {
-          removeV2Notification(notificationID)
+          removeNotification(notificationID)
         }
 
-        const card: V2AttentionCard = {
+        const card: AttentionCard = {
           id,
           kind: match.kind,
           uiId: typeof uiId === "string" ? uiId : undefined,
@@ -1282,7 +1280,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   title: "Sent to Ditto",
                   detail: `${metadata.title} · ${label}`,
                 })
-                removeV2Notification(notificationID)
+                removeNotification(notificationID)
               },
             }),
         }
@@ -1338,7 +1336,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
   const generatedAttentionCards = () => collectedAttentionCards().cards
   const freshAttentionCardIDs = () => collectedAttentionCards().freshCardIDs
-  const attentionCards = createMemo<V2AttentionCard[]>(() =>
+  const attentionCards = createMemo<AttentionCard[]>(() =>
     generatedAttentionCards()
   )
 
@@ -1349,7 +1347,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const autoOpenedCardIDs = new Set<string>()
   createEffect(
     () =>
-      [freshAttentionCardIDs(), attentionCards(), v2OpenCardModalID()] as const,
+      [freshAttentionCardIDs(), attentionCards(), openCardModalID()] as const,
     ([freshIDs, cards, openModalID]) => {
       let modalOpened = !!openModalID
       for (const id of freshIDs) {
@@ -1359,7 +1357,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (autoOpenedCardIDs.has(key)) continue
         autoOpenedCardIDs.add(key)
         if (!modalOpened) {
-          openV2CardModal(card.id)
+          openCardModal(card.id)
           modalOpened = true
         }
       }
@@ -1392,12 +1390,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () =>
       [
         featuresQuery.status === "success" && !hasNotificationsSurface(),
-        v2CardSurfaceView(),
+        cardSurfaceView(),
       ] as const,
     ([reclaimChat, surfaceView]) => {
       if (reclaimChat) {
         if (surfaceView === "cards") returnToRegularConversation()
-        else showV2Chat()
+        else showChat()
       }
     }
   )
@@ -1438,7 +1436,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () => {
       // Temporary Chats own their own scroller; while that surface is up its
       // control is the one the composer shelf should show.
-      if (mainSurface() === "temporary") return v2TemporaryChatScrollControl()
+      if (mainSurface() === "temporary") return temporaryChatScrollControl()
       const control = connectorDittoSession()
         ? connectorScrollToBottomControl()
         : mainScrollToBottomControl()
@@ -1449,7 +1447,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // card deck that has no conversation to jump within.
       const isConversationVisible =
         (mainSurface() === "chat" || mainSurface() === "new-chat") &&
-        v2CardSurfaceView() !== "cards" &&
+        cardSurfaceView() !== "cards" &&
         !showHome() &&
         showComposer()
 
@@ -1625,10 +1623,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         let nativeContent = 0
         let privateContent = 0
         const regions = root.querySelectorAll<HTMLElement>(
-          ".v2-connector-composer > *, .v2-primary-compose-shell .composer-form-body, .v2-primary-compose-shell .connector-private-context-label"
+          ".connector-composer > *, .primary-compose-shell .composer-form-body, .primary-compose-shell .connector-private-context-label"
         )
         for (const region of regions) {
-          const isPrivate = !!region.closest(".v2-primary-compose-shell")
+          const isPrivate = !!region.closest(".primary-compose-shell")
           if (isPrivate !== !!connectorDittoSession()) continue
           if (!measured.has(region)) {
             measured.add(region)
@@ -1641,7 +1639,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           // Only reserve the context deck when it actually has content. The idle
           // deck is invisible and must not leave a blank shelf above the input.
           const deck = region.querySelector<HTMLElement>(
-            '.v2-composer-context-deck[data-layout="context"], .v2-composer-context-deck[data-layout="model"]'
+            '.composer-context-deck[data-layout="context"], .composer-context-deck[data-layout="model"]'
           )
           const deckSpace =
             isDesktop() &&
@@ -1654,7 +1652,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           else nativeContent = Math.max(nativeContent, height)
         }
         const nativeComposer = root.querySelector<HTMLElement>(
-          ".v2-connector-composer"
+          ".connector-composer"
         )
         const nativeBounds = nativeComposer?.getBoundingClientRect()
         if (nativeComposer && !measured.has(nativeComposer)) {
@@ -1751,7 +1749,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               (mainSurface() === "chat" || mainSurface() === "new-chat")
             }
           >
-            <Loading fallback={<V2ConnectorChatSkeleton />}>
+            <Loading fallback={<ConnectorChatSkeleton />}>
               <LocalChatSurface />
             </Loading>
           </Match>
@@ -1765,26 +1763,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             SettingsSurface already has its own boundary via LazyShow.
           */}
           <Match when={showFiles()}>
-            <Loading fallback={<V2SurfaceSkeleton />}>
-              <V2FilesSurface />
+            <Loading fallback={<SurfaceSkeleton />}>
+              <FilesSurface />
             </Loading>
           </Match>
 
           <Match when={showStudio()}>
-            <Loading fallback={<V2SurfaceSkeleton />}>
-              <V2StudioEntrySurface />
+            <Loading fallback={<SurfaceSkeleton />}>
+              <StudioEntrySurface />
             </Loading>
           </Match>
 
           <Match when={showFriends()}>
-            <Loading fallback={<V2SurfaceSkeleton />}>
-              <V2FriendsSurface />
+            <Loading fallback={<SurfaceSkeleton />}>
+              <FriendsSurface />
             </Loading>
           </Match>
 
           <Match when={showTemporary()}>
-            <Loading fallback={<V2SurfaceSkeleton />}>
-              <V2TemporaryChatSurface />
+            <Loading fallback={<SurfaceSkeleton />}>
+              <TemporaryChatSurface />
             </Loading>
           </Match>
 
@@ -1793,17 +1791,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 LazyShow provides the inner Settings boundary, but nothing else
                 stands between SettingsSurface and the app-wide AppSkeleton. */}
             <Loading fallback={<SettingsSkeleton />}>
-              <V2AccountSurface settingsSurface={<SettingsSurface />} />
+              <AccountSurface settingsSurface={<SettingsSurface />} />
             </Loading>
           </Match>
 
           <Match when={showConfiguration()}>
             <Loading fallback={<SettingsSkeleton />}>
               <section
-                class="v2-depth-surface v2-settings-surface"
+                class="depth-surface settings-surface"
                 data-main-surface={mainSurface()}
               >
-                <div class="v2-settings-detail">
+                <div class="settings-detail">
                   <SettingsSurface
                     space={mainSurface() === "ai" ? "ai" : "connections"}
                   />
@@ -1814,15 +1812,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={showArchive()}>
             <section
-              class="v2-depth-surface v2-settings-surface"
+              class="depth-surface settings-surface"
               data-main-surface="archived"
             >
-              <header class="v2-depth-header v2-navigation-space-header">
-                <h1 class="v2-settings-depth-title">
+              <header class="depth-header navigation-space-header">
+                <h1 class="settings-depth-title">
                   <T>Archived conversations</T>
                 </h1>
               </header>
-              <div class="v2-settings-detail overflow-auto">
+              <div class="settings-detail overflow-auto">
                 <LazyShow
                   load={() =>
                     import("@/components/modals/Settings/ArchivedTabContent")
@@ -1842,7 +1840,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 when={agentTasksView() === "code"}
                 fallback={<AgentTasksSurface />}
               >
-                <V2CodeSurface />
+                <CodeSurface />
               </Show>
             </Loading>
           </Match>
@@ -1860,12 +1858,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               #main-content. While the messages query is still deciding, hold
               the surface skeleton instead of flashing the legacy cards. */}
           <Match when={connectorChatSession()}>
-            <Loading fallback={<V2ConnectorChatSkeleton />}>
+            <Loading fallback={<ConnectorChatSkeleton />}>
               <Show
                 when={connectorDecision() === "native"}
-                fallback={<V2ConnectorChatSkeleton />}
+                fallback={<ConnectorChatSkeleton />}
               >
-                <V2ConnectorChatSurface
+                <ConnectorChatSurface
                   session={mountedConnectorSession()}
                   titleQualifier={connectorTitleQualifier()}
                   onOpenDittoChat={() =>
@@ -1905,9 +1903,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
           <Match when={true}>
             <div
-              class={
-                hasNotificationsSurface() ? "v2-chat-card-stage" : "contents"
-              }
+              class={hasNotificationsSurface() ? "chat-card-stage" : "contents"}
             >
               {/*
                 One expression owns the whole class string. A dynamic `class`
@@ -1928,17 +1924,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   // otherwise appeared to do nothing.
                   !hasNotificationsSurface()
                     ? "contents"
-                    : v2CardSurfaceView() === "chat"
-                      ? "v2-chat-transcript-layer is-active"
-                      : "v2-chat-transcript-layer"
+                    : cardSurfaceView() === "chat"
+                      ? "chat-transcript-layer is-active"
+                      : "chat-transcript-layer"
                 }
                 aria-hidden={
-                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && cardSurfaceView() === "cards"
                     ? "true"
                     : "false"
                 }
                 inert={
-                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && cardSurfaceView() === "cards"
                 }
               >
                 <Show when={connectorDittoSession()}>
@@ -1952,7 +1948,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 <Show when={activeCodeTask()?.jobId}>
                   {(jobId) => (
                     <Loading fallback={null}>
-                      <V2CodeTaskBar jobId={jobId()} />
+                      <CodeTaskBar jobId={jobId()} />
                     </Loading>
                   )}
                 </Show>
@@ -2002,7 +1998,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       </Match>
 
                       <Match when={showHome() && !activeThreadId()}>
-                        <V2HomeSurface />
+                        <HomeSurface />
                       </Match>
 
                       {/* Failed cold load: no rendered messages to fall back on, so
@@ -2025,7 +2021,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       </Match>
 
                       <Match when={!hasContent() && activeThreadId()}>
-                        <V2ThreadEmptyState />
+                        <ThreadEmptyState />
                       </Match>
 
                       <Match
@@ -2033,7 +2029,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           !hasContent() && chatDisplayMessages().length === 0
                         }
                       >
-                        <V2ThreadEmptyState />
+                        <ThreadEmptyState />
                       </Match>
 
                       <Match
@@ -2105,7 +2101,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </div>
               <Show
                 when={
-                  hasNotificationsSurface() && v2CardSurfaceView() === "cards"
+                  hasNotificationsSurface() && cardSurfaceView() === "cards"
                 }
               >
                 {/* The old Cards drawer slot, repurposed: full-screen
@@ -2114,10 +2110,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     app-wide AppSkeleton boundary; see AGENTS.md. Mounted only
                     while it owns the pane — an always-mounted copy doubled
                     every list the popover rendered. */}
-                <Loading fallback={<V2SurfaceSkeleton />}>
-                  <V2NotificationsSurface
-                    onDone={returnToRegularConversation}
-                  />
+                <Loading fallback={<SurfaceSkeleton />}>
+                  <NotificationsSurface onDone={returnToRegularConversation} />
                 </Loading>
               </Show>
               {/* Gen UI renders as a modal over the live conversation — a
@@ -2136,7 +2130,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             mounted while returning to the directory so its draft survives. */}
         <footer
           class={[
-            "v2-mobile-command-region",
+            "mobile-command-region",
             { "is-composer-hidden": !showComposer() },
           ]}
           aria-hidden={showComposer() ? undefined : "true"}
@@ -2144,7 +2138,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         >
           <Show when={keepComposerMounted()}>
             <div
-              class={["v2-primary-compose-shell", { hidden: !showComposer() }]}
+              class={["primary-compose-shell", { hidden: !showComposer() }]}
               aria-hidden={showComposer() ? undefined : "true"}
             >
               <Show when={connectorDittoSession()}>
@@ -2822,8 +2816,8 @@ const SummarizingIndicator: Component = () => {
           role="img"
           aria-label={t(msg("Ditto assistant message"))}
         >
-          <span class="v2-message-glyph-avatar" aria-hidden="true">
-            <V2Glyph thinking />
+          <span class="message-glyph-avatar" aria-hidden="true">
+            <Glyph thinking />
           </span>
         </div>
       </div>

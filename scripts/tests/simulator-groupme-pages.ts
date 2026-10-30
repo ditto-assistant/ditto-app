@@ -53,7 +53,7 @@ try {
       )
       if ((await stats(page)).providerPages !== 1)
         throw new Error("Initial open did not fetch exactly one page")
-      const scroll = page.locator(".v2-connector-chat-scroll")
+      const scroll = page.locator(".connector-chat-scroll")
       await scroll.hover()
       await page.mouse.wheel(0, -100_000)
       await page.waitForTimeout(400)
@@ -120,7 +120,7 @@ try {
             .length === 230
       )
       await page.waitForFunction(
-        () => !document.querySelector(".v2-connector-load-older button")
+        () => !document.querySelector(".connector-load-older button")
       )
       if ((await stats(page)).providerPages !== 3)
         throw new Error("End state fetched extra pages")
@@ -178,7 +178,7 @@ try {
       await page.waitForFunction(
         () => document.querySelectorAll("[data-message-id]").length === 100
       )
-      const scroll = page.locator(".v2-connector-chat-scroll")
+      const scroll = page.locator(".connector-chat-scroll")
       await scroll.hover()
       await page.mouse.wheel(0, -100_000)
       await page.waitForTimeout(250)
@@ -201,11 +201,11 @@ try {
           delayMs: 1200,
         })
       )
-      await page.locator(".v2-connector-load-older button").click()
+      await page.locator(".connector-load-older button").click()
       // Repeated pointer input on the disabled action must neither fetch
       // another page nor cancel the first request's reading anchor.
       const disabledBox = await page
-        .locator(".v2-connector-load-older button")
+        .locator(".connector-load-older button")
         .boundingBox()
       if (!disabledBox) throw new Error("Pending page button disappeared")
       await page.mouse.click(
@@ -217,7 +217,7 @@ try {
         row.setAttribute("data-message-id", "qa-temporarily-unavailable-id")
         const below = document.createElement("div")
         below.style.height = "200px"
-        document.querySelector(".v2-connector-chat-stream")!.append(below)
+        document.querySelector(".connector-chat-stream")!.append(below)
       })
       await page.evaluate(() =>
         window.__dittoSimulator!.publishGroupMeOlderPage()
@@ -229,7 +229,7 @@ try {
         const row = page.locator('[data-qa-reader-anchor="true"]')
         const box = await row.boundingBox()
         if (!box) throw new Error("Selection row disappeared")
-        if (await page.locator(".v2-connector-load-older button").isEnabled())
+        if (await page.locator(".connector-load-older button").isEnabled())
           throw new Error("Selection control missed the pending request")
         anchorY =
           (await row.evaluate((el) => el.getBoundingClientRect().top)) - 120

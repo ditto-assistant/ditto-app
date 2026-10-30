@@ -12,7 +12,7 @@ vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: "light" },
   triggerHaptic: vi.fn(),
 }))
-vi.mock("@/components/v2/V2Brand", () => ({ V2Icon: () => <svg /> }))
+vi.mock("@/components/shell/Brand", () => ({ BrandIcon: () => <svg /> }))
 
 // Keep the real Kobalte primitives: a native-button stub synthesizes clicks on
 // keyboard activation, whereas a menu item invokes its selection callback.

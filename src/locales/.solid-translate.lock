@@ -2474,6 +2474,10 @@
       "hash": "9387b45fe672a784",
       "source": "Ditto billing"
     },
+    "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": {
+      "hash": "15d370c8cd89d7ee",
+      "source": "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting."
+    },
     "Ditto can update their understanding again in {{hours}} hours": {
       "hash": "807ef5c468a14be4",
       "source": "Ditto can update their understanding again in {{hours}} hours"
@@ -39885,6 +39889,42 @@
     "Your main agent": {
       "hash": "dce387c38b8e1d38",
       "source": "Your main agent"
+    },
+    "Chat fixes": {
+      "hash": "fd30a7c8a2961de2",
+      "source": "Chat fixes"
+    },
+    "Reopen connector chats reliably": {
+      "hash": "6c055b7cb927d683",
+      "source": "Reopen connector chats reliably"
+    },
+    "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it.": {
+      "hash": "55bf4967e587a281",
+      "source": "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it."
+    },
+    "Agent sidebar improvements": {
+      "hash": "066c12b2143b4752",
+      "source": "Agent sidebar improvements"
+    },
+    "Browse large agent lists faster": {
+      "hash": "f5c73df1ba88497c",
+      "source": "Browse large agent lists faster"
+    },
+    "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner.": {
+      "hash": "66508a2b80278373",
+      "source": "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner."
+    },
+    "A cleaner sidebar": {
+      "hash": "41f3a7ce8c3cfd0a",
+      "source": "A cleaner sidebar"
+    },
+    "Less clutter in the chat sidebar": {
+      "hash": "05a8464df2883e04",
+      "source": "Less clutter in the chat sidebar"
+    },
+    "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations.": {
+      "hash": "7cb1d5a95501922b",
+      "source": "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations."
     }
   }
 }

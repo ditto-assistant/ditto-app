@@ -1,6 +1,6 @@
 import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import type { DesktopLegacyImportStatus } from "@/types/desktop"
@@ -70,7 +70,7 @@ export default function DesktopLegacyImport() {
 
   return (
     <Show when={api && visible()}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Bring over Ditto Desktop"))}
         description={t(
           msg(
@@ -165,7 +165,7 @@ export default function DesktopLegacyImport() {
             </p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

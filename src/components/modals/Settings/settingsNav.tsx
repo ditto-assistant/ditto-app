@@ -25,7 +25,7 @@ import {
   UserPlus,
   Users,
   VoiceSettings,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 
 import { msg } from "@/i18n"
@@ -471,7 +471,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
  * known.
  *
  * Both production callers pass a cache-backed predicate: `Settings.tsx` and
- * `V2SidebarContext.tsx` each read `getQueryData` at the uid-scoped key, which
+ * `SidebarContext.tsx` each read `getQueryData` at the uid-scoped key, which
  * never touches the query resource and so cannot suspend.
  */
 export const visibleSettingsNavItems = (

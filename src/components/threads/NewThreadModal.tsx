@@ -5,7 +5,7 @@ import {
   Search,
   Tag,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createSignal,
@@ -23,7 +23,7 @@ import { isMainThread } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1035,7 +1035,7 @@ export function NewThreadModal() {
               }
             >
               <summary class="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <V2Icon name="connections-settings" size={22} />
+                <BrandIcon name="connections-settings" size={22} />
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm font-semibold">
                     <T>Tool permissions</T>
@@ -1048,7 +1048,7 @@ export function NewThreadModal() {
                         })}
                   </span>
                 </span>
-                <V2Icon
+                <BrandIcon
                   name="down"
                   size={18}
                   class="transition-transform group-open:rotate-180"

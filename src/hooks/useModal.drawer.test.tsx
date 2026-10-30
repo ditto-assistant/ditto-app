@@ -49,7 +49,7 @@ describe("modal load failure drawer", () => {
       name: "Couldn’t open this panel",
     })
     flush()
-    expect(drawer).toHaveClass("v2-top-drawer-dialog")
+    expect(drawer).toHaveClass("top-drawer-dialog")
     flush()
     expect(drawer.closest("#v2-top-drawer-root")).not.toBeNull()
     shouldFail = false

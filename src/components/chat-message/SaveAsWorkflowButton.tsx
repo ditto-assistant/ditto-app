@@ -1,4 +1,4 @@
-import { Loader2 } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/shell/AppIcons"
 import { type Component, Show } from "solid-js"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
 import { TextAction } from "@/components/workflows/WorkflowActions"

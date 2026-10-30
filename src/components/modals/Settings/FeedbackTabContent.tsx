@@ -18,9 +18,9 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   useFeedbackReport,
   useFeedbackReports,
@@ -121,8 +121,8 @@ const FeedbackTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Feedback</T>}
         description={
           <T>
@@ -270,7 +270,7 @@ const FeedbackTabContent: Component = () => {
           if (!open) setSelectedId(undefined)
         }}
       />
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

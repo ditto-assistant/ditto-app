@@ -36,7 +36,7 @@ import {
 } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
@@ -822,7 +822,7 @@ const WebResourcePlanCard: Component<{
     return member?.name || member?.email || t(msg("the org owner"))
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Plans and licenses</T>}
       description={
         <T>
@@ -1714,7 +1714,7 @@ const WebResourcePlanCard: Component<{
           </div>
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 

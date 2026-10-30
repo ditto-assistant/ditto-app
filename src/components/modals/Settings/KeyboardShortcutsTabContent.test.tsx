@@ -161,7 +161,7 @@ describe("KeyboardShortcutsTabContent", () => {
     const binding = screen.getByRole("button", {
       name: /Change Quick search shortcut/i,
     })
-    const row = binding.closest(".v2-settings-shortcut-item")
+    const row = binding.closest(".settings-shortcut-item")
 
     expect(binding.parentElement?.className).toContain("row-start-1")
     expect(row?.querySelector("p")?.className).toContain("col-span-2")

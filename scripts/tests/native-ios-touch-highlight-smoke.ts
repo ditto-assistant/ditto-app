@@ -5,7 +5,10 @@ import { readFile } from "node:fs/promises"
 import { chromium } from "playwright"
 
 const css = await readFile(
-  new URL("../../src/components/v2/V2ChatContactsSidebar.css", import.meta.url),
+  new URL(
+    "../../src/components/shell/ChatContactsSidebar.css",
+    import.meta.url
+  ),
   "utf8"
 )
 const browser = await chromium.launch({ headless: true })
@@ -14,14 +17,14 @@ try {
     const page = await browser.newPage({ hasTouch })
     await page.setContent(`
       <style>:root { --v2-control-hover: rgb(200, 190, 170); --v2-raised: rgb(200, 190, 170); }</style>
-      <button id="current" class="v2-chat-contact-row is-active" aria-current="page">Main Ditto</button>
-      <button id="other" class="v2-chat-contact-row">Instruction keeper</button>
-      <div class="v2-chat-contact-group__list"><div class="v2-chat-conversation-row">
+      <button id="current" class="chat-contact-row is-active" aria-current="page">Main Ditto</button>
+      <button id="other" class="chat-contact-row">Instruction keeper</button>
+      <div class="chat-contact-group__list"><div class="chat-conversation-row">
         <button id="thread" class="v2-chat-conversation-button">Another chat</button>
       </div></div>
-      <button id="new" class="v2-chat-contact-group__new">New chat</button>
-      <div class="v2-chat-contact-detail is-embedded">
-        <div class="v2-chat-contact-profile__actions">
+      <button id="new" class="chat-contact-group__new">New chat</button>
+      <div class="chat-contact-detail is-embedded">
+        <div class="chat-contact-profile__actions">
           <button id="profile-action">Profile action</button>
         </div>
       </div>

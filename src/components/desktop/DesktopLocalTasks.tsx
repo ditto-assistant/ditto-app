@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { msg, T, useT } from "@/i18n"
@@ -73,7 +73,7 @@ export default function DesktopLocalTasks() {
   }
   return (
     <Show when={api}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("On this computer"))}
         description={t(
           msg(
@@ -209,7 +209,7 @@ export default function DesktopLocalTasks() {
             }}
           </For>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

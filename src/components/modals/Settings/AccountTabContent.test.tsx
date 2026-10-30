@@ -328,7 +328,7 @@ describe("AccountTabContent", () => {
     expect(
       screen.getByRole("heading", { name: "AI data sharing" })
     ).toBeInTheDocument()
-    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(4)
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(4)
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Switch to Backup User" })
@@ -637,9 +637,7 @@ describe("AccountTabContent", () => {
       </QueryClientProvider>
     ))
     expect(
-      container.querySelector(
-        ".v2-studio-profile-form > div:first-child > span"
-      )
+      container.querySelector(".studio-profile-form > div:first-child > span")
     ).toHaveAttribute("hidden")
     expect(screen.getByRole("button", { name: /Upload/ })).toBeInTheDocument()
   })

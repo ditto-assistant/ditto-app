@@ -20,7 +20,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { msg, useT } from "@/i18n"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -143,13 +143,13 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           data-testid={props.testId ?? "composer-attach"}
           onPointerDown={vibrateLight}
         >
-          <Switch fallback={<V2Icon name="chat-plus" />}>
+          <Switch fallback={<BrandIcon name="chat-plus" />}>
             <Match when={props.trigger === "paperclip"}>
-              <V2Icon name="paperclip" size={18} />
+              <BrandIcon name="paperclip" size={18} />
             </Match>
           </Switch>
           <Show when={props.trigger !== "paperclip"}>
-            <span class="v2-composer-plus-label">
+            <span class="composer-plus-label">
               {props.triggerLabel ?? t(msg("Add"))}
             </span>
           </Show>
@@ -158,7 +158,7 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
           align="start"
           class={
             props.contentClass ??
-            "v2-composer-action-menu v2-floating-menu v2-portal-scope"
+            "composer-action-menu floating-menu portal-scope"
           }
         >
           <For each={sources()}>
@@ -170,10 +170,10 @@ export function ComposerAttachMenu(props: ComposerAttachMenuProps) {
                 // belongs in the tooltip, not in place of the name.
                 title={blocked(source) || undefined}
                 onPointerDown={vibrateLight}
-                class={props.itemClass ?? "v2-composer-menu-item"}
+                class={props.itemClass ?? "composer-menu-item"}
                 data-testid={`composer-attach-${source}`}
               >
-                <V2Icon name={SOURCE_ICON[source]} />
+                <BrandIcon name={SOURCE_ICON[source]} />
                 <span>{sourceLabel(source)}</span>
               </DropdownMenuItem>
             )}

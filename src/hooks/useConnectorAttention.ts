@@ -7,9 +7,9 @@ import { useGitHubStatus } from "@/hooks/useGitHub"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import {
-  removeV2Notification,
-  upsertV2Notification,
-} from "@/components/v2/v2Notifications"
+  removeNotification,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 
 /**
  * Surfaces apps in the "needs attention" state in the notification inbox.
@@ -144,14 +144,14 @@ export function useConnectorAttention() {
       const uid = authUser()?.uid ?? ""
       if (raisedScope !== uid) {
         for (const provider of raised)
-          removeV2Notification(notificationID(provider))
+          removeNotification(notificationID(provider))
         raised = new Set()
         raisedScope = uid
         resetAttentionReadState = true
       }
       if (!enabled() || !uid) {
         for (const provider of raised)
-          removeV2Notification(notificationID(provider))
+          removeNotification(notificationID(provider))
         raised = new Set()
         return
       }
@@ -173,18 +173,18 @@ export function useConnectorAttention() {
 
       // Recovery clears the row without the user dismissing it.
       for (const provider of clear)
-        removeV2Notification(notificationID(provider), { resetReadState: true })
+        removeNotification(notificationID(provider), { resetReadState: true })
 
       for (const connection of attention) {
         // Reset after this account's state loads: the shell may have restored
         // its persisted seen set while changing notification scopes.
         if (resetAttentionReadState)
-          removeV2Notification(notificationID(connection.provider), {
+          removeNotification(notificationID(connection.provider), {
             resetReadState: true,
           })
         // Keyed by provider, so a re-check updates in place instead of stacking
         // a row every poll.
-        upsertV2Notification({
+        upsertNotification({
           id: notificationID(connection.provider),
           kind: "mcp",
           title: connection.needsReconnect
@@ -247,7 +247,7 @@ export function useConnectorAttention() {
     ([, , , data]) => {
       const uid = authUser()?.uid ?? ""
       if (githubScope !== uid) {
-        removeV2Notification(GITHUB_ID)
+        removeNotification(GITHUB_ID)
         githubRaised = false
         githubScope = uid
         resetGitHubReadState = true
@@ -256,8 +256,8 @@ export function useConnectorAttention() {
       const needsAuth = githubNeedsAttention(data)
       if (needsAuth) {
         if (resetGitHubReadState)
-          removeV2Notification(GITHUB_ID, { resetReadState: true })
-        upsertV2Notification({
+          removeNotification(GITHUB_ID, { resetReadState: true })
+        upsertNotification({
           id: GITHUB_ID,
           kind: "mcp",
           title: "GitHub needs attention",
@@ -272,7 +272,7 @@ export function useConnectorAttention() {
         return
       }
       if (githubRaised || resetGitHubReadState) {
-        removeV2Notification(GITHUB_ID, { resetReadState: true })
+        removeNotification(GITHUB_ID, { resetReadState: true })
         githubRaised = false
         resetGitHubReadState = false
       }
@@ -281,10 +281,9 @@ export function useConnectorAttention() {
 
   // Leaving the shell should not leave stale rows behind.
   onCleanup(() => {
-    for (const provider of raised)
-      removeV2Notification(notificationID(provider))
+    for (const provider of raised) removeNotification(notificationID(provider))
     raised = new Set()
-    removeV2Notification(GITHUB_ID)
+    removeNotification(GITHUB_ID)
     githubRaised = false
   })
 

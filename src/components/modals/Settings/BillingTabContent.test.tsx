@@ -461,9 +461,9 @@ describe("BillingTabContent", () => {
     const statusRow = within(billing).getByText("Status").closest("div")
     const selectedPlan = within(billing).getByRole("button", { name: /Flex/ })
 
-    expect(billing).toHaveClass("v2-settings-group")
+    expect(billing).toHaveClass("settings-group")
     expect(billing.querySelector('[data-slot="card"]')).toBeNull()
-    expect(statusRow?.closest(".v2-settings-row")).not.toBeNull()
+    expect(statusRow?.closest(".settings-row")).not.toBeNull()
     expect(selectedPlan).toHaveAttribute("aria-pressed", "true")
     expect(selectedPlan).toHaveAttribute(
       "aria-labelledby",
@@ -474,7 +474,7 @@ describe("BillingTabContent", () => {
       "billing-plan-1-description billing-plan-1-state"
     )
     expect(selectedPlan).toHaveAccessibleName(/Flex.*\$/)
-    expect(selectedPlan.closest("li")).toHaveClass("v2-settings-row")
+    expect(selectedPlan.closest("li")).toHaveClass("settings-row")
     expect(selectedPlan.closest("li")).toHaveAttribute("data-tone", "positive")
   })
 

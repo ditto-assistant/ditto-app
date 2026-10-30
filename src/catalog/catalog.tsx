@@ -394,7 +394,7 @@ function prepareFrame(
       return
     }
     const ready = doc.querySelector(
-      "[data-catalog-ready],#main-content,.v2-auth-shell,.v2-onboarding,form,.main-surface"
+      "[data-catalog-ready],#main-content,.auth-shell,.v2-onboarding,form,.main-surface"
     )
     const loading =
       doc.querySelector(".catalog-asset-loading") ||

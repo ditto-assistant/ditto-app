@@ -10,10 +10,10 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
-  getV2Notification,
-  getV2NotificationIds,
-  resetV2NotificationsForTest,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  getNotificationIds,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import FailedChatPrompt from "./FailedChatPrompt"
 
@@ -27,14 +27,14 @@ vi.mock("@/lib/toast", () => ({ toast }))
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   resetErrorInboxForTest()
 })
 
 // notifyError files errors into the V2 notification drawer, not a toast.
 function filedErrors() {
-  return getV2NotificationIds()
-    .map((id) => getV2Notification(id))
+  return getNotificationIds()
+    .map((id) => getNotification(id))
     .filter((entry) => entry?.kind === "error")
 }
 

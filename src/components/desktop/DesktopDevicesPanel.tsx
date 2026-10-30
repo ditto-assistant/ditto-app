@@ -3,7 +3,7 @@ import { createSignal, For, onSettled, Show } from "solid-js"
 import { verifyDeviceCode } from "@/api/mcpKeys"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -176,7 +176,7 @@ export default function DesktopDevicesPanel() {
 
   return (
     <Show when={api}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("This computer and your other devices"))}
         description={t(
           msg(
@@ -575,7 +575,7 @@ export default function DesktopDevicesPanel() {
             </p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

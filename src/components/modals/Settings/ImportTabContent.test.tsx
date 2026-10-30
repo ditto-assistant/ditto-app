@@ -72,10 +72,10 @@ describe("ImportTabContent layout", () => {
 
     expect(
       await screen.findByRole("region", { name: "Import your memory" })
-    ).toHaveClass("v2-settings-group")
+    ).toHaveClass("settings-group")
     expect(
       screen.getByRole("region", { name: "What gets imported?" })
-    ).toHaveClass("v2-settings-group")
+    ).toHaveClass("settings-group")
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
 
     expect(

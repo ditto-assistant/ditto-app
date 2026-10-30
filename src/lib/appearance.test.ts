@@ -62,18 +62,18 @@ describe("sepia theme", () => {
 
   it("has a warm token block for both the shared and V2 layers", () => {
     const variables = readFileSync(resolve("src/styles/variables.css"), "utf8")
-    const v2Tokens = readFileSync(
-      resolve("src/components/v2/v2-tokens.css"),
+    const tokens = readFileSync(
+      resolve("src/components/shell/tokens.css"),
       "utf8"
     )
     expect(variables).toMatch(/\[data-theme="sepia"\]\s*\{/)
-    expect(v2Tokens).toMatch(
-      /html\[data-theme="sepia"\] :where\(\.v2-product-shell, \.v2-portal-scope\)\s*\{/
+    expect(tokens).toMatch(
+      /html\[data-theme="sepia"\] :where\(\.product-shell, \.portal-scope\)\s*\{/
     )
     // The V2 sepia block only wins by source order, so it has to come after
     // the light block it overrides.
-    expect(v2Tokens.indexOf('html[data-theme="sepia"]')).toBeGreaterThan(
-      v2Tokens.indexOf("html:not(.dark) :where(.v2-product-shell")
+    expect(tokens.indexOf('html[data-theme="sepia"]')).toBeGreaterThan(
+      tokens.indexOf("html:not(.dark) :where(.product-shell")
     )
   })
 })

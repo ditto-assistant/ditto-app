@@ -469,8 +469,11 @@ export default defineConfig(({ mode }) => ({
     ],
     // Simulator builds are QA builds: ship Solid's development build so its
     // dev hooks (component/computation instrumentation) work in the built
-    // simulator, exactly as they do under `vite dev`.
-    ...(isSimulator ? { conditions: ["development"] } : {}),
+    // simulator, exactly as they do under `vite dev`. Performance probes set
+    // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
+      ? { conditions: ["development"] }
+      : {}),
   },
   publicDir: "public",
   server: {

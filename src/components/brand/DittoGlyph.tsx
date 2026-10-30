@@ -25,7 +25,7 @@ export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
 }
 
 /**
- * Ditto's assistant avatar from the brand kit. App identity uses V2AppMark.
+ * Ditto's assistant avatar from the brand kit. App identity uses AppMark.
  */
 const DittoGlyph = (props: DittoGlyphProps) => {
   const merged = merge({ size: 32, label: "Ditto" }, props)

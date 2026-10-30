@@ -11,7 +11,7 @@ import {
   Shield,
   Trash2,
   User,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { toast } from "@/lib/toast"
 import type { Component } from "solid-js"
 import {

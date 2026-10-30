@@ -1,0 +1,218 @@
+/* The same quiet directory grammar as the approved studio, with real configuration. */
+.agent-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.agent-filter-tabs {
+  /* These are underlined filters, not the shared Settings pill controls. */
+  --v2-settings-selection-radius: 0;
+  --v2-control-selected: transparent;
+  --v2-control-selected-ink: var(--v2-ink);
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--v2-line);
+}
+.agent-filter-tabs button {
+  position: relative;
+  flex: 0 0 auto;
+  min-width: 52px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.agent-filter-tabs button:hover {
+  color: var(--v2-ink);
+}
+.agent-filter-tabs button[aria-pressed="true"] {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+.agent-filter-tabs button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+}
+html .product-shell.studio-shell .agent-filter-tabs > button:focus-visible {
+  outline: 2px solid var(--v2-ink) !important;
+  outline-offset: -3px !important;
+}
+
+.agent-add-purpose:focus-visible,
+.agent-detail-retry:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 3px;
+  border-radius: 3px;
+}
+.agent-directory-copy > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.45;
+}
+.agent-directory-copy .agent-last-active {
+  font-size: 11px;
+  color: var(--v2-muted);
+  opacity: 0.85;
+}
+.agent-purpose {
+  margin: 0 0 16px;
+  color: var(--v2-muted);
+  line-height: 1.6;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.agent-detail-section {
+  margin-block: 18px;
+}
+.agent-detail-section h3 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v2-muted);
+}
+.agent-knowledge-item {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  padding-block: 7px;
+  font-size: 13px;
+}
+.agent-knowledge-item .brand-icon {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--v2-muted);
+}
+.agent-knowledge-item span {
+  overflow-wrap: anywhere;
+}
+.agent-tool-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.agent-tool-chips > span {
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  padding: 4px 8px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.agent-add-purpose,
+.agent-detail-retry {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+.agent-add-purpose .brand-icon {
+  width: 15px;
+  height: 15px;
+}
+.agent-instructions {
+  margin-block: 16px;
+  border-block: 1px solid var(--v2-line);
+}
+.agent-instructions summary {
+  display: flex;
+  min-height: 44px;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+}
+.agent-instructions summary::-webkit-details-marker {
+  display: none;
+}
+.agent-instructions summary .brand-icon {
+  width: 14px;
+  height: 14px;
+}
+.agent-instructions[open] summary .brand-icon {
+  transform: rotate(180deg);
+}
+.agent-instructions > div {
+  padding-block: 8px 16px;
+  font-size: 13px;
+}
+.agent-instructions p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--v2-muted);
+  line-height: 1.6;
+}
+.agent-detail-status,
+.agent-model {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  font-size: 12px;
+  color: var(--v2-muted);
+}
+.agent-model .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+.agent-field textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 72px;
+  padding: 11px 13px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.agent-field textarea:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+.agent-context-disclosure > summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--v2-muted);
+}
+.agent-context-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+.agent-context-disclosure > summary .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+.agent-context-disclosure[open] > summary .brand-icon {
+  transform: rotate(45deg);
+}
+@media (max-width: 540px) {
+  .agent-filter-tabs button {
+    font-size: 12px;
+  }
+  .agent-heading-actions button {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+}

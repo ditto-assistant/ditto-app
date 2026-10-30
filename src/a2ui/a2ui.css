@@ -33,7 +33,7 @@
    everything below DERIVES from `--v2-*` rather than restating hex values —
    when the shell retheme lands, generated UI follows automatically. The
    fallbacks keep a standalone surface (docs, exports) rendering correctly. */
-@import "../components/v2/v2-tokens.css";
+@import "../components/shell/tokens.css";
 
 .ditto-a2ui {
   /* --- Material, from the V2 token system ------------------------------ */
@@ -173,7 +173,7 @@
    matching V2's `[data-chat-card]` rule — Ditto-owned generated UI stays
    monochrome while third-party artwork keeps its own colour. */
 .ditto-a2ui[data-chat-inline-card],
-.v2-product-shell [data-chat-inline-card] .ditto-a2ui {
+.product-shell [data-chat-inline-card] .ditto-a2ui {
   --ditto-surface: var(--v2-chat-card-surface, oklch(98.5% 0.002 265));
   --ditto-raised: var(--v2-chat-card-raised, oklch(93.5% 0.002 265));
   --ditto-ink: var(--v2-chat-card-ink, oklch(18% 0.004 265));
@@ -197,7 +197,7 @@
    ink on the dark action fill — a ~1:1 contrast, effectively invisible.
    Pin both the fill and the ink from the chat-card action pair. */
 .ditto-a2ui[data-chat-inline-card] .btn[data-variant="primary"],
-.v2-product-shell
+.product-shell
   [data-chat-inline-card]
   .ditto-a2ui
   .btn[data-variant="primary"] {
@@ -206,7 +206,7 @@
 }
 
 .ditto-a2ui[data-chat-inline-card] .dt-icon-btn[data-variant="primary"],
-.v2-product-shell
+.product-shell
   [data-chat-inline-card]
   .ditto-a2ui
   .dt-icon-btn[data-variant="primary"] {
@@ -1397,7 +1397,7 @@
    catalog's gaps, so those margins come off here. Four classes outrank the
    bubble rule's three wherever each file loads; a :not() on the bubble rule
    would be dropped whole by Safari before 16.4. */
-.v2-product-shell
+.product-shell
   .chat-message-card
   .prose
   .ditto-a2ui
