@@ -91,6 +91,8 @@ export function useChatSections(): ChatSectionsController {
     return () => client.setQueryData<ChatSectionList>(key(), previous)
   }
   const settle = () => void client.invalidateQueries({ queryKey: key() })
+  const settleScope = (scope: ReturnType<typeof key>) =>
+    void client.invalidateQueries({ queryKey: scope })
   const kg = () => kgID() || undefined
 
   /** Every chat lives in at most one section, mirroring the server. */
@@ -132,9 +134,13 @@ export function useChatSections(): ChatSectionsController {
           operation: t(msg("Couldn’t create the section")),
           where: "Chats › sections",
         })
+        settleScope(scope)
         return null
       }
-      if (!isCurrentScope(scope)) return null
+      if (!isCurrentScope(scope)) {
+        settleScope(scope)
+        return null
+      }
       write((list) => {
         const cleared = withoutAgent(list, agentId)
         return {
@@ -147,7 +153,7 @@ export function useChatSections(): ChatSectionsController {
           ],
         }
       })
-      settle()
+      settleScope(scope)
       return result.ok
     },
     fileAgent: async (sectionId, agentId) => {
@@ -164,6 +170,8 @@ export function useChatSections(): ChatSectionsController {
         })
       } else if (isCurrentScope(scope)) {
         write((list) => {
+          if (!list.sections.some((section) => section.id === sectionId))
+            return list
           const cleared = withoutAgent(list, agentId)
           return {
             ...cleared,
@@ -175,8 +183,7 @@ export function useChatSections(): ChatSectionsController {
           }
         })
       }
-      if (!isCurrentScope(scope)) return
-      settle()
+      settleScope(scope)
     },
     unfileAgent: async (agentId) => {
       const scope = key()
@@ -192,8 +199,7 @@ export function useChatSections(): ChatSectionsController {
       } else if (isCurrentScope(scope)) {
         write((list) => withoutAgent(list, agentId))
       }
-      if (!isCurrentScope(scope)) return
-      settle()
+      settleScope(scope)
     },
     create: async (name) => {
       const normalized = normalizeChatSectionName(name)
