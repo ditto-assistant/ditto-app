@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -30,6 +30,10 @@ export default function V2AgentRowMenu(props: {
   onShowHistory?: () => void
   /** Offer "Archive agent" (never for Ditto, the main agent). */
   onArchive?: () => void
+  sections?: { id: string; name: string }[]
+  sectionId?: string
+  onNewSection?: () => void
+  onMoveSection?: (id: string | null) => void
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -143,6 +147,32 @@ export default function V2AgentRowMenu(props: {
               <T>All chats</T>
             </DropdownMenuItem>
           )}
+        </Show>
+        <Show when={props.onNewSection}>
+          {(create) => (
+            <DropdownMenuItem onSelect={() => create()()}>
+              <V2Icon name="folder" aria-hidden="true" />
+              <T>Move to new section</T>
+            </DropdownMenuItem>
+          )}
+        </Show>
+        <For each={props.onMoveSection ? (props.sections ?? []) : []}>
+          {(section) => (
+            <Show when={section.id !== props.sectionId}>
+              <DropdownMenuItem
+                onSelect={() => props.onMoveSection?.(section.id)}
+              >
+                <V2Icon name="folder" aria-hidden="true" />
+                {t(msg("Move to {{name}}"), { name: section.name })}
+              </DropdownMenuItem>
+            </Show>
+          )}
+        </For>
+        <Show when={props.sectionId}>
+          <DropdownMenuItem onSelect={() => props.onMoveSection?.(null)}>
+            <V2Icon name="folder" aria-hidden="true" />
+            <T>Move to unassigned</T>
+          </DropdownMenuItem>
         </Show>
         {/* onSelect, not onClick: the menu selects on pointer up and closes,
             so a click event never reaches the item with a real mouse. */}

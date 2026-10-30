@@ -15,6 +15,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useChatSections } from "@/hooks/useChatSections"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -104,12 +105,52 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
   const pane = useV2AgentPaneDirectory()
   const { directory, agents, primary } = pane
   const updateAgent = useUpdateChatAgent()
+  const sections = useChatSections()
   const confirm = useConfirmationDialog()
   // Hidden at once on archive, before the directory refetch lands.
   const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const groupedAgents = createMemo(() => {
+    const all = others()
+    if (!sections.available())
+      return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
+    const entries = sections.sections().map((section) => ({
+      id: section.id,
+      name: section.name,
+      threadIds: section.threadIds,
+      agents: all.filter((agent) => section.agentIds.includes(agent.id)),
+    }))
+    const assigned = new Set(
+      sections.sections().flatMap((section) => section.agentIds)
+    )
+    entries.push({
+      id: "",
+      name: entries.length ? t(msg("Unassigned")) : "",
+      agents: all.filter((agent) => !assigned.has(agent.id)),
+      threadIds: [],
+    })
+    return entries
+  })
+  const [editingSection, setEditingSection] = createSignal("")
+  const [sectionName, setSectionName] = createSignal("")
+  const createSectionFor = async (agent: ChatAgent) => {
+    const created = await sections.createForAgent(
+      t(msg("New section")),
+      agent.id
+    )
+    if (created) {
+      setSectionName(created.name)
+      setEditingSection(created.id)
+    }
+  }
+  const saveSectionName = () => {
+    const id = editingSection()
+    if (!id) return
+    setEditingSection("")
+    void sections.rename(id, sectionName())
+  }
   const [collapsed, setCollapsed] =
     createSignal<ReadonlySet<string>>(readCollapsed())
   const isCollapsed = (agent: ChatAgent) => collapsed().has(agent.id)
@@ -404,67 +445,195 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
                 </span>
               </button>
             </h3>
-            <ul class="v2-bot-list" aria-label={t(msg("Agents"))}>
-              <For each={others()} keyed={(agent) => agent.id}>
-                {(agent) => (
-                  <li class="v2-bot-row">
-                    <div class="v2-bot-row__line">
-                      <button
-                        type="button"
-                        class="v2-bot-row__open"
-                        aria-current={isActive(agent()) ? "page" : undefined}
-                        onClick={() => openBot(agent())}
-                      >
-                        <V2AgentAvatar agent={agent()} size={36} />
-                        <span class="v2-bot-row__copy">
-                          <span class="v2-bot-row__name">{agent().name}</span>{" "}
-                          <Show when={subtitle(agent())}>
-                            <span class="v2-bot-row__subtitle">
-                              {subtitle(agent())}
-                            </span>
+            <For each={groupedAgents()} keyed={(group) => group.id}>
+              {(group) => (
+                <section aria-label={group().name || t(msg("Agents"))}>
+                  <Show when={group().name}>
+                    <h4 class="v2-bot-heading">
+                      <Show
+                        when={group().id && editingSection() === group().id}
+                        fallback={
+                          <Show
+                            when={group().id}
+                            fallback={<span>{group().name}</span>}
+                          >
+                            <button
+                              type="button"
+                              aria-label={t(msg("Rename {{name}}"), {
+                                name: group().name,
+                              })}
+                              onClick={() => {
+                                setSectionName(group().name)
+                                setEditingSection(group().id)
+                              }}
+                            >
+                              {group().name}
+                            </button>
                           </Show>
-                        </span>
-                        <Show when={isThreadStreaming(mainThreadOf(agent()))}>
-                          <span
-                            class="v2-bot-row__live"
-                            aria-label={t(msg("Replying"))}
-                          />
-                        </Show>
-                      </button>
-                      {/* A new thread with an agent is a choice, made here.
-                          Plain New chat always goes to Ditto. */}
-                      <button
-                        type="button"
-                        class="v2-bot-row__threads"
-                        aria-label={t(msg("New thread with {{name}}"), {
-                          name: agent().name,
-                        })}
-                        title={t(msg("New thread with {{name}}"), {
-                          name: agent().name,
-                        })}
-                        onClick={() => newThread(agent())}
+                        }
                       >
-                        <V2Icon name="plus" size={16} />
-                      </button>
-                      <span class="v2-bot-row__threads v2-bot-row__menu">
-                        <V2AgentRowMenu
-                          agentId={agent().id}
-                          agentName={agent().name}
-                          mainThreadId={agent().mainThreadId || undefined}
-                          onNavigate={props.onNavigate}
-                          onShowHistory={() =>
-                            setSidebarDrill({ kind: "agent", agent: agent() })
+                        <input
+                          aria-label={t(msg("Section name"))}
+                          value={sectionName()}
+                          onInput={(event) =>
+                            setSectionName(event.currentTarget.value)
                           }
-                          onArchive={() => archiveAgent(agent())}
+                          onBlur={saveSectionName}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter")
+                              event.currentTarget.blur()
+                            if (event.key === "Escape") setEditingSection("")
+                          }}
+                          autofocus
                         />
-                      </span>
-                    </div>
-                    <CollapseToggle agent={agent()} />
-                    <RecentThreads agent={agent()} />
-                  </li>
-                )}
-              </For>
-            </ul>
+                      </Show>
+                      <Show when={group().id}>
+                        <button
+                          type="button"
+                          class="v2-bot-heading__action v2-bot-section-remove"
+                          aria-label={t(msg("Delete section {{name}}"), {
+                            name: group().name,
+                          })}
+                          onClick={() =>
+                            confirm.showConfirmationDialog({
+                              title: t(msg("Delete section {{name}}?"), {
+                                name: group().name,
+                              }),
+                              content: (
+                                <p>
+                                  <T>
+                                    Agents and chats stay available after the
+                                    section is deleted.
+                                  </T>
+                                </p>
+                              ),
+                              confirmLabel: t(msg("Delete section")),
+                              variant: "destructive",
+                              onConfirm: () => sections.remove(group().id),
+                            })
+                          }
+                        >
+                          <V2Icon name="trash" size={14} />
+                        </button>
+                      </Show>
+                    </h4>
+                  </Show>
+                  <ul
+                    class="v2-bot-list"
+                    aria-label={group().name || t(msg("Agents"))}
+                  >
+                    <For each={group().threadIds}>
+                      {(threadId) => (
+                        <li class="v2-bot-row">
+                          <button
+                            type="button"
+                            class="v2-bot-row__open"
+                            onClick={() => {
+                              surfaces.openThread(threadId)
+                              props.onNavigate?.()
+                            }}
+                          >
+                            <V2ThreadTitle
+                              threadId={threadId}
+                              title={
+                                threads
+                                  .sessions()
+                                  .find((session) => session.id === threadId)
+                                  ?.title || t(msg("Chat"))
+                              }
+                              streaming={isThreadStreaming(threadId)}
+                            />
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                    <For each={group().agents} keyed={(agent) => agent.id}>
+                      {(agent) => (
+                        <li class="v2-bot-row">
+                          <div class="v2-bot-row__line">
+                            <button
+                              type="button"
+                              class="v2-bot-row__open"
+                              aria-current={
+                                isActive(agent()) ? "page" : undefined
+                              }
+                              onClick={() => openBot(agent())}
+                            >
+                              <V2AgentAvatar agent={agent()} size={36} />
+                              <span class="v2-bot-row__copy">
+                                <span class="v2-bot-row__name">
+                                  {agent().name}
+                                </span>{" "}
+                                <Show when={subtitle(agent())}>
+                                  <span class="v2-bot-row__subtitle">
+                                    {subtitle(agent())}
+                                  </span>
+                                </Show>
+                              </span>
+                              <Show
+                                when={isThreadStreaming(mainThreadOf(agent()))}
+                              >
+                                <span
+                                  class="v2-bot-row__live"
+                                  aria-label={t(msg("Replying"))}
+                                />
+                              </Show>
+                            </button>
+                            {/* A new thread with an agent is a choice, made here.
+                          Plain New chat always goes to Ditto. */}
+                            <button
+                              type="button"
+                              class="v2-bot-row__threads"
+                              aria-label={t(msg("New thread with {{name}}"), {
+                                name: agent().name,
+                              })}
+                              title={t(msg("New thread with {{name}}"), {
+                                name: agent().name,
+                              })}
+                              onClick={() => newThread(agent())}
+                            >
+                              <V2Icon name="plus" size={16} />
+                            </button>
+                            <span class="v2-bot-row__threads v2-bot-row__menu">
+                              <V2AgentRowMenu
+                                agentId={agent().id}
+                                agentName={agent().name}
+                                mainThreadId={agent().mainThreadId || undefined}
+                                onNavigate={props.onNavigate}
+                                onShowHistory={() =>
+                                  setSidebarDrill({
+                                    kind: "agent",
+                                    agent: agent(),
+                                  })
+                                }
+                                onArchive={() => archiveAgent(agent())}
+                                sections={sections.sections()}
+                                sectionId={group().id || undefined}
+                                onNewSection={
+                                  sections.agentsAvailable()
+                                    ? () => void createSectionFor(agent())
+                                    : undefined
+                                }
+                                onMoveSection={
+                                  sections.agentsAvailable()
+                                    ? (id) =>
+                                        void (id
+                                          ? sections.fileAgent(id, agent().id)
+                                          : sections.unfileAgent(agent().id))
+                                    : undefined
+                                }
+                              />
+                            </span>
+                          </div>
+                          <CollapseToggle agent={agent()} />
+                          <RecentThreads agent={agent()} />
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </section>
+              )}
+            </For>
           </Show>
         </Match>
       </Switch>

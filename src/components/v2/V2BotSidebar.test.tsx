@@ -54,6 +54,31 @@ const mocks = vi.hoisted(() => ({
   updateAgent: vi.fn(async () => ({})),
   confirm: vi.fn(),
   toastSuccess: vi.fn(),
+  sections: [] as {
+    id: string
+    name: string
+    position: number
+    threadIds: string[]
+    agentIds: string[]
+  }[],
+  agentsAvailable: false,
+  createForAgent: vi.fn(),
+  fileAgent: vi.fn(),
+  unfileAgent: vi.fn(),
+  renameSection: vi.fn(),
+}))
+
+vi.mock("@/hooks/useChatSections", () => ({
+  useChatSections: () => ({
+    sections: () => mocks.sections,
+    available: () => true,
+    agentsAvailable: () => mocks.agentsAvailable,
+    createForAgent: mocks.createForAgent,
+    fileAgent: mocks.fileAgent,
+    unfileAgent: mocks.unfileAgent,
+    rename: mocks.renameSection,
+    remove: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -125,6 +150,7 @@ vi.mock("./V2AgentRowMenu", () => ({
     agentName: string
     onShowHistory?: () => void
     onArchive?: () => void
+    onNewSection?: () => void
   }) => (
     <>
       <button aria-label={`Ditto actions for ${props.agentName}`}>
@@ -141,6 +167,11 @@ vi.mock("./V2AgentRowMenu", () => ({
           aria-label={`Archive ${props.agentName}`}
           onClick={() => props.onArchive?.()}
         />
+      )}
+      {props.onNewSection && (
+        <button onClick={() => props.onNewSection?.()}>
+          Create section for {props.agentName}
+        </button>
       )}
     </>
   ),
@@ -164,6 +195,8 @@ vi.mock("@/components/connectors/ConnectorLogo", () => ({
 
 describe("V2BotSidebar", () => {
   beforeEach(() => {
+    mocks.sections = []
+    mocks.agentsAvailable = false
     mocks.agents = () => [
       agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
       agent("ops", {
@@ -197,6 +230,43 @@ describe("V2BotSidebar", () => {
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
+  })
+
+  it("requests a section and agent placement in one action", () => {
+    mocks.agentsAvailable = true
+    mocks.createForAgent.mockResolvedValue({
+      id: "section-1",
+      name: "New section",
+      position: 0,
+      agentIds: ["ops"],
+      threadIds: [],
+    })
+    render(() => <V2BotSidebar />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create section for Ops agent" })
+    )
+    expect(mocks.createForAgent).toHaveBeenCalledWith("New section", "ops")
+  })
+
+  it("shows agents and existing chats in their section", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["old-chat"],
+      },
+    ]
+    mocks.sessions = [thread("old-chat", { title: "Existing chat" })]
+    render(() => <V2BotSidebar />)
+    const section = screen.getByRole("list", { name: "Work" })
+    expect(section.textContent).toContain("Ops agent")
+    expect(section.textContent).toContain("Existing chat")
+    expect(
+      screen.getByRole("list", { name: "Unassigned" }).textContent
+    ).not.toContain("Ops agent")
   })
   afterEach(cleanup)
 
