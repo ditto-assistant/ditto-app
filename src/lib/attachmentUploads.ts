@@ -87,6 +87,19 @@ export class AttachmentUploadAbortedError extends Error {
   }
 }
 
+/**
+ * A send stopped waiting because the browser went offline. The upload itself
+ * keeps waiting for the network and finishes on reconnect; the next Send
+ * reuses it. A send must not straddle an outage: everything the composer
+ * scope depends on (agent, surface, account) refetches on reconnect.
+ */
+export class AttachmentUploadOfflineError extends Error {
+  constructor() {
+    super("You're offline")
+    this.name = "AttachmentUploadOfflineError"
+  }
+}
+
 type Entry<R> = {
   item: AttachmentUploadItem
   kind: AttachmentUploadKind
@@ -100,6 +113,8 @@ type Entry<R> = {
   promise: Promise<R>
   /** Sends awaiting this entry; a pinned entry survives `retain`. */
   pins: number
+  /** Called when the entry starts waiting for the network. */
+  offlineListeners: Set<() => void>
 }
 
 const HTTP_STATUS_IN_MESSAGE = /\bHTTP (\d{3})\b/
@@ -315,12 +330,15 @@ export class AttachmentUploadQueue<R> {
    * The upload result a send should carry. Reuses a READY result, joins an
    * in-flight attempt, and gives a FAILED attachment one more full round —
    * pressing Send is the user asking to try again. A scope change (other
-   * account or thread) uploads again under the new scope.
+   * account) uploads again under the new scope. With `failWhenOffline`, the
+   * call rejects with AttachmentUploadOfflineError as soon as the attachment
+   * is waiting for the network, while the upload carries on.
    */
   async resultFor(
     item: AttachmentUploadItem,
     kind: AttachmentUploadKind,
-    scope: AttachmentUploadScope
+    scope: AttachmentUploadScope,
+    options: { failWhenOffline?: boolean } = {}
   ): Promise<R> {
     let entry = this.entries.get(item)
     if (
@@ -335,8 +353,18 @@ export class AttachmentUploadQueue<R> {
     for (;;) {
       const awaited: Entry<R> = entry
       awaited.pins += 1
+      let stopListening = () => {}
       try {
-        return await awaited.promise
+        if (!options.failWhenOffline) return await awaited.promise
+        return await Promise.race([
+          awaited.promise,
+          new Promise<never>((_, reject) => {
+            const onOffline = () => reject(new AttachmentUploadOfflineError())
+            if (awaited.status === "waiting-online") return onOffline()
+            awaited.offlineListeners.add(onOffline)
+            stopListening = () => awaited.offlineListeners.delete(onOffline)
+          }),
+        ])
       } catch (error) {
         // Superseded by a newer attempt for the same file and scope (a manual
         // retry raced this send): follow it rather than failing the send.
@@ -353,6 +381,7 @@ export class AttachmentUploadQueue<R> {
         }
         throw error
       } finally {
+        stopListening()
         awaited.pins -= 1
       }
     }
@@ -375,6 +404,7 @@ export class AttachmentUploadQueue<R> {
       controller,
       promise: Promise.resolve() as unknown as Promise<R>,
       pins: 0,
+      offlineListeners: new Set(),
     }
     this.entries.set(item, entry)
     entry.promise = this.run(entry)
@@ -394,6 +424,9 @@ export class AttachmentUploadQueue<R> {
   private update(entry: Entry<R>, patch: Partial<Entry<R>>): void {
     if (!this.isCurrent(entry)) return
     Object.assign(entry, patch)
+    if (patch.status === "waiting-online") {
+      for (const listener of [...entry.offlineListeners]) listener()
+    }
     this.onChange()
   }
 

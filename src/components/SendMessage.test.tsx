@@ -10663,6 +10663,7 @@ describe("SendMessage", () => {
               }
             : new Error("Failed to fetch")
         )
+        mockMessage[1]("Here is the trip")
         const { container } = renderSendMessage()
         const pdfInput = container.querySelector(
           'input[aria-label="Upload document"]'
@@ -10681,13 +10682,28 @@ describe("SendMessage", () => {
         )
         expect(mockUploadFile).not.toHaveBeenCalled()
 
-        // Send while offline queues behind the upload instead of failing.
+        // Send while offline does not wait out the outage: it hands the
+        // draft back and says why, and the file keeps waiting.
         fireEvent.click(screen.getByLabelText("Send message"))
-        await new Promise((done) => setTimeout(done, 0))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
         expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Here is the trip")
+        expect(mockDocuments[0]()).toEqual([file])
 
         online = true
         window.dispatchEvent(new Event("online"))
+        await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Waiting for network to upload trip.pdf")
+          ).not.toBeInTheDocument()
+        )
+
+        fireEvent.click(screen.getByLabelText("Send message"))
         await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
         expect(mockUploadFile).toHaveBeenCalledOnce()
         const promptCall = mockPrompt.mock.calls[0]![0] as {

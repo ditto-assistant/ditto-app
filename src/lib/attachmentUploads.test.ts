@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import {
   AttachmentUploadAbortedError,
   type AttachmentUploadFn,
+  AttachmentUploadOfflineError,
   AttachmentUploadQueue,
   type AttachmentUploadQueueOptions,
   type AttachmentUploadScope,
@@ -208,6 +209,44 @@ describe("AttachmentUploadQueue", () => {
     net.goOnline()
     await expect(sent).resolves.toBe("url")
     expect(upload).toHaveBeenCalledTimes(2)
+  })
+
+  it("a send fails fast when offline while the upload completes on reconnect", async () => {
+    const net = fakeNetwork()
+    const upload = vi.fn<AttachmentUploadFn<string>>(async () => "url")
+    const { queue } = makeQueue(upload, {
+      isOnline: net.isOnline,
+      waitForOnline: net.waitForOnline,
+    })
+    const file = new File(["a"], "a.png")
+    net.goOffline()
+    queue.start(file, "image", scope)
+    await expect(
+      queue.resultFor(file, "image", scope, { failWhenOffline: true })
+    ).rejects.toBeInstanceOf(AttachmentUploadOfflineError)
+    expect(queue.snapshot(file)?.status).toBe("waiting-online")
+
+    // Dropping mid-send also releases the send.
+    const file2 = new File(["b"], "b.png")
+    net.goOnline()
+    await flush() // the first file uploads now, before the one-shot below
+    expect(queue.snapshot(file)?.status).toBe("ready")
+    upload.mockImplementationOnce(async () => {
+      net.goOffline()
+      throw new TypeError("Failed to fetch")
+    })
+    const sent = queue.resultFor(file2, "image", scope, {
+      failWhenOffline: true,
+    })
+    await expect(sent).rejects.toBeInstanceOf(AttachmentUploadOfflineError)
+    expect(queue.snapshot(file2)?.status).toBe("waiting-online")
+
+    net.goOnline()
+    await flush()
+    await expect(queue.resultFor(file, "image", scope)).resolves.toBe("url")
+    await expect(queue.resultFor(file2, "image", scope)).resolves.toBe("url")
+    // One successful upload each; the send never started another.
+    expect(upload).toHaveBeenCalledTimes(3)
   })
 
   it("keeps a file FAILED and visible after retries run out; retry recovers it", async () => {

@@ -90,6 +90,7 @@ import {
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation } from "@/api/userContent"
+import { AttachmentUploadOfflineError } from "@/lib/attachmentUploads"
 import {
   composerAttachmentUploads,
   subscribeComposerAttachmentUploads,
@@ -546,8 +547,11 @@ function nextTextareaValueLength(
 }
 
 class UploadFailureError extends Error {
-  constructor(public readonly failures: UploadFailure[]) {
-    super(buildUploadFailureToast(failures))
+  constructor(
+    public readonly failures: UploadFailure[],
+    message = buildUploadFailureToast(failures)
+  ) {
+    super(message)
     this.name = "UploadFailureError"
   }
 }
@@ -4370,7 +4374,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
-          composerAttachmentUploads.resultFor(img, "image", uploadScope)
+          composerAttachmentUploads.resultFor(img, "image", uploadScope, {
+            failWhenOffline: true,
+          })
         ).then((result) => result as string)
       )
 
@@ -4383,7 +4389,8 @@ export default function SendMessage(props: SendMessageProps) {
               return (await composerAttachmentUploads.resultFor(
                 doc,
                 "document",
-                uploadScope
+                uploadScope,
+                { failWhenOffline: true }
               )) as UploadedDocument
             } catch (error) {
               if (error instanceof UnsupportedDocumentTypeError) {
@@ -4401,7 +4408,9 @@ export default function SendMessage(props: SendMessageProps) {
 
       const audioPromises = fileArrays.audios.map((audio, index) =>
         runTrackedUpload(audio, t(msg("Audio {{n}}"), { n: index + 1 }), () =>
-          composerAttachmentUploads.resultFor(audio, "audio", uploadScope)
+          composerAttachmentUploads.resultFor(audio, "audio", uploadScope, {
+            failWhenOffline: true,
+          })
         ).then((result) => result as UploadedAudio)
       )
 
@@ -4444,7 +4453,23 @@ export default function SendMessage(props: SendMessageProps) {
       // a way to retry them (DITTO-835). The finished uploads are kept by the
       // queue, so the next Send only redoes the failed ones.
       if (failures.length > 0) {
-        throw new UploadFailureError(failures)
+        // A send never waits out an outage (the composer's scope refetches on
+        // reconnect); the uploads do, and the next Send reuses them.
+        const offline = [...imageResults, ...docResults, ...audioResults].some(
+          (result) =>
+            result.status === "rejected" &&
+            result.reason instanceof AttachmentUploadOfflineError
+        )
+        throw new UploadFailureError(
+          failures,
+          offline
+            ? t(
+                msg(
+                  "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+                )
+              )
+            : undefined
+        )
       }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
