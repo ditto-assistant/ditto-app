@@ -261,22 +261,6 @@ function StudioDesktopSidebar(props: {
             an open history and its scroll position are there on the way
             back. */}
         <div class="studio-panel-home" hidden={!agentsActive()}>
-          <div class="studio-panel-toolbar">
-            <button
-              type="button"
-              class="studio-create"
-              title={t(msg("New chat with Ditto"))}
-              onClick={() => navigate(() => surfaces.openNewChat())}
-            >
-              <BrandIcon name="chat-plus" />
-              <span>
-                <T>New chat</T>
-              </span>
-              <kbd class="studio-shortcut" aria-hidden="true">
-                {shortcutDisplayParts(keyboardShortcut("new-chat")).join("")}
-              </kbd>
-            </button>
-          </div>
           <div class="studio-sidebar-scroll">
             <Loading
               fallback={

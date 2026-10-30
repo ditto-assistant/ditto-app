@@ -2140,8 +2140,7 @@ async function recommendations(
 
   // The empty chat's starter, with a small × that closes it for good.
   const starter = page.locator("[data-workflow-starter]")
-  // Boot settles on a thread; ask for a new chat once it has (on desktop the
-  // sidebar's own New chat is what lands on the empty state).
+  // Boot settles on a thread; ask for a new chat once it has.
   const newChat = async () => {
     await page.waitForTimeout(1_500)
     await page.evaluate(() =>
@@ -2154,7 +2153,7 @@ async function recommendations(
       viewport.width >= 768 &&
       !(await page.locator(".chat-starters").count())
     )
-      await page.getByRole("button", { name: "New chat" }).first().click()
+      await page.keyboard.press("Alt+n")
     await page.locator(".chat-starters").waitFor({ timeout: 20_000 })
   }
   await newChat()
