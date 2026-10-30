@@ -170,24 +170,27 @@ export function AgentToolPicker(props: {
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
     const known = new Set(catalog.map((tool) => tool.name))
-    const unavailable = props.selected
-      .filter((name) => !known.has(name))
-      .map((name) => ({
-        name,
-        // Saved selections may outlive partner admission or belong to a
-        // shared agent. Keep them removable without disclosing partner tools.
-        label: partnerToolNames.has(name)
-          ? t(msg("Unavailable"))
-          : name.replaceAll("_", " "),
-        description: "This tool is not currently connected.",
-        group: "mcp",
-        connectionId: "unavailable",
-        connectionName: "Unavailable",
-        personalConnection: true,
-        // Keep saved-but-uncatalogued tools removable from the allowlist.
-        available: true,
-        blockedReason: "",
-      }))
+    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const redactedCount = unavailableNames.filter((name) =>
+      partnerToolNames.has(name)
+    ).length
+    let redactedIndex = 0
+    const unavailable = unavailableNames.map((name) => ({
+      name,
+      // Saved selections may outlive partner admission or belong to a
+      // shared agent. Keep them removable without disclosing partner tools.
+      label: partnerToolNames.has(name)
+        ? `${t(msg("Unavailable"))}${redactedCount > 1 ? ` (${++redactedIndex})` : ""}`
+        : name.replaceAll("_", " "),
+      description: "This tool is not currently connected.",
+      group: "mcp",
+      connectionId: "unavailable",
+      connectionName: "Unavailable",
+      personalConnection: true,
+      // Keep saved-but-uncatalogued tools removable from the allowlist.
+      available: true,
+      blockedReason: "",
+    }))
     return [...catalog, ...unavailable]
   })
 

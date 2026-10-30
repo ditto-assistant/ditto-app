@@ -104,6 +104,39 @@ describe("AgentToolPicker company MCP access", () => {
     ).toBeInTheDocument()
   })
 
+  it("distinguishes multiple unavailable partner selections", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[
+          "get_partner_guide",
+          "example__list_partner_invoices",
+          "get_partner_pipeline",
+        ]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(
+      await screen.findByRole("button", { name: "Disable Unavailable (1)" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable Unavailable (2)" })
+    )
+    expect(selected).toHaveBeenCalledWith([
+      "get_partner_guide",
+      "example__list_partner_invoices",
+    ])
+    expect(
+      screen.queryByText(/partner guide|partner pipeline/i)
+    ).not.toBeInTheDocument()
+  })
+
   it("lets a company member request a personal MCP connection", () => {
     const request = vi.fn()
     render(() => (
