@@ -122,8 +122,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       id: section.id,
       name: section.name,
       threadIds: section.threadIds,
-      agents: all.filter((agent) => section.agentIds.includes(agent.id)),
+      agents: sections.agentsAvailable()
+        ? all.filter((agent) => section.agentIds.includes(agent.id))
+        : [],
     }))
+    if (!sections.agentsAvailable()) {
+      entries.push({ id: "", name: "", agents: all, threadIds: [] })
+      return entries
+    }
     const assigned = new Set(
       sections.sections().flatMap((section) => section.agentIds)
     )
@@ -153,6 +159,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     const id = editingSection()
     if (!id) return
     setEditingSection("")
+    if (
+      sectionName() === groupedAgents().find((group) => group.id === id)?.name
+    )
+      return
     void sections.rename(id, sectionName())
   }
   const [collapsed, setCollapsed] =
@@ -186,7 +196,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
     )
   )
-  const recentOf = (agent: ChatAgent): Session[] => recent().get(agent.id) ?? []
+  const recentOf = (agent: ChatAgent): Session[] =>
+    (recent().get(agent.id) ?? []).filter(
+      (session) => session.pinned || !sections.sectionOf(session.id)
+    )
 
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
@@ -496,7 +509,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                           onKeyDown={(event) => {
                             if (event.key === "Enter")
                               event.currentTarget.blur()
-                            if (event.key === "Escape") setEditingSection("")
+                            if (event.key === "Escape") {
+                              const heading = event.currentTarget.parentElement
+                              setEditingSection("")
+                              queueMicrotask(() =>
+                                heading?.querySelector("button")?.focus()
+                              )
+                            }
                           }}
                           autofocus
                         />

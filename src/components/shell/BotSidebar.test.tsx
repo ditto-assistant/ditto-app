@@ -72,6 +72,8 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => mocks.sections,
+    sectionOf: (threadId: string) =>
+      mocks.sections.find((section) => section.threadIds.includes(threadId)),
     available: () => true,
     agentsAvailable: () => mocks.agentsAvailable,
     createForAgent: mocks.createForAgent,
@@ -267,6 +269,79 @@ describe("BotSidebar", () => {
     expect(section.textContent).toContain("Ops agent")
     expect(section.textContent).toContain("Existing chat")
     expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Existing chat" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("old-chat")
+  })
+
+  it("keeps saved chats and ungrouped agents when agent sections are unavailable", () => {
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: [],
+        threadIds: ["old-chat"],
+      },
+    ]
+    mocks.sessions = [thread("old-chat", { title: "Existing chat" })]
+    render(() => <BotSidebar />)
+    expect(screen.getByRole("list", { name: "Work" }).textContent).toContain(
+      "Existing chat"
+    )
+    expect(screen.getByRole("list", { name: "Agents" }).textContent).toContain(
+      "Ops agent"
+    )
+    expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
+  })
+
+  it("shows filed recent chats once while keeping pinned chats under their agent", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["filed", "pinned"],
+      },
+    ]
+    const lastActivityAt = new Date().toISOString()
+    mocks.sessions = [
+      thread("filed", { agentId: "ops", lastActivityAt }),
+      thread("pinned", { agentId: "ops", pinned: true, lastActivityAt }),
+    ]
+    render(() => <BotSidebar />)
+    expect(screen.getAllByText("filed")).toHaveLength(1)
+    expect(screen.getAllByText("pinned")).toHaveLength(2)
+  })
+
+  it("restores rename focus on Escape and saves only changed names", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: ["ops"], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    const first = screen.getByRole("textbox", { name: "Section name" })
+    fireEvent.input(first, { target: { value: "Discarded" } })
+    fireEvent.keyDown(first, { key: "Escape" })
+    flush()
+    await Promise.resolve()
+    expect(screen.getByRole("button", { name: "Rename Work" })).toHaveFocus()
+    expect(mocks.renameSection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    fireEvent.blur(screen.getByRole("textbox", { name: "Section name" }))
+    flush()
+    expect(mocks.renameSection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    const changed = screen.getByRole("textbox", { name: "Section name" })
+    fireEvent.input(changed, { target: { value: "Personal" } })
+    flush()
+    fireEvent.blur(changed)
+    expect(mocks.renameSection).toHaveBeenCalledWith("s1", "Personal")
   })
   afterEach(cleanup)
 
