@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "55f695c40a7a00c4e7b8ae563725bea0c1baa52cd0fb186099f1662be6ed099a",
+    "destinationSha256": "288542e1c4db0108e52a623e604fb8d86dda314c267909cfed34d97171636c29",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -25,9 +25,9 @@
     "source": "apps/desktop/renderer/chat-sync.tsx",
     "destination": "src/desktop/chat-sync.tsx",
     "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
-    "destinationSha256": "3a877859ba8118945dfdeb3100731372f1ce94036428d1037a0f9a64d39116b2",
+    "destinationSha256": "f8dddfe635fcd0403ee1fee5e045b07fca685cabe1a472421a7c866ec35b6e6e",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -44,8 +44,8 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chat-transport.ts",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained.",
-    "destinationSha256": "dd20606dd11ad17e1b2b34b8fb1e2a789f1aa828cd4bd7be6476c43bb31c7615"
+    "adaptation": "Extract local transcript/composer transport; capture principal, account and retry identity; adapt current result types. Current app formatting and explicit native-account access retained. Solid 2 port (bf661ccd).",
+    "destinationSha256": "7f8931ab58a9cad481a4d61b962f8dc387d537acb1a620c39ee316e48a07e554"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
