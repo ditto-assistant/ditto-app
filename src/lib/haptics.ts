@@ -1,3 +1,6 @@
+import { Capacitor } from "@capacitor/core"
+import { Haptics, ImpactStyle } from "@capacitor/haptics"
+
 /**
  * Haptic feedback.
  *
@@ -6,7 +9,7 @@
  * 1. `navigator.vibrate` — the duration-based web patterns this app has always
  *    used. Present on Android (browser and WebView), absent on every iOS
  *    browser AND inside the iOS WKWebView that the Capacitor shell runs in.
- * 2. A NATIVE bridge for the Capacitor shells, addressed by MEANING rather
+ * 2. `@capacitor/haptics` for the Capacitor shells, addressed by MEANING rather
  *    than by milliseconds, because that is the only thing iOS exposes: the
  *    system taptic engine is driven by impact/selection/notification styles,
  *    not by a duration.
@@ -70,45 +73,26 @@ export type HapticGesture =
   | "reaction-removed"
   | "selection"
 
-interface NativeHapticsPlugin {
-  impact?: (options: { style: "LIGHT" | "MEDIUM" | "HEAVY" }) => unknown
-  notification?: (options: { type: "SUCCESS" | "WARNING" | "ERROR" }) => unknown
-  selectionStart?: () => unknown
-  selectionChanged?: () => unknown
-  selectionEnd?: () => unknown
-}
-
-interface CapacitorGlobal {
-  isNativePlatform?: () => boolean
-  isPluginAvailable?: (name: string) => boolean
-  Plugins?: { Haptics?: NativeHapticsPlugin }
-}
-
-function capacitorGlobal(): CapacitorGlobal | null {
-  if (typeof window === "undefined") return null
-  return (window as { Capacitor?: CapacitorGlobal }).Capacitor ?? null
-}
+/** The slice of `@capacitor/haptics` this module drives. */
+type NativeHapticsPlugin = Pick<
+  typeof Haptics,
+  "impact" | "selectionStart" | "selectionChanged" | "selectionEnd"
+>
 
 /**
- * The native Haptics plugin, or null.
+ * The native Haptics plugin, or null off-device.
  *
- * Read off the Capacitor global rather than `import`ed on purpose:
- * `@capacitor/haptics` is NOT a dependency of this app today, and importing a
- * package that is not installed does not build. Read this way the web/PWA
- * builds are unaffected, and a native build that later adds the plugin lights
- * this path up without touching a single call site.
- *
- * Until that plugin is added to the iOS/Android projects this returns null on
- * a real device too — which is why `hapticsAvailable()` exists and why no
- * caller may claim a device buzzed.
+ * Imported, not read off `window.Capacitor.Plugins`: that global is only
+ * populated by `registerPlugin()`, which runs when `@capacitor/haptics` is
+ * imported, so a global-only read stays null on a real phone even with the
+ * plugin installed. On the web the import is harmless — `isNativePlatform()`
+ * is false and the plugin's own web shim (which would also vibrate, with
+ * different durations) is never called.
  */
 function nativeHaptics(): NativeHapticsPlugin | null {
-  const global = capacitorGlobal()
-  if (!global?.isNativePlatform?.()) return null
-  if (global.isPluginAvailable && !global.isPluginAvailable("Haptics")) {
-    return null
-  }
-  return global.Plugins?.Haptics ?? null
+  if (!Capacitor.isNativePlatform()) return null
+  if (!Capacitor.isPluginAvailable("Haptics")) return null
+  return Haptics
 }
 
 /**
@@ -125,6 +109,15 @@ export function hapticsAvailable(): boolean {
   )
 }
 
+/**
+ * Fire a native call without letting a rejected promise escape. The bridge
+ * resolves before the taptic engine runs, so a rejection here means the
+ * plugin refused the call, not that the buzz was skipped.
+ */
+function fire(call: () => Promise<void>) {
+  call().catch(() => {})
+}
+
 /** The native call for a gesture. Returns false when it could not play it. */
 function playNativeGesture(
   plugin: NativeHapticsPlugin,
@@ -133,27 +126,26 @@ function playNativeGesture(
   try {
     switch (gesture) {
       case "menu-open":
-        if (!plugin.impact) return false
-        void plugin.impact({ style: "MEDIUM" })
+        fire(() => plugin.impact({ style: ImpactStyle.Medium }))
         return true
       case "reaction-added":
-        if (!plugin.impact) return false
-        void plugin.impact({ style: "LIGHT" })
+        fire(() => plugin.impact({ style: ImpactStyle.Light }))
         return true
       case "reaction-removed":
       case "selection":
-        if (plugin.selectionChanged) {
-          void plugin.selectionChanged()
-          return true
-        }
-        if (!plugin.impact) return false
-        void plugin.impact({ style: "LIGHT" })
+        // `selectionChanged()` is a silent no-op on BOTH native platforms
+        // unless `selectionStart()` ran first (iOS has no generator yet,
+        // Android checks a started flag), so a bare call would report true
+        // and play nothing. The bridge delivers calls in order, so the three
+        // make one selection tick.
+        fire(() => plugin.selectionStart())
+        fire(() => plugin.selectionChanged())
+        fire(() => plugin.selectionEnd())
         return true
     }
   } catch {
-    // A native bridge that rejects (permission, an older plugin, a shell that
-    // registered the name without the method) must never break the gesture
-    // that asked for it.
+    // A native bridge that throws synchronously (a shell that registered the
+    // name without the method) must never break the gesture that asked for it.
     return false
   }
 }

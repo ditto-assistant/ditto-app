@@ -1,4 +1,45 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const native = vi.hoisted(() => ({
+  isNative: false,
+  pluginAvailable: true,
+  // Set to make every bridge call reject. The rejected promise is built here,
+  // not by a spy: vitest attaches handlers to promises a `vi.fn` returns (for
+  // `settledResults`), so a spy's rejection could never go unhandled.
+  rejectWith: null as Error | null,
+  impact: vi.fn(async (_options: { style: string }) => {}),
+  selectionStart: vi.fn(async () => {}),
+  selectionChanged: vi.fn(async () => {}),
+  selectionEnd: vi.fn(async () => {}),
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => native.isNative,
+    isPluginAvailable: (name: string) =>
+      name === "Haptics" && native.pluginAvailable,
+  },
+}))
+
+vi.mock("@capacitor/haptics", () => {
+  const bridge = (spy: () => unknown) => {
+    spy()
+    return native.rejectWith
+      ? Promise.reject(native.rejectWith)
+      : Promise.resolve()
+  }
+  return {
+    ImpactStyle: { Heavy: "HEAVY", Medium: "MEDIUM", Light: "LIGHT" },
+    Haptics: {
+      impact: (options: { style: string }) =>
+        bridge(() => native.impact(options)),
+      selectionStart: () => bridge(native.selectionStart),
+      selectionChanged: () => bridge(native.selectionChanged),
+      selectionEnd: () => bridge(native.selectionEnd),
+    },
+  }
+})
+
 import {
   HapticPattern,
   hapticsAvailable,
@@ -305,12 +346,9 @@ describe("haptics", () => {
   describe("triggerGestureHaptic", () => {
     let vibrateMock: ReturnType<typeof vi.fn>
 
-    const setCapacitor = (value: unknown) => {
-      Object.defineProperty(window, "Capacitor", {
-        value,
-        writable: true,
-        configurable: true,
-      })
+    const setNative = (isNative: boolean, pluginAvailable = true) => {
+      native.isNative = isNative
+      native.pluginAvailable = pluginAvailable
     }
 
     beforeEach(() => {
@@ -320,17 +358,22 @@ describe("haptics", () => {
         writable: true,
         configurable: true,
       })
-      setCapacitor(undefined)
+      setNative(false)
+      native.impact.mockReset().mockResolvedValue(undefined)
+      native.selectionStart.mockReset().mockResolvedValue(undefined)
+      native.selectionChanged.mockReset().mockResolvedValue(undefined)
+      native.selectionEnd.mockReset().mockResolvedValue(undefined)
     })
 
     afterEach(() => {
-      setCapacitor(undefined)
-      vi.restoreAllMocks()
+      setNative(false)
+      native.rejectWith = null
     })
 
     it("uses the web vibration pattern when there is no native engine", () => {
       expect(triggerGestureHaptic("menu-open")).toBe(true)
       expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
+      expect(native.impact).not.toHaveBeenCalled()
     })
 
     it("distinguishes a reaction from a menu", () => {
@@ -344,30 +387,43 @@ describe("haptics", () => {
      * platform whose haptics people actually notice.
      */
     it("prefers the native engine and does not also vibrate", () => {
-      const impact = vi.fn()
-      const selectionChanged = vi.fn()
-      setCapacitor({
-        isNativePlatform: () => true,
-        isPluginAvailable: () => true,
-        Plugins: { Haptics: { impact, selectionChanged } },
-      })
+      setNative(true)
 
       expect(triggerGestureHaptic("menu-open")).toBe(true)
-      expect(impact).toHaveBeenCalledWith({ style: "MEDIUM" })
-      expect(vibrateMock).not.toHaveBeenCalled()
+      expect(native.impact).toHaveBeenCalledWith({ style: "MEDIUM" })
 
-      triggerGestureHaptic("reaction-removed")
-      expect(selectionChanged).toHaveBeenCalledTimes(1)
+      expect(triggerGestureHaptic("reaction-added")).toBe(true)
+      expect(native.impact).toHaveBeenLastCalledWith({ style: "LIGHT" })
+
+      expect(vibrateMock).not.toHaveBeenCalled()
     })
 
+    /**
+     * Both native implementations ignore `selectionChanged()` until
+     * `selectionStart()` has run: iOS has no feedback generator yet and
+     * Android checks a started flag. A bare `selectionChanged()` therefore
+     * reported true and played nothing on every device.
+     */
+    it.each(["selection", "reaction-removed"] as const)(
+      "plays %s as a full start/changed/end selection tick",
+      (gesture) => {
+        setNative(true)
+        expect(triggerGestureHaptic(gesture)).toBe(true)
+
+        const start = native.selectionStart.mock.invocationCallOrder[0]
+        const changed = native.selectionChanged.mock.invocationCallOrder[0]
+        const end = native.selectionEnd.mock.invocationCallOrder[0]
+        expect(start).toBeLessThan(changed ?? 0)
+        expect(changed).toBeLessThan(end ?? 0)
+        expect(vibrateMock).not.toHaveBeenCalled()
+      }
+    )
+
     it("falls back to the web pattern when the native plugin is absent", () => {
-      // A native shell that has not added @capacitor/haptics yet.
-      setCapacitor({
-        isNativePlatform: () => true,
-        isPluginAvailable: () => false,
-        Plugins: {},
-      })
+      // A native shell built before @capacitor/haptics was synced into it.
+      setNative(true, false)
       triggerGestureHaptic("menu-open")
+      expect(native.impact).not.toHaveBeenCalled()
       expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
     })
 
@@ -396,31 +452,45 @@ describe("haptics", () => {
     })
 
     it("survives a native bridge that throws", () => {
-      setCapacitor({
-        isNativePlatform: () => true,
-        isPluginAvailable: () => true,
-        Plugins: {
-          Haptics: {
-            impact: () => {
-              throw new Error("no taptic engine")
-            },
-          },
-        },
+      setNative(true)
+      native.impact.mockImplementation(() => {
+        throw new Error("no taptic engine")
       })
       expect(() => triggerGestureHaptic("menu-open")).not.toThrow()
       // It still reports honestly that nothing played natively, and the web
       // channel takes over.
       expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
     })
+
+    it("does not leak an unhandled rejection from the native bridge", async () => {
+      setNative(true)
+      const unhandled = vi.fn()
+      process.on("unhandledRejection", unhandled)
+      native.rejectWith = new Error("plugin refused")
+
+      triggerGestureHaptic("menu-open")
+      triggerGestureHaptic("selection")
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      process.off("unhandledRejection", unhandled)
+      expect(unhandled).not.toHaveBeenCalled()
+    })
   })
 
   describe("hapticsAvailable", () => {
     afterEach(() => {
-      Object.defineProperty(window, "Capacitor", {
+      native.isNative = false
+      native.pluginAvailable = true
+    })
+
+    it("is true inside a native shell with the plugin, even with no vibrate", () => {
+      native.isNative = true
+      Object.defineProperty(navigator, "vibrate", {
         value: undefined,
         writable: true,
         configurable: true,
       })
+      expect(hapticsAvailable()).toBe(true)
     })
 
     it("is true when the browser can vibrate", () => {
