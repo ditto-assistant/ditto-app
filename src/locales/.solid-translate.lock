@@ -39885,6 +39885,18 @@
     "Your main agent": {
       "hash": "dce387c38b8e1d38",
       "source": "Your main agent"
+    },
+    "Chat fixes": {
+      "hash": "fd30a7c8a2961de2",
+      "source": "Chat fixes"
+    },
+    "Reopen connector chats reliably": {
+      "hash": "6c055b7cb927d683",
+      "source": "Reopen connector chats reliably"
+    },
+    "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it.": {
+      "hash": "55bf4967e587a281",
+      "source": "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it."
     }
   }
 }
