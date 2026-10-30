@@ -39969,6 +39969,50 @@
     "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app.": {
       "hash": "0a8154110ec2e362",
       "source": "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app."
+    },
+    "Check your handle": {
+      "hash": "03be184add7dfe23",
+      "source": "Check your handle"
+    },
+    "Choose a different handle": {
+      "hash": "b572c163f51abd83",
+      "source": "Choose a different handle"
+    },
+    "Clearer handle setup": {
+      "hash": "f47cc9827f957051",
+      "source": "Clearer handle setup"
+    },
+    "Couldn't claim your handle": {
+      "hash": "21d6eace2d1488a1",
+      "source": "Couldn't claim your handle"
+    },
+    "Couldn't update your handle": {
+      "hash": "4f8d4e2b9eb88646",
+      "source": "Couldn't update your handle"
+    },
+    "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters.": {
+      "hash": "7e28c0cbd2fc2c46",
+      "source": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
+    },
+    "That handle is already taken. Try another one.": {
+      "hash": "81ee68aa4a587173",
+      "source": "That handle is already taken. Try another one."
+    },
+    "That handle is reserved. Try another one.": {
+      "hash": "6cc5737606174e5a",
+      "source": "That handle is reserved. Try another one."
+    },
+    "Understand handle restrictions": {
+      "hash": "f3b3a05fb7b9bb81",
+      "source": "Understand handle restrictions"
+    },
+    "You can change your handle once every 30 days.": {
+      "hash": "170017f91b9e5dd0",
+      "source": "You can change your handle once every 30 days."
+    },
+    "You can't change your handle yet": {
+      "hash": "89f531534dbfd7c8",
+      "source": "You can't change your handle yet"
     }
   }
 }
