@@ -1159,7 +1159,8 @@ function V2ShellHeader(props: {
     // Name the bot first, as Grok Bot does; a side thread adds its title.
     const bot = activeBot()
     const id = activeThreadId()
-    if (!bot || !id) return threadTitle
+    // A knowledge graph's own title wins while one is active.
+    if (!bot || !id || activeKgID()) return threadTitle
     return isBotMainThread(bot, id) || threadTitle === bot.name
       ? bot.name
       : `${bot.name} · ${threadTitle}`

@@ -2724,11 +2724,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     )
-    if (key === activeStreamKey()) resetModerationRevealState()
+    // As rollbackOptimisticMessage does: read the owner key before the slot
+    // (a store proxy) is cleared, clear the shared rollback payload only when
+    // this turn owns the active stream, and refresh the other views that
+    // project this conversation.
+    const ownsActiveStream = key === activeStreamKey()
+    const pendingConversationKey = slot && [...slot.pendingConversationKey]
+    if (ownsActiveStream) resetModerationRevealState()
     clearSessionStream(key)
-    setStreamingStore((state) => {
-      state.rollbackData = null
-    })
+    if (ownsActiveStream)
+      setStreamingStore((state) => {
+        state.rollbackData = null
+      })
+    if (pendingConversationKey)
+      refreshOtherConversationViews(pendingConversationKey)
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     return true
   }

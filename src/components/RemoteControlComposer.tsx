@@ -461,6 +461,9 @@ export default function RemoteControlComposer(
           }
     const recoveryAttempt = recovery.prepare(scope, uploaded.api)
     if (!recoveryAttempt) return
+    // Staging awaited uploads: another controller action may have started
+    // meanwhile, and two must never overlap.
+    if (props.remote.pending()) return
     try {
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
