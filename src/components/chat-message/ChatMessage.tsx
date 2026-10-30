@@ -833,7 +833,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <Show
                             when={connectorSource()}
                             fallback={
-                              <MarkdownRenderer>
+                              <MarkdownRenderer math>
                                 {props.content}
                               </MarkdownRenderer>
                             }
@@ -914,7 +914,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                     </Show>
                   </div>
                 </div>
@@ -955,7 +955,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                 </Show>
               </div>
             </V2ActivitySummary>

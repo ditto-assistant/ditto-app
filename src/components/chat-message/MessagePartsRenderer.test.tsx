@@ -1120,6 +1120,26 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
   })
 
+  // Reasoning is model-written like the reply, so its TeX keeps its
+  // delimiters instead of losing the backslashes (DITTO-1496).
+  it("renders math in reasoning", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "reasoning",
+            content: "The area is \\(\\pi r^2\\).",
+            isStreaming: true,
+          },
+        ]}
+        keyPrefix="reasoning-math"
+        isMessageStreaming
+      />
+    ))
+    const math = document.querySelector<HTMLElement>(".math-tex")
+    expect(math?.dataset.tex).toBe("\\(\\pi r^2\\)")
+  })
+
   it("collapses automatic activity only when the response finishes", () => {
     const [streaming, setStreaming] = createSignal(true)
     const [parts, setParts] = createSignal<ContentV2[]>([
