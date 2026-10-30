@@ -33,7 +33,8 @@
     "destination": "desktop/runtime/tests/googlemessages-local.node-test.cjs",
     "sha256": "3b56f71f890f3acdc3a241bafd4b9904b8e2a52caf7f6b1a1c71456d4c094224",
     "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
-    "destinationSha256": "3b56f71f890f3acdc3a241bafd4b9904b8e2a52caf7f6b1a1c71456d4c094224"
+    "destinationSha256": "3b56f71f890f3acdc3a241bafd4b9904b8e2a52caf7f6b1a1c71456d4c094224",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -63,7 +64,8 @@
     "sha256": "7ad582e1a4e01721610713ec623e164864366864ba980a7b4dbcc56aca106ab3",
     "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
     "destinationSha256": "9c567a734b29a970d2e4ecfb4cf3ba63df875adaecbd7dcfaa7c3a5e74f42e52",
-    "adaptation": "Module header points at the source path; behavior unchanged."
+    "adaptation": "Module header points at the source path; behavior unchanged.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -73,7 +75,8 @@
     "sha256": "512e4128708ebe1ab4b9879894531b89b0bfdb6c6c38d1fa651ee07e3dd8730b",
     "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
     "destinationSha256": "64af0149e4af2f8eb498b7faf2091f20714eedeca9bab9261422abeb0caa06be",
-    "adaptation": "Import from vitest and the extensionless sibling module; oxfmt formatting."
+    "adaptation": "Import from vitest and the extensionless sibling module; oxfmt formatting.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -83,7 +86,8 @@
     "sha256": "9689e7d0444c271ce2300a4a509b5dd969db981ce646194055bf80db92979b15",
     "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
     "destinationSha256": "2edc4c61b81cdef6760303522db4274e6a991cb72e9394e98c5ca7103f2cb119",
-    "adaptation": "Inline T3's stripEmbeddedBrowserTokens (window/authPopup.ts) and add googleMessagesChannelOptions for the channel host; drop the Effect diagnostics pragma; oxfmt formatting. Sign-in window, in-memory partition and cookie wipe unchanged."
+    "adaptation": "Inline T3's stripEmbeddedBrowserTokens (window/authPopup.ts) and add googleMessagesChannelOptions for the channel host; drop the Effect diagnostics pragma; oxfmt formatting. Sign-in window, in-memory partition and cookie wipe unchanged.",
+    "excluded": "AGPL via libgm; owner decision 2026-10-29"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

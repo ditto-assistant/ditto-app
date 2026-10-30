@@ -32,9 +32,13 @@ copy("desktop/runtime", join(app, "desktop/runtime"), {
       relative("desktop/runtime", source)
     ),
 })
+// Google Messages is excluded from the desktop build (its bridge is AGPL through
+// libgm; owner decision 2026-10-29). Refuse a stale local copy instead of shipping it.
+if (existsSync("desktop/runtime/native/bin/ditto-google-messages-bridge"))
+  throw new Error(
+    "Remove desktop/runtime/native/bin/ditto-google-messages-bridge before packaging."
+  )
 copy("desktop/runtime/native/bin", join(resources, "channel-sidecars"))
-if (existsSync("desktop/runtime/native/licenses"))
-  copy("desktop/runtime/native/licenses", join(resources, "licenses"))
 // The terminal's pseudo-terminal is a native addon and cannot be bundled; ship
 // the package and this platform's prebuild unpacked beside the ASAR.
 for (const dependency of [

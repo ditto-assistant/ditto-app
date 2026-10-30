@@ -46,14 +46,22 @@ for (const service of ["discord", "telegram"]) {
   });
 }
 
-for (const service of ["googlemessages", ...(process.platform === "darwin" ? ["imessage"] : [])]) {
+test("Google Messages is not a desktop service (AGPL bridge excluded)", async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
+  const host = new ChannelRuntime({ home: root, binaryDir: root, Channels: class { clients = {}; close() {} }, Sync: class { close() {} } })
+  t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
+  for (const method of ["status", "login", "send"])
+    await assert.rejects(host.call(method, "googlemessages"), /Choose a local chat service/)
+})
+
+for (const service of process.platform === "darwin" ? ["imessage"] : []) {
   test(`${service}: an uncertain send without a receipt API stays fenced`, async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-channel-host-"))
     const sends = []
     let lose = true
     class Channels {
-      constructor(_binaryDir, _home, _emit, options) { this.options = options; this.clients = {} }
-      async status() { return { connected: true, ...(service === "googlemessages" ? { user: { id: "gm-account" } } : {}) } }
+      constructor() { this.clients = {} }
+      async status() { return { connected: true } }
       async send(...args) {
         sends.push(args)
         if (lose) throw new Error("connection reset after delivery")
@@ -62,21 +70,18 @@ for (const service of ["googlemessages", ...(process.platform === "darwin" ? ["i
       sidecar() { throw new Error("no sidecar for this service") }
       close() {}
     }
-    const channelOptions = { googleSignIn: async () => ({ status: "cancelled" }) }
-    const host = new ChannelRuntime({ home: root, binaryDir: root, Channels, channelOptions, Sync: class { close() {} } })
+    const host = new ChannelRuntime({ home: root, binaryDir: root, Channels, Sync: class { close() {} } })
     t.after(async () => { await host.close(); fs.rmSync(root, { recursive: true, force: true }) })
-    assert.equal(host.channels.options, channelOptions, "Google Messages sign-in reaches the channel layer")
-    const account = service === "imessage" ? "this-mac" : "gm-account"
+    const account = "this-mac"
     assert.equal((await host.call("status", service)).user.id, account)
     const intent = randomUUID()
     await assert.rejects(host.call("send", service, "42", "hello", intent, "someone-else", "+15550100"), /account changed/)
-    if (service === "imessage")
-      await assert.rejects(host.call("send", service, "42", "hello", intent, account), /verified recipient/)
+    await assert.rejects(host.call("send", service, "42", "hello", intent, account), /verified recipient/)
     await assert.rejects(host.call("send", service, "42", "hello", intent, account, "+15550100"), /connection reset/)
     lose = false
     await assert.rejects(host.call("send", service, "42", "hello", intent, account, "+15550100"), /uncertain/)
     assert.equal(sends.length, 1, "a retry of an uncertain intent never submits again")
-    assert.equal(sends[0][3], service === "imessage" ? "+15550100" : undefined, "only iMessage receives the recipient handle")
+    assert.equal(sends[0][3], "+15550100", "iMessage receives the verified recipient handle")
     const fresh = await host.call("send", service, "42", "hello", randomUUID(), account, "+15550100")
     assert.equal(fresh.id, "sent-1")
   })

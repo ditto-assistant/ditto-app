@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "d42b8174d6af7e5f7db4ee0c2dd39ca8223e4f15a68d224746d9911dce3ad0c1",
+    "destinationSha256": "55f695c40a7a00c4e7b8ae563725bea0c1baa52cd0fb186099f1662be6ed099a",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -15,9 +15,9 @@
     "source": "apps/desktop/renderer/local-chat-model.ts",
     "destination": "src/desktop/local-chat-model.ts",
     "sourceSha256": "bf6f0791fd5be76ac1da7f78249c5ca22b8ee285ab2f4f8d2f69b17f2442b63a",
-    "destinationSha256": "f24dd0cdc0054fc7db998a06d7d586b20b38fe422d7a71910c27015fa2b5037d",
+    "destinationSha256": "62928eb67352c5b2fb412dcee19a4bff462d4b0440744ff4ffa69491e88cef1c",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID. DITTO-1606: offer Google Messages, and iMessage on macOS, as local services."
+    "adaptation": "Enable visible native services only when bridge is present; preserve stable send intent and captured local account ID. DITTO-1606: offer Google Messages, and iMessage on macOS, as local services. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -25,9 +25,9 @@
     "source": "apps/desktop/renderer/chat-sync.tsx",
     "destination": "src/desktop/chat-sync.tsx",
     "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
-    "destinationSha256": "bc70fcd3e7dd9949ac0326cdf84f7bf1b03666d9b990b2581aa8b594adaef7dc",
+    "destinationSha256": "3a877859ba8118945dfdeb3100731372f1ce94036428d1037a0f9a64d39116b2",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained."
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

@@ -13,7 +13,6 @@ files:
   - "!desktop/runtime/vendor/**"
   - "!desktop/runtime/native-src/**"
   - "!desktop/runtime/native/bin/**"
-  - "!desktop/runtime/native/licenses/**"
   - public/icons/**
   - package.json
 extraResources:
@@ -23,11 +22,8 @@ extraResources:
       - ditto-discord-sidecar
       - ditto-telegram-sidecar
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
-      - ditto-google-messages-bridge
       - ditto-harness.node
       - grok
-  - from: desktop/runtime/native/licenses
-    to: channel-sidecars/licenses
   - from: desktop/runtime/native-src
     to: channel-sidecars/licenses
     filter:
