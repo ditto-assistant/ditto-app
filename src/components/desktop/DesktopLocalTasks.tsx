@@ -1,11 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { createEffect, createSignal, For, onSettled, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
@@ -34,25 +27,24 @@ export default function DesktopLocalTasks() {
     kgID: () => null,
     localOnly: true,
   })
-  createEffect(() => {
-    void draft.scopeKey()
-    const saved = draft.hydration()
-    setPrompt(saved?.prompt ?? "")
-  })
+  createEffect(
+    () => [draft.scopeKey(), draft.hydration()] as const,
+    ([, saved]) => {
+      setPrompt(saved?.prompt ?? "")
+    }
+  )
   const refresh = async () => {
     const result = await api?.status()
     if (result?.ok) setStatus(result.value)
     else setFailed(true)
   }
-  let removeListener: (() => void) | undefined
-  onMount(() => {
+  onSettled(() => {
     if (!api) return
     void refresh()
-    removeListener = api.onEvent(() => {
+    return api.onEvent(() => {
       void refresh()
     })
   })
-  onCleanup(() => removeListener?.())
   const choose = async () => {
     setFailed(false)
     const result = await api?.chooseWorkspace()
@@ -124,7 +116,7 @@ export default function DesktopLocalTasks() {
           <Textarea
             aria-label={t(msg("Local coding task"))}
             value={prompt()}
-            maxLength={12000}
+            maxlength={12000}
             placeholder={t(msg("What would you like to work on?"))}
             onInput={(event) => {
               const value = event.currentTarget.value

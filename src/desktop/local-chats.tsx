@@ -14,8 +14,7 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
@@ -51,7 +50,7 @@ export function LocalChatRow(props: {
     )
   }
   return (
-    <div class="v2-studio-recent-row" classList={{ "is-selected": selected() }}>
+    <div class={["v2-studio-recent-row", { "is-selected": selected() }]}>
       <button
         type="button"
         class="v2-studio-recent"
@@ -78,7 +77,9 @@ export function LocalChatRows(props: {
   showConversations?: boolean
 }) {
   const surfaces = useSurfaceCoordinator()
-  onMount(initializeLocalChannels)
+  onSettled(() => {
+    initializeLocalChannels()
+  })
   const service = () => localServices.find((row) => row === props.provider)
   const state = () => (service() ? channels()[service()!] : undefined)
   const [limit, setLimit] = createSignal(100)
@@ -191,8 +192,7 @@ export function LocalChatSurface() {
       setQR("")
     }
   }
-  createEffect(() => {
-    const provider = service()
+  createEffect(service, (provider) => {
     clearTimeout(loginTimer)
     const generation = ++loginGeneration
     setError("")
@@ -214,7 +214,7 @@ export function LocalChatSurface() {
       }
     })
   })
-  onCleanup(() => {
+  onSettled(() => () => {
     ++loginGeneration
     clearTimeout(loginTimer)
   })

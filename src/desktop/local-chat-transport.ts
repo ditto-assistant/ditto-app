@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount, untrack } from "solid-js"
+import { createSignal, onSettled, untrack } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { toast } from "@/lib/toast"
 import type { ConnectorMessage } from "@/api/connectors"
@@ -68,25 +68,28 @@ export function useLocalConnectorMessages(
     }
   }
   let eventTimer: ReturnType<typeof setTimeout> | undefined
-  const unsubscribe = bridge().onChannelEvent((event) => {
-    if (
-      event.service !== destination.service ||
-      !event.event.startsWith("message.") ||
-      event.data?.channelId !== destination.conversation.id
-    )
-      return
-    clearTimeout(eventTimer)
-    eventTimer = setTimeout(() => void refresh(), 300)
-  })
-  onMount(() => void refresh())
-  const recovery = setInterval(() => {
-    if (!document.hidden) void refresh()
-  }, 15000)
-  onCleanup(() => {
-    disposed = true
-    unsubscribe()
-    clearInterval(recovery)
-    clearTimeout(eventTimer)
+  // Listeners start once the owner settles so a scope disposed first leaks none.
+  onSettled(() => {
+    const unsubscribe = bridge().onChannelEvent((event) => {
+      if (
+        event.service !== destination.service ||
+        !event.event.startsWith("message.") ||
+        event.data?.channelId !== destination.conversation.id
+      )
+        return
+      clearTimeout(eventTimer)
+      eventTimer = setTimeout(() => void refresh(), 300)
+    })
+    void refresh()
+    const recovery = setInterval(() => {
+      if (!document.hidden) void refresh()
+    }, 15000)
+    return () => {
+      disposed = true
+      unsubscribe()
+      clearInterval(recovery)
+      clearTimeout(eventTimer)
+    }
   })
   return {
     messages,

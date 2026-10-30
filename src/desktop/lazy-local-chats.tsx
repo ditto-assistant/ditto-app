@@ -1,4 +1,4 @@
-import { lazy, Show, Suspense } from "solid-js"
+import { lazy, Loading, Show } from "solid-js"
 import type * as Local from "./local-chats"
 
 const Rows = lazy(() =>
@@ -21,27 +21,27 @@ export function LocalChatRows(
 ) {
   return (
     <Show when={window.dittoDesktop?.channels}>
-      <Suspense>
+      <Loading>
         <Rows {...props} />
-      </Suspense>
+      </Loading>
     </Show>
   )
 }
 export function LocalChatRow(props: Parameters<typeof Local.LocalChatRow>[0]) {
   return (
     <Show when={window.dittoDesktop?.channels}>
-      <Suspense>
+      <Loading>
         <Row {...props} />
-      </Suspense>
+      </Loading>
     </Show>
   )
 }
 export function LocalChatSurface() {
   return (
     <Show when={window.dittoDesktop?.channels}>
-      <Suspense>
+      <Loading>
         <Surface />
-      </Suspense>
+      </Loading>
     </Show>
   )
 }

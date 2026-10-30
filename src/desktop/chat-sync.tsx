@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import { useAuth } from "@/hooks/useAuth"
@@ -42,8 +42,7 @@ let cancelCurrent: (() => void) | undefined
 // Tokens remain in Firebase; each request pins the principal captured before await.
 export function initializeDesktopChatSync(user: () => User | null | undefined) {
   if (!window.dittoDesktop?.channels) return
-  createEffect(() => {
-    const principal = user()
+  createEffect(user, (principal) => {
     setStatuses([])
     if (!principal) return
     const uid = principal.uid
@@ -124,7 +123,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
     }
     void refresh()
     trigger()
-    onCleanup(() => {
+    return () => {
       stopped = true
       clearTimeout(timer)
       request?.abort()
@@ -132,7 +131,7 @@ export function initializeDesktopChatSync(user: () => User | null | undefined) {
         kick = undefined
         cancelCurrent = undefined
       }
-    })
+    }
   })
 }
 
@@ -144,13 +143,17 @@ export function LocalChatCloudSync(props: {
   const [confirm, setConfirm] = createSignal(false)
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal("")
-  createEffect(() => {
-    void props.selection.service
-    void props.selection.conversation?.id
-    void user()?.uid
-    setConfirm(false)
-    setError("")
-  })
+  createEffect(
+    () => [
+      props.selection.service,
+      props.selection.conversation?.id,
+      user()?.uid,
+    ],
+    () => {
+      setConfirm(false)
+      setError("")
+    }
+  )
   const source = () =>
     statuses().find(
       (s) =>

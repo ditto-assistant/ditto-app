@@ -1751,9 +1751,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               (mainSurface() === "chat" || mainSurface() === "new-chat")
             }
           >
-            <Suspense fallback={<V2ConnectorChatSkeleton />}>
+            <Loading fallback={<V2ConnectorChatSkeleton />}>
               <LocalChatSurface />
-            </Suspense>
+            </Loading>
           </Match>
           {/*
             Each surface gets its OWN <Suspense> so that a cold/pending query read
