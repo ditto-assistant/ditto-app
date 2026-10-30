@@ -14,13 +14,18 @@ const mocks = vi.hoisted(() => ({
   setEditingSession: vi.fn(),
   openEditor: vi.fn(),
   openNewChat: vi.fn(),
+  activeGraphHooks: vi.fn(),
+  surfaceHooks: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "person-a" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "graph-a",
+  useActiveGraphKgID: () => {
+    mocks.activeGraphHooks()
+    return () => "graph-a"
+  },
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -33,7 +38,10 @@ vi.mock("@/hooks/useModal", () => ({
   useModal: () => ({ createOpenHandler: () => mocks.openEditor }),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
-  useSurfaceCoordinator: () => ({ openNewChat: mocks.openNewChat }),
+  useSurfaceCoordinator: () => {
+    mocks.surfaceHooks()
+    return { openNewChat: mocks.openNewChat }
+  },
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.fetchSession(...args),
@@ -93,6 +101,28 @@ describe("AgentRowMenu", () => {
       expect(mocks.fetchSession).not.toHaveBeenCalled()
     }
   )
+
+  it("builds the workspace and surface hooks only for a menu that opens", async () => {
+    // The agent pane renders one menu per agent; hundreds of rows each
+    // building active-graph queries dominated a large account's first paint.
+    render(() => (
+      <>
+        <AgentRowMenu agentId="research" agentName="Research" />
+        <AgentRowMenu agentId="ops" agentName="Ops" />
+        <AgentRowMenu agentId="scratch" agentName="Scratch" />
+      </>
+    ))
+    expect(mocks.activeGraphHooks).not.toHaveBeenCalled()
+    expect(mocks.surfaceHooks).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Ops" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menuitem", { name: "New Thread" })
+    expect(mocks.activeGraphHooks).toHaveBeenCalledOnce()
+    expect(mocks.surfaceHooks).toHaveBeenCalledOnce()
+  })
 
   it("opens the full canonical Ditto configuration from Chats", async () => {
     mocks.fetchSession.mockResolvedValue(session)

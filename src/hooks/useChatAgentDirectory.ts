@@ -21,6 +21,17 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
+/**
+ * Agents per directory page. The first page stays small: it is what the pane
+ * and the contacts list wait on before showing anything, and the contacts
+ * list pages the rest only on request. Continuation pages ask for the
+ * backend's cap, 100 (`sidebarAgentLimit` in backend
+ * pkg/api/v3/chat_sidebar.go; larger values are clamped to it), because the
+ * agent pane reads the whole directory one round trip after another.
+ */
+export const AGENT_DIRECTORY_FIRST_PAGE = 50
+export const AGENT_DIRECTORY_NEXT_PAGE = 100
+
 /** Agent identities page independently of the activity of their chats. */
 export function useChatAgentDirectory(
   enabled: Accessor<boolean>,
@@ -62,7 +73,9 @@ export function useChatAgentDirectory(
           chatSidebarListUrl(uid, {
             kgID: kg,
             view: "agents",
-            agentLimit: 50,
+            agentLimit: pageParam
+              ? AGENT_DIRECTORY_NEXT_PAGE
+              : AGENT_DIRECTORY_FIRST_PAGE,
             agentCursor: pageParam || undefined,
             q: key[4] || undefined,
           }),

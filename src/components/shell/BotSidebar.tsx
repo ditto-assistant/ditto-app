@@ -51,9 +51,10 @@ const agentDescription = (agent: ChatAgent): string => {
  * listable (Ditto Code, connector agents and coding clients are filtered out,
  * and Ditto may sort later), so the pane keeps reading until the directory
  * ends rather than showing a "Load older" button. Bounded so a huge directory
- * cannot download forever; search still reaches the rest.
+ * cannot download forever (550 agents: 50, then 100 a page); search still
+ * reaches the rest.
  */
-const AUTO_DIRECTORY_PAGES = 10
+const AUTO_DIRECTORY_PAGES = 5
 
 /** Agents whose recent threads the person folded, remembered per browser. */
 const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
