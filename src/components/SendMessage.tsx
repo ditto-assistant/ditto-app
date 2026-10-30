@@ -1630,6 +1630,7 @@ export default function SendMessage(props: SendMessageProps) {
       const kgID = activeKgID()
       if (
         !pending?.main ||
+        pending.continueMain ||
         activeThreadId() ||
         !chatPlacementEnabled() ||
         !aiDataConsentAccepted() ||
@@ -5719,6 +5720,7 @@ export default function SendMessage(props: SendMessageProps) {
       let placedChatName = ""
       if (
         pendingAgent?.main &&
+        !pendingAgent.continueMain &&
         !targetThreadId &&
         chatPlacementEnabled() &&
         messageText.trim().length > 0
@@ -5779,6 +5781,23 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
       }
+      // A Main draft that was not placed (Ditto's row, the feature off, or
+      // nothing to place) continues Main's one conversation. Threads are made
+      // only on purpose, from New Thread; a Main draft never makes one.
+      let continuesMain = false
+      if (
+        pendingAgent?.main &&
+        !targetThreadId &&
+        !homePlacement &&
+        !draftWritesMain
+      ) {
+        const mainThread = composerSurfaces.mainDraftMainThread()
+        if (mainThread !== undefined) {
+          continuesMain = true
+          targetThreadId = mainThread
+          clearPendingAgentThread()
+        }
+      }
       // Home and old /chat/main links can address a Space's Main before its
       // directory metadata has loaded. Resolve that alias before uploads,
       // optimistic rows and stream subscriptions capture a different chat ID.
@@ -5786,7 +5805,10 @@ export default function SendMessage(props: SendMessageProps) {
         target.kgID &&
         (targetThreadId === MAIN_SESSION_ID ||
           (!targetThreadId &&
-            (!pendingAgent || draftWritesMain || homePlacement === "main")))
+            (!pendingAgent ||
+              draftWritesMain ||
+              continuesMain ||
+              homePlacement === "main")))
       ) {
         const resolvingThread = activeThreadId()
         const resolvingDraft = pendingAgentThread()
@@ -5921,7 +5943,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
       }
-      if (homePlacement) {
+      if (homePlacement || continuesMain) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
         // Personal Main stays the `main` alias; that send creates its row.
@@ -5990,7 +6012,7 @@ export default function SendMessage(props: SendMessageProps) {
       // the moment a stream begins on the displayed feed, and a surface change
       // the draft did not carry reads as the chat having changed under it.
       if (
-        (draftWritesMain || homePlacement === "main") &&
+        (draftWritesMain || continuesMain || homePlacement === "main") &&
         !targetThreadId &&
         mainSurface() !== "chat"
       ) {

@@ -330,6 +330,31 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("opens Ditto as Main's empty Home draft that continues Main, creating nothing", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openMainChat()
+      })
+      flush()
+      flush()
+      // The new-chat screen, not Main's history and not a thread.
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(pendingAgentThread()).toEqual({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+        continueMain: true,
+      })
+      // Its send goes to personal Main (the `null` alias), not a child.
+      flush()
+      expect(surfaces.mainDraftMainThread()).toBeNull()
+      dispose()
+    })
+  })
+
   it("writes personal Main from its draft only once Main's feed settled empty", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
