@@ -601,14 +601,14 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .studio-group-label .studio-group-actions,
-  .agent-row-menu {
+  .studio-agent-head .agent-row-menu {
     opacity: 0;
     transition: opacity 120ms ease-out;
   }
   .studio-group-label:is(:hover, :focus-within) .studio-group-actions,
   .studio-group-actions:has([data-expanded]),
   .studio-agent-head:is(:hover, :focus-within) .agent-row-menu,
-  .agent-row-menu[data-expanded] {
+  .studio-agent-head .agent-row-menu[data-expanded] {
     opacity: 1;
   }
 }
