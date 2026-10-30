@@ -125,12 +125,14 @@ export default function V2BotSidebar(props: { onNavigate?: () => void }) {
     const assigned = new Set(
       sections.sections().flatMap((section) => section.agentIds)
     )
-    entries.push({
-      id: "",
-      name: entries.length ? t(msg("Unassigned")) : "",
-      agents: all.filter((agent) => !assigned.has(agent.id)),
-      threadIds: [],
-    })
+    const unassigned = all.filter((agent) => !assigned.has(agent.id))
+    if (unassigned.length || !entries.length)
+      entries.push({
+        id: "",
+        name: entries.length ? t(msg("Unassigned")) : "",
+        agents: unassigned,
+        threadIds: [],
+      })
     return entries
   })
   const [editingSection, setEditingSection] = createSignal("")

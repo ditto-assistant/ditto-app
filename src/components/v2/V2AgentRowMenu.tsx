@@ -168,7 +168,7 @@ export default function V2AgentRowMenu(props: {
             </Show>
           )}
         </For>
-        <Show when={props.sectionId}>
+        <Show when={props.sectionId && props.onMoveSection}>
           <DropdownMenuItem onSelect={() => props.onMoveSection?.(null)}>
             <V2Icon name="folder" aria-hidden="true" />
             <T>Move to unassigned</T>

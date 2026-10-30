@@ -264,9 +264,7 @@ describe("V2BotSidebar", () => {
     const section = screen.getByRole("list", { name: "Work" })
     expect(section.textContent).toContain("Ops agent")
     expect(section.textContent).toContain("Existing chat")
-    expect(
-      screen.getByRole("list", { name: "Unassigned" }).textContent
-    ).not.toContain("Ops agent")
+    expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
   })
   afterEach(cleanup)
 

@@ -102,6 +102,16 @@ export function useChatSections(): ChatSectionsController {
     })),
   })
 
+  const withoutAgent = (list: ChatSectionList, agentId: string) => ({
+    ...list,
+    sections: list.sections.map((section) => ({
+      ...section,
+      agentIds: section.agentIds.filter((id) => id !== agentId),
+    })),
+  })
+  const isCurrentScope = (scope: ReturnType<typeof key>) =>
+    key()[1] === scope[1] && key()[2] === scope[2]
+
   return {
     sections,
     available,
@@ -124,26 +134,65 @@ export function useChatSections(): ChatSectionsController {
         })
         return null
       }
-      if (key()[1] !== scope[1] || key()[2] !== scope[2]) return null
+      if (!isCurrentScope(scope)) return null
+      write((list) => {
+        const cleared = withoutAgent(list, agentId)
+        return {
+          ...cleared,
+          sections: [
+            ...cleared.sections.filter(
+              (section) => section.id !== result.ok.id
+            ),
+            result.ok,
+          ],
+        }
+      })
       settle()
       return result.ok
     },
     fileAgent: async (sectionId, agentId) => {
-      const result = await fileAgentInSection(sectionId, agentId, kg())
-      if (result.err)
+      const scope = key()
+      const result = await fileAgentInSection(
+        sectionId,
+        agentId,
+        scope[1] || undefined
+      )
+      if (result.err) {
         notifyError(result.err, t, {
           operation: t(msg("Couldn’t move the agent")),
           where: "Chats › sections",
         })
+      } else if (isCurrentScope(scope)) {
+        write((list) => {
+          const cleared = withoutAgent(list, agentId)
+          return {
+            ...cleared,
+            sections: cleared.sections.map((section) =>
+              section.id === sectionId
+                ? { ...section, agentIds: [...section.agentIds, agentId] }
+                : section
+            ),
+          }
+        })
+      }
+      if (!isCurrentScope(scope)) return
       settle()
     },
     unfileAgent: async (agentId) => {
-      const result = await removeAgentFromSections(agentId, kg())
-      if (result.err)
+      const scope = key()
+      const result = await removeAgentFromSections(
+        agentId,
+        scope[1] || undefined
+      )
+      if (result.err) {
         notifyError(result.err, t, {
           operation: t(msg("Couldn’t move the agent")),
           where: "Chats › sections",
         })
+      } else if (isCurrentScope(scope)) {
+        write((list) => withoutAgent(list, agentId))
+      }
+      if (!isCurrentScope(scope)) return
       settle()
     },
     create: async (name) => {
