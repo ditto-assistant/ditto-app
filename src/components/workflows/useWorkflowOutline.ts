@@ -1,11 +1,4 @@
-import {
-  type Accessor,
-  createEffect,
-  createMemo,
-  createSignal,
-  on,
-  onCleanup,
-} from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 import {
   type OutlineBlock,
   outlineRecipe,
@@ -63,22 +56,20 @@ export function useWorkflowOutline(opts: {
   const [unread, setUnread] = createSignal("")
 
   // An outline belongs to the person it was read or drafted for.
-  createEffect(
-    on(
-      opts.userId,
-      () => {
-        setRead(null)
-        setUnread("")
-        setAdopted(null)
-      },
-      { defer: true }
-    )
-  )
+  let previousUID = opts.userId()
+  createEffect(opts.userId, () => {
+    if (previousUID === opts.userId()) return
+    previousUID = opts.userId()
+    setRead(null)
+    setUnread("")
+    setAdopted(null)
+  })
   createEffect(
     // The user id too: steps can be in the editor before the person is known.
-    on([key, opts.userId], ([k, uid]) => {
+    () => [key(), opts.userId()] as const,
+    ([k, uid]) => {
       const w = workflow()
-      if (!w || !uid || adopted()?.key === k || read()?.key === k) return
+      if (!w || !uid) return
       const abort = new AbortController()
       const timer = setTimeout(() => {
         // A draft's own outline may have arrived while the steps settled.
@@ -91,11 +82,11 @@ export function useWorkflowOutline(opts: {
           else setUnread(k)
         })
       }, SETTLE_MS)
-      onCleanup(() => {
+      return () => {
         clearTimeout(timer)
         abort.abort()
-      })
-    })
+      }
+    }
   )
 
   const blocks = () => {

@@ -1372,7 +1372,8 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
 @media (min-width: 1024px) {
   .v2-studio-shell.v2-product-shell {
     --v2-desktop-header-height: 48px;
-    --v2-desktop-rail-width: 56px;
+    /* No icon rail (DITTO-1753): tools live in the pane's launcher. */
+    --v2-desktop-rail-width: 0px;
     --v2-shell-corner-radius: 16px;
     --v2-header-join-radius: var(--v2-shell-corner-radius);
     grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
@@ -1601,23 +1602,48 @@ html .v2-product-shell.v2-studio-shell .v2-settings-header-trigger {
   .v2-studio-sidebar.is-mobile .v2-studio-brand {
     min-height: 44px;
   }
-  /* One column, like desktop and like Claude/ChatGPT on phones: four
-     destinations do not fill a two-column grid evenly. */
+  /* One row of labelled icons: the drawer's job on a phone is the person's
+     bots, so destinations take one 56px row instead of seven full ones. */
   .v2-studio-sidebar.is-mobile .v2-studio-primary-nav {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-auto-columns: auto;
+    grid-auto-flow: column;
+    justify-content: space-between;
     gap: 0;
+    padding: 4px 6px 8px;
   }
   .v2-studio-sidebar.is-mobile
     .v2-studio-primary-nav
     :is(.v2-sidebar-nav-button, .v2-studio-nav-search) {
-    min-width: 0;
-    padding-inline: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    width: auto;
+    min-width: 44px;
+    min-height: 56px;
+    padding: 6px 3px;
+    border-radius: 12px;
+    text-align: center;
   }
-  .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button strong {
+  .v2-studio-sidebar.is-mobile
+    .v2-studio-primary-nav
+    :is(.v2-sidebar-nav-button, .v2-studio-nav-search)
+    :is(small, kbd) {
+    display: none;
+  }
+  .v2-studio-sidebar.is-mobile
+    .v2-studio-primary-nav
+    :is(.v2-sidebar-nav-button, .v2-studio-nav-search)
+    :is(strong, span) {
     display: block;
-    white-space: normal;
-    overflow-wrap: anywhere;
+    overflow: visible;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .v2-studio-sidebar.is-mobile .v2-sidebar-nav-button.is-selected {
     background: var(--v2-surface);
@@ -2110,116 +2136,37 @@ html[data-interface-input="keyboard"]
 }
 
 /* ---------------------------------------------------------------------------
-   Desktop: permanent icon rail + context panel (Codex / ChatGPT desktop).
-   The rail is the first column of the sidebar track and never changes; the
-   panel beside it is what the top-bar sidebar button folds. */
+   Desktop: one pane in the sidebar track, no icon rail (DITTO-1753). The
+   top-bar sidebar button folds the whole pane; tools live in its launcher. */
 @media (min-width: 1024px) {
   .v2-studio-shell.v2-product-shell {
     grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
   }
-  .v2-studio-sidebar.is-railed {
-    display: grid;
-    grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
-    padding: 0;
-  }
-  .v2-studio-sidebar.is-railed.is-collapsed {
-    grid-template-columns: var(--v2-desktop-rail-width);
-  }
-  .v2-studio-rail {
+  .v2-studio-sidebar.is-paned {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    min-height: 0;
-    /* First icon shares the 48px top bar's centre line. */
-    padding: 4px 0 10px;
-    /* The same stroke as the stage's edge, so the rail's divider can be the
-       seam on its own once the panel folds. */
-    border-right: 1px solid var(--v2-bar-border);
+    padding: 0;
   }
-  /* Folding the panel must not touch the rail: same x, height, divider and
-     square corner in both states. Without this the legacy collapsed padding
-     pushed the 56px rail 6px into a 56px track (and a horizontal scrollbar
-     under it), and the sidebar's rounded corner moved onto the rail. */
   .v2-studio-shell
     .v2-desktop-sidebar
-    .v2-studio-sidebar.is-railed.is-collapsed {
+    .v2-studio-sidebar.is-paned.is-collapsed {
     padding-inline: 0;
     overflow-x: hidden;
   }
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only .v2-desktop-sidebar {
     border-radius: 0;
   }
-  /* The rail's divider is the seam while folded: the stage's own edge and
-     the outer curve belong to the panel and stand down. The header's concave
-     join steps one pixel left to land on the rail's stroke. */
+  /* Folded, the pane takes no width: the stage's own edge and outer curve
+     belong to the panel and stand down with it. */
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only::after,
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only
     .v2-shell-stage::before {
     display: none;
   }
-  .v2-studio-shell.v2-product-shell.is-desktop-rail-only
-    :is(.v2-shell-header, .v2-studio-header-card)::after {
-    left: -1px;
-  }
-  .v2-studio-rail-spacer {
-    flex: 1;
-  }
-  .v2-studio-rail
-    :is(
-      .v2-sidebar-nav-button,
-      .v2-studio-more,
-      .v2-studio-rail-button,
-      .v2-studio-account
-    ) {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-    width: 40px;
-    min-width: 40px;
-    height: 40px;
-    min-height: 40px;
-    padding: 0;
-    border: 0;
-    border-radius: 10px;
-    background: transparent;
-    color: var(--v2-muted);
-  }
-  .v2-studio-rail
-    :is(
-      .v2-sidebar-nav-button,
-      .v2-studio-more,
-      .v2-studio-rail-button,
-      .v2-studio-account
-    ):is(:hover, .is-selected, [data-expanded]) {
-    background: var(--v2-studio-hover, var(--v2-raised));
-    color: var(--v2-ink);
-  }
-  .v2-studio-rail
-    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
-    > span,
-  .v2-studio-rail .v2-studio-account > :not(.v2-studio-avatar) {
-    display: none;
-  }
-  .v2-studio-rail
-    :is(.v2-sidebar-nav-button, .v2-studio-more).is-selected::before {
-    display: none;
-  }
-  .v2-studio-rail
-    :is(.v2-sidebar-nav-button, .v2-studio-more, .v2-studio-rail-button)
-    > .v2-icon {
-    width: 20px !important;
-    height: 20px !important;
-  }
-  .v2-studio-rail .v2-studio-avatar {
-    width: 30px;
-    height: 30px;
-  }
 
   .v2-studio-panel {
     display: flex;
+    flex: 1 1 auto;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
@@ -2305,8 +2252,8 @@ html[data-interface-input="keyboard"]
     padding: 0;
   }
 
-  /* The sidebar button: in the top bar, just past the rail, at the same pixel
-     whether the panel is open or folded. */
+  /* The sidebar button: in the top bar, at the same pixel whether the pane
+     is open or folded. */
   .v2-shell-sidebar-controls {
     position: absolute;
     z-index: 45;
@@ -2325,10 +2272,11 @@ html[data-interface-input="keyboard"]
     width: 18px;
     height: 18px;
   }
-  /* Folded: the stage's header keeps that slot (toggle + New chat) free. */
+  /* Folded: the stage's header keeps that slot (toggle, New chat and the
+     launcher: 6 + 3 × 36 + 2 × 4 = 122px) free. */
   .v2-studio-shell.v2-product-shell.is-desktop-rail-only
     .v2-shell-header[data-device] {
-    padding-left: 92px;
+    padding-left: 132px;
   }
   /* Native iPad draws the web view under the status bar. The rail, the
      panel title row, the floating sidebar toggle and the top bar share one
@@ -2345,9 +2293,6 @@ html[data-interface-input="keyboard"]
       var(--v2-desktop-header-height) + var(--v2-desktop-safe-top)
     );
     padding-top: var(--v2-desktop-safe-top);
-  }
-  body.platform-native.platform-ios .v2-studio-shell .v2-studio-rail {
-    padding-top: calc(4px + var(--v2-desktop-safe-top));
   }
   body.platform-native.platform-ios .v2-studio-shell .v2-studio-panel {
     padding-top: var(--v2-desktop-safe-top);

@@ -10,8 +10,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  JSX,
-  on,
   onCleanup,
   useContext,
 } from "solid-js"
@@ -56,6 +54,7 @@ import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
+import type { JSX } from "@solidjs/web"
 
 const RECENT_PAGE_SIZE = 50
 const PINNED_PAGE_SIZE = 10
@@ -243,17 +242,15 @@ export function ThreadProvider(props: {
   }
 
   createEffect(
-    on(
-      accountScopedStateVersion,
-      () => {
-        resetTitleState()
-        setActiveThreadIdSignal(null)
-        setEditingSession(null)
-        setRegisteredSessions([])
-        setRegisteredAgents([])
-      },
-      { defer: true }
-    )
+    accountScopedStateVersion,
+    () => {
+      resetTitleState()
+      setActiveThreadIdSignal(null)
+      setEditingSession(null)
+      setRegisteredSessions([])
+      setRegisteredAgents([])
+    },
+    { defer: true }
   )
 
   const connectorRecoveryInterval = () =>
@@ -967,11 +964,17 @@ export function ThreadProvider(props: {
   // Subscribe to cache writes for this scope's lanes: dataUpdatedAt can repeat
   // when two writes land in the same millisecond, and a reset must re-run the
   // projections even though no observer timestamp advances.
-  const [sidebarCacheVersion, setSidebarCacheVersion] = createSignal(0)
+  // Query observers can notify synchronously while their options are computed.
+  const [sidebarCacheVersion, setSidebarCacheVersion] = createSignal(0, {
+    ownedWrite: true,
+  })
   const unsubscribeSidebarCache = queryClient
     .getQueryCache()
     .subscribe((event) => {
       if (event.type !== "updated" && event.type !== "removed") return
+      // Fetch-start notifications do not change lane data. Feeding them back
+      // into the selected query's enabled computation restarts its own fetch.
+      if (event.type === "updated" && event.action.type === "fetch") return
       const key = event.query.queryKey
       if (
         key.length === 5 &&
@@ -1184,7 +1187,7 @@ export function ThreadProvider(props: {
   }
 
   return (
-    <ThreadContext.Provider
+    <ThreadContext
       value={{
         activeThreadId,
         setActiveThreadId,
@@ -1231,7 +1234,7 @@ export function ThreadProvider(props: {
       }}
     >
       {props.children}
-    </ThreadContext.Provider>
+    </ThreadContext>
   )
 }
 
@@ -1255,15 +1258,17 @@ export function useThreadSearch(
   const [debouncedSearchQuery, setDebouncedSearchQuery] = createSignal("")
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
-  createEffect(() => {
-    const next = query().trim().slice(0, 128)
-    clearTimeout(debounceTimer)
-    if (!next) {
-      setDebouncedSearchQuery("")
-      return
+  createEffect(
+    () => query().trim().slice(0, 128),
+    (next) => {
+      clearTimeout(debounceTimer)
+      if (!next) {
+        setDebouncedSearchQuery("")
+        return
+      }
+      debounceTimer = setTimeout(() => setDebouncedSearchQuery(next), 250)
     }
-    debounceTimer = setTimeout(() => setDebouncedSearchQuery(next), 250)
-  })
+  )
   onCleanup(() => clearTimeout(debounceTimer))
 
   const searchQuery = debouncedSearchQuery
@@ -1326,9 +1331,11 @@ export function useThreadSearch(
     retry: false,
   }))
 
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
   onCleanup(
     queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" && event.type !== "removed") return
+      if (event.type === "updated" && event.action.type === "fetch") return
       if (
         JSON.stringify(event.query.queryKey) ===
         JSON.stringify(

@@ -1,4 +1,4 @@
-import { type JSX, Show } from "solid-js"
+import { Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
@@ -58,6 +58,7 @@ import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 import { BillingControlTransportSchema } from "./genUIProtocol"
 import { ViewCard } from "./ViewCard"
 import { ViewSchema } from "./viewProtocol"
+import type { JSX } from "@solidjs/web"
 
 export type GenerativeCardContext = {
   /** Actual tool-call provenance, never read from the generated payload. */

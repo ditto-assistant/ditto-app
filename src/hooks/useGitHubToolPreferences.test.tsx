@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -69,6 +70,7 @@ describe("useGitHubToolPreferences", () => {
   function renderPreferences() {
     if (mocks.state.data)
       queryClient.setQueryData(["user", "user-1"], mocks.state.data)
+    flush()
     let preferences!: ReturnType<typeof useGitHubToolPreferences>
 
     const Harness = () => {

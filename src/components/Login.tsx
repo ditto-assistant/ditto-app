@@ -29,18 +29,17 @@ import {
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
-  type JSX,
+  Loading,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
   untrack,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
@@ -83,6 +82,7 @@ import {
   lastNameFromDisplayName,
 } from "@/lib/displayName"
 import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
+import type { JSX } from "@solidjs/web"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -218,13 +218,11 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  // A brand-new account headed nowhere in particular goes straight to setup,
-  // rather than painting the app shell and being redirected a beat later.
-  // Deep links (templates, invites, device claims) keep their destination;
-  // /onboarding's own gate still asks for the terms there if needed.
-  let freshAccountDestination = ""
-  const redirectTo = (): string =>
-    freshAccountDestination || postLoginDestination
+  // A brand-new account lands in the app itself: HomeScreen's gate opens the
+  // one welcome modal (which also collects the Terms). Deep links (templates,
+  // invites, device claims) keep their destination and are asked for the terms
+  // there if needed.
+  const redirectTo = (): string => postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -233,10 +231,13 @@ const Login = () => {
     const m = postLoginDestination.match(/\/companies\/join\/([^/?#]+)/)
     return m ? decodeURIComponent(m[1]) : ""
   })
-  const [joinCompanyInfo] = createResource(joinToken, async (t) => {
-    if (!t) return null
-    const r = await getCompanyInviteLinkInfo(t)
-    return r.ok ?? null
+  const joinCompanyInfo = createMemo(() => {
+    const token = joinToken()
+    if (!token) return null
+    return getCompanyInviteLinkInfo(token).then(
+      (result) => result.ok ?? null,
+      () => null
+    )
   })
   const joinCompanyName = createMemo(() => {
     const i = joinCompanyInfo()
@@ -315,11 +316,13 @@ const Login = () => {
   // and /signup flips the form. Both paths resolve to this same route entry
   // (path={["/login", "/signup"]}), so the component stays mounted and only
   // the mode changes.
-  createEffect(() => {
-    const creating = location.pathname.endsWith("/signup")
-    if (creating === untrack(isCreatingAccount)) return
-    swapInstantly(() => setIsCreatingAccount(creating))
-  })
+  createEffect(
+    () => location.pathname.endsWith("/signup"),
+    (creating) => {
+      if (creating === untrack(isCreatingAccount)) return
+      swapInstantly(() => setIsCreatingAccount(creating))
+    }
+  )
 
   // Create-account leads with the one-tap providers; the email form hides
   // behind an "Email" option so the card stays short. The choice lives in
@@ -328,9 +331,12 @@ const Login = () => {
   const [emailSignupMode, setEmailSignupMode] = createSignal(
     searchParams.method === "email"
   )
-  createEffect(() => {
-    setEmailSignupMode(searchParams.method === "email")
-  })
+  createEffect(
+    () => searchParams.method === "email",
+    (emailMode) => {
+      setEmailSignupMode(emailMode)
+    }
+  )
   const enterEmailSignup = () => {
     setEmailSignupMode(true)
     setSearchParams({ method: "email" })
@@ -357,31 +363,36 @@ const Login = () => {
     )
   }
 
-  // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
-  createEffect(() => {
-    const currentUser = authUser()
-    if (
-      isResolvingGoogleRedirect() ||
-      isSubmitting() ||
-      socialProviderLoading() !== null ||
-      showTOS()
-    ) {
-      return
+  createEffect(
+    () => ({
+      user: authUser(),
+      busy:
+        isResolvingGoogleRedirect() ||
+        isSubmitting() ||
+        socialProviderLoading() !== null ||
+        showTOS(),
+      redirect: redirectTo(),
+    }),
+    ({ user, busy, redirect }) => {
+      if (busy) return
+      if (canAccessAuthenticatedRoutes(user)) {
+        // Intent is being honored now — drop the stashed copy so it can't hijack a
+        // later unrelated sign-in.
+        clearPendingRedirect()
+        navigate(redirect)
+      }
     }
-    if (canAccessAuthenticatedRoutes(currentUser)) {
-      // Intent is being honored now — drop the stashed copy so it can't hijack a
-      // later unrelated sign-in.
-      clearPendingRedirect()
-      navigate(redirectTo())
-    }
-  })
+  )
 
-  createEffect(() => {
-    if (authReasonShown()) return
-    if (searchParams.authReason !== "email-verification-required") return
-    setAuthReasonShown(true)
-    setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
-  })
+  createEffect(
+    () => searchParams.authReason,
+    (reason) => {
+      if (authReasonShown()) return
+      if (reason !== "email-verification-required") return
+      setAuthReasonShown(true)
+      setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
+    }
+  )
 
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
@@ -494,9 +505,7 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      // Terms, the handle and first-run setup are steps of /onboarding now;
-      // no Terms pop-up here before the account reaches it.
-      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      // No Terms pop-up here: the welcome modal in the app asks for them.
       navigate(redirectTo())
       return
     }
@@ -699,7 +708,7 @@ const Login = () => {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!pendingGoogleRedirect) return
 
     void (async () => {
@@ -963,16 +972,18 @@ const Login = () => {
   // hidden and form state survives the round trip.
   const Collapsible = (props: { open: boolean; children: JSX.Element }) => (
     <div
-      class="grid"
-      classList={{
-        // Dropped during mode swaps so both collapsibles snap to their new
-        // default states instead of sliding (see swapInstantly).
-        "transition-all duration-300 ease-in-out": !suppressAnimation(),
-        "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
-        "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
-          !props.open,
-      }}
-      aria-hidden={!props.open}
+      class={[
+        "grid",
+        {
+          // Dropped during mode swaps so both collapsibles snap to their new
+          // default states instead of sliding (see swapInstantly).
+          "transition-all duration-300 ease-in-out": !suppressAnimation(),
+          "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
+          "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
+            !props.open,
+        },
+      ]}
+      aria-hidden={props.open ? "false" : "true"}
       inert={!props.open}
     >
       <div class="min-h-0 overflow-hidden">{props.children}</div>
@@ -1184,58 +1195,71 @@ const Login = () => {
           <div class="mb-5 flex justify-center text-foreground">
             <V2Wordmark label="Ditto" />
           </div>
-          <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-            {createdAccountEmail() ? (
-              <T>Verify your email</T>
-            ) : isPasswordReset() ? (
-              <T>Reset password</T>
-            ) : joinCompanyName() ? (
-              <T>
-                Join <Var>{joinCompanyName()}</Var>
-              </T>
-            ) : cliConnectLabel() ? (
-              <T>
-                Connect <Var>{cliConnectLabel()}</Var>
-              </T>
-            ) : templateSignup() ? (
-              <T>Set up your Docs to Notion agent</T>
-            ) : isCreatingAccount() ? (
-              <T>Create account</T>
-            ) : (
-              <T>Sign in to Ditto</T>
-            )}
-          </h1>
-          <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-            {createdAccountEmail() ? (
-              <T>Check your inbox and verify your email before signing in.</T>
-            ) : isPasswordReset() ? (
-              <T>Enter your email and we will send a reset link.</T>
-            ) : joinCompanyName() ? (
-              <T>
-                Create an account or sign in to join{" "}
-                <Var>{joinCompanyName()}</Var> on Ditto.
-              </T>
-            ) : cliConnectLabel() && isCreatingAccount() ? (
-              <T>
-                Create an account to connect <Var>{cliConnectLabel()}</Var> to
-                Ditto, then finish in your terminal.
-              </T>
-            ) : cliConnectLabel() ? (
-              <T>
-                Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
-                finish in your terminal.
-              </T>
-            ) : templateSignup() ? (
-              <T>
-                Sign in or create an account, then review the agent and connect
-                the exact Google Docs and Notion accounts it may use.
-              </T>
-            ) : isCreatingAccount() ? (
-              <T>Create your account to start building memory with Ditto.</T>
-            ) : (
-              <T>Continue to your memories.</T>
-            )}
-          </p>
+          <Loading
+            fallback={
+              <>
+                <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                  <T>Sign in to Ditto</T>
+                </h1>
+                <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+                  <T>Continue to your memories.</T>
+                </p>
+              </>
+            }
+          >
+            <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              {createdAccountEmail() ? (
+                <T>Verify your email</T>
+              ) : isPasswordReset() ? (
+                <T>Reset password</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Join <Var>{joinCompanyName()}</Var>
+                </T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Connect <Var>{cliConnectLabel()}</Var>
+                </T>
+              ) : templateSignup() ? (
+                <T>Set up your Docs to Notion agent</T>
+              ) : isCreatingAccount() ? (
+                <T>Create account</T>
+              ) : (
+                <T>Sign in to Ditto</T>
+              )}
+            </h1>
+            <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+              {createdAccountEmail() ? (
+                <T>Check your inbox and verify your email before signing in.</T>
+              ) : isPasswordReset() ? (
+                <T>Enter your email and we will send a reset link.</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Create an account or sign in to join{" "}
+                  <Var>{joinCompanyName()}</Var> on Ditto.
+                </T>
+              ) : cliConnectLabel() && isCreatingAccount() ? (
+                <T>
+                  Create an account to connect <Var>{cliConnectLabel()}</Var> to
+                  Ditto, then finish in your terminal.
+                </T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto,
+                  then finish in your terminal.
+                </T>
+              ) : templateSignup() ? (
+                <T>
+                  Sign in or create an account, then review the agent and
+                  connect the exact Google Docs and Notion accounts it may use.
+                </T>
+              ) : isCreatingAccount() ? (
+                <T>Create your account to start building memory with Ditto.</T>
+              ) : (
+                <T>Continue to your memories.</T>
+              )}
+            </p>
+          </Loading>
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
               <T>The AI assistant that remembers you across every chat.</T>

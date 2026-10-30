@@ -6,7 +6,7 @@ import {
   createMemo,
   createSignal,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -86,14 +86,14 @@ export default function HomeScreen() {
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
-  onMount(() => {
+  onSettled(() => {
     if (import.meta.env.VITE_SIMULATOR) return
     prefetchModals()
   })
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
-  onMount(() => {
+  onSettled(() => {
     // Read directly from browser URL to avoid router timing issues in dev mode
     const urlParams = new URLSearchParams(window.location.search)
     const openModalParam = urlParams.get("openModal")
@@ -140,7 +140,7 @@ export default function HomeScreen() {
 
   // Refresh the mobile viewport after an update. Update announcements and
   // release notes are owned by the shared notification drawer.
-  createEffect(() => {
+  onSettled(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
       localStorage.removeItem("force-reload-lazy")
@@ -167,20 +167,19 @@ export default function HomeScreen() {
     }
   })
 
-  createEffect(() => {
-    if (
-      showTOS() ||
-      tosCheck.loading ||
-      !tosCheck.hasAccepted ||
-      aiDataConsent.isPromptOpen() ||
-      aiDataConsent.isLoading() ||
-      aiDataConsent.hasAccepted()
-    ) {
-      return
+  createEffect(
+    () =>
+      !showTOS() &&
+      !tosCheck.loading &&
+      tosCheck.hasAccepted &&
+      !aiDataConsent.isPromptOpen() &&
+      !aiDataConsent.isLoading() &&
+      !aiDataConsent.hasAccepted(),
+    (needsConsent) => {
+      if (needsConsent)
+        void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
     }
-
-    void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
-  })
+  )
 
   const consentPending = () =>
     showTOS() ||

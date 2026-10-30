@@ -1,12 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import {
-  type Accessor,
-  createMemo,
-  type JSX,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { type Accessor, createMemo, onSettled, Show } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -30,6 +23,7 @@ import {
 } from "@/components/modals/Settings/settingsNav"
 import { createV2ListMotion } from "./v2ListMotion"
 import "./V2StudioSettings.css"
+import type { JSX } from "@solidjs/web"
 
 /** Project flags from the cache, so a navigation refresh cannot suspend the shell. */
 export function useStudioSettingsItems(space: Accessor<NavigationSpace>) {
@@ -68,9 +62,9 @@ export default function V2StudioSettingsLayout(
   props: StudioSettingsLayoutProps
 ) {
   let body: HTMLDivElement | undefined
-  onMount(() =>
-    onCleanup(createV2ListMotion(() => body, ":scope > [data-layout-key]"))
-  )
+  onSettled(() => {
+    return createV2ListMotion(() => body, ":scope > [data-layout-key]")
+  })
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   // Desktop sections live in the sidebar panel, and the top bar's title is

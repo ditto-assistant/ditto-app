@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import "./V2UsageSettings.css"
 import { Receipt as ReceiptIcon } from "lucide-solid"
 import {
@@ -5,8 +6,8 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
-  on,
   Show,
 } from "solid-js"
 import {
@@ -59,31 +60,31 @@ const ReceiptsSection: Component = () => {
     schema: ReceiptsResponseSchema,
     staleTime: 30_000,
   })
-  const data = () => (query.isSuccess ? query.data : undefined)
+  const data = () => (query.isSuccess ? queryData(query) : undefined)
   const [apps, setApps] = createSignal<[string, string][]>([])
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setApps([])
-        setApp("")
-        setLeg("")
-      }
-    )
+    () => user()?.uid,
+    () => {
+      setApps([])
+      setApp("")
+      setLeg("")
+    }
   )
-  createEffect(() => {
-    if (!query.isSuccess) return
-    const summary = query.data?.summary ?? []
-    // Options outlive individual filter responses so loading, empty results,
-    // and errors never remove the focused select or its reset option.
-    setApps((previous) => {
-      const seen = new Map(previous)
-      for (const line of summary) {
-        if (line.appID) seen.set(line.appID, line.appName || line.appID)
-      }
-      return [...seen.entries()]
-    })
-  })
+  createEffect(
+    () => deep(data()?.summary),
+    (summary) => {
+      if (!summary) return
+      // Options outlive individual filter responses so loading, empty results,
+      // and errors never remove the focused select or its reset option.
+      setApps((previous) => {
+        const seen = new Map(previous)
+        for (const line of summary) {
+          if (line.appID) seen.set(line.appID, line.appName || line.appID)
+        }
+        return [...seen.entries()]
+      })
+    }
+  )
   const totals = createMemo(() => {
     const out: Record<string, number> = {}
     for (const line of data()?.summary ?? []) {
@@ -116,7 +117,7 @@ const ReceiptsSection: Component = () => {
             <Button
               size="sm"
               variant={leg() === f.id ? "default" : "outline"}
-              aria-pressed={leg() === f.id}
+              aria-pressed={leg() === f.id ? "true" : "false"}
               onClick={() => setLeg(f.id)}
             >
               {t(f.label)}

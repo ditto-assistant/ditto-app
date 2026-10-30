@@ -1,6 +1,6 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import type { User } from "firebase/auth"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
 import type { RemoteAttachment } from "@/hooks/useRemoteAttachments"
@@ -73,10 +73,13 @@ it("keeps ACKed text and staged files separate until an exact failed receipt", (
     )
   ).toBe(true)
   h.setTurn({ turnId: "turn1", status: "delivered" })
+  flush()
   expect(h.recovery.failure()).toBeNull()
   h.setTurn({ turnId: "other-turn", status: "failed" })
+  flush()
   expect(h.recovery.failure()).toBeNull()
   h.setTurn({ turnId: "turn1", status: "failed" })
+  flush()
   expect(h.recovery.failure()?.prompt).toBe("inspect")
   expect(h.recovery.failure()?.files[0]).toBe(h.file)
   const mirror = readLocalDraft(
@@ -101,6 +104,7 @@ it("recovers descriptors rather than runtime upload IDs after remount", () => {
   h.view.unmount()
   const next = fixture()
   next.setTurn({ turnId: "turn1", status: "failed" })
+  flush()
   expect(next.recovery.failure()?.prompt).toBe("keep across reload")
   expect(next.recovery.failure()?.files).toEqual([])
   expect(next.recovery.failure()?.refs[0].name).toBe("diagram.png")
@@ -115,10 +119,14 @@ it("clears only a matching completed recovery and releases its runtime files", (
     [h.file]
   )
   h.setTurn({ turnId: "other-turn", status: "finished" })
+  flush()
   h.setTurn({ turnId: "turn1", status: "failed" })
+  flush()
   expect(h.recovery.failure()).not.toBeNull()
   h.setTurn({ turnId: "turn1", status: "finished" })
+  flush()
   h.setTurn({ turnId: "turn1", status: "failed" })
+  flush()
   expect(h.recovery.failure()).toBeNull()
 })
 
@@ -138,7 +146,9 @@ it("rejects stale scope/API admissions and keeps account/control identities sepa
     { ...h.original, controlId: "other-controller" },
   ]) {
     h.setScope(next)
+    flush()
     h.setTurn({ turnId: "turn1", status: "failed" })
+    flush()
     expect(h.recovery.failure()).toBeNull()
     expect(
       h.recovery.remember(
@@ -150,6 +160,7 @@ it("rejects stale scope/API admissions and keeps account/control identities sepa
     ).toBe(false)
   }
   h.setScope({ ...h.original, generation: 2 })
+  flush()
   expect(h.recovery.failure()?.files).toEqual([])
   settings.api = "https://other-api.example.test"
   expect(
@@ -170,6 +181,7 @@ it("prunes superseded copies only after a newer recovery is durable", () => {
       h.recovery.remember(prepared, `turn${index}`, `message${index}`, [h.file])
     ).toBe(true)
     h.setTurn({ turnId: `turn${index}`, status: "failed" })
+    flush()
     expect(h.recovery.failure()?.prompt).toBe(`message${index}`)
     expect(
       localDraftAgentIDs({
@@ -196,6 +208,7 @@ it("preserves later-admitted and unrelated scope copies while retiring a capture
     []
   )
   h.setTurn({ turnId: "old", status: "failed" })
+  flush()
   const prepared = h.recovery.prepare(h.original, settings.api)
   const unrelated = remoteRecoveryScope(
     { ...h.original, graphKgId: "app_other" },
@@ -210,6 +223,7 @@ it("preserves later-admitted and unrelated scope copies while retiring a capture
     []
   )
   laterTab.setTurn({ turnId: "other-tab-later", status: "failed" })
+  flush()
   writeLocalDraft(unrelated, { prompt: "another scope", updatedAt: Date.now() })
   h.recovery.remember(prepared, "this-request", "this request", [])
   expect(
@@ -217,6 +231,7 @@ it("preserves later-admitted and unrelated scope copies while retiring a capture
   ).toBeNull()
   expect(readLocalDraft(unrelated)?.prompt).toBe("another scope")
   h.setTurn({ turnId: "other-tab-later", status: "failed" })
+  flush()
   expect(h.recovery.failure()?.prompt).toBe(
     "currently actionable in another tab"
   )
@@ -231,13 +246,16 @@ it("keeps a captured live recovery across another tab's ACK and a remount before
     [first.file]
   )
   first.setTurn({ turnId: "running-A", status: "running" })
+  flush()
   const second = fixture()
   second.setTurn({ turnId: "running-A", status: "running" })
+  flush()
   const prepared = second.recovery.prepare(second.original, settings.api)
   second.recovery.remember(prepared, "queued-B", "B queued later", [])
   first.view.unmount()
   const reloaded = fixture()
   reloaded.setTurn({ turnId: "running-A", status: "failed" })
+  flush()
   expect(reloaded.recovery.failure()?.prompt).toBe("A must survive")
   expect(reloaded.recovery.failure()?.refs[0].name).toBe("diagram.png")
   expect(
@@ -258,6 +276,7 @@ it.each(["failed", "unsupported", "interrupted"] as const)(
       []
     )
     first.setTurn({ turnId: "failed-A", status })
+    flush()
     first.view.unmount()
     const next = fixture()
     next.recovery.remember(
@@ -299,6 +318,7 @@ it("does not prune a predecessor when a new mirror fails and keeps runtime recov
         ?.prompt
     ).toBe("old record")
     h.setTurn({ turnId: "new", status: "failed" })
+    flush()
     expect(h.recovery.failure()?.prompt).toBe("runtime new")
     expect(h.recovery.failure()?.files[0]).toBe(h.file)
   } finally {

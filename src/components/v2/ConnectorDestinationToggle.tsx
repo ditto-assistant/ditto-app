@@ -40,7 +40,7 @@ export default function ConnectorDestinationToggle(props: {
       <button
         type="button"
         class="v2-connector-mode-option"
-        aria-pressed={!props.privateMode}
+        aria-pressed={!props.privateMode ? "true" : "false"}
         disabled={props.threadDisabled}
         title={props.threadDisabled ? props.threadHint : threadLabel()}
         aria-label={threadLabel()}
@@ -61,7 +61,7 @@ export default function ConnectorDestinationToggle(props: {
       <button
         type="button"
         class="v2-connector-mode-option"
-        aria-pressed={!!props.privateMode}
+        aria-pressed={props.privateMode ? "true" : "false"}
         onClick={() => props.onDitto?.()}
         data-testid="composer-mode-ditto"
         aria-label={t(msg("Ask Ditto privately"))}

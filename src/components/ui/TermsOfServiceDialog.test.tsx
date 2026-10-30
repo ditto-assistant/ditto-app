@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -55,11 +56,14 @@ it.each(["failed", "rejected"])(
       "Email me the Ditto newsletter."
     ) as HTMLInputElement
     fireEvent.click(age)
+    flush()
     fireEvent.click(newsletter)
+    flush()
     const accept = screen.getByRole("button", {
       name: "Accept",
     }) as HTMLButtonElement
     fireEvent.click(accept)
+    flush()
     expect(acceptTOS).toHaveBeenCalledWith(1, true, {
       noticeVersion: "signup-email-2026-10-14-v2",
       onboarding: true,
@@ -70,6 +74,7 @@ it.each(["failed", "rejected"])(
     expect(newsletter.matches(":disabled")).toBe(true)
     expect((age as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(accept)
+    flush()
     expect(acceptTOS).toHaveBeenCalledTimes(1)
     if (outcome === "failed") finish(false)
     else reject(new Error("Network unavailable"))

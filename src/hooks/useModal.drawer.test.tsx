@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -47,10 +48,13 @@ describe("modal load failure drawer", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "Couldn’t open this panel",
     })
+    flush()
     expect(drawer).toHaveClass("v2-top-drawer-dialog")
+    flush()
     expect(drawer.closest("#v2-top-drawer-root")).not.toBeNull()
     shouldFail = false
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
     expect(await screen.findByText("Panel loaded")).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
@@ -72,6 +76,7 @@ describe("modal load failure drawer", () => {
     ))
     fireEvent.click(screen.getByRole("button", { name: "Open panel" }))
     fireEvent.click(await screen.findByRole("button", { name: "Reload Ditto" }))
+    flush()
     expect(mocks.applyUpdate).toHaveBeenCalledOnce()
   })
 })

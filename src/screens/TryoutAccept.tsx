@@ -39,7 +39,7 @@ export default function TryoutAccept() {
     }
     setState("accepting")
     try {
-      await acceptTryout.mutateAsync({
+      await acceptTryout.mutate({
         token: token(),
         // Safe default: provision the app KG only. No pre-checked scopes; the
         // app must ask separately for anything beyond its own isolated memory.

@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -21,11 +22,11 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useCreateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.createMutateAsync,
+    mutate: mocks.createMutateAsync,
   }),
   useSetAutomationEnabled: () => ({
     isPending: false,
-    mutateAsync: mocks.setEnabledMutateAsync,
+    mutate: mocks.setEnabledMutateAsync,
   }),
   useAutomationByKey: () => ({
     get data() {
@@ -56,6 +57,7 @@ import {
   AutomationApprovalCard,
   AutomationApprovalProposalSchema,
 } from "./AutomationApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -173,6 +175,7 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
     )
@@ -180,9 +183,11 @@ describe("AutomationApprovalCard self-heal", () => {
       name: "Daily digest",
       idempotencyKey: "call-1",
     })
-    expect(
-      screen.getByRole("button", { name: /cancel workflow/i })
-    ).toBeTruthy()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: /cancel workflow/i })
+      ).toBeTruthy()
+    )
   })
 
   it("passes the workspace binding (kgId) through on Apply and flags it", async () => {
@@ -198,6 +203,7 @@ describe("AutomationApprovalCard self-heal", () => {
     )
     expect(screen.getByText(/workspace-scoped/i)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
     )
@@ -232,6 +238,7 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+    flush()
     expect(mocks.formSpec).toMatchObject({ kgId: "" })
     expect(mocks.formIdempotencyKey).toBe("call-1")
   })
@@ -243,6 +250,7 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
     fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+    flush()
 
     mocks.formOnCreated?.(
       automation({
@@ -272,6 +280,7 @@ describe("AutomationApprovalCard self-heal", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /cancel workflow/i }))
+    flush()
     await waitFor(() =>
       expect(mocks.setEnabledMutateAsync).toHaveBeenCalledWith({
         id: "a1",
@@ -279,7 +288,9 @@ describe("AutomationApprovalCard self-heal", () => {
         idempotencyKey: "call-1",
       })
     )
-    expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
+    )
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
 })

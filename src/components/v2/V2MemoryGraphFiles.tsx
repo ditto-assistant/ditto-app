@@ -97,11 +97,13 @@ const V2MemoryGraphFiles: Component<{
               <article class="v2-memory-file-row">
                 <button
                   type="button"
-                  class="v2-memory-file-open"
-                  classList={{
-                    "is-selected":
-                      directory.activeWorkspace()?.alias === graph.alias,
-                  }}
+                  class={[
+                    "v2-memory-file-open",
+                    {
+                      "is-selected":
+                        directory.activeWorkspace()?.alias === graph.alias,
+                    },
+                  ]}
                   onClick={() => openGraph(graph)}
                   aria-label={`Open ${graphFileTitle(graph)}`}
                 >

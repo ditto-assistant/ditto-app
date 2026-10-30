@@ -1,7 +1,7 @@
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Component, lazy, Loading, onSettled } from "solid-js"
+import { Portal } from "@solidjs/web"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
@@ -28,6 +28,7 @@ import {
   MOBILE_KEYBOARD_DISMISSED_EVENT,
 } from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
+import type { JSX } from "@solidjs/web"
 
 // Defer service worker registration to avoid blocking Firebase auth
 // Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
@@ -116,7 +117,7 @@ function applySnapshotThemeOverride() {
 function App() {
   applySnapshotThemeOverride()
 
-  onMount(() => {
+  onSettled(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
@@ -268,7 +269,7 @@ function App() {
       handleKeyboard()
     }
 
-    onCleanup(() => {
+    return () => {
       if (isAndroid) {
         if (timeoutId) clearTimeout(timeoutId)
         window.removeEventListener("resize", updateHeight)
@@ -313,7 +314,7 @@ function App() {
           "--ios-visual-viewport-offset-top"
         )
       }
-    })
+    }
   })
 
   return (
@@ -327,7 +328,7 @@ function App() {
             <FontSizeProvider>
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
-                  <Suspense fallback={<PageLoader />}>
+                  <Loading fallback={<PageLoader />}>
                     {isStudioPrototypeEntry && StudioPrototype ? (
                       <StudioPrototype />
                     ) : isOnboardingEntry ? (
@@ -335,7 +336,7 @@ function App() {
                     ) : (
                       <FullApp />
                     )}
-                  </Suspense>
+                  </Loading>
                 </AppErrorBoundary>
                 <PinchTextScale />
                 <UpdateNotificationWrapper />

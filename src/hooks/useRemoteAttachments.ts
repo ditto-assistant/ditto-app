@@ -1,8 +1,8 @@
 import {
   type Accessor,
-  batch,
   createEffect,
   createSignal,
+  flush,
   onCleanup,
 } from "solid-js"
 import { type EagerUpload, uploadEagerFile } from "@/api/eagerUploads"
@@ -49,44 +49,52 @@ export function useRemoteAttachments(options: {
     job = undefined
     setUploading(false)
   }
-  createEffect(() => {
-    const scope = options.scope()
-    const allowed = options.canUpload()
-    if (job && (job.scope !== scope || !allowed)) abort()
-  })
+  // Abort an in-flight upload as soon as the scope changes or upload
+  // permission is withdrawn.
+  createEffect(
+    () => [options.scope(), options.canUpload()] as const,
+    ([scope, allowed]) => {
+      if (job && (job.scope !== scope || !allowed)) abort()
+    }
+  )
   onCleanup(() => {
     disposed = true
     abort()
   })
 
+  // Writes are deferred in Solid 2. Commit them before notifying, so the
+  // caller's draft mirror reads the files it is being told about.
+  const changed = () => {
+    flush()
+    options.onChange()
+  }
   const hydrate = (refs: readonly DraftAttachmentRef[]) => {
     abort()
     setRevision((value) => value + 1)
     setSelected([])
     setMissing(refs.map((ref) => ({ ...ref, key: crypto.randomUUID() })))
+    // A restored reattachment requirement must block the very next stage().
+    flush()
   }
   const add = (files: Iterable<File>) => {
     if (!options.scope() || !options.canUpload()) return
     const next = Array.from(files)
     if (!next.length) return
     if (job) abort()
-    batch(() => {
-      setRevision((value) => value + 1)
-      const remaining = [...missing()]
-      for (const file of next) {
-        const index = remaining.findIndex(
-          (ref) =>
-            ref.name === file.name && (!ref.size || ref.size === file.size)
-        )
-        if (index >= 0) remaining.splice(index, 1)
-      }
-      setMissing(remaining)
-      setSelected((current) => [
-        ...current,
-        ...next.map((file) => ({ key: crypto.randomUUID(), file })),
-      ])
-      options.onChange()
-    })
+    setRevision((value) => value + 1)
+    const remaining = [...missing()]
+    for (const file of next) {
+      const index = remaining.findIndex(
+        (ref) => ref.name === file.name && (!ref.size || ref.size === file.size)
+      )
+      if (index >= 0) remaining.splice(index, 1)
+    }
+    setMissing(remaining)
+    setSelected((current) => [
+      ...current,
+      ...next.map((file) => ({ key: crypto.randomUUID(), file })),
+    ])
+    changed()
   }
   const remove = (key: string) => {
     if (
@@ -95,12 +103,10 @@ export function useRemoteAttachments(options: {
     )
       return
     if (job) abort()
-    batch(() => {
-      setRevision((value) => value + 1)
-      setSelected((current) => current.filter((item) => item.key !== key))
-      setMissing((current) => current.filter((item) => item.key !== key))
-      options.onChange()
-    })
+    setRevision((value) => value + 1)
+    setSelected((current) => current.filter((item) => item.key !== key))
+    setMissing((current) => current.filter((item) => item.key !== key))
+    changed()
   }
   const draftRefs = (): DraftAttachmentRef[] => [
     ...selected().map((item) => ({
@@ -113,7 +119,7 @@ export function useRemoteAttachments(options: {
   ]
   const consume = (keys: readonly string[]) => {
     setSelected((current) => current.filter((item) => !keys.includes(item.key)))
-    options.onChange()
+    changed()
   }
   const count = () => selected().length + missing().length
   const snapshot = (keys: readonly string[]) =>
@@ -135,16 +141,14 @@ export function useRemoteAttachments(options: {
       )
     )
       return false
-    batch(() => {
-      setRevision((value) => value + 1)
-      setSelected(items)
-      setMissing(
-        items.length
-          ? []
-          : refs.map((ref) => ({ ...ref, key: crypto.randomUUID() }))
-      )
-      options.onChange()
-    })
+    setRevision((value) => value + 1)
+    setSelected(items)
+    setMissing(
+      items.length
+        ? []
+        : refs.map((ref) => ({ ...ref, key: crypto.randomUUID() }))
+    )
+    changed()
     return true
   }
 
@@ -204,7 +208,7 @@ export function useRemoteAttachments(options: {
                     : entry
                 )
               )
-              options.onChange()
+              changed()
             } catch (error) {
               if (!current()) return
               errors.push(error)

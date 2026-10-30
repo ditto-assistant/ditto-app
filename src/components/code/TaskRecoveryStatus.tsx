@@ -22,15 +22,18 @@ export function TaskRecoveryStatus(props: {
   const surfaces = useSurfaceCoordinator()
   const [resuming, setResuming] = createSignal(false)
   const [downloading, setDownloading] = createSignal(false)
+  let resumePending = false
+  let downloadPending = false
   const resume = async () => {
     const uid = user()?.uid
-    if (resuming()) return
+    if (resumePending) return
     if (!uid) {
       notifyError(new AuthRequiredError(), t, {
         operation: t(msg("Couldn't resume the task")),
       })
       return
     }
+    resumePending = true
     setResuming(true)
     try {
       const next = await resumeCodeTask(uid, props.job.id, props.job.kgId)
@@ -39,11 +42,13 @@ export function TaskRecoveryStatus(props: {
     } catch (error) {
       notifyError(error, t, { operation: t(msg("Couldn't resume the task")) })
     } finally {
+      resumePending = false
       setResuming(false)
     }
   }
   const download = async () => {
-    if (downloading()) return
+    if (downloadPending) return
+    downloadPending = true
     setDownloading(true)
     try {
       const blob = await downloadTaskRecovery(props.job)
@@ -63,6 +68,7 @@ export function TaskRecoveryStatus(props: {
         operation: t(msg("Couldn't download saved work")),
       })
     } finally {
+      downloadPending = false
       setDownloading(false)
     }
   }

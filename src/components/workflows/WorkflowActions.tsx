@@ -1,13 +1,8 @@
 import { ArrowLeft, ChevronDown, Trash2 } from "lucide-solid"
-import {
-  type Component,
-  type ComponentProps,
-  type JSX,
-  Show,
-  splitProps,
-} from "solid-js"
+import { type Component, omit, Show } from "solid-js"
 import { Button, buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 /**
  * One button system and one spacing scale for every workflow surface: the
@@ -54,7 +49,8 @@ type ButtonProps = ComponentProps<"button"> & { class?: string }
 export const PrimaryAction: Component<ButtonProps & { quiet?: boolean }> = (
   props
 ) => {
-  const [local, rest] = splitProps(props, ["class", "quiet"])
+  const local = props
+  const rest = omit(props, "class", "quiet")
   return (
     <Button
       size="sm"
@@ -67,7 +63,8 @@ export const PrimaryAction: Component<ButtonProps & { quiet?: boolean }> = (
 
 /** Every other button in an action row: outlined, same height and type. */
 export const SecondaryAction: Component<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <Button
       size="sm"
@@ -95,7 +92,8 @@ const DANGER = "text-[var(--v2-danger,var(--destructive))]"
  * follows the icon.
  */
 export const DeleteAction: Component<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <Button
       size="sm"
@@ -128,12 +126,8 @@ export const textActionLook =
 export const TextAction: Component<
   ButtonProps & { disclosure?: boolean; open?: boolean }
 > = (props) => {
-  const [local, rest] = splitProps(props, [
-    "class",
-    "children",
-    "disclosure",
-    "open",
-  ])
+  const local = props
+  const rest = omit(props, "class", "children", "disclosure", "open")
   return (
     <button
       type="button"
@@ -161,7 +155,8 @@ export const TextAction: Component<
 
 /** The way back out of a view: one quiet line above its title. */
 export const BackAction: Component<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <button
       type="button"
@@ -185,7 +180,8 @@ export const BackAction: Component<ButtonProps> = (props) => {
 export const ActionRow: Component<
   JSX.HTMLAttributes<HTMLDivElement> & { class?: string }
 > = (props) => {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       {...rest}

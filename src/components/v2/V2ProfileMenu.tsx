@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
@@ -26,7 +27,7 @@ export default function V2ProfileMenu(props: V2ProfileMenuProps) {
       aria-label={props.label ?? t(msg("Open app menu"))}
       aria-haspopup="dialog"
       aria-controls="v2-mobile-sidebar"
-      aria-expanded={navigation.sidebarOpen()}
+      aria-expanded={navigation.sidebarOpen() ? "true" : "false"}
       onClick={(event) => navigation.openSidebar(event.currentTarget)}
     >
       <V2Icon name="sidebar" aria-hidden="true" />
@@ -46,10 +47,10 @@ export function useV2ProfileIdentity() {
     return v2DisplayName(
       {
         displayName: user()?.displayName,
-        firstName: profile.data?.firstName,
-        lastName: profile.data?.lastName,
-        username: profile.data?.handle || profile.data?.username,
-        email: profile.data?.email || user()?.email,
+        firstName: queryData(profile)?.firstName,
+        lastName: queryData(profile)?.lastName,
+        username: queryData(profile)?.handle || queryData(profile)?.username,
+        email: queryData(profile)?.email || user()?.email,
       },
       "Your account"
     )
@@ -57,10 +58,10 @@ export function useV2ProfileIdentity() {
 
   const detail = createMemo(() => {
     if (profile.isPending || profile.isLoading) return user()?.email || ""
-    const handle = profile.data?.handle || profile.data?.username
+    const handle = queryData(profile)?.handle || queryData(profile)?.username
     return handle
       ? `@${handle.replace(/^@+/, "")}`
-      : profile.data?.email || user()?.email || ""
+      : queryData(profile)?.email || user()?.email || ""
   })
 
   const initials = createMemo(() => v2Initials(name(), "D"))

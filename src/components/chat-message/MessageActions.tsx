@@ -10,7 +10,7 @@ import {
   Trash,
   Volume2,
 } from "@/components/v2/V2AppIcons"
-import { Component, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
@@ -183,6 +183,15 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
   const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
+  // Every reply carries these menus, but few are ever opened: mount each
+  // dialog on its first open (then keep it, so closing still animates).
+  const openedOnce = (open: () => boolean) => {
+    let opened = false
+    return createMemo(() => (opened ||= open()))
+  }
+  const shareDialogMounted = openedOnce(shareDialogOpen)
+  const usageDialogMounted = openedOnce(usageDialogOpen)
+  const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
   const usageSummary = () => {
@@ -483,7 +492,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "like"}
+            aria-pressed={feedback.feedbackType() === "like" ? "true" : "false"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
@@ -501,7 +510,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "dislike"}
+            aria-pressed={
+              feedback.feedbackType() === "dislike" ? "true" : "false"
+            }
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))
@@ -866,7 +877,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </div>
       </Show>
-      <Show when={canLinkMemory()}>
+      <Show when={canLinkMemory() && shareDialogMounted()}>
         <MemoryShareDialog
           open={shareDialogOpen()}
           pairID={props.pairID}
@@ -874,7 +885,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           returnFocus={() => moreActionsTrigger}
         />
       </Show>
-      <Show when={props.usage}>
+      <Show when={usageDialogMounted() && props.usage}>
         {(usage) => (
           <UsageDetailsDialog
             open={usageDialogOpen()}
@@ -884,12 +895,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           />
         )}
       </Show>
-      <FeedbackFlagDialog
-        open={flagDialogOpen()}
-        onSubmit={handleFlagSubmit}
-        onClose={() => setFlagDialogOpen(false)}
-        returnFocus={() => moreActionsTrigger}
-      />
+      <Show when={flagDialogMounted()}>
+        <FeedbackFlagDialog
+          open={flagDialogOpen()}
+          onSubmit={handleFlagSubmit}
+          onClose={() => setFlagDialogOpen(false)}
+          returnFocus={() => moreActionsTrigger}
+        />
+      </Show>
     </div>
   )
 }

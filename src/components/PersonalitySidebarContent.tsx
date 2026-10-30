@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 /**
  * PersonalitySidebarContent - Personality content for the right-hand sidebar.
  * Renders the same content as PersonalityAssessmentOverlay but without the modal wrapper.
@@ -178,13 +179,13 @@ export default function PersonalitySidebarContent() {
   const isSyncing = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return false
     return (
-      jobStatusQuery.data?.status.status === "processing" ||
-      jobStatusQuery.data?.status.status === "pending"
+      queryData(jobStatusQuery)?.status.status === "processing" ||
+      queryData(jobStatusQuery)?.status.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return null
-    return jobStatusQuery.data?.status.errorMessage || null
+    return queryData(jobStatusQuery)?.status.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
@@ -196,8 +197,8 @@ export default function PersonalitySidebarContent() {
       jobStatusQuery.isPending
     )
       return null
-    const lastSyncData = lastSyncQuery.data?.rateLimit
-    const jobStatusData = jobStatusQuery.data
+    const lastSyncData = queryData(lastSyncQuery)?.rateLimit
+    const jobStatusData = queryData(jobStatusQuery)
     const jobStatus = jobStatusData?.status
 
     if (!lastSyncData && !jobStatusData) return null
@@ -222,33 +223,37 @@ export default function PersonalitySidebarContent() {
   )
 
   // Handle sync completion
-  createEffect(() => {
-    if (jobStatusQuery.isPending) return
-    const jobData = jobStatusQuery.data?.status
-    if (!jobData) return
+  createEffect(
+    () => {
+      const status = queryData(jobStatusQuery)?.status
+      return status ? { ...status } : undefined
+    },
+    (jobData) => {
+      if (!jobData) return
 
-    const jobStateKey = [
-      jobData.status,
-      jobData.startedAt ?? "",
-      jobData.completedAt ?? "",
-      jobData.errorMessage ?? "",
-    ].join("|")
+      const jobStateKey = [
+        jobData.status,
+        jobData.startedAt ?? "",
+        jobData.completedAt ?? "",
+        jobData.errorMessage ?? "",
+      ].join("|")
 
-    if (jobStateKey === lastHandledJobState()) return
+      if (jobStateKey === lastHandledJobState()) return
 
-    if (jobData.status === "completed") {
-      setLastHandledJobState(jobStateKey)
-      personalityQuery.refetch()
-    } else if (jobData.status === "error") {
-      setLastHandledJobState(jobStateKey)
-      toast.error(
-        jobData.errorMessage ||
-          t(msg("Ditto couldn't update their understanding"))
-      )
-    } else {
-      setLastHandledJobState(null)
+      if (jobData.status === "completed") {
+        setLastHandledJobState(jobStateKey)
+        personalityQuery.refetch()
+      } else if (jobData.status === "error") {
+        setLastHandledJobState(jobStateKey)
+        toast.error(
+          jobData.errorMessage ||
+            t(msg("Ditto couldn't update their understanding"))
+        )
+      } else {
+        setLastHandledJobState(null)
+      }
     }
-  })
+  )
 
   const handleRefresh = () => {
     personalityQuery.refetch()

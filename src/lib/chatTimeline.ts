@@ -1,3 +1,4 @@
+import { messageRenderKey } from "./messageRenderKeys"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
   compactionEntryKey,
@@ -111,7 +112,7 @@ export function buildChatTimeline(
   const entries = [
     ...visibleMessages.map((message, index) => ({
       entry: {
-        key: `memory:${message.id}`,
+        key: `memory:${messageRenderKey(message.id)}`,
         kind: "memory" as const,
         message,
       },
@@ -219,7 +220,7 @@ function withConversationStarts(
       (result.length > 0 || hasEarlierMessages)
     ) {
       result.push({
-        key: `conversation-start:${entry.message.id}`,
+        key: `conversation-start:${messageRenderKey(entry.message.id)}`,
         kind: "conversation-start",
         start,
         // A feed restored from the persisted cache holds its timestamps as

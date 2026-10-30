@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { SecretMetadata } from "@/api/secrets"
 import { Button } from "@/components/ui/button"
@@ -107,21 +107,18 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
 
   // Reset from props on every open so a second edit never inherits the first.
   createEffect(
-    on(
-      () => [props.open, props.secret] as const,
-      () => {
-        const s = props.secret
-        setName(s?.name ?? "")
-        setScope(s?.scope ?? "")
-        setDescription(s?.description ?? "")
-        setTier(s?.tier ?? "standard")
-        setAccessMode(s?.accessMode ?? "ask")
-        setHosts((s?.allowedHosts ?? []).join(", "))
-        setSurfaces(s?.allowedSurfaces ?? [])
-        setValue("")
-        setPassphrase("")
-      }
-    )
+    () => [props.open, props.secret] as const,
+    ([, s]) => {
+      setName(s?.name ?? "")
+      setScope(s?.scope ?? "")
+      setDescription(s?.description ?? "")
+      setTier(s?.tier ?? "standard")
+      setAccessMode(s?.accessMode ?? "ask")
+      setHosts((s?.allowedHosts ?? []).join(", "))
+      setSurfaces(s?.allowedSurfaces ?? [])
+      setValue("")
+      setPassphrase("")
+    }
   )
 
   const availableSurfaces = () => {
@@ -181,8 +178,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       return
     }
     if (isEdit()) {
-      patchSecret.mutate(
-        {
+      void patchSecret
+        .mutate({
           name: name().trim(),
           scope: scope().trim(),
           description: description().trim(),
@@ -190,9 +187,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           allowedHosts: parseList(hosts()),
           allowedSurfaces: surfaces(),
           passphrase: widensAccess() ? passphrase() : undefined,
-        },
-        { onSuccess: () => props.onClose() }
-      )
+        })
+        .then(() => props.onClose())
+        .catch(() => {})
       return
     }
     if (!value()) {
@@ -203,8 +200,8 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       toast.error(t(msg("Enter your vault passphrase")))
       return
     }
-    putSecret.mutate(
-      {
+    void putSecret
+      .mutate({
         passphrase: passphrase(),
         name: name().trim(),
         scope: scope().trim(),
@@ -214,9 +211,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         accessMode: accessMode(),
         allowedHosts: parseList(hosts()),
         allowedSurfaces: surfaces(),
-      },
-      { onSuccess: () => props.onClose() }
-    )
+      })
+      .then(() => props.onClose())
+      .catch(() => {})
   }
 
   return (
@@ -269,12 +266,14 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                   input.setSelectionRange(mapOffset(start), mapOffset(end))
                   setName(input.value)
                 }}
-                maxLength={64}
+                maxlength={64}
                 autocapitalize="characters"
                 spellcheck={false}
                 aria-describedby="secret-name-help"
                 aria-invalid={
                   !isEdit() && name().trim().length > 0 && !validName()
+                    ? "true"
+                    : "false"
                 }
                 disabled={isEdit() || pending()}
                 required
@@ -345,7 +344,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                     <button
                       type="button"
                       onClick={() => setTier(option)}
-                      aria-pressed={tier() === option}
+                      aria-pressed={tier() === option ? "true" : "false"}
                       class={cn(
                         "flex-1 rounded-md border px-3 py-2 text-left text-sm transition-colors",
                         tier() === option
@@ -374,7 +373,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                   <button
                     type="button"
                     onClick={() => setAccessMode(option)}
-                    aria-pressed={accessMode() === option}
+                    aria-pressed={accessMode() === option ? "true" : "false"}
                     class={cn(
                       "block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors",
                       accessMode() === option
@@ -408,7 +407,9 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                   <button
                     type="button"
                     onClick={() => toggleSurface(surface)}
-                    aria-pressed={surfaces().includes(surface)}
+                    aria-pressed={
+                      surfaces().includes(surface) ? "true" : "false"
+                    }
                     class={cn(
                       "rounded-full border px-3 py-1 text-xs transition-colors",
                       surfaces().includes(surface)

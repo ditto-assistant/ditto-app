@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -35,6 +36,7 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
 describe("V2 notification dismiss action", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    flush()
     vi.clearAllMocks()
   })
 

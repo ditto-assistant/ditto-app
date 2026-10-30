@@ -1,4 +1,3 @@
-import type { JSX } from "solid-js"
 import {
   dismissV2NotificationPeek,
   enqueueV2NotificationPeek,
@@ -11,6 +10,7 @@ import {
   type V2NotificationFeedback,
   type V2NotificationRuntime,
 } from "@/components/v2/v2Notifications"
+import type { JSX } from "@solidjs/web"
 
 export type ToastId = string | number
 export type ToastTypes =

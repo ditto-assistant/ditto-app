@@ -1,14 +1,13 @@
 import { Check, CircleAlert, Loader2, Paperclip, Square, X } from "lucide-solid"
 import { Key } from "@solid-primitives/keyed"
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
-  untrack,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -65,17 +64,8 @@ export default function RemoteControlComposer(
   const t = useT()
   const threads = useThreads()
   const [text, setText] = createSignal("")
-  const files = useRemoteAttachments({
-    scope: props.remote.scope,
-    canUpload: () => canAttach(),
-    onChange: () => persistDraft(),
-  })
-  const attachments = files.selected
-  const uploading = files.uploading
-  const [tierLocked, setTierLocked] = createSignal(false)
-  const [hostOffline, setHostOffline] = createSignal(false)
-  const [continuing, setContinuing] = createSignal(false)
-  const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
+  // Declared before the hooks below: Solid 2 runs an effect's compute at
+  // registration, so their permission accessors must already be initialized.
   const control = (): RemoteSessionControl =>
     props.remote.control() ?? {
       threadId: props.threadId,
@@ -87,29 +77,60 @@ export default function RemoteControlComposer(
     }
   const canPrompt = () => control().capabilities.canPrompt
   const canAttach = () => canPrompt() && control().permissionReason === "owner"
+  const files = useRemoteAttachments({
+    scope: props.remote.scope,
+    canUpload: () => canAttach(),
+    onChange: () => persistDraft(),
+  })
+  const attachments = files.selected
+  const uploading = files.uploading
+  const [tierLocked, setTierLocked] = createSignal(false)
+  const [hostOffline, setHostOffline] = createSignal(false)
+  const [continuing, setContinuing] = createSignal(false)
+  const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
   const recovery = useRemoteTurnRecovery({
     scope: props.remote.scope,
     lastTurn: () => control().lastTurn,
   })
+  // This composer's own in-flight remote writes. Rendering reads this flag,
+  // not the controller's mutation state: a Solid 2 mutation runs as an action,
+  // and a render read of its pending state entangles unrelated control updates
+  // (a failed host receipt, a new permission prompt) with that action, holding
+  // them off screen until the admission response returns. Handlers still check
+  // props.remote.pending() so no write overlaps another controller mutation.
+  const [inFlight, setInFlight] = createSignal(0)
+  const busy = () => inFlight() > 0
+  const remoteBusy = () => busy() || props.remote.pending()
+  const inFlightWrite = async <T,>(run: () => Promise<T>): Promise<T> => {
+    setInFlight((count) => count + 1)
+    // Commit the pending flag before the action starts so it paints now.
+    flush()
+    try {
+      return await run()
+    } finally {
+      setInFlight((count) => count - 1)
+    }
+  }
   const submit = {
     get isPending() {
-      return props.remote.pending()
+      return busy()
     },
-    mutateAsync: (params: SubmitTurnParams) => props.remote.submit(params),
+    mutate: (params: SubmitTurnParams) =>
+      inFlightWrite(() => props.remote.submit(params)),
   }
   const interrupt = {
     get isPending() {
-      return props.remote.pending()
+      return busy()
     },
-    mutateAsync: () => props.remote.interrupt(),
+    mutate: () => inFlightWrite(() => props.remote.interrupt()),
   }
   const commands = { catalog: () => props.remote.catalog() }
   const answer = {
     get isPending() {
-      return props.remote.pending()
+      return busy()
     },
-    mutateAsync: (params: { promptId: string; value: string }) =>
-      props.remote.answer(params.promptId, params.value),
+    mutate: (params: { promptId: string; value: string }) =>
+      inFlightWrite(() => props.remote.answer(params.promptId, params.value)),
   }
   let fileInput: HTMLInputElement | undefined
   let textarea: HTMLTextAreaElement | undefined
@@ -140,25 +161,28 @@ export default function RemoteControlComposer(
   })
   const persistDraft = (prompt = text()) =>
     draft.save(prompt, { attachments: files.draftRefs() })
-  createEffect(() => {
-    const key = draft.scopeKey()
-    const scope = props.remote.scope()
-    if (key === hydratedDraftKey && scope === hydratedScope) return
-    hydratedDraftKey = key
-    hydratedScope = scope
-    inputRevision++
-    const restored = untrack(() => draft.hydration())
-    setText(restored?.prompt ?? "")
-    setRetainedAdmission(null)
-    files.hydrate(restored?.meta?.attachments ?? [])
-    setHostOffline(false)
-    setTierLocked(false)
-    setContinuing(false)
-    setPromptAnswer("")
-    setAnsweredPromptId(null)
-    setDismissedTurnId(null)
-    setPaletteDismissedFor(null)
-  })
+  // Re-seed the composer only when the draft key or the remote scope
+  // (account, graph, thread, control) changes. A later hydration answer in
+  // the same scope never overwrites text typed there.
+  createEffect(
+    () => [draft.scopeKey(), props.remote.scope(), draft.hydration()] as const,
+    ([key, scope, restored]) => {
+      if (key === hydratedDraftKey && scope === hydratedScope) return
+      hydratedDraftKey = key
+      hydratedScope = scope
+      inputRevision++
+      setText(restored?.prompt ?? "")
+      setRetainedAdmission(null)
+      files.hydrate(restored?.meta?.attachments ?? [])
+      setHostOffline(false)
+      setTierLocked(false)
+      setContinuing(false)
+      setPromptAnswer("")
+      setAnsweredPromptId(null)
+      setDismissedTurnId(null)
+      setPaletteDismissedFor(null)
+    }
+  )
   const editText = (value: string) => {
     if (!canPrompt()) return
     inputRevision++
@@ -191,8 +215,7 @@ export default function RemoteControlComposer(
     filterCommands(catalog(), paletteQuery() ?? "")
   )
   const [paletteIndex, setPaletteIndex] = createSignal(0)
-  createEffect(() => {
-    paletteQuery()
+  createEffect(paletteQuery, () => {
     setPaletteIndex(0)
   })
   const unavailable = (command: SessionCommand) =>
@@ -220,11 +243,11 @@ export default function RemoteControlComposer(
   }
   const [promptAnswer, setPromptAnswer] = createSignal("")
   const respond = async (promptId: string, value: string) => {
-    if (answer.isPending || !control().capabilities.canAnswerPrompts) return
+    if (remoteBusy() || !control().capabilities.canAnswerPrompts) return
     const scope = props.remote.scope()
     if (!scope) return
     try {
-      await answer.mutateAsync({ promptId, value })
+      await answer.mutate({ promptId, value })
       if (!stillCurrent(scope)) return
       setAnsweredPromptId(promptId)
       setPromptAnswer("")
@@ -292,29 +315,30 @@ export default function RemoteControlComposer(
     return turn?.status === "failed" ? turn : undefined
   }
   const reportedFailures = new Set<string>()
-  createEffect(() => {
-    const scope = props.remote.scope()
-    const turn = failedTurn()
-    if (!scope || !turn) return
-    const key = JSON.stringify([
-      scope.user.uid,
-      scope.accountVersion,
-      scope.graphKgId,
-      scope.threadId,
-      scope.controlId,
-      turn.turnId,
-    ])
-    if (reportedFailures.has(key)) return
-    reportedFailures.add(key)
-    // The host's free-form reason can contain private signed URLs. The wire
-    // carries no structured request ref here; retain the turn identity for
-    // normal feedback instead of guessing one from that text.
-    notifyError({ status: 502, code: "remote_host_turn_failed" }, t, {
-      operation: t(msg("Remote message failed")),
-      where: `Remote session ${scope.threadId}, turn ${turn.turnId}`,
-      id: `remote-host-failure:${key}`,
-    })
-  })
+  createEffect(
+    () => ({ scope: props.remote.scope(), turn: failedTurn() }),
+    ({ scope, turn }) => {
+      if (!scope || !turn) return
+      const key = JSON.stringify([
+        scope.user.uid,
+        scope.accountVersion,
+        scope.graphKgId,
+        scope.threadId,
+        scope.controlId,
+        turn.turnId,
+      ])
+      if (reportedFailures.has(key)) return
+      reportedFailures.add(key)
+      // The host's free-form reason can contain private signed URLs. The wire
+      // carries no structured request ref here; retain the turn identity for
+      // normal feedback instead of guessing one from that text.
+      notifyError({ status: 502, code: "remote_host_turn_failed" }, t, {
+        operation: t(msg("Remote message failed")),
+        where: `Remote session ${scope.threadId}, turn ${turn.turnId}`,
+        id: `remote-host-failure:${key}`,
+      })
+    }
+  )
   const canRestoreFailure = () => {
     const saved = recovery.failure()
     return (
@@ -340,16 +364,17 @@ export default function RemoteControlComposer(
       files.revision() !== fileRevision
     )
       return
-    let restored = false
-    batch(() => {
-      if (saved.refs.length > 0 && !files.restore(saved.files, saved.refs))
-        return
-      restored = true
+    const restored =
+      saved.refs.length === 0 || files.restore(saved.files, saved.refs)
+    if (restored) {
       inputRevision++
       setRetainedAdmission(null)
       setText(saved.prompt)
+      // Writes are deferred in Solid 2: commit the restored files before the
+      // draft mirror reads them back through files.draftRefs().
+      flush()
       persistDraft(saved.prompt)
-    })
+    }
     if (!restored) {
       toast.error(
         t(
@@ -367,7 +392,7 @@ export default function RemoteControlComposer(
   const removeAttachment = files.remove
 
   const send = async () => {
-    if (!canSend()) return
+    if (!canSend() || props.remote.pending()) return
     const scope = props.remote.scope()
     if (!scope) return
     const sending = ++sendGeneration
@@ -436,8 +461,11 @@ export default function RemoteControlComposer(
           }
     const recoveryAttempt = recovery.prepare(scope, uploaded.api)
     if (!recoveryAttempt) return
+    // Staging awaited uploads: another controller action may have started
+    // meanwhile, and two must never overlap.
+    if (props.remote.pending()) return
     try {
-      const res = await submit.mutateAsync(params)
+      const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
       if (res.status === "host_offline") {
         setHostOffline(true)
@@ -453,13 +481,16 @@ export default function RemoteControlComposer(
       )
       if (saved) {
         setRetainedAdmission(null)
-        batch(() => {
-          const ownsDraft =
-            inputRevision === revision && files.revision() === uploaded.revision
-          if (ownsDraft) setText("")
-          files.consume(uploaded.keys)
-          if (ownsDraft && files.count() === 0) draft.discard()
-        })
+        const ownsDraft =
+          inputRevision === revision && files.revision() === uploaded.revision
+        if (ownsDraft) setText("")
+        files.consume(uploaded.keys)
+        // Writes are deferred in Solid 2: commit the cleared text and consumed
+        // files before deciding whether the draft is empty, then re-mirror the
+        // committed composer so no consumed attachment stays in the draft.
+        flush()
+        if (ownsDraft && files.count() === 0) draft.discard()
+        else persistDraft()
       } else {
         setRetainedAdmission({
           scope,
@@ -490,11 +521,11 @@ export default function RemoteControlComposer(
   }
 
   const stop = async () => {
-    if (!control().capabilities.canInterrupt) return
+    if (remoteBusy() || !control().capabilities.canInterrupt) return
     const scope = props.remote.scope()
     if (!scope) return
     try {
-      await interrupt.mutateAsync()
+      await interrupt.mutate()
     } catch (error) {
       if (stillCurrent(scope))
         notifyError(error, t, { operation: t(msg("Could not interrupt")) })
@@ -646,7 +677,9 @@ export default function RemoteControlComposer(
         <button
           type="button"
           class="mb-2 min-h-11 text-sm underline"
-          onClick={() => props.remote.setAccessOpen(true)}
+          onClick={() => {
+            props.remote.setAccessOpen(true)
+          }}
         >
           <T>Remote control access</T>
         </button>
@@ -681,11 +714,13 @@ export default function RemoteControlComposer(
           data-testid="remote-control-strip"
         >
           <span
-            class="inline-block h-2 w-2 rounded-full"
-            classList={{
-              "bg-emerald-500": online(),
-              "bg-zinc-400": !online(),
-            }}
+            class={[
+              "inline-block h-2 w-2 rounded-full",
+              {
+                "bg-emerald-500": online(),
+                "bg-zinc-400": !online(),
+              },
+            ]}
             aria-hidden="true"
           />
           <span class="font-medium text-foreground">
@@ -892,7 +927,9 @@ export default function RemoteControlComposer(
                     class="flex-1 rounded-md border border-border bg-background px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     placeholder={prompt().default ?? t(msg("Your answer"))}
                     value={promptAnswer()}
-                    onInput={(e) => setPromptAnswer(e.currentTarget.value)}
+                    onInput={(e) => {
+                      setPromptAnswer(e.currentTarget.value)
+                    }}
                     data-testid="remote-control-prompt-input"
                   />
                   <button
@@ -920,11 +957,13 @@ export default function RemoteControlComposer(
                   {(option) => (
                     <button
                       type="button"
-                      class="rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
-                      classList={{
-                        "bg-primary text-primary-foreground border-primary":
-                          option.id === prompt().default,
-                      }}
+                      class={[
+                        "rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50",
+                        {
+                          "bg-primary text-primary-foreground border-primary":
+                            option.id === prompt().default,
+                        },
+                      ]}
                       disabled={answer.isPending}
                       onClick={() => void respond(prompt().promptId, option.id)}
                       data-testid={`remote-control-prompt-option-${option.id}`}
@@ -992,7 +1031,9 @@ export default function RemoteControlComposer(
               type="button"
               class="ml-auto rounded-full p-0.5 hover:bg-muted"
               aria-label={t(msg("Dismiss"))}
-              onClick={() => setDismissedTurnId(turn().turnId)}
+              onClick={() => {
+                setDismissedTurnId(turn().turnId)
+              }}
             >
               <X class="h-3.5 w-3.5" />
             </button>
@@ -1016,16 +1057,20 @@ export default function RemoteControlComposer(
             {(command, index) => (
               <li
                 role="option"
-                aria-selected={index() === paletteIndex()}
-                aria-disabled={unavailable(command)}
+                aria-selected={index() === paletteIndex() ? "true" : "false"}
+                aria-disabled={unavailable(command) ? "true" : "false"}
                 data-testid={`remote-control-command-${command.name}`}
                 data-disabled={unavailable(command) ? "true" : undefined}
-                class="flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5"
-                classList={{
-                  "bg-muted": index() === paletteIndex(),
-                  "cursor-not-allowed opacity-50": unavailable(command),
+                class={[
+                  "flex min-w-0 cursor-pointer items-baseline gap-2 px-3 py-1.5",
+                  {
+                    "bg-muted": index() === paletteIndex(),
+                    "cursor-not-allowed opacity-50": unavailable(command),
+                  },
+                ]}
+                onMouseEnter={() => {
+                  setPaletteIndex(index())
                 }}
-                onMouseEnter={() => setPaletteIndex(index())}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   insertCommand(command)
@@ -1160,7 +1205,7 @@ export default function RemoteControlComposer(
           aria-autocomplete={
             control().capabilities.canRunCommands ? "list" : "none"
           }
-          aria-expanded={paletteOpen()}
+          aria-expanded={paletteOpen() ? "true" : "false"}
           aria-describedby={
             !canPrompt()
               ? "remote-control-permission-status"
@@ -1179,9 +1224,11 @@ export default function RemoteControlComposer(
             }
           )}
           value={text()}
-          readOnly={!canPrompt()}
-          aria-disabled={!canPrompt()}
-          onInput={(e) => editText(e.currentTarget.value)}
+          readonly={!canPrompt()}
+          aria-disabled={canPrompt() ? "false" : "true"}
+          onInput={(e) => {
+            editText(e.currentTarget.value)
+          }}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
         />

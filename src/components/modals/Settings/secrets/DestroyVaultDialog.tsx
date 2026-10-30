@@ -1,11 +1,4 @@
-import {
-  createEffect,
-  createSignal,
-  Match,
-  onCleanup,
-  Show,
-  Switch,
-} from "solid-js"
+import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
 import { vaultHasEncryptedMemories } from "@/api/vaultDestruction"
 import { useAuth } from "@/hooks/useAuth"
 import { Button } from "@/components/ui/button"
@@ -35,28 +28,34 @@ export default function DestroyVaultDialog(props: Props) {
     "checking" | "blocked" | "ready" | "error"
   >("checking")
   const [retry, setRetry] = createSignal(0)
-  createEffect(() => {
-    const account = user()
-    void retry()
-    if (!props.open) return
-    if (props.blockedBy) {
-      setState("blocked")
-      return
-    }
-    setState("checking")
-    if (!account) {
-      setState("error")
-      return
-    }
-    const controller = new AbortController()
-    onCleanup(() => controller.abort())
-    void vaultHasEncryptedMemories(account, controller.signal).then(
-      (result) => {
-        if (controller.signal.aborted) return
-        setState(result.err ? "error" : result.ok ? "blocked" : "ready")
+  createEffect(
+    () => ({
+      account: user(),
+      retry: retry(),
+      open: props.open,
+      blockedBy: props.blockedBy,
+    }),
+    ({ account, open, blockedBy }) => {
+      if (!open) return
+      if (blockedBy) {
+        setState("blocked")
+        return
       }
-    )
-  })
+      setState("checking")
+      if (!account) {
+        setState("error")
+        return
+      }
+      const controller = new AbortController()
+      void vaultHasEncryptedMemories(account, controller.signal).then(
+        (result) => {
+          if (controller.signal.aborted) return
+          setState(result.err ? "error" : result.ok ? "blocked" : "ready")
+        }
+      )
+      return () => controller.abort()
+    }
+  )
 
   return (
     <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>

@@ -15,8 +15,8 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
-import { Dynamic } from "solid-js/web"
+import { createStore, reconcile } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import {
@@ -1084,7 +1084,9 @@ opencode mcp list`
           {(provider) => (
             <button
               type="button"
-              aria-pressed={activeProvider().id === provider.id}
+              aria-pressed={
+                activeProvider().id === provider.id ? "true" : "false"
+              }
               class={cn(
                 "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 activeProvider().id === provider.id
@@ -1137,7 +1139,9 @@ opencode mcp list`
                 {(surface) => (
                   <button
                     type="button"
-                    aria-pressed={activeIntegration().id === surface.id}
+                    aria-pressed={
+                      activeIntegration().id === surface.id ? "true" : "false"
+                    }
                     class={cn(
                       "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                       activeIntegration().id === surface.id
@@ -1313,42 +1317,54 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const [keysResolved, setKeysResolved] = createSignal(false)
   let dataUID = auth.user()?.uid
 
-  createEffect(() => {
-    const uid = auth.user()?.uid
-    void keysQuery.dataUpdatedAt
-    const keysError = keysQuery.error
-    if (
-      !uid ||
-      uid !== dataUID ||
-      hasErrorStatus(keysError, 401) ||
-      hasErrorStatus(keysError, 403)
-    ) {
-      dataUID = uid
-      setKeyRecords("items", [])
-      setKeysResolved(false)
-      setNewKeyName("")
-      setConnection(defaultAgentConnectionValue({ duration: "never" }))
-      setShowCreateForm(false)
-      setNewlyCreatedKey(null)
-      setKeyCreationSource(null)
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      keysQuery.dataUpdatedAt,
+      keysQuery.error,
+      keysQuery.isSuccess,
+      keysQuery.isPlaceholderData,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      const keysError = keysQuery.error
       if (
         !uid ||
+        uid !== dataUID ||
         hasErrorStatus(keysError, 401) ||
         hasErrorStatus(keysError, 403)
-      )
-        return
+      ) {
+        dataUID = uid
+        setKeyRecords((state) => {
+          state.items = []
+        })
+        setKeysResolved(false)
+        setNewKeyName("")
+        setConnection(defaultAgentConnectionValue({ duration: "never" }))
+        setShowCreateForm(false)
+        setNewlyCreatedKey(null)
+        setKeyCreationSource(null)
+        if (
+          !uid ||
+          hasErrorStatus(keysError, 401) ||
+          hasErrorStatus(keysError, 403)
+        )
+          return
+      }
+      const keysData = uid
+        ? queryClient.getQueryData<NonNullable<typeof keysQuery.data>>([
+            "mcpKeys",
+            uid,
+          ])
+        : undefined
+      if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
+        setKeyRecords((state) => {
+          reconcile(keysData.keys ?? [], (item) => item.id)(state.items)
+        })
+        setKeysResolved(true)
+      }
     }
-    const keysData = uid
-      ? queryClient.getQueryData<NonNullable<typeof keysQuery.data>>([
-          "mcpKeys",
-          uid,
-        ])
-      : undefined
-    if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
-      setKeyRecords("items", reconcile(keysData.keys ?? [], { key: "id" }))
-      setKeysResolved(true)
-    }
-  })
+  )
 
   const dismissNewKey = () => {
     setNewlyCreatedKey(null)
@@ -1360,18 +1376,24 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   // Auto-expand the keys card whenever a key was just created so the list
   // (and the dismissable banner above) stay in sync.
-  createEffect(() => {
-    if (newlyCreatedKey()) {
-      setKeysExpanded(true)
+  createEffect(
+    () => newlyCreatedKey(),
+    () => {
+      if (newlyCreatedKey()) {
+        setKeysExpanded(true)
+      }
     }
-  })
+  )
 
   // Focus the name input when the create form opens.
-  createEffect(() => {
-    if (showCreateForm() && newKeyNameInputRef) {
-      newKeyNameInputRef.focus()
+  createEffect(
+    () => showCreateForm(),
+    () => {
+      if (showCreateForm() && newKeyNameInputRef) {
+        newKeyNameInputRef.focus()
+      }
     }
-  })
+  )
 
   const activeKeys = () => {
     return keyRecords.items.filter((k) => !k.revokedAt)
@@ -1382,7 +1404,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     const conn = connection()
     try {
       track("mcp_keys", { action: "create" })
-      const result = await createKeyMutation.mutateAsync({
+      const result = await createKeyMutation.mutate({
         name,
         expiresIn: conn.duration,
       })
@@ -1421,7 +1443,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleCreateKeyInline = async (name: string) => {
     try {
       track("mcp_keys", { action: "create", context: `inline_${name}` })
-      const result = await createKeyMutation.mutateAsync(name)
+      const result = await createKeyMutation.mutate(name)
       if (result.key) {
         setKeyCreationSource("inline")
         setNewlyCreatedKey(result.key)

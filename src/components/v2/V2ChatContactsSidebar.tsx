@@ -1,21 +1,20 @@
+import { queryData } from "@/lib/queryData"
 import {
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  type JSX,
+  Loading,
   Match,
-  on,
   onCleanup,
   Show,
-  Suspense,
   Switch,
   untrack,
 } from "solid-js"
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { Key } from "@solid-primitives/keyed"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
 import {
@@ -101,6 +100,7 @@ import {
   readContactNavigation,
   saveContactNavigation,
 } from "./v2ContactNavigation"
+import type { JSX } from "@solidjs/web"
 
 type ContactTab = "chats" | "files" | "images"
 
@@ -196,10 +196,7 @@ export default function V2ChatContactsSidebar(props: {
     staleTime: 60 * 1000,
   })
   const connections = createMemo(() => {
-    void connectionsQuery.dataUpdatedAt
-    return connectionsQuery.isPending
-      ? []
-      : (untrack(() => connectionsQuery.data)?.connections ?? [])
+    return queryData(connectionsQuery)?.connections ?? []
   })
   const prefs = useV2ChatsSidebarPrefs()
   const groupedByDitto = () => prefs.organize() === "by-agent"
@@ -364,22 +361,21 @@ export default function V2ChatContactsSidebar(props: {
   // identity so a second directory observer (the mobile drawer) cannot replace
   // the first directory's rows, focus, or expanded child lists.
   const [contactRows, setContactRows] = createStore<V2ChatContact[]>([])
-  createEffect(() => {
-    setContactRows(
-      reconcile(
-        anchoredOrder(prefs.sort())
-          .filter(
-            (contact) =>
-              (!groupedByApp() || contact.kind === "app") &&
-              (!isSearching() ||
-                contact.kind !== "ditto" ||
-                contact.conversations.some((chat) => chat.id !== null))
-          )
-          .sort((a, b) => Number(b.kind === "app") - Number(a.kind === "app")),
-        { key: "id" }
-      )
-    )
-  })
+  createEffect(
+    () =>
+      anchoredOrder(prefs.sort())
+        .filter(
+          (contact) =>
+            (!groupedByApp() || contact.kind === "app") &&
+            (!isSearching() ||
+              contact.kind !== "ditto" ||
+              contact.conversations.some((chat) => chat.id !== null))
+        )
+        .sort((a, b) => Number(b.kind === "app") - Number(a.kind === "app")),
+    (rows) => {
+      setContactRows(reconcile(rows, "id"))
+    }
+  )
   const contacts = () => contactRows
   const directorySections = () =>
     groupedByApp()
@@ -440,17 +436,20 @@ export default function V2ChatContactsSidebar(props: {
   // Manual order starts as whatever is on screen. Seeding it from the settled
   // recency order is what makes "Manual order" feel like a freeze rather than
   // a reshuffle.
-  createEffect(() => {
-    if (prefs.sort() !== "manual") return
-    // untrack: the seed writes the same stored order anchoredOrder reads, so a
-    // tracked read would re-enter this effect for no reason.
-    untrack(() =>
-      prefs.seedManualOrder(
-        "root",
-        anchoredOrder("updated").map((contact) => contact.id)
+  createEffect(
+    () => prefs.sort(),
+    (sort) => {
+      if (sort !== "manual") return
+      // untrack: the seed writes the same stored order anchoredOrder reads, so a
+      // tracked read would re-enter this effect for no reason.
+      untrack(() =>
+        prefs.seedManualOrder(
+          "root",
+          anchoredOrder("updated").map((contact) => contact.id)
+        )
       )
-    )
-  })
+    }
+  )
   const [reorderStatus, setReorderStatus] = createSignal("")
   const [dragId, setDragId] = createSignal<string | null>(null)
   const [dropIndex, setDropIndex] = createSignal<number | null>(null)
@@ -567,34 +566,43 @@ export default function V2ChatContactsSidebar(props: {
   // Keep the resource location through drawer/surface unmounts and refresh.
   // A single scoped record cannot resurrect another account or memory's view.
   let restoredNavigation = false
-  createEffect(
-    on(scope, (current) => {
-      if (!user()?.uid || activeKgID() === undefined) {
-        if (restoredNavigation) {
-          saveContactNavigation(current, null, "chats")
-          setSelectedContactId(null)
-          setSelectedTab("chats")
-        }
-        return
+  createEffect(scope, (current) => {
+    if (!user()?.uid || activeKgID() === undefined) {
+      if (restoredNavigation) {
+        saveContactNavigation(current, null, "chats")
+        setSelectedContactId(null)
+        setSelectedTab("chats")
       }
-      if (props.embeddedDetails) return
-      const saved = !restoredNavigation ? readContactNavigation(current) : null
-      restoredNavigation = true
-      setSelectedContactScope(current)
-      setSelectedContactId(saved?.contactId ?? null)
-      setSelectedTab(saved?.tab ?? "chats")
-    })
-  )
-  createEffect(() => {
-    if (
-      props.embeddedDetails ||
-      !user()?.uid ||
-      activeKgID() === undefined ||
-      selectedContactScope() !== scope()
-    )
       return
-    saveContactNavigation(scope(), selectedContactId(), selectedTab())
+    }
+    if (props.embeddedDetails) return
+    const saved = !restoredNavigation ? readContactNavigation(current) : null
+    restoredNavigation = true
+    setSelectedContactScope(current)
+    setSelectedContactId(saved?.contactId ?? null)
+    setSelectedTab(saved?.tab ?? "chats")
   })
+  createEffect(
+    () => ({
+      embedded: props.embeddedDetails,
+      uid: user()?.uid,
+      kg: activeKgID(),
+      selectedScope: selectedContactScope(),
+      scope: scope(),
+      id: selectedContactId(),
+      tab: selectedTab(),
+    }),
+    (state) => {
+      if (
+        state.embedded ||
+        !state.uid ||
+        state.kg === undefined ||
+        state.selectedScope !== state.scope
+      )
+        return
+      saveContactNavigation(state.scope, state.id, state.tab)
+    }
+  )
   const linkedContacts = (contact: V2ChatContact) =>
     contacts().filter(
       (candidate) =>
@@ -613,51 +621,66 @@ export default function V2ChatContactsSidebar(props: {
       (previous?.id === selectedContactId() ? previous : undefined)
     )
   })
-  createEffect(() => {
-    if (!props.detailContactId && !props.embeddedDetails) return
-    setSelectedContactScope(scope())
-    setSelectedContactId(props.detailContactId ?? null)
-  })
+  createEffect(
+    () => ({
+      id: props.detailContactId,
+      embedded: props.embeddedDetails,
+      scope: scope(),
+    }),
+    ({ id, embedded, scope }) => {
+      if (!id && !embedded) return
+      setSelectedContactScope(scope)
+      setSelectedContactId(id ?? null)
+    }
+  )
   let initializedNavigationRequest: MobileChatNavigationRequest | undefined
   let handledNavigationRequest: MobileChatNavigationRequest | undefined
-  createEffect(
-    on(
-      scope,
-      () => {
-        setSearchQuery("")
-        // A request from the previous account/Space must not revive on return.
-        handledNavigationRequest = props.navigationRequest
-      },
-      { defer: true }
-    )
-  )
-  createEffect(() => {
-    const request = props.navigationRequest
-    if (!request || handledNavigationRequest === request) return
-    if (
-      !request.userId ||
-      request.kgID === undefined ||
-      mobileChatNavigationScope(request.userId, request.kgID) !== scope()
-    ) {
-      handledNavigationRequest = request
+  // Skip only the first run (Solid 1's `defer`), not every run whose previous
+  // scope was unresolved: the first resolution must clear the search too.
+  let scopeInitialized = false
+  createEffect(scope, () => {
+    if (!scopeInitialized) {
+      scopeInitialized = true
       return
     }
-    if (initializedNavigationRequest !== request) {
-      initializedNavigationRequest = request
-      setSearchQuery("")
-      setSelectedContactId(null)
-      setSelectedTab("chats")
-    }
-    if (request.kind === "search") {
-      handledNavigationRequest = request
-      return
-    }
-    const owner = mobileChatOwner(request, contacts(), sessions())
-    if (!owner) return // Cold selected metadata can settle after drawer mount.
-    setSelectedContactScope(scope())
-    setSelectedContactId(owner.id)
-    handledNavigationRequest = request
+    setSearchQuery("")
+    // A request from the previous account/Space must not revive on return.
+    handledNavigationRequest = props.navigationRequest
   })
+  createEffect(
+    () => ({
+      request: props.navigationRequest,
+      scope: scope(),
+      contacts: contacts().slice(),
+      sessions: sessions(),
+    }),
+    ({ request, scope, contacts, sessions }) => {
+      if (!request || handledNavigationRequest === request) return
+      if (
+        !request.userId ||
+        request.kgID === undefined ||
+        mobileChatNavigationScope(request.userId, request.kgID) !== scope
+      ) {
+        handledNavigationRequest = request
+        return
+      }
+      if (initializedNavigationRequest !== request) {
+        initializedNavigationRequest = request
+        setSearchQuery("")
+        setSelectedContactId(null)
+        setSelectedTab("chats")
+      }
+      if (request.kind === "search") {
+        handledNavigationRequest = request
+        return
+      }
+      const owner = mobileChatOwner(request, contacts, sessions)
+      if (!owner) return // Cold selected metadata can settle after drawer mount.
+      setSelectedContactScope(scope)
+      setSelectedContactId(owner.id)
+      handledNavigationRequest = request
+    }
+  )
   const [openingSettings, setOpeningSettings] = createSignal(false)
   let settingsRequest: AbortController | undefined
   const cancelSettingsRequest = () => {
@@ -666,10 +689,8 @@ export default function V2ChatContactsSidebar(props: {
     setOpeningSettings(false)
   }
   createEffect(
-    on(
-      () => [user()?.uid, activeKgID(), selectedContactId()],
-      cancelSettingsRequest
-    )
+    () => [user()?.uid, activeKgID(), selectedContactId()],
+    cancelSettingsRequest
   )
   onCleanup(cancelSettingsRequest)
 
@@ -907,7 +928,7 @@ export default function V2ChatContactsSidebar(props: {
           <button
             type="button"
             disabled={openingSettings()}
-            aria-busy={openingSettings()}
+            aria-busy={openingSettings() ? "true" : "false"}
             onClick={() => void openContactSettings(profileProps.contact)}
           >
             <SlidersHorizontal size={18} />
@@ -1038,11 +1059,13 @@ export default function V2ChatContactsSidebar(props: {
   }
   return (
     <section
-      class="v2-chat-contacts"
-      classList={{
-        "is-embedded": props.embeddedDetails,
-        "is-surface-detail": props.detailsPresentation === "surface",
-      }}
+      class={[
+        "v2-chat-contacts",
+        {
+          "is-embedded": props.embeddedDetails,
+          "is-surface-detail": props.detailsPresentation === "surface",
+        },
+      ]}
       aria-label={t(msg("Dittos and chats"))}
     >
       <Show when={newAgentOpen()}>
@@ -1244,20 +1267,22 @@ export default function V2ChatContactsSidebar(props: {
                                   rowRefs.set(contact.id, element)
                                 }
                                 type="button"
-                                class="v2-chat-contact-row"
-                                classList={{
-                                  "is-active": isActive(),
-                                  "is-streaming": isContactStreaming(contact),
-                                  "is-dragging": dragId() === contact.id,
-                                  "is-drop-target":
-                                    dragId() !== null &&
-                                    dragId() !== contact.id &&
-                                    dropIndex() ===
-                                      contacts().findIndex(
-                                        (row) => row.id === contact.id
-                                      ),
-                                  "is-reorderable": prefs.sort() === "manual",
-                                }}
+                                class={[
+                                  "v2-chat-contact-row",
+                                  {
+                                    "is-active": isActive(),
+                                    "is-streaming": isContactStreaming(contact),
+                                    "is-dragging": dragId() === contact.id,
+                                    "is-drop-target":
+                                      dragId() !== null &&
+                                      dragId() !== contact.id &&
+                                      dropIndex() ===
+                                        contacts().findIndex(
+                                          (row) => row.id === contact.id
+                                        ),
+                                    "is-reorderable": prefs.sort() === "manual",
+                                  },
+                                ]}
                                 aria-label={`Open ${contact.name} details`}
                                 aria-current={isActive() ? "page" : undefined}
                                 data-chat-contact-kind={contact.kind}
@@ -1324,9 +1349,11 @@ export default function V2ChatContactsSidebar(props: {
                             "Open <name> details" name unique. */}
                                     <button
                                       type="button"
-                                      class="v2-chat-contact-group__toggle"
-                                      classList={{ "is-open": open() }}
-                                      aria-expanded={open()}
+                                      class={[
+                                        "v2-chat-contact-group__toggle",
+                                        { "is-open": open() },
+                                      ]}
+                                      aria-expanded={open() ? "true" : "false"}
                                       aria-controls={listId()}
                                       aria-label={`${contact.name} chats`}
                                       onClick={() =>
@@ -1484,8 +1511,10 @@ export default function V2ChatContactsSidebar(props: {
         >
           {(contact) => (
             <div
-              class="v2-chat-contact-detail"
-              classList={{ "is-embedded": props.embeddedDetails }}
+              class={[
+                "v2-chat-contact-detail",
+                { "is-embedded": props.embeddedDetails },
+              ]}
             >
               <Show
                 when={
@@ -1521,9 +1550,11 @@ export default function V2ChatContactsSidebar(props: {
                       role="tab"
                       id={`${instanceId}-v2-chat-contact-tab-${tab.id}`}
                       aria-controls={`${instanceId}-v2-chat-contact-panel-${tab.id}`}
-                      aria-selected={selectedTab() === tab.id}
+                      aria-selected={
+                        selectedTab() === tab.id ? "true" : "false"
+                      }
                       tabindex={selectedTab() === tab.id ? 0 : -1}
-                      classList={{ "is-active": selectedTab() === tab.id }}
+                      class={{ "is-active": selectedTab() === tab.id }}
                       onClick={() => setSelectedTab(tab.id)}
                       onKeyDown={(event) => {
                         const index = CONTACT_TABS.findIndex(
@@ -1597,9 +1628,9 @@ function ContactResourceDisclosure(props: {
       <summary>{props.label}</summary>
       <Show when={visited()}>
         <div class="v2-contact-resource-content">
-          <Suspense fallback={<p role="status">Loading resources…</p>}>
+          <Loading fallback={<p role="status">Loading resources…</p>}>
             {props.children}
-          </Suspense>
+          </Loading>
         </div>
       </Show>
     </details>
@@ -1863,13 +1894,15 @@ function ConversationList(props: {
             <button
               type="button"
               data-chat-thread-id={conversation.id ?? "main"}
-              class="v2-chat-conversation-button"
-              classList={{
-                "is-active":
-                  !pendingAgentThread() &&
-                  conversation.id === props.activeThreadId,
-                "is-streaming": props.isStreaming(conversation),
-              }}
+              class={[
+                "v2-chat-conversation-button",
+                {
+                  "is-active":
+                    !pendingAgentThread() &&
+                    conversation.id === props.activeThreadId,
+                  "is-streaming": props.isStreaming(conversation),
+                },
+              ]}
               onClick={() => props.onOpen(conversation.id)}
             >
               <Show
@@ -1914,7 +1947,7 @@ function ConversationList(props: {
 function StreamingSubtitle(props: { streaming: boolean; text: string }) {
   return (
     <Show when={props.streaming || props.text}>
-      <small classList={{ "is-streaming": props.streaming }}>
+      <small class={{ "is-streaming": props.streaming }}>
         <Show when={props.streaming} fallback={props.text}>
           <span class="v2-streaming-dot" aria-hidden="true" />
           Streaming
@@ -2132,34 +2165,35 @@ export function ConnectorChatImage(props: {
   const imageSource = createMemo(() =>
     imageURL() ? { url: imageURL(), attempt: retryCount() } : null
   )
-  createEffect(() => {
-    void retryCount()
-    const url = attachmentURL()
-    controller?.abort()
-    controller = undefined
-    if (objectURL) URL.revokeObjectURL(objectURL)
-    objectURL = ""
-    imageBlob = undefined
-    setImageURL("")
-    setFailed(false)
-    if (!url) return
-    if (!url.startsWith("/api/")) {
-      setImageURL(url)
-      return
-    }
-    controller = new AbortController()
-    const request = controller
-    void fetchConnectorAttachment(url, request.signal).then((result) => {
-      if (request.signal.aborted || controller !== request) return
-      if (result.err) {
-        setFailed(true)
+  createEffect(
+    () => ({ url: attachmentURL(), attempt: retryCount() }),
+    ({ url }) => {
+      controller?.abort()
+      controller = undefined
+      if (objectURL) URL.revokeObjectURL(objectURL)
+      objectURL = ""
+      imageBlob = undefined
+      setImageURL("")
+      setFailed(false)
+      if (!url) return
+      if (!url.startsWith("/api/")) {
+        setImageURL(url)
         return
       }
-      imageBlob = result.ok
-      objectURL = URL.createObjectURL(imageBlob)
-      setImageURL(objectURL)
-    })
-  })
+      controller = new AbortController()
+      const request = controller
+      void fetchConnectorAttachment(url, request.signal).then((result) => {
+        if (request.signal.aborted || controller !== request) return
+        if (result.err) {
+          setFailed(true)
+          return
+        }
+        imageBlob = result.ok
+        objectURL = URL.createObjectURL(imageBlob)
+        setImageURL(objectURL)
+      })
+    }
+  )
   onCleanup(() => {
     controller?.abort()
     if (objectURL) URL.revokeObjectURL(objectURL)
@@ -2243,8 +2277,10 @@ function ContactMark(props: {
 }) {
   return (
     <span
-      class="v2-chat-contact-mark"
-      classList={{ "is-large": props.large, "is-compact": props.compact }}
+      class={[
+        "v2-chat-contact-mark",
+        { "is-large": props.large, "is-compact": props.compact },
+      ]}
       aria-hidden="true"
     >
       <Switch fallback={<UserRound size={props.large ? 28 : 20} />}>
@@ -2318,7 +2354,7 @@ function ContactArtifacts(props: {
   const viewer = useArtifactViewer()
   const artifacts = createMemo(() => {
     if (query.isPending) return []
-    const items = query.data?.pages.flatMap((page) => page.items) ?? []
+    const items = queryData(query)?.pages.flatMap((page) => page.items) ?? []
     return props.mode === "images"
       ? items.filter((artifact) => isImageArtifact(artifact))
       : items.filter(
@@ -2326,15 +2362,19 @@ function ContactArtifacts(props: {
             !isImageArtifact(artifact) && !isBookmarkArtifact(artifact)
         )
   })
-  createEffect(() => {
-    if (props.mode !== "images" || !props.onImageState) return
-    props.onImageState({
+  createEffect(
+    () => ({
+      mode: props.mode,
+      onImageState: props.onImageState,
       agentId: props.agentId,
       pending: query.isPending,
       hasImages: artifacts().length > 0,
       hasMore: query.hasNextPage,
-    })
-  })
+    }),
+    ({ mode, onImageState, ...state }) => {
+      if (mode === "images") onImageState?.(state)
+    }
+  )
 
   return (
     <>
@@ -2385,8 +2425,10 @@ function ContactArtifacts(props: {
         <p class="v2-chat-contact-panel__eyebrow">Shared and generated</p>
       </Show>
       <div
-        class="v2-chat-contact-artifacts"
-        classList={{ "is-images": props.mode === "images" }}
+        class={[
+          "v2-chat-contact-artifacts",
+          { "is-images": props.mode === "images" },
+        ]}
       >
         <For each={artifacts()}>
           {(artifact) => (

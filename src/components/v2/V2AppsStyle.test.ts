@@ -229,7 +229,9 @@ describe("Switch contrast", () => {
 
 describe("Header temporary-chat toggle", () => {
   it("reads as toggled on inside Temporary Chats", () => {
-    expect(v2Shell).toContain("aria-pressed={temporaryActive()}")
+    expect(v2Shell).toContain(
+      'aria-pressed={temporaryActive() ? "true" : "false"}'
+    )
     expect(v2Shell).toContain(
       'data-active={temporaryActive() ? "true" : undefined}'
     )

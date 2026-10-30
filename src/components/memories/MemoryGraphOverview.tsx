@@ -2,11 +2,10 @@ import {
   type Component,
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
   lazy,
-  on,
+  refresh,
   Show,
 } from "solid-js"
 import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
@@ -36,43 +35,64 @@ const MemoryGraphOverview: Component<{
   const [selected, setSelected] = createSignal<Selection | null>(null)
   const [topicView, setTopicView] = useMemoryViewMode("ditto:memory-topic-view")
   const [topicSearch, setTopicSearch] = createSignal("")
-  createEffect(on(activeKgID, () => setTopicSearch(""), { defer: true }))
+  createEffect(activeKgID, (_, previous) => {
+    if (previous !== undefined) setTopicSearch("")
+  })
   const [staleGraph, setStaleGraph] = createSignal<string | null>(null)
   const clusterButtons = new Map<number, HTMLButtonElement>()
   let backButton: HTMLButtonElement | undefined = undefined
   let topicsHeading: HTMLHeadingElement | undefined = undefined
-  const [overview, { refetch }] = createResource(
-    activeKgID,
-    async (kg, info): Promise<OverviewResult> => {
-      const result = await getKGGraphOverview(
-        kg,
-        info.refetching === "no-cache" ? "no-cache" : undefined
-      )
-      if (result.err) {
-        // Older preview backends may not have this route yet. The legacy map
-        // still requests at most 80 subjects and 300 edges.
-        if (
-          (result.err instanceof DittoHTTPError &&
-            [400, 404, 405].includes(result.err.status)) ||
-          result.err instanceof ResponseValidationError
-        ) {
+  let bypassCache = false
+  const request = createMemo(async () => {
+    const kg = activeKgID()
+    if (kg === undefined) return { kg, value: undefined, error: undefined }
+    const cacheMode = bypassCache ? "no-cache" : undefined
+    bypassCache = false
+    try {
+      const value = await (async (): Promise<OverviewResult> => {
+        const result = await getKGGraphOverview(kg, cacheMode)
+        if (result.err) {
+          // Older preview backends may not have this route yet. The legacy map
+          // still requests at most 80 subjects and 300 edges.
+          if (
+            (result.err instanceof DittoHTTPError &&
+              [400, 404, 405].includes(result.err.status)) ||
+            result.err instanceof ResponseValidationError
+          ) {
+            return { kind: "legacy" }
+          }
+          throw result.err
+        }
+        if (!result.ok || result.ok.clusters.length === 0) {
           return { kind: "legacy" }
         }
-        throw result.err
-      }
-      if (!result.ok || result.ok.clusters.length === 0) {
-        return { kind: "legacy" }
-      }
-      return { kind: "clusters", graph: result.ok }
+        return { kind: "clusters", graph: result.ok }
+      })()
+      return { kg, value, error: undefined }
+    } catch (error) {
+      return { kg, value: undefined, error }
     }
-  )
+  })
+  const [settled, setSettled] = createSignal<ReturnType<typeof request>>()
+  createEffect(request, (value) => {
+    setSettled(value)
+  })
+  const overview = {
+    get state() {
+      if (!settled() || settled()?.kg !== activeKgID()) return "pending"
+      return settled()?.error ? "errored" : "ready"
+    },
+    get error() {
+      return settled()?.kg === activeKgID() ? settled()?.error : undefined
+    },
+  }
   const currentSelection = createMemo(() => {
     const selection = selected()
     return selection?.kg === activeKgID() ? selection : null
   })
-  // Using latest avoids suspending the entire Memories surface during a retry.
+  // Publish settled results without registering the whole surface as async.
   const result = () =>
-    overview.state === "ready" ? overview.latest : undefined
+    overview.state === "ready" ? settled()?.value : undefined
   const clusters = () =>
     result()?.kind === "clusters"
       ? (result() as Extract<OverviewResult, { kind: "clusters" }>).graph
@@ -100,21 +120,24 @@ const MemoryGraphOverview: Component<{
   })
   const refreshOverview = () => {
     setSelected(null)
-    void refetch("no-cache")
+    bypassCache = true
+    void refresh(request)
   }
   const refreshAfterStale = () => {
     setStaleGraph(activeKgID() ?? null)
     refreshOverview()
   }
-  createEffect(() => {
-    if (
+  createEffect(
+    () =>
       staleGraph() === activeKgID() &&
       overview.state === "ready" &&
-      !currentSelection()
-    ) {
-      queueMicrotask(() => topicsHeading?.focus())
+      !currentSelection(),
+    (ready) => {
+      if (ready) {
+        queueMicrotask(() => topicsHeading?.focus())
+      }
     }
-  })
+  )
   const openCluster = (cluster: Selection["cluster"]) => {
     const kg = activeKgID()
     if (kg === undefined) return
@@ -176,11 +199,7 @@ const MemoryGraphOverview: Component<{
                 </span>
               </Show>
             </div>
-            <Show
-              when={
-                overview.state === "pending" || overview.state === "refreshing"
-              }
-            >
+            <Show when={overview.state === "pending"}>
               <div
                 class="flex flex-1 flex-wrap content-center justify-center gap-4 p-6"
                 aria-label={t(msg("Loading memory topics"))}
@@ -242,7 +261,7 @@ const MemoryGraphOverview: Component<{
                     >
                       <button
                         type="button"
-                        aria-pressed={topicView() === "list"}
+                        aria-pressed={topicView() === "list" ? "true" : "false"}
                         aria-label={t(msg("List view"))}
                         onClick={() => setTopicView("list")}
                         class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -251,7 +270,7 @@ const MemoryGraphOverview: Component<{
                       </button>
                       <button
                         type="button"
-                        aria-pressed={topicView() === "map"}
+                        aria-pressed={topicView() === "map" ? "true" : "false"}
                         aria-label={t(msg("Map view"))}
                         onClick={() => setTopicView("map")}
                         class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"

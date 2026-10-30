@@ -30,20 +30,25 @@ function useReferralClaim(): void {
   if (typeof window !== "undefined")
     captureReferralParam(window.location.search)
 
-  createEffect(() => {
-    void storedCodeVersion()
-    const current = user()
-    const uid = current?.uid
-    // Plain store props only: this component sits above the app-wide
-    // Suspense boundary and must never read the profile's `.data`.
-    if (!uid || !userQuery.isSuccess || userQuery.isPlaceholderData) return
-    const code = getStoredReferralCode()
-    if (!code) return
-    const attempt = `${uid}:${code}`
-    if (attempted.has(attempt)) return
-    attempted.add(attempt)
-    void claimStoredReferralCode(current)
-  })
+  createEffect(
+    () => ({
+      current: user(),
+      ready: userQuery.isSuccess && !userQuery.isPlaceholderData,
+      version: storedCodeVersion(),
+    }),
+    ({ current, ready }) => {
+      const uid = current?.uid
+      // Plain store props only: this component sits above the app-wide
+      // Suspense boundary and must never read the profile's `.data`.
+      if (!uid || !ready) return
+      const code = getStoredReferralCode()
+      if (!code) return
+      const attempt = `${uid}:${code}`
+      if (attempted.has(attempt)) return
+      attempted.add(attempt)
+      if (current) void claimStoredReferralCode(current)
+    }
+  )
 }
 
 export const ReferralClaimSync: VoidComponent = () => {

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import CrossAppInterop from "./CrossAppInterop"
 
@@ -95,15 +96,17 @@ afterEach(() => {
 function mount() {
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>Suspended</p>}>
+      <Loading fallback={<p>Suspended</p>}>
         <CrossAppInterop />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   const grantee = screen.getByLabelText("App to grant access to")
   const granter = screen.getByLabelText("Workspace the app can read")
   fireEvent.change(grantee, { target: { value: "one" } })
+  flush()
   fireEvent.change(granter, { target: { value: "two" } })
+  flush()
   granter.focus()
   return { grantee, granter }
 }
@@ -190,6 +193,7 @@ describe("Cross-app access query resets", () => {
     client.setQueryData(["crossAppGrants", "b"], { grants: [] })
     state.uid = "b"
     setRevision(1)
+    flush()
     await waitFor(() => {
       expect(screen.getByLabelText("App to grant access to")).toHaveValue("")
       expect(screen.getByLabelText("Workspace the app can read")).toHaveValue(

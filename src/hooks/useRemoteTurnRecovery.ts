@@ -143,37 +143,43 @@ export function useRemoteTurnRecovery(options: {
     return saved
   }
 
-  createEffect(() => {
-    const scope = options.scope()
-    const api = getAPIBaseURL()
-    const current = recent()
-    if (current && (current.scope !== scope || current.api !== api))
-      setRecent(null)
-    const turn = options.lastTurn()
-    if (!scope || !turn) return
-    const key = remoteRecoveryScope(scope, api, turn.turnId)
-    const record = readLocalDraft(key)
-    if (turn.status !== "finished" && terminalRecoveryStatus(turn.status)) {
-      if (
-        record &&
-        !(record.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal
-      ) {
-        const meta: RecoveryMeta = {
-          ...record.meta,
-          remoteRecoveryTerminal: true,
+  // Retire the runtime copy on scope/API change, and the local mirror once
+  // this exact turn is confirmed finished.
+  createEffect(
+    () => ({
+      scope: options.scope(),
+      api: getAPIBaseURL(),
+      current: recent(),
+      turn: options.lastTurn(),
+    }),
+    ({ scope, api, current, turn }) => {
+      if (current && (current.scope !== scope || current.api !== api))
+        setRecent(null)
+      if (!scope || !turn) return
+      const key = remoteRecoveryScope(scope, api, turn.turnId)
+      const record = readLocalDraft(key)
+      if (turn.status !== "finished" && terminalRecoveryStatus(turn.status)) {
+        if (
+          record &&
+          !(record.meta as RecoveryMeta | undefined)?.remoteRecoveryTerminal
+        ) {
+          const meta: RecoveryMeta = {
+            ...record.meta,
+            remoteRecoveryTerminal: true,
+          }
+          writeLocalDraft(key, { ...record, meta }, { evictOnQuota: false })
         }
-        writeLocalDraft(key, { ...record, meta }, { evictOnQuota: false })
+        return
       }
-      return
+      if (turn.status !== "finished") return
+      if (record?.prompt || record?.meta?.attachments?.length) {
+        clearLocalDraft(key)
+        setRevision((value) => value + 1)
+      }
+      if (current?.scope === scope && current.turnId === turn.turnId)
+        setRecent(null)
     }
-    if (turn.status !== "finished") return
-    if (record?.prompt || record?.meta?.attachments?.length) {
-      clearLocalDraft(key)
-      setRevision((value) => value + 1)
-    }
-    if (current?.scope === scope && current.turnId === turn.turnId)
-      setRecent(null)
-  })
+  )
 
   const failure = createMemo(() => {
     revision()

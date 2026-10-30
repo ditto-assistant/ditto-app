@@ -25,13 +25,16 @@ export default function RemoteSessionAccessDialog(props: {
   const [term, setTerm] = createSignal("")
   const [selected, setSelected] = createSignal<FriendUser | null>(null)
   let scopeGeneration: number | undefined
-  createEffect(() => {
-    const generation = props.remote.scope()?.generation
-    if (generation === scopeGeneration) return
-    scopeGeneration = generation
-    setTerm("")
-    setSelected(null)
-  })
+  // A different account, graph or session never inherits a pending recipient.
+  createEffect(
+    () => props.remote.scope()?.generation,
+    (generation) => {
+      if (generation === scopeGeneration) return
+      scopeGeneration = generation
+      setTerm("")
+      setSelected(null)
+    }
+  )
   const canManage = () =>
     props.remote.control()?.capabilities.canManageAccess === true
   const open = () => props.remote.accessOpen() && canManage()
@@ -141,23 +144,26 @@ export default function RemoteSessionAccessDialog(props: {
                 }
               >
                 <ul class="space-y-2">
-                  <For each={props.remote.grants()}>
+                  <For
+                    each={props.remote.grants()}
+                    keyed={(entry) => entry.granteeUid}
+                  >
                     {(person) => (
                       <li class="flex min-h-11 items-center justify-between gap-3">
                         <span class="min-w-0 break-words text-sm">
-                          {person.displayName || person.username}
-                          <Show when={person.username}>
+                          {person().displayName || person().username}
+                          <Show when={person().username}>
                             <span class="block text-xs text-muted-foreground">
-                              @{person.username}
+                              @{person().username}
                             </span>
                           </Show>
                         </span>
                         <Button
                           variant="outline"
                           disabled={props.remote.pending()}
-                          onClick={() => void revoke(person.granteeUid)}
+                          onClick={() => void revoke(person().granteeUid)}
                           aria-label={t(msg("Revoke access for {{name}}"), {
-                            name: person.username || person.displayName,
+                            name: person().username || person().displayName,
                           })}
                         >
                           <T>Revoke</T>
@@ -204,26 +210,28 @@ export default function RemoteSessionAccessDialog(props: {
                   <legend class="sr-only">
                     <T>Search results</T>
                   </legend>
-                  <For each={results()}>
+                  <For each={results()} keyed={(person) => person.uid}>
                     {(person) => (
                       <label class="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-left has-checked:border-primary">
                         <input
                           type="radio"
                           name="remote-session-recipient"
-                          value={person.uid}
-                          checked={selected()?.uid === person.uid}
+                          value={person().uid}
+                          checked={selected()?.uid === person().uid}
                           disabled={
-                            granted(person.uid) || props.remote.pending()
+                            granted(person().uid) || props.remote.pending()
                           }
-                          onChange={() => setSelected(person)}
+                          onChange={() => {
+                            setSelected(person())
+                          }}
                         />
                         <span>
                           <span class="block break-words text-sm">
-                            {name(person)}
+                            {name(person())}
                           </span>
-                          <Show when={person.username}>
+                          <Show when={person().username}>
                             <span class="block text-xs text-muted-foreground">
-                              @{person.username}
+                              @{person().username}
                             </span>
                           </Show>
                         </span>
@@ -243,7 +251,9 @@ export default function RemoteSessionAccessDialog(props: {
         <DialogFooter>
           <Button
             variant="outline"
-            onClick={() => props.remote.setAccessOpen(false)}
+            onClick={() => {
+              props.remote.setAccessOpen(false)
+            }}
           >
             <T>Done</T>
           </Button>

@@ -1,6 +1,7 @@
-import { Component, createUniqueId, JSX, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Component, createUniqueId, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface V2SettingsPageProps {
   children: JSX.Element
@@ -228,7 +229,13 @@ export const V2SettingsActionRow: Component<V2SettingsActionRowProps> = (
           class="v2-settings-row-open"
           aria-label={props.ariaLabel}
           aria-controls={props.ariaControls}
-          aria-expanded={props.ariaExpanded}
+          aria-expanded={
+            props.ariaExpanded === undefined
+              ? undefined
+              : props.ariaExpanded
+                ? "true"
+                : "false"
+          }
           aria-haspopup={props.ariaHaspopup}
           disabled={props.disabled}
           onClick={() => props.onActivate?.()}
@@ -243,7 +250,13 @@ export const V2SettingsActionRow: Component<V2SettingsActionRowProps> = (
           rel={props.rel}
           aria-label={props.ariaLabel}
           aria-controls={props.ariaControls}
-          aria-expanded={props.ariaExpanded}
+          aria-expanded={
+            props.ariaExpanded === undefined
+              ? undefined
+              : props.ariaExpanded
+                ? "true"
+                : "false"
+          }
           aria-haspopup={props.ariaHaspopup}
         />
       )}

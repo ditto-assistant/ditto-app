@@ -142,24 +142,17 @@ export async function navigateMobilePrimary(
   page: Page,
   destination: "Library" | "Friends" | "Temporary"
 ) {
+  // There is no destination list in the drawer (DITTO-1753): every tool is
+  // in the launcher beside Search.
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  const navigation = menu.getByRole("navigation", {
-    name: "Primary navigation",
-    exact: true,
-  })
-  if (destination === "Library") {
-    await navigation.getByRole("link", { name: "Library", exact: true }).click()
-  } else {
-    // Friends and Temporary chat live under the rail's More menu.
-    await navigation.getByRole("button", { name: "More", exact: true }).click()
-    await page
-      .getByRole("menuitem", {
-        name: destination === "Friends" ? "Friends" : "Temporary chat",
-        exact: true,
-      })
-      .click()
-  }
+  await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+  await page
+    .getByRole("menuitem", {
+      name: destination === "Temporary" ? "Temporary chat" : destination,
+      exact: true,
+    })
+    .click()
   await menu.waitFor({ state: "detached" })
 }
 

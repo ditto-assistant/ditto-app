@@ -1,12 +1,5 @@
 import { Github, Loader2 } from "lucide-solid"
-import {
-  type Accessor,
-  createMemo,
-  type JSX,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { type Accessor, createMemo, Match, Show, Switch } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   useDittoCodeInstallation,
@@ -20,6 +13,7 @@ import {
   codeGateState,
   DITTO_CODE_INSTALL_URL,
 } from "./codeGate"
+import type { JSX } from "@solidjs/web"
 
 export interface CodeGate {
   state: Accessor<CodeGateState>
@@ -153,7 +147,7 @@ export function V2CodeGateCard(props: { gate: CodeGate }): JSX.Element {
             <Button
               onClick={() => void oauth.connect()}
               disabled={oauth.isConnecting()}
-              aria-busy={oauth.isConnecting()}
+              aria-busy={oauth.isConnecting() ? "true" : "false"}
               data-testid="code-gate-connect"
             >
               <Show
@@ -206,7 +200,7 @@ export function V2CodeGateCard(props: { gate: CodeGate }): JSX.Element {
                 href={DITTO_CODE_INSTALL_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                aria-busy={oauth.isInstalling()}
+                aria-busy={oauth.isInstalling() ? "true" : "false"}
                 data-testid="code-gate-install"
                 onClick={(event: MouseEvent) => {
                   if (oauth.isInstalling()) {

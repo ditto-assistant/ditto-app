@@ -34,15 +34,7 @@ const mocks = vi.hoisted(() => ({
     maya: "https://cdn.example.com/friends/maya.png",
     noa: "https://cdn.example.com/friends/noa.png",
   } as Record<string, string>,
-  sendRequestMutate: vi.fn(
-    (
-      _input: unknown,
-      options?: { onSuccess?: () => void; onSettled?: () => void }
-    ) => {
-      options?.onSuccess?.()
-      options?.onSettled?.()
-    }
-  ),
+  sendRequestMutate: vi.fn(async (_input: unknown) => {}),
   userSearchResults: [] as unknown[],
 }))
 
@@ -85,6 +77,7 @@ vi.mock("@/hooks/useUser", () => ({
     data: { avatarURL: mocks.myProfileAvatarURL },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   }),
 }))
 
@@ -112,22 +105,28 @@ vi.mock("@/hooks/useFriends", () => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   }),
   useFriendRequests: () => ({
     data: mocks.friendRequests,
     isError: mocks.requestsError,
     isLoading: mocks.requestsPending,
     isPending: mocks.requestsPending,
+    isSuccess: !mocks.requestsPending && !mocks.requestsError,
     refetch: mocks.retryRequests,
   }),
   useAcceptFriendRequest: () => ({ mutate: mocks.acceptMutate }),
   useRemoveFriend: () => ({
     isPending: false,
-    mutate: mocks.removeMutate,
-    mutateAsync: mocks.removeMutateAsync,
+    isSuccess: true,
+    mutate: (input: unknown) => {
+      mocks.removeMutate(input)
+      return mocks.removeMutateAsync(input)
+    },
   }),
   useSendFriendRequest: () => ({
     isPending: false,
+    isSuccess: true,
     mutate: mocks.sendRequestMutate,
   }),
   useFriendProfile: (username: () => string) => ({
@@ -141,6 +140,7 @@ vi.mock("@/hooks/useFriends", () => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   }),
 }))
 
@@ -468,14 +468,10 @@ describe("V2FriendsSurface", () => {
     expect(samanthaConnect).toHaveTextContent("Connect")
 
     await fireEvent.click(samanthaConnect)
-    expect(mocks.sendRequestMutate).toHaveBeenCalledWith(
-      { username: "samrivera" },
-      expect.objectContaining({
-        onSuccess: expect.any(Function),
-        onSettled: expect.any(Function),
-      })
-    )
-    const sent = screen.getByRole("button", {
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+      username: "samrivera",
+    })
+    const sent = await screen.findByRole("button", {
       name: "Friend request sent to Samantha Rivera (@samrivera)",
     })
     expect(sent).toHaveTextContent("Sent")

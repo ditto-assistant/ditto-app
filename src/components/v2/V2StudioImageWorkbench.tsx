@@ -1,10 +1,8 @@
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
   For,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -159,51 +157,47 @@ export default function V2StudioImageWorkbench() {
     return { artifact, blob }
   }
 
-  createEffect(
-    on(scopeKey, () => {
-      const first = recent()[0]
-      batch(() => {
-        setProject(first?.manifest ?? null)
-        setLocalRevision(first?.localRevision ?? 0)
-        setNotice("")
-        setConflicted(false)
-      })
-    })
-  )
+  createEffect(scopeKey, () => {
+    const first = recent()[0]
+    {
+      setProject(first?.manifest ?? null)
+      setLocalRevision(first?.localRevision ?? 0)
+      setNotice("")
+      setConflicted(false)
+    }
+  })
 
-  createEffect(
-    on(selectedKey, (key) => {
-      const epoch = ++loadEpoch
-      const ref = selected()
-      const current = scope()
-      if (!key || !ref || !current || current.graphKgID !== "") {
-        replaceLoaded(null)
-        setLoadingImage(false)
-        return
-      }
-      if (loaded()?.key === key) return
+  createEffect(selectedKey, (key) => {
+    const epoch = ++loadEpoch
+    const ref = selected()
+    const current = scope()
+    if (!key || !ref || !current || current.graphKgID !== "") {
       replaceLoaded(null)
-      setLoadingImage(true)
-      void readImage(ref.agentId, ref.artifactId, current)
-        .then(({ artifact, blob }) => {
-          if (epoch !== loadEpoch || !sameScope(current)) return
-          if (artifact.revision !== ref.revision) {
-            setLoadingImage(false)
-            setNotice(
-              "This Library image changed since Studio recorded it. Open the current file in Library."
-            )
-            return
-          }
-          replaceLoaded({ key, artifact, blob })
+      setLoadingImage(false)
+      return
+    }
+    if (loaded()?.key === key) return
+    replaceLoaded(null)
+    setLoadingImage(true)
+    void readImage(ref.agentId, ref.artifactId, current)
+      .then(({ artifact, blob }) => {
+        if (epoch !== loadEpoch || !sameScope(current)) return
+        if (artifact.revision !== ref.revision) {
           setLoadingImage(false)
-        })
-        .catch(() => {
-          if (epoch !== loadEpoch || !sameScope(current)) return
-          setLoadingImage(false)
-          setNotice("This image could not be reopened from Library.")
-        })
-    })
-  )
+          setNotice(
+            "This Library image changed since Studio recorded it. Open the current file in Library."
+          )
+          return
+        }
+        replaceLoaded({ key, artifact, blob })
+        setLoadingImage(false)
+      })
+      .catch(() => {
+        if (epoch !== loadEpoch || !sameScope(current)) return
+        setLoadingImage(false)
+        setNotice("This image could not be reopened from Library.")
+      })
+  })
   onCleanup(() => {
     loadEpoch += 1
     if (currentObjectURL) URL.revokeObjectURL(currentObjectURL)
@@ -228,12 +222,12 @@ export default function V2StudioImageWorkbench() {
       )
       return false
     }
-    batch(() => {
+    {
       setProject(next)
       setLocalRevision(result.localRevision)
       setDraftRevision((value) => value + 1)
       setConflicted(false)
-    })
+    }
     return true
   }
 
@@ -253,10 +247,10 @@ export default function V2StudioImageWorkbench() {
         existing.status === "ready" &&
         existing.draft.manifest.medium === "image"
       ) {
-        batch(() => {
+        {
           setProject(existing.draft.manifest)
           setLocalRevision(existing.draft.localRevision)
-        })
+        }
       } else {
         const next = imageProjectForArtifact(current.graphKgID, artifact, "")
         if (!next || !saveProject(next, current, 0)) return
@@ -390,12 +384,12 @@ export default function V2StudioImageWorkbench() {
       setNotice("The newer local project could not be reopened.")
       return
     }
-    batch(() => {
+    {
       setProject(result.draft.manifest)
       setLocalRevision(result.draft.localRevision)
       setConflicted(false)
       setNotice("Loaded the newer local project.")
-    })
+    }
   }
 
   const exportImage = async () => {
@@ -480,7 +474,7 @@ export default function V2StudioImageWorkbench() {
           value={createPrompt()}
           onInput={(event) => setCreatePrompt(event.currentTarget.value)}
           placeholder="Describe the image you want to make"
-          maxLength={10_000}
+          maxlength={10_000}
         />
         <button
           type="button"
@@ -531,6 +525,8 @@ export default function V2StudioImageWorkbench() {
                       type="button"
                       aria-pressed={
                         selected()?.artifactId === output.artifactId
+                          ? "true"
+                          : "false"
                       }
                       disabled={!!work()}
                       onClick={() => selectVersion(index())}
@@ -546,7 +542,7 @@ export default function V2StudioImageWorkbench() {
                 value={editPrompt()}
                 onInput={(event) => setEditPrompt(event.currentTarget.value)}
                 placeholder="Describe the change to make"
-                maxLength={10_000}
+                maxlength={10_000}
               />
               <div class="v2-studio-image-actions">
                 <button

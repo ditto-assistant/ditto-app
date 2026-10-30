@@ -25,31 +25,36 @@ export function AgentTasksSurface() {
       <div class="v2-files-workspace">
         <div class="v2-files-library-pane">
           <div
-            class="overflow-y-auto native-bottom-reachability-scroll"
-            classList={{
-              "v2-storage-overview": isDesktop(),
-              "v2-depth-scroll": !isDesktop(),
-            }}
+            class={[
+              "overflow-y-auto native-bottom-reachability-scroll",
+              {
+                "v2-storage-overview": isDesktop(),
+                "v2-depth-scroll": !isDesktop(),
+              },
+            ]}
           >
             <Show when={!isDesktop()}>
               <V2FilesFolderBrowser layout="carousel" tasksSelected />
             </Show>
             <div class="v2-storage-files-tray v2-tasks-files-tray">
               <header
-                class="v2-storage-file-heading"
-                classList={{ "is-desktop": isDesktop() }}
+                class={[
+                  "v2-storage-file-heading",
+                  { "is-desktop": isDesktop() },
+                ]}
               >
                 <div>
                   <h2
-                    class="text-xl font-semibold tracking-tight"
-                    classList={{ "sr-only": !isDesktop() }}
+                    class={[
+                      "text-xl font-semibold tracking-tight",
+                      { "sr-only": !isDesktop() },
+                    ]}
                   >
                     <T>Tasks</T>
                   </h2>
                   <div
                     ref={setStatusActionTarget}
-                    class="min-w-0 max-w-48"
-                    classList={{ hidden: isDesktop() }}
+                    class={["min-w-0 max-w-48", { hidden: isDesktop() }]}
                   />
                 </div>
                 <div class="flex min-w-0 items-center justify-end gap-2">

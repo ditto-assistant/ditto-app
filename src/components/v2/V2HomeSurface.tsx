@@ -1,5 +1,5 @@
-import { useNavigate } from "@solidjs/router"
-import { createEffect, createMemo, For, Show, untrack } from "solid-js"
+import { queryData } from "@/lib/queryData"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -7,11 +7,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
-import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
-import {
-  effectiveOnboardingProfile,
-  onboardingLocalRevision,
-} from "@/lib/onboardingLocalState"
+import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
 import { useWorkflowStarter } from "@/hooks/useWorkflowRecommendations"
@@ -20,6 +16,10 @@ import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { useThreads } from "@/hooks/useThreads"
+import { activeBotFor } from "./v2ActiveBot"
+import { botStarters, connectAppsStarters } from "./v2BotStarters"
+import V2AgentAvatar from "./V2AgentAvatar"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
@@ -40,7 +40,7 @@ export default function V2HomeSurface() {
         }
       >
         <Show when={isDesktop()} fallback={<V2NarrowChatHome />}>
-          <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+          <Show when={runningJobCount() > 0}>
             <button
               type="button"
               class="v2-whats-next"
@@ -53,6 +53,7 @@ export default function V2HomeSurface() {
               <span>View tasks</span>
             </button>
           </Show>
+          <V2ThreadEmptyState />
         </Show>
       </Show>
     </section>
@@ -65,38 +66,53 @@ function V2NarrowChatHome() {
   // Only an empty home entry mounts this adapter. Opening the drawer, changing
   // filters, or refreshing auth cannot replace an existing chat/draft target.
   let entered = false
-  createEffect(() => {
-    if (
-      entered ||
-      auth.isLoading() ||
-      !canAccessAuthenticatedRoutes(auth.user())
-    )
-      return
-    if (surfaces.activeThreadId() || pendingAgentThread()) return
-    entered = true
-    untrack(() => surfaces.openNewChat())
-  })
+  createEffect(
+    () =>
+      !auth.isLoading() &&
+      canAccessAuthenticatedRoutes(auth.user()) &&
+      !surfaces.activeThreadId() &&
+      !pendingAgentThread(),
+    (canEnter) => {
+      if (entered || !canEnter) return
+      entered = true
+      surfaces.openNewChat()
+    }
+  )
   return <V2ThreadEmptyState />
 }
 
-/**
- * The router's navigate when this surface is mounted under one (the app), or a
- * full navigation when it is not (isolated mounts). The empty state should not
- * depend on where it is hosted just to offer a way back into setup.
- */
-function useOptionalNavigate(): (path: string) => void {
-  try {
-    const navigate = useNavigate()
-    return (path) => navigate(path)
-  } catch {
-    return (path) => window.location.assign(path)
-  }
-}
-
 export function V2ThreadEmptyState(props: { heading?: string } = {}) {
-  const auth = useAuth()
-  const navigate = useOptionalNavigate()
-  const onboarding = useOnboardingProfile()
+  // An empty chat with another bot introduces that bot, not Ditto.
+  const threads = useThreads()
+  const bot = createMemo(() =>
+    activeBotFor(
+      threads.activeThreadId(),
+      threads.sessions(),
+      threads.sidebarAgents?.() ?? []
+    )
+  )
+  const heading = () =>
+    props.heading ??
+    (bot()
+      ? t(msg("Message {{name}}"), { name: bot()!.name })
+      : t(msg("What can I help with?")))
+  const surfaces = useSurfaceCoordinator()
+  const hasConnectedApps = useHasConnectedApps()
+  // Ditto's own chat pushes setup until the first app is connected. Unknown
+  // (still loading) is not "none": the nudge never flashes at an account that
+  // already has apps.
+  const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
+  const botDescription = () => {
+    const value = bot()?.metadata.description
+    if (typeof value === "string" && value.trim()) return value.trim()
+    return nudgeConnectApps()
+      ? t(
+          msg(
+            "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too."
+          )
+        )
+      : ""
+  }
   const compose = useComposeContext()
   const welcomeSuggestions = useWelcomeSuggestions()
   const t = useT()
@@ -104,51 +120,82 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   // in place of the last everyday starter so the row stays three long.
   const workflowStarter = useWorkflowStarter()
   const suggestedWorkflow = () =>
-    !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+    !bot() &&
+    (!pendingAgentThread() || pendingAgentThread()?.agentId === "main")
       ? workflowStarter.recommendation()
       : undefined
   const starters = createMemo(() => {
+    // A bot's chat starts from what that bot does, not Main's suggestions.
+    const current = bot()
+    if (current) return botStarters(current, t)
     const list = welcomeSuggestions.isPending
       ? WELCOME_SUGGESTION_FALLBACKS
-      : (welcomeSuggestions.data?.suggestions ?? WELCOME_SUGGESTION_FALLBACKS)
+      : (queryData(welcomeSuggestions)?.suggestions ??
+        WELCOME_SUGGESTION_FALLBACKS)
+    if (nudgeConnectApps()) return connectAppsStarters(list, t)
     return suggestedWorkflow() ? list.slice(0, 2) : list
   })
   const starterIcons = ["memory-dropdown", "doc", "search"] as const
 
-  // Skipping a setup card should never be a one-way door. An account that put
-  // setup off gets it back here — the one screen it is guaranteed to return to.
-  const canResumeSetup = () => {
-    onboardingLocalRevision()
-    if (!onboarding.settled()) return false
-    const profile = effectiveOnboardingProfile(
-      auth.user()?.uid ?? "",
-      onboarding.profile(),
-      onboarding.unavailable()
-    )
-    if (!profile.exists || profile.completedAt) return false
-    return (
-      !!profile.dismissedAt || Object.values(profile.steps).includes("skipped")
-    )
-  }
-
   return (
-    <section class="v2-thread-zero" aria-label="Start a conversation">
-      <div class="v2-thread-zero-compact">
-        <Show
-          when={
-            !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
-          }
-        >
-          <span class="v2-studio-home-mark" role="img" aria-label="Ditto" />
-        </Show>
-        <div class="v2-thread-zero-copy">
-          <h2>{props.heading ?? "What can I help with?"}</h2>
-          <Show when={!compose.message().trim()}>
+    <Show
+      when={!compose.departingPrompt?.()}
+      fallback={
+        // Enter was pressed; the chat it opens is still being placed. Show the
+        // message where it will land so the feed is never empty in between.
+        <section class="v2-thread-departing" aria-label="Sending your message">
+          <p class="v2-thread-departing__bubble">
+            {compose.departingPrompt?.()}
+          </p>
+        </section>
+      }
+    >
+      <section class="v2-thread-zero" aria-label="Start a conversation">
+        <div class="v2-thread-zero-compact">
+          <Show
+            when={
+              !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+            }
+          >
+            <Show
+              when={bot()}
+              fallback={
+                <span
+                  class="v2-studio-home-mark"
+                  role="img"
+                  aria-label="Ditto"
+                />
+              }
+            >
+              {(bot) => <V2AgentAvatar agent={bot()} size={56} />}
+            </Show>
+          </Show>
+          <div class="v2-thread-zero-copy">
+            <h2>{heading()}</h2>
+            <Show when={botDescription()}>
+              <p class="v2-thread-zero-bot">{botDescription()}</p>
+            </Show>
+            {/* Starters step aside while a draft exists but keep their space,
+              so the greeting does not jump on the first keystroke. */}
             <div
               class="v2-chat-starters"
               role="group"
               aria-label="Start with a prompt"
+              data-drafting={compose.message().trim() ? "true" : undefined}
+              aria-hidden={compose.message().trim() ? "true" : undefined}
+              inert={!!compose.message().trim()}
             >
+              <Show when={nudgeConnectApps()}>
+                {/* Same destination as the sidebar's Connect apps card. */}
+                <button
+                  type="button"
+                  data-connect-apps-starter
+                  onClick={() => surfaces.openSettings("apps")}
+                >
+                  <V2Icon name="plug" size={16} />
+                  <span>{t(msg("Connect apps"))}</span>
+                </button>
+              </Show>
               <For each={starters()}>
                 {(starter, index) => (
                   <button
@@ -195,19 +242,9 @@ export function V2ThreadEmptyState(props: { heading?: string } = {}) {
                 )}
               </Show>
             </div>
-          </Show>
-          <Show when={canResumeSetup()}>
-            <button
-              type="button"
-              class="v2-onboarding-resume"
-              onClick={() => navigate("/onboarding?resume=1")}
-            >
-              <V2Icon name="card-stack-check" />
-              Finish setting up Ditto
-            </button>
-          </Show>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </Show>
   )
 }

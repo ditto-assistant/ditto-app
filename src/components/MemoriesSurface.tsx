@@ -2,9 +2,9 @@ import {
   type Component,
   createEffect,
   lazy,
+  Loading,
   Match,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { UserRound } from "lucide-solid"
@@ -47,14 +47,13 @@ const MemoriesSurface: Component = () => {
   // load and when the request fails, and redirecting then would bounce every
   // reload of /files/about-you.
   const features = useFeatures()
-  createEffect(() => {
-    if (
-      memoriesTab() === "facts" &&
-      featuresLoaded(features) &&
-      !factsEnabled()
-    )
-      surfaces.openMemories("subjects")
-  })
+  createEffect(
+    () =>
+      memoriesTab() === "facts" && featuresLoaded(features) && !factsEnabled(),
+    (redirect) => {
+      if (redirect) surfaces.openMemories("subjects")
+    }
+  )
   let subjectsHeading: HTMLHeadingElement | undefined
   const focusSubjectsHeading = () => {
     queueMicrotask(() => subjectsHeading?.focus())
@@ -166,7 +165,7 @@ const MemoriesSurface: Component = () => {
               the subject graph being built, so it sits above those gates. */}
               <Match when={memoriesTab() === "facts"}>
                 <SidebarErrorBoundary context="memories_about_you">
-                  <Suspense
+                  <Loading
                     fallback={
                       <div role="status" aria-label={t(msg("Loading"))}>
                         <V2SurfaceSkeleton />
@@ -174,7 +173,7 @@ const MemoriesSurface: Component = () => {
                     }
                   >
                     <AboutYouView />
-                  </Suspense>
+                  </Loading>
                 </SidebarErrorBoundary>
               </Match>
               <Match when={isErrored()}>
@@ -237,7 +236,12 @@ const MemoriesSurface: Component = () => {
         data-main-surface="memories"
       >
         <header class="v2-depth-header">
-          <h1 ref={subjectsHeading} tabindex={-1}>
+          <h1
+            ref={(element) => {
+              subjectsHeading = element
+            }}
+            tabindex={-1}
+          >
             <T>Memories</T>
           </h1>
           <Show when={factsEnabled()}>
@@ -267,7 +271,7 @@ const MemoriesSurface: Component = () => {
         <SidebarErrorBoundary context="memories_subjects">
           {/* A newly mounted mobile list refetches its subjects. Keep its loading
           boundary below the return-focus heading so the heading stays connected. */}
-          <Suspense
+          <Loading
             fallback={
               <div role="status" aria-label={t(msg("Loading memories"))}>
                 <V2SurfaceSkeleton />
@@ -280,7 +284,7 @@ const MemoriesSurface: Component = () => {
                 focusSubjectsHeading()
               }}
             />
-          </Suspense>
+          </Loading>
         </SidebarErrorBoundary>
       </section>
     </Show>

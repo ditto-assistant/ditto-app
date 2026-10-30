@@ -1,5 +1,5 @@
 import { cleanup, renderHook } from "@solidjs/testing-library"
-import { type Accessor, batch, createSignal } from "solid-js"
+import { type Accessor, createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   AgentConnectionSchema,
@@ -107,8 +107,10 @@ describe("useV2ActiveChatContact", () => {
       const { contact, setSurface } = renderContact()
       expect(contact()?.id).toBe("ditto:main")
       setSurface(surface)
+      flush()
       expect(contact()).toBeUndefined()
       setSurface("chat")
+      flush()
       expect(contact()?.id).toBe("ditto:main")
     }
   )
@@ -127,6 +129,7 @@ describe("useV2ActiveChatContact", () => {
       name: "Research",
     })
     setThread("research-main")
+    flush()
     expect(contact()?.id).toBe("agent:research")
   })
 
@@ -180,10 +183,13 @@ describe("useV2ActiveChatContact", () => {
       contactId: "connection:mcp_key:shared-key",
       threadId: "another-chat",
     })
+    flush()
     expect(contact()?.id).toBe("agent:research")
     setContext({ contactId: "connection:missing", threadId: "research-main" })
+    flush()
     expect(contact()?.id).toBe("agent:research")
     setThread("main")
+    flush()
     expect(contact()?.id).toBe("ditto:main")
   })
 
@@ -194,14 +200,19 @@ describe("useV2ActiveChatContact", () => {
       })
     const kgID = "app_design_owner"
     const mainID = `main:${kgID}`
-    batch(() => {
+    {
       setGraph(kgID)
+      flush()
       setThread("design-child")
+      flush()
       setSessions([session("design-child", { agentId: mainID, kgID })])
+      flush()
       setAgents([
         agent(mainID, { kgId: kgID, name: "Design", mainThreadId: mainID }),
       ])
-    })
+      flush()
+    }
+    flush()
     expect(contact()).toMatchObject({
       id: "ditto:main",
       agentId: mainID,
@@ -214,6 +225,7 @@ describe("useV2ActiveChatContact", () => {
     const { contact, setSessions } = renderContact({ thread: "not-loaded" })
     expect(contact()).toBeUndefined()
     setSessions([session("not-loaded")])
+    flush()
     expect(contact()?.id).toBe("ditto:main")
   })
 })

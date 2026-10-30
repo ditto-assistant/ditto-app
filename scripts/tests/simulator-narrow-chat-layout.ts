@@ -408,6 +408,9 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
+  // Branch on the shell only once it has mounted: right after
+  // domcontentloaded neither shell exists and the legacy path would run.
+  await page.locator("#main-content").waitFor({ timeout: 60_000 })
   if (await page.locator(".v2-studio-shell").count()) {
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })
@@ -428,30 +431,59 @@ export async function runNarrowChatLayout(
     try {
       await openMobileAppMenu(page)
       const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-      const layout = await menu.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const links = Array.from(
-          element.querySelectorAll<HTMLElement>(
-            ".v2-studio-primary-nav a[aria-label]"
-          )
-        ).map((link) => link.getBoundingClientRect())
-        return {
-          left: box.left,
-          right: box.right,
-          width: box.width,
-          links: links.length,
-          smallTargets: links.filter(
-            (link) => link.width < 44 || link.height < 44
-          ).length,
-        }
+      // No destination rail (DITTO-1753): the drawer is the agents pane, and
+      // every destination is a launcher item. The launcher trigger and its
+      // items are the narrow navigation targets now.
+      await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
+      const launcher = menu.getByRole("button", {
+        name: /^Apps, code and tools/,
       })
+      assert(
+        (await launcher.count()) === 1 &&
+          (await page
+            .locator(".v2-studio-rail, .v2-studio-primary-nav")
+            .count()) === 0,
+        "Studio narrow drawer must expose one launcher and no rail"
+      )
+      const trigger = await launcher.boundingBox()
+      await launcher.click()
+      const items = page.getByRole("menuitem")
+      await page
+        .getByRole("menuitem", { name: "Library", exact: true })
+        .waitFor()
+      const itemBoxes = (
+        await Promise.all((await items.all()).map((item) => item.boundingBox()))
+      ).filter((box) => !!box)
+      const box = await menu.boundingBox()
+      const layout = {
+        left: box?.x ?? -999,
+        right: (box?.x ?? 0) + (box?.width ?? 0),
+        width: box?.width ?? 0,
+        trigger,
+        links: itemBoxes.length,
+        clippedItems: itemBoxes.filter(
+          (item) => item.x < -1 || item.x + item.width > testCase.viewport.width
+        ).length,
+        smallTargets: itemBoxes.filter(
+          (item) => item.width < 44 || item.height < 44
+        ).length,
+      }
+      await page.keyboard.press("Escape")
+      await page
+        .getByRole("menuitem", { name: "Library", exact: true })
+        .waitFor({ state: "detached" })
       assert(
         layout.left >= -1 &&
           layout.right <= testCase.viewport.width &&
           layout.width > 0 &&
-          layout.links === 4 &&
+          layout.links >= 4 &&
+          layout.clippedItems === 0 &&
           layout.smallTargets === 0,
         `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
+      )
+      assert(
+        !!trigger && trigger.width >= 44 && trigger.height >= 44,
+        `Studio launcher touch target is below 44px: ${JSON.stringify(trigger)}`
       )
       await closeMobileAppMenu(page)
       assert(

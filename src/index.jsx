@@ -9,7 +9,7 @@ if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true") {
   await import("./devtools/initDevtools")
 }
 
-import { render } from "solid-js/web"
+import { render } from "@solidjs/web"
 import "./styles/global.css"
 import App from "./App"
 import { getBuildAPIBaseURL } from "./lib/apiBase"

@@ -11,7 +11,13 @@ import { EditorView, keymap, placeholder } from "@codemirror/view"
 import { indentWithTab } from "@codemirror/commands"
 import { tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
-import { Component, createEffect, onCleanup, onMount } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createSignal,
+  onSettled,
+  untrack,
+} from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
 import { msg, useT } from "@/i18n"
 import { ghostText, type GhostTextFetcher } from "./ghostText"
@@ -351,16 +357,16 @@ export const CodeModeEditor: Component<{
 }> = (props) => {
   const t = useT()
   let host: HTMLDivElement | undefined
-  let view: EditorView | undefined
+  const [view, setView] = createSignal<EditorView>()
   // Tracks the value we last pushed out, to ignore the echo from onChange.
-  let lastEmitted = props.value
+  let lastEmitted = untrack(() => props.value)
   // Holds the catalog-driven completion source so it can be rebuilt when the
   // tool catalog finishes loading after mount.
   const completions = new Compartment()
 
-  onMount(() => {
+  onSettled(() => {
     if (!host) return
-    view = new EditorView({
+    const editor = new EditorView({
       parent: host,
       state: EditorState.create({
         doc: props.value,
@@ -392,35 +398,39 @@ export const CodeModeEditor: Component<{
         ],
       }),
     })
+    setView(editor)
+    return () => editor.destroy()
   })
 
   // Sync external value changes (templates, edit-mode load) without clobbering
   // the cursor or echoing our own edits.
-  createEffect(() => {
-    const v = props.value
-    if (!view || v === lastEmitted) return
-    const current = view.state.doc.toString()
-    if (v === current) return
-    view.dispatch({
-      changes: { from: 0, to: current.length, insert: v },
-    })
-    lastEmitted = v
-  })
+  createEffect(
+    () => ({ value: props.value, editor: view() }),
+    ({ value, editor }) => {
+      if (!editor || value === lastEmitted) return
+      const current = editor.state.doc.toString()
+      if (value === current) return
+      editor.dispatch({
+        changes: { from: 0, to: current.length, insert: value },
+      })
+      lastEmitted = value
+    }
+  )
 
   // Rebuild completions when the tool catalog changes (e.g. loads after mount).
-  createEffect(() => {
-    const cat = props.catalog
-    if (!view) return
-    view.dispatch({
-      effects: completions.reconfigure(
-        javascriptLanguage.data.of({
-          autocomplete: codeModeCompletions(cat, t),
-        })
-      ),
-    })
-  })
-
-  onCleanup(() => view?.destroy())
+  createEffect(
+    () => ({ catalog: props.catalog, editor: view() }),
+    ({ catalog, editor }) => {
+      if (!editor) return
+      editor.dispatch({
+        effects: completions.reconfigure(
+          javascriptLanguage.data.of({
+            autocomplete: codeModeCompletions(catalog, t),
+          })
+        ),
+      })
+    }
+  )
 
   return <div ref={(el) => (host = el)} class="cm-codemode" />
 }

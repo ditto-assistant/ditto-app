@@ -1,7 +1,13 @@
 import { App } from "@capacitor/app"
 import type { PluginListenerHandle } from "@capacitor/core"
 import { Info, TriangleAlert } from "lucide-solid"
-import { createEffect, createSignal, onCleanup, onMount, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -56,7 +62,7 @@ export default function NativeNotificationPermissionPrompt(props: {
     if (!disposed && version === checkVersion) setReady(true)
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       const handle = await App.addListener("appStateChange", ({ isActive }) => {
         if (!isActive) {
@@ -82,23 +88,30 @@ export default function NativeNotificationPermissionPrompt(props: {
     })
   })
 
-  createEffect(() => {
-    const permission = nativeNotificationPermission()
-    if (!props.enabled || permission === "granted" || permission === "denied")
-      setOpen(false)
-    if (
-      !props.enabled ||
-      !ready() ||
-      busy() ||
-      handledThisLaunch ||
-      shouldIgnore() ||
-      permission !== "prompt"
-    )
-      return
-    handledThisLaunch = true
-    setError(false)
-    setOpen(true)
-  })
+  createEffect(
+    () => ({
+      permission: nativeNotificationPermission(),
+      enabled: props.enabled,
+      ready: ready(),
+      busy: busy(),
+    }),
+    ({ permission, enabled, ready, busy }) => {
+      if (!enabled || permission === "granted" || permission === "denied")
+        setOpen(false)
+      if (
+        !enabled ||
+        !ready ||
+        busy ||
+        handledThisLaunch ||
+        shouldIgnore() ||
+        permission !== "prompt"
+      )
+        return
+      handledThisLaunch = true
+      setError(false)
+      setOpen(true)
+    }
+  )
 
   const ignoreForever = () => {
     ignoredForever = true

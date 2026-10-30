@@ -5,10 +5,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Loading,
   Match,
-  on,
   Show,
-  Suspense,
   Switch,
   untrack,
 } from "solid-js"
@@ -227,32 +226,45 @@ export default function OnboardingScreen() {
   // Start on the first step the account has not answered — or, when resuming
   // from "Finish setting up", the first one it has not actually done. After
   // that the person drives: answering a step never yanks them elsewhere.
-  createEffect(() => {
-    if (current() !== null || !ready()) return
-    const pending = (id: OnboardingStepID) =>
-      resuming() ? !isDone(id) : !isResolved(id)
-    const first = steps().find((step) => step.id !== "done" && pending(step.id))
-    setCurrent(first?.id ?? steps()[steps().length - 1]?.id ?? "done")
-  })
+  createEffect(
+    () => {
+      if (current() !== null || !ready()) return null
+      const pending = (id: OnboardingStepID) =>
+        resuming() ? !isDone(id) : !isResolved(id)
+      const first = steps().find(
+        (step) => step.id !== "done" && pending(step.id)
+      )
+      return first?.id ?? steps()[steps().length - 1]?.id ?? "done"
+    },
+    (first) => {
+      if (first) setCurrent(first)
+    }
+  )
 
   // Resuming re-opens a dismissed or finished setup on the server too, so the
   // gate and the reminder emails treat it as in progress again.
   let resumed = false
-  createEffect(() => {
-    if (resumed || !resuming() || !ready() || !tosAccepted()) return
-    resumed = true
-    patch.mutate({ completed: false, dismissed: false })
-  })
+  createEffect(
+    () => resuming() && ready() && tosAccepted(),
+    (resume) => {
+      if (resumed || !resume) return
+      resumed = true
+      patch.mutate({ completed: false, dismissed: false })
+    }
+  )
 
   // Record first-touch acquisition for an account that consented earlier.
   let acquisitionSent = false
-  createEffect(() => {
-    if (acquisitionSent || !ready() || !tosAccepted()) return
-    if (Object.keys(urlAcquisition).length === 0) return
-    acquisitionSent = true
-    if (Object.keys(untrack(effective).acquisition).length > 0) return
-    patch.mutate({ acquisition: urlAcquisition })
-  })
+  createEffect(
+    () => ready() && tosAccepted(),
+    (accepted) => {
+      if (acquisitionSent || !accepted) return
+      if (Object.keys(urlAcquisition).length === 0) return
+      acquisitionSent = true
+      if (Object.keys(untrack(effective).acquisition).length > 0) return
+      patch.mutate({ acquisition: urlAcquisition })
+    }
+  )
 
   const index = () => steps().findIndex((step) => step.id === current())
   const progressSteps = () => steps().filter((step) => step.id !== "done")
@@ -273,19 +285,17 @@ export default function OnboardingScreen() {
   }
 
   let mainRef: HTMLElement | undefined
-  createEffect(
-    on(current, (step, previous) => {
-      if (!step || previous === undefined || previous === null) return
-      // New step: start at its top and move focus to its heading, so keyboard
-      // and screen-reader users land where sighted users look.
-      mainRef?.scrollTo?.({ top: 0 })
-      queueMicrotask(() =>
-        document
-          .getElementById("onboarding-step-title")
-          ?.focus({ preventScroll: true })
-      )
-    })
-  )
+  createEffect(current, (step, previous) => {
+    if (!step || previous === undefined || previous === null) return
+    // New step: start at its top and move focus to its heading, so keyboard
+    // and screen-reader users land where sighted users look.
+    mainRef?.scrollTo?.({ top: 0 })
+    queueMicrotask(() =>
+      document
+        .getElementById("onboarding-step-title")
+        ?.focus({ preventScroll: true })
+    )
+  })
 
   const goNext = () => {
     const list = steps()
@@ -327,7 +337,7 @@ export default function OnboardingScreen() {
   ) => {
     setFinishing(true)
     await Promise.race([
-      patch.mutateAsync(answer).catch(() => undefined),
+      patch.mutate(answer).catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
     ])
     leave(path)
@@ -365,7 +375,7 @@ export default function OnboardingScreen() {
     setFinishing(true)
     await Promise.race([
       patch
-        .mutateAsync({ completed: true, steps: { done: "completed" } })
+        .mutate({ completed: true, steps: { done: "completed" } })
         .catch(() => undefined),
       new Promise((resolve) => setTimeout(resolve, 4_000)),
     ])
@@ -616,7 +626,7 @@ export default function OnboardingScreen() {
                 <T>Back</T>
               </button>
             </Show>
-            <Suspense fallback={<StepSkeleton />}>
+            <Loading fallback={<StepSkeleton />}>
               <Show
                 when={!savedView()}
                 fallback={<TemplateOnboarding embedded />}
@@ -732,7 +742,7 @@ export default function OnboardingScreen() {
                   )}
                 </Show>
               </Show>
-            </Suspense>
+            </Loading>
           </div>
         </main>
       </div>

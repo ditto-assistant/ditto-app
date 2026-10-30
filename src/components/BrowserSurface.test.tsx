@@ -5,7 +5,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { ErrorBoundary } from "solid-js"
+import { Errored, flush, omit } from "solid-js"
+import type { ComponentProps } from "@solidjs/web"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
 import {
@@ -39,6 +40,15 @@ vi.mock("@/api/browserSessions", () => ({
   transferBrowserClipboard: vi.fn(),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
+// Keep these window tests independent of the separately migrated UI primitives.
+vi.mock("@/components/ui/button", () => ({
+  Button: (
+    props: ComponentProps<"button"> & { variant?: string; size?: string }
+  ) => <button {...omit(props, "variant", "size")} />,
+}))
+vi.mock("@/lib/liveDockObstacles", () => ({
+  registerComposerOccluder: vi.fn(),
+}))
 
 const disconnectLiveView = () =>
   fireEvent(
@@ -55,6 +65,52 @@ afterEach(() => {
 })
 
 describe("BrowserSurface connection failures", () => {
+  it("keeps chat mounted while the browser session is pending", async () => {
+    let resolve!: (
+      session: Awaited<ReturnType<typeof createBrowserSession>>
+    ) => void
+    vi.mocked(createBrowserSession).mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    render(() => (
+      <>
+        <textarea aria-label="Chat draft" />
+        <BrowserSurface />
+      </>
+    ))
+    const draft = screen.getByRole("textbox", { name: "Chat draft" })
+    draft.focus()
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Close browser" })
+    ).toBeInTheDocument()
+    expect(document.activeElement).toBe(draft)
+    resolve({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    await screen.findByTitle("Remote browser control")
+    expect(screen.getByRole("textbox", { name: "Chat draft" })).toBe(draft)
+    expect(document.activeElement).toBe(draft)
+  })
+
+  it("stops polling tabs when the browser window unmounts", async () => {
+    const clearInterval = vi.spyOn(window, "clearInterval")
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "about:blank", title: "" },
+    })
+    const view = render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    view.unmount()
+    expect(clearInterval).toHaveBeenCalled()
+    clearInterval.mockRestore()
+  })
+
   it("preserves the single-use-ticket iframe across minimize and restore", async () => {
     vi.mocked(createBrowserSession).mockResolvedValueOnce({
       id: "qa",
@@ -64,9 +120,11 @@ describe("BrowserSurface connection failures", () => {
     render(() => <BrowserSurface />)
     const iframe = await screen.findByTitle("Remote browser control")
     fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
     expect(iframe.parentElement).toHaveStyle({ display: "none" })
     fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    flush()
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
     expect(iframe.parentElement).not.toHaveStyle({ display: "none" })
     expect(createBrowserSession).toHaveBeenCalledTimes(1)
@@ -81,9 +139,9 @@ describe("BrowserSurface connection failures", () => {
         page: { url: "about:blank", title: "" },
       })
     render(() => (
-      <ErrorBoundary fallback={<div>Chat crashed</div>}>
+      <Errored fallback={<div>Chat crashed</div>}>
         <BrowserSurface />
-      </ErrorBoundary>
+      </Errored>
     ))
     await screen.findByText("Couldn’t open the remote browser")
     expect(screen.queryByText("Chat crashed")).toBeNull()
@@ -192,6 +250,7 @@ describe("BrowserSurface chrome", () => {
     expect(screen.queryByText("Ditto")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    flush()
     expect(screen.getByText("Ditto")).toBeInTheDocument()
     // Maximizing a collapsed window is meaningless, so that control is gone.
     expect(

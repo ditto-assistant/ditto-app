@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const compose = vi.hoisted(() => ({
@@ -39,7 +40,24 @@ describe("NextStepsList", () => {
     fireEvent.click(screen.getByRole("button", { name: /Do it/ }))
     expect(compose.setMessage).toHaveBeenCalledWith(steps[0].prompt)
     expect(compose.handleSubmit).toHaveBeenCalled()
+    flush()
     expect(screen.getByText("Asked")).toBeTruthy()
+  })
+
+  it("publishes the deferred composer message before submitting", () => {
+    const [message, setMessage] = createSignal("")
+    compose.message.mockImplementation(message)
+    compose.setMessage.mockImplementation(setMessage)
+    compose.handleSubmit.mockImplementation(async () => {
+      expect(message()).toBe(steps[0].prompt)
+      return {}
+    })
+    render(() => <NextStepsList steps={steps} inChat />)
+    fireEvent.click(screen.getByRole("button", { name: /Do it/ }))
+    expect(compose.handleSubmit).toHaveBeenCalledTimes(1)
+    expect(message()).toBe(steps[0].prompt)
+    compose.setMessage.mockReset()
+    compose.handleSubmit.mockReset()
   })
 
   it("never overwrites a draft: it fills the composer instead of sending", () => {

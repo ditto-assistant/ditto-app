@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { type Component, createEffect, createSignal, on, Show } from "solid-js"
+import { type Component, createEffect, createSignal, Show } from "solid-js"
 import { CompaniesListSchema } from "@/api/companies"
 import AutoTopUpCard from "@/components/modals/Settings/AutoTopUpCard"
 import CreditTopUpCard from "@/components/modals/Settings/CreditTopUpCard"
@@ -31,14 +31,17 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
   const billing = useResourceBilling(() => props.control.companyId)
   const [verified, setVerified] = createSignal(false)
   createEffect(
-    on(
-      () => [user()?.uid, props.control.companyId] as const,
-      () => setVerified(false)
-    )
+    () => [user()?.uid, props.control.companyId] as const,
+    () => {
+      setVerified(false)
+    }
   )
-  createEffect(() => {
-    if (billing.query.isSuccess && !billing.query.isFetching) setVerified(true)
-  })
+  createEffect(
+    () => billing.query.isSuccess && !billing.query.isFetching,
+    (settled) => {
+      if (settled) setVerified(true)
+    }
+  )
   const companies = useDittoQuery({
     queryKey: "companies",
     url: "/api/v5/companies",
@@ -47,7 +50,12 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
     staleTime: 0,
   })
   const [view, setView] = createSignal(props.control.view)
-  createEffect(on(() => props.control.view, setView))
+  createEffect(
+    () => props.control.view,
+    (next) => {
+      setView(next)
+    }
+  )
   const companyRole = () =>
     companies.isSuccess
       ? companies.data.companies.find(
@@ -95,21 +103,21 @@ const BillingPanel: Component<{ control: BillingControl }> = (props) => {
       <div class="flex flex-wrap gap-2">
         <Button
           variant="outline"
-          aria-pressed={view() === "overview"}
+          aria-pressed={view() === "overview" ? "true" : "false"}
           onClick={() => setView("overview")}
         >
           <T>Usage</T>
         </Button>
         <Button
           variant="outline"
-          aria-pressed={view() === "plans"}
+          aria-pressed={view() === "plans" ? "true" : "false"}
           onClick={() => setView("plans")}
         >
           <T>Compare plans</T>
         </Button>
         <Button
           variant="outline"
-          aria-pressed={view() === "topup"}
+          aria-pressed={view() === "topup" ? "true" : "false"}
           onClick={() => setView("topup")}
         >
           <T>Credits and auto-top-up</T>
@@ -267,21 +275,19 @@ const FreshBillingScope: Component<{ control: BillingControl }> = (props) => {
   const [ready, setReady] = createSignal(false)
   let generation = 0
   createEffect(
-    on(
-      () => [user()?.uid, props.control.companyId] as const,
-      ([uid]) => {
-        const current = ++generation
-        setReady(false)
-        if (uid)
-          void invalidateBillingQueries(
-            queryClient,
-            uid,
-            props.control.companyId ? [props.control.companyId] : []
-          ).then(() => {
-            if (current === generation) setReady(true)
-          })
-      }
-    )
+    () => [user()?.uid, props.control.companyId] as const,
+    ([uid, companyId]) => {
+      const current = ++generation
+      setReady(false)
+      if (uid)
+        void invalidateBillingQueries(
+          queryClient,
+          uid,
+          companyId ? [companyId] : []
+        ).then(() => {
+          if (current === generation) setReady(true)
+        })
+    }
   )
   return (
     <Show

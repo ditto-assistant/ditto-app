@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import type { User } from "firebase/auth"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   noRemoteSessionCapabilities,
@@ -115,8 +115,11 @@ it("grants the selected immutable UID after showing the exact session and termin
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "omar" },
   })
+  flush()
   fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
+  flush()
   await waitFor(() =>
     expect(mocks.grant).toHaveBeenCalledWith("immutable-omar")
   )
@@ -138,6 +141,7 @@ it("revokes the exact grantee UID rather than a display name", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Revoke access for omarzanji" })
   )
+  flush()
   await waitFor(() =>
     expect(mocks.revoke).toHaveBeenCalledWith("immutable-omar")
   )
@@ -154,10 +158,14 @@ it("clears a prior selection on scope change and ignores a late grant completion
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "omar" },
   })
+  flush()
   fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
+  flush()
   await waitFor(() => expect(mocks.grant).toHaveBeenCalledTimes(1))
   h.setScope({ ...h.scope(), threadId: "different-session", generation: 2 })
+  flush()
   await waitFor(() =>
     expect(
       (screen.getByLabelText("Add a person") as HTMLInputElement).value
@@ -188,12 +196,15 @@ it("keeps Grant disabled until the current access list is loaded", () => {
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "omar" },
   })
+  flush()
   fireEvent.click(screen.getByRole("radio", { name: /Omar Zanji/ }))
+  flush()
   const grant = screen.getByRole("button", {
     name: "Grant trusted control",
   }) as HTMLButtonElement
   expect(grant.disabled).toBe(true)
   fireEvent.click(grant)
+  flush()
   expect(mocks.grant).not.toHaveBeenCalled()
 })
 
@@ -202,6 +213,7 @@ it("exposes one native radio group with one selected recipient", () => {
   fireEvent.input(screen.getByLabelText("Add a person"), {
     target: { value: "om" },
   })
+  flush()
   expect(screen.getByRole("group", { name: "Search results" })).toBeTruthy()
   const omar = screen.getByRole("radio", {
     name: /Omar Zanji/,
@@ -211,10 +223,13 @@ it("exposes one native radio group with one selected recipient", () => {
   }) as HTMLInputElement
   expect(omar.name).toBe(other.name)
   fireEvent.click(omar)
+  flush()
   expect(omar.checked).toBe(true)
   fireEvent.click(other)
+  flush()
   expect(other.checked).toBe(true)
   expect(omar.checked).toBe(false)
   fireEvent.click(screen.getByRole("button", { name: "Grant trusted control" }))
+  flush()
   expect(mocks.grant).toHaveBeenCalledWith("immutable-other")
 })

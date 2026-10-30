@@ -95,29 +95,37 @@ export function useDraftFormRoute<T extends { id: string }>(opts: {
   // and (for a specific id) the loaded list via find(), so a deep link into a
   // draft opens as soon as the list resolves. Never disturbs an already-open
   // session — critically, a "new" session whose URL just gained its created id.
-  createEffect(() => {
-    const val = paramVal()
-    const cur = untrack(session)
-    if (val === null) {
-      if (cur !== null) setSession(null)
-      return
+  createEffect(
+    () => {
+      const val = paramVal()
+      return {
+        val,
+        found: val && val !== "new" ? opts.find(val) : undefined,
+        ready: opts.listReady?.(),
+      }
+    },
+    ({ val, found, ready }) => {
+      const cur = untrack(session)
+      if (val === null) {
+        if (cur !== null) setSession(null)
+        return
+      }
+      if (val === "new") {
+        if (cur?.kind !== "new") setSession({ kind: "new" })
+        return
+      }
+      // A specific entity id.
+      if (cur?.kind === "new") return // active new-session that just earned this id
+      if (cur?.kind === "existing" && cur.entity.id === val) return // already open
+      if (found) {
+        setSession({ kind: "existing", entity: found })
+      } else if (ready) {
+        // Stale/invalid id (deleted draft, bad link) — drop it and show the list.
+        writeParam(undefined)
+      }
+      // else: list still loading — this effect re-runs when find()'s source updates.
     }
-    if (val === "new") {
-      if (cur?.kind !== "new") setSession({ kind: "new" })
-      return
-    }
-    // A specific entity id.
-    if (cur?.kind === "new") return // active new-session that just earned this id
-    if (cur?.kind === "existing" && cur.entity.id === val) return // already open
-    const found = opts.find(val)
-    if (found) {
-      setSession({ kind: "existing", entity: found })
-    } else if (opts.listReady?.()) {
-      // Stale/invalid id (deleted draft, bad link) — drop it and show the list.
-      writeParam(undefined)
-    }
-    // else: list still loading — this effect re-runs when find()'s source updates.
-  })
+  )
 
   const target = (): T | "new" | null => {
     const s = session()

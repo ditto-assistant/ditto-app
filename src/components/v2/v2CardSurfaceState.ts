@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { toast } from "@/lib/toast"
 import { onV2NotificationScopeReset } from "./v2Notifications"
 
@@ -42,19 +42,24 @@ const storageKey = (scope: string): string =>
   `ditto:v2-card-surface:${encodeURIComponent(scope)}`
 
 const persistCardSurface = (): void => {
-  if (!cardSurfaceScope || typeof sessionStorage === "undefined") return
-  try {
-    sessionStorage.setItem(
-      storageKey(cardSurfaceScope),
-      JSON.stringify({
-        view: cardSurfaceView(),
-        selectedCardID: selectedCardID(),
-        returnTarget: cardReturnTarget(),
-      })
-    )
-  } catch {
-    // Private browsing or a full storage quota must not block card chat.
-  }
+  const scope = cardSurfaceScope
+  if (!scope || typeof sessionStorage === "undefined") return
+  // Persist committed state without flushing an enclosing navigation halfway.
+  queueMicrotask(() => {
+    if (scope !== cardSurfaceScope) return
+    try {
+      sessionStorage.setItem(
+        storageKey(scope),
+        JSON.stringify({
+          view: cardSurfaceView(),
+          selectedCardID: selectedCardID(),
+          returnTarget: cardReturnTarget(),
+        })
+      )
+    } catch {
+      // Private browsing or a full storage quota must not block card chat.
+    }
+  })
 }
 
 const hydrateCardSurface = (scope: string): void => {
@@ -191,6 +196,7 @@ export function setV2CardSurfaceScope(scope: string): void {
   setCardReturnTargetSignal(null)
   setCardSurfaceView("chat")
   hydrateCardSurface(scope)
+  flush()
 }
 
 /** Keep action receipts conversation-scoped while card sessions switch. */

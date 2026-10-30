@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2SettingsButton from "./V2SettingsButton"
@@ -26,6 +27,7 @@ describe("V2SettingsButton", () => {
     render(() => <V2SettingsButton onNavigate={mocks.onNavigate} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }))
+    flush()
 
     expect(mocks.requestSettings).toHaveBeenCalledWith("general")
     expect(mocks.onNavigate).toHaveBeenCalledOnce()

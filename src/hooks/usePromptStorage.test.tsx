@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -98,11 +99,14 @@ describe("usePromptStorage account-bound debounce", () => {
     setUser({ uid: "user-b" })
     setVersion(1)
     await vi.advanceTimersByTimeAsync(350)
+    flush()
     expect(api.save).not.toHaveBeenCalled()
 
     storage.savePrompt("B private draft")
     await vi.advanceTimersByTimeAsync(350)
+    flush()
     expect(api.save).toHaveBeenCalledTimes(1)
+    flush()
     expect(api.save).toHaveBeenCalledWith("main", "", "B private draft")
   })
 
@@ -122,13 +126,17 @@ describe("usePromptStorage account-bound debounce", () => {
 
     const providerScope = storage.scopeKey()
     openConnectorDittoChat("connector-session")
+    flush()
     expect(storage.scopeKey()).not.toBe(providerScope)
 
     storage.savePrompt("private question")
+    flush()
     expect(storage.hydration()?.prompt).toBe("private question")
+    flush()
     expect(storage.hydration()?.meta?.composerMode).toBe("ditto")
 
     await vi.advanceTimersByTimeAsync(350)
+    flush()
     expect(api.save).toHaveBeenCalledWith(
       "connector-session",
       "",
@@ -137,7 +145,9 @@ describe("usePromptStorage account-bound debounce", () => {
     )
 
     closeConnectorDittoChat()
+    flush()
     expect(storage.hydration()?.prompt).toBe("private question")
+    flush()
     expect(storage.scopeKey()).toBe(providerScope)
   })
 
@@ -156,6 +166,7 @@ describe("usePromptStorage account-bound debounce", () => {
     ))
 
     storage.savePrompt("post this to Slack", { composerMode: "thread" })
+    flush()
     expect(storage.hydration()?.prompt).toBe("")
   })
 })

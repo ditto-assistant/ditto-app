@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { ChevronDown, Loader2, UserPlus } from "lucide-solid"
-import type { JSX } from "solid-js"
+
 import { createMemo, createSignal, For, Show } from "solid-js"
 import {
   AccountAvatar,
@@ -14,6 +14,7 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 /** Copy for a saved account whose session ended before it could be used. */
 function endedSessionMessage(
@@ -126,13 +127,13 @@ export function ActingAccountChooser(props: {
   const pending = () => switchingAccountID() !== null || addingAccount()
   const controlsDisabled = () => pending() || !!props.disabled
 
-  const notifyPending = () => props.onPendingChange?.(pending())
+  const notifyPending = (value: boolean) => props.onPendingChange?.(value)
 
   const changeAccount = async (accountID: string) => {
     if (controlsDisabled()) return
     setError("")
     setSwitchingAccountID(accountID)
-    notifyPending()
+    notifyPending(true)
     props.onBeforeSwitch?.()
     try {
       await switchAccount(accountID)
@@ -147,7 +148,7 @@ export function ActingAccountChooser(props: {
       )
     } finally {
       setSwitchingAccountID(null)
-      notifyPending()
+      notifyPending(false)
     }
   }
 
@@ -156,7 +157,7 @@ export function ActingAccountChooser(props: {
     const returnPath = `${location.pathname}${location.search}${location.hash}`
     setError("")
     setAddingAccount(true)
-    notifyPending()
+    notifyPending(true)
     try {
       await addAccount()
       navigate(loginRedirectFor(returnPath))
@@ -164,7 +165,7 @@ export function ActingAccountChooser(props: {
       console.error(`Unable to add an account (${props.id}):`, err)
       setError(t(msg("Couldn't start sign-in. Please try again.")))
       setAddingAccount(false)
-      notifyPending()
+      notifyPending(false)
     }
   }
 
@@ -201,15 +202,17 @@ export function ActingAccountChooser(props: {
               variant="ghost"
               size="sm"
               class="min-h-11 shrink-0"
-              aria-expanded={open()}
+              aria-expanded={open() ? "true" : "false"}
               aria-controls={`${props.id}-account-chooser`}
               disabled={controlsDisabled()}
               onClick={() => setOpen((isOpen) => !isOpen)}
             >
               <T>Switch account</T>
               <ChevronDown
-                class="h-4 w-4 transition-transform duration-200"
-                classList={{ "rotate-180": open() }}
+                class={cn(
+                  "h-4 w-4 transition-transform duration-200",
+                  open() && "rotate-180"
+                )}
               />
             </Button>
           </div>

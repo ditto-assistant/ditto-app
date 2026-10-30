@@ -1,11 +1,12 @@
 import type { Editor } from "@tiptap/core"
 import {
   createEffect,
+  createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { Search } from "lucide-solid"
 import { msg, useT } from "@/i18n"
@@ -60,8 +61,8 @@ export default function DocumentEditor(props: {
   const [findOpen, setFindOpen] = createSignal(false)
   const [incompatible, setIncompatible] = createSignal(false)
   let canvas: HTMLDivElement | undefined
-  let lastContent = props.content
-  let appliedRestoreToken = props.restoreToken
+  let lastContent = untrack(() => props.content)
+  let appliedRestoreToken = untrack(() => props.restoreToken)
 
   const openFind = () => {
     setFindOpen(true)
@@ -87,6 +88,7 @@ export default function DocumentEditor(props: {
         : (text.match(/\S+/g)?.length ?? 0)
     )
   }
+  const canEdit = createMemo(() => props.canEdit)
   let disposed = false
   const initialize = () => {
     if (!canvas || disposed) return
@@ -97,7 +99,7 @@ export default function DocumentEditor(props: {
       const instance = createDocumentEditor({
         element: canvas,
         markdown: props.content,
-        editable: props.canEdit,
+        editable: canEdit(),
         resolveArtifactImageURL: props.resolveArtifactImageURL,
         loadArtifactImageURL: props.loadArtifactImageURL,
         onUpdate: (markdown, current) => {
@@ -120,8 +122,8 @@ export default function DocumentEditor(props: {
       setIncompatible(true)
     }
   }
-  onMount(initialize)
-  onMount(() => {
+  onSettled(initialize)
+  onSettled(() => {
     const handleFind = (event: KeyboardEvent) => {
       if (event.isComposing) return
       if (
@@ -134,7 +136,7 @@ export default function DocumentEditor(props: {
       }
     }
     document.addEventListener("keydown", handleFind)
-    onCleanup(() => document.removeEventListener("keydown", handleFind))
+    return () => document.removeEventListener("keydown", handleFind)
   })
   onCleanup(() => {
     disposed = true
@@ -142,60 +144,60 @@ export default function DocumentEditor(props: {
     editor()?.destroy()
   })
   createEffect(
-    on(
-      () => [props.content, props.restoreToken] as const,
-      ([content, restoreToken]) => {
-        if (content === lastContent && restoreToken === appliedRestoreToken)
-          return
-        if (incompatible()) {
-          setIncompatible(false)
-          queueMicrotask(initialize)
-          return
-        }
-        const instance = editor()
-        if (!instance) return
-        try {
-          replaceDocumentEditorContent(instance, content)
-          lastContent = content
-          appliedRestoreToken = restoreToken
-          countWords(instance)
-          setRevision((value) => value + 1)
-        } catch {
-          props.onAssistantBridge?.(undefined)
-          instance.destroy()
-          setEditor(undefined)
-          setIncompatible(true)
-        }
+    () => [props.content, props.restoreToken] as const,
+    ([content, restoreToken]) => {
+      if (content === lastContent && restoreToken === appliedRestoreToken)
+        return
+      if (incompatible()) {
+        setIncompatible(false)
+        queueMicrotask(initialize)
+        return
       }
-    )
+      const instance = editor()
+      if (!instance) return
+      try {
+        replaceDocumentEditorContent(instance, content)
+        lastContent = content
+        appliedRestoreToken = restoreToken
+        countWords(instance)
+        setRevision((value) => value + 1)
+      } catch {
+        props.onAssistantBridge?.(undefined)
+        instance.destroy()
+        setEditor(undefined)
+        setIncompatible(true)
+      }
+    }
   )
-  createEffect(() => {
-    const instance = editor()
-    if (!instance) return
-    instance.setEditable(props.canEdit, false)
-    instance.view.dom.setAttribute("aria-readonly", String(!props.canEdit))
-    instance.view.dom.setAttribute("tabindex", "0")
-  })
   createEffect(
-    on(
-      () => props.imageHydrationToken,
-      () => {
-        const instance = editor()
-        if (instance)
-          hydrateDocumentEditorImages(
-            instance,
-            props.resolveArtifactImageURL,
-            props.loadArtifactImageURL
-          )
-      },
-      { defer: true }
-    )
+    () => [editor(), props.canEdit] as const,
+    ([instance, canEdit]) => {
+      if (!instance || instance.isDestroyed) return
+      instance.setEditable(canEdit, false)
+      instance.view.dom.setAttribute("aria-readonly", String(!canEdit))
+      instance.view.dom.setAttribute("tabindex", "0")
+    }
+  )
+  createEffect(
+    () => props.imageHydrationToken,
+    (_, previous) => {
+      if (previous === undefined) return
+      const instance = editor()
+      if (instance)
+        hydrateDocumentEditorImages(
+          instance,
+          props.resolveArtifactImageURL,
+          props.loadArtifactImageURL
+        )
+    }
   )
 
   return (
     <div
-      class="v2-document-editor v2-doc-editor"
-      classList={{ "v2-doc-dark-page": darkPage(), "v2-doc-wide": wide() }}
+      class={[
+        "v2-document-editor v2-doc-editor",
+        { "v2-doc-dark-page": darkPage(), "v2-doc-wide": wide() },
+      ]}
       style={{ "--doc-zoom": `${zoom()}%` }}
     >
       <Show

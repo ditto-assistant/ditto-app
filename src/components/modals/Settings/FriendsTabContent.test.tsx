@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Friendship } from "@/api/friends"
 import FriendsTabContent from "./FriendsTabContent"
@@ -17,18 +18,24 @@ const mocks = vi.hoisted(() => ({
     data: [] as unknown[],
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
     isError: false,
   },
   requestsQuery: {
     data: [] as unknown[],
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
     isError: false,
   },
   searchQuery: {
     data: [] as unknown[],
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
     isError: false,
   },
   sendMutation: { mutate: vi.fn(), isPending: false },
@@ -134,6 +141,7 @@ describe("FriendsTabContent", () => {
     expect(screen.getByText("@jordanlee")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Remove" }))
+    flush()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledOnce()
     expect(mocks.showConfirmationDialog.mock.calls[0][0]).toMatchObject({
       title: "Remove friend",
@@ -168,9 +176,11 @@ describe("FriendsTabContent", () => {
     expect(screen.getByText("Sam Patel")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Accept" }))
+    flush()
     expect(mocks.acceptMutation.mutate).toHaveBeenCalledWith(5)
 
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    flush()
     expect(mocks.removeMutation.mutate).toHaveBeenCalledWith({
       friendshipId: 5,
       successMessage: "Friend request declined",
@@ -185,6 +195,7 @@ describe("FriendsTabContent", () => {
     render(() => <FriendsTabContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     expect(mocks.removeMutation.mutate).toHaveBeenCalledWith({
       friendshipId: 9,
       successMessage: "Friend request canceled",
@@ -205,13 +216,16 @@ describe("FriendsTabContent", () => {
 
     const input = screen.getByRole("combobox")
     fireEvent.focus(input)
+    flush()
     fireEvent.input(input, { target: { value: "river" } })
+    flush()
 
     const option = await screen.findByRole("option")
     expect(option).toHaveTextContent("@rivertan")
     expect(option).toHaveTextContent("River Tan")
 
     fireEvent.click(option)
+    flush()
     expect(mocks.sendMutation.mutate).toHaveBeenCalledWith({
       username: "rivertan",
     })
@@ -222,12 +236,15 @@ describe("FriendsTabContent", () => {
 
     const input = screen.getByRole("combobox")
     fireEvent.focus(input)
+    flush()
     fireEvent.input(input, { target: { value: "new.friend@example.com" } })
+    flush()
 
     const option = await screen.findByRole("option")
     expect(option).toHaveTextContent("Invite new.friend@example.com")
 
     fireEvent.click(option)
+    flush()
     expect(mocks.sendMutation.mutate).toHaveBeenCalledWith({
       email: "new.friend@example.com",
     })
@@ -242,6 +259,8 @@ describe("FriendsTabContent", () => {
       data: [makeFriendship()],
       isLoading: false,
       isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
       isError: false,
       error: undefined as unknown,
     })
@@ -250,13 +269,17 @@ describe("FriendsTabContent", () => {
 
     const row = screen.getByText("Jordan Lee").closest("li")
     expect(row).not.toBeNull()
-    setQuery("data", 0, "friend", "firstName", "Jordan Updated")
+    setQuery((state) => {
+      state.data[0].friend!.firstName = "Jordan Updated"
+    })
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Jordan Updated Lee")).toBeInTheDocument()
     )
     expect(screen.getByText("Jordan Updated Lee").closest("li")).toBe(row)
 
     setAuthUser({ uid: "user-b" })
+    flush()
     await waitFor(() =>
       expect(screen.queryByText("Jordan Updated Lee")).toBeNull()
     )
@@ -267,6 +290,8 @@ describe("FriendsTabContent", () => {
       data: [makeFriendship()],
       isLoading: false,
       isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
       isError: false,
       error: undefined as unknown,
     })
@@ -274,8 +299,14 @@ describe("FriendsTabContent", () => {
     render(() => <FriendsTabContent />)
     expect(screen.getByText("Jordan Lee")).toBeInTheDocument()
 
-    setQuery("isError", true)
-    setQuery("error", new Error("HTTP 403"))
+    setQuery((state) => {
+      state.isError = true
+    })
+    flush()
+    setQuery((state) => {
+      state.error = new Error("HTTP 403")
+    })
+    flush()
     await waitFor(() => expect(screen.queryByText("Jordan Lee")).toBeNull())
   })
 
@@ -284,6 +315,8 @@ describe("FriendsTabContent", () => {
       data: [makeFriendship()],
       isLoading: false,
       isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
       isError: false,
       error: undefined as unknown,
     })
@@ -291,6 +324,8 @@ describe("FriendsTabContent", () => {
       data: [{ ...makeFriendship(), id: "request-1", direction: "incoming" }],
       isLoading: false,
       isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
       isError: false,
       error: undefined as unknown,
     })
@@ -303,8 +338,14 @@ describe("FriendsTabContent", () => {
       screen.getByLabelText("Incoming friend requests")
     ).toBeInTheDocument()
 
-    setFriends("isError", true)
-    setFriends("error", new Error("HTTP 401"))
+    setFriends((state) => {
+      state.isError = true
+    })
+    flush()
+    setFriends((state) => {
+      state.error = new Error("HTTP 401")
+    })
+    flush()
 
     await waitFor(() => {
       expect(screen.queryAllByText("Jordan Lee")).toHaveLength(0)

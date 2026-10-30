@@ -3,8 +3,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -29,6 +27,7 @@ import {
   setActiveTemporaryChatID,
   type TemporaryChatMessage,
 } from "@/lib/temporaryChats"
+import type { JSX } from "@solidjs/web"
 
 const STARTERS = [
   "Think through something privately",
@@ -106,27 +105,15 @@ export default function V2TemporaryChatSurface() {
     setV2TemporaryChatScrollControl(null)
   })
 
-  createEffect(
-    on(
-      v2TemporaryChatSendRequest,
-      (request) => {
-        if (request.seq === 0) return
-        void turn.send(request.text)
-      },
-      { defer: true }
-    )
-  )
+  createEffect(v2TemporaryChatSendRequest, (request, previous) => {
+    if (previous === undefined || request.seq === 0) return
+    void turn.send(request.text)
+  })
 
-  createEffect(
-    on(
-      v2TemporaryChatStopRequest,
-      (count) => {
-        if (count === 0) return
-        turn.cancel()
-      },
-      { defer: true }
-    )
-  )
+  createEffect(v2TemporaryChatStopRequest, (count, previous) => {
+    if (previous === undefined || count === 0) return
+    turn.cancel()
+  })
 
   // Follow the stream. The wrapper below owns geometry and the jump control,
   // but pinning during streaming is the feed's job (ChatFeed does the same):
@@ -135,30 +122,38 @@ export default function V2TemporaryChatSurface() {
   // bottom, so scrolling up to re-read is never fought.
   let seenMessageCount = 0
   let seenChatID: string | undefined
-  createEffect(() => {
-    const currentChatID = chat()?.id
-    const count = messages().length
-    const last = messages()[count - 1]
-    if (!last) {
-      seenMessageCount = 0
+  createEffect(
+    () => {
+      const currentChatID = chat()?.id
+      const count = messages().length
+      const last = messages()[count - 1]
+      return {
+        currentChatID,
+        count,
+        hasLast: !!last,
+        text: last?.output.map((part) => part.content).join(""),
+        status: last?.status,
+      }
+    },
+    ({ currentChatID, count, hasLast }) => {
+      if (!hasLast) {
+        seenMessageCount = 0
+        seenChatID = currentChatID
+        return
+      }
+      const isNewTurn = currentChatID !== seenChatID || count > seenMessageCount
       seenChatID = currentChatID
-      return
+      seenMessageCount = count
+      requestAnimationFrame(() => {
+        const view = surfaceRef?.querySelector<HTMLElement>(
+          ".v2-temporary-scroll"
+        )
+        if (!view) return
+        const distance = view.scrollHeight - view.scrollTop - view.clientHeight
+        if (isNewTurn || distance < 240) view.scrollTop = view.scrollHeight
+      })
     }
-    // Track the streaming text so each token re-runs this effect.
-    void last.output.map((part) => part.content).join("")
-    void last.status
-    const isNewTurn = currentChatID !== seenChatID || count > seenMessageCount
-    seenChatID = currentChatID
-    seenMessageCount = count
-    requestAnimationFrame(() => {
-      const view = surfaceRef?.querySelector<HTMLElement>(
-        ".v2-temporary-scroll"
-      )
-      if (!view) return
-      const distance = view.scrollHeight - view.scrollTop - view.clientHeight
-      if (isNewTurn || distance < 240) view.scrollTop = view.scrollHeight
-    })
-  })
+  )
 
   const startNew = (): void => {
     turn.cancel()

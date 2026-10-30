@@ -57,7 +57,7 @@ describe("native iOS selection policy", () => {
         [
           'class="v2-desktop-sidebar"',
           'class="v2-mobile-sidebar is-app-menu"',
-          'class="v2-shell-header"',
+          'class={["v2-shell-header",',
           'class="v2-header-context-drawer"',
           "<V2ContextRightPane headerDrawer />",
         ],

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   clearGenUIDeckIndex,
@@ -26,12 +27,14 @@ describe("genUIDeckIndex", () => {
   it("revive opens the card as a modal over the conversation", () => {
     registerGenUIDeckCard("ui_1", "msg:tool:gen_ui")
     reviveV2GenUICard("ui_1")
+    flush()
     expect(v2OpenCardModalID()).toBe("msg:tool:gen_ui")
     expect(v2NotificationsPopoverOpen()).toBe(false)
   })
 
   it("falls back to the notifications popover for an unknown card", () => {
     reviveV2GenUICard("ui_unknown")
+    flush()
     expect(v2OpenCardModalID()).toBe("")
     expect(v2NotificationsPopoverOpen()).toBe(true)
   })

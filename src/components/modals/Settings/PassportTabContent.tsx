@@ -12,7 +12,6 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -161,8 +160,7 @@ export function ExportPassportCard() {
     ])
   })
 
-  createEffect(() => {
-    estimateScope()
+  createEffect(estimateScope, () => {
     // Read the full state synchronously so slow responses from the previous
     // workspace are cancelled when the alias changes.
     const graph = untrack(activeGraph)
@@ -196,9 +194,9 @@ export function ExportPassportCard() {
       }
       setLoadingEstimate(false)
     })()
-    onCleanup(() => {
+    return () => {
       cancelled = true
-    })
+    }
   })
 
   const handleExport = async () => {
@@ -424,7 +422,7 @@ function PassportExportSummary(props: {
               ? props.status || t(msg("Preparing download…"))
               : t(msg("Download passport.zip"))
           }
-          aria-busy={props.exporting}
+          aria-busy={props.exporting ? "true" : "false"}
         >
           <Show
             when={props.exporting}

@@ -1,5 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import {
@@ -9,6 +15,7 @@ import {
   CompactionSummaryDialog,
   formatCompactedAt,
 } from "./ThreadCompactionGhost"
+import type { JSX } from "@solidjs/web"
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -87,6 +94,7 @@ describe("CompactionDrawerEntry", () => {
       "v2-composer-summary-drawer"
     )
     fireEvent.click(button)
+    flush()
     expect(onOpen).toHaveBeenCalledWith("compaction:2")
   })
 
@@ -117,10 +125,12 @@ describe("CompactionDrawerEntry", () => {
       "Compacting conversation"
     )
     setLive({ ...live(), status: "failed" })
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Compaction didn't finish"
     )
     setLive({ ...live(), status: "completed" })
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Compacted 12 turns")
   })
 
@@ -152,6 +162,7 @@ describe("CompactionMarker", () => {
     expect(button.className).toContain("border-dashed")
     expect(button.textContent).toContain("12 turns")
     fireEvent.click(button)
+    flush()
     expect(onOpen).toHaveBeenCalledWith("compaction:1")
   })
 })
@@ -174,6 +185,7 @@ describe("CompactionSummaryDialog", () => {
       ...extra,
     })
     fireEvent(target, event)
+    flush()
   }
   const swipe = (target: HTMLElement, from: number, to: number) => {
     pointer(target, "pointerdown", from, 250)
@@ -243,6 +255,7 @@ describe("CompactionSummaryDialog", () => {
     expect(track.style.transition).toContain("220ms")
     expect(onChange).not.toHaveBeenCalled()
     vi.advanceTimersByTime(260)
+    flush()
     expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:1")
     expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
     expect(screen.queryByTestId("compaction-summary-neighbor")).toBeNull()
@@ -260,7 +273,8 @@ describe("CompactionSummaryDialog", () => {
     const track = screen.getByTestId("compaction-summary-track")
     vi.useFakeTimers()
     swipe(dialog, 100, 200)
-    vi.advanceTimersByTime(100) // Second touch starts within the 220ms release.
+    vi.advanceTimersByTime(100)
+    flush() // Second touch starts within the 220ms release.
     expect(onChange).not.toHaveBeenCalled()
     pointer(dialog, "pointerdown", 100, 250)
     expect(onChange).toHaveBeenCalledExactlyOnceWith("compaction:2")
@@ -272,14 +286,17 @@ describe("CompactionSummaryDialog", () => {
     pointer(dialog, "pointerup", 200, 250)
     // The first fallback timer must not prematurely finish the second release.
     vi.advanceTimersByTime(160)
+    flush()
     expect(onChange).toHaveBeenCalledTimes(1)
     const settled = new Event("transitionend", { bubbles: true })
     Object.assign(settled, { propertyName: "transform" })
     fireEvent(track, settled)
+    flush()
     expect(onChange.mock.calls).toEqual([["compaction:2"], ["compaction:1"]])
     expect(dialog).toHaveTextContent("Compaction 1 of 3")
     expect(track.style.transform).toBe("translate3d(0px, 0, 0)")
     vi.advanceTimersByTime(300)
+    flush()
     expect(onChange).toHaveBeenCalledTimes(2)
   })
 
@@ -313,9 +330,12 @@ describe("CompactionSummaryDialog", () => {
         250
       )
       if (kind === "close") setOpen(false)
+      flush()
       vi.advanceTimersByTime(300)
+      flush()
       expect(onChange).not.toHaveBeenCalled()
       if (kind === "close") setOpen(true)
+      flush()
       expect(
         screen.getByTestId("compaction-summary-track").style.transform
       ).toBe("translate3d(0px, 0, 0)")
@@ -370,7 +390,9 @@ describe("CompactionSummaryDialog", () => {
     pointer(dialog, "pointerdown", 100, 250)
     pointer(dialog, "pointermove", 220, 250)
     setOpen(false)
+    flush()
     setOpen(true)
+    flush()
     pointer(
       await screen.findByTestId("compaction-summary-dialog"),
       "pointerup",
@@ -427,9 +449,12 @@ describe("CompactionSummaryDialog", () => {
     swipe(close, 100, 220)
     expect(onChange).not.toHaveBeenCalled()
     fireEvent.click(close)
-    expect(
-      screen.queryByTestId("compaction-summary-dialog")
-    ).not.toBeInTheDocument()
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("compaction-summary-dialog")
+      ).not.toBeInTheDocument()
+    )
   })
 
   it("embeds summary history in the bottom drawer without a modal or moving focus", async () => {
@@ -453,10 +478,13 @@ describe("CompactionSummaryDialog", () => {
     expect(document.activeElement).toBe(composer)
     expect(drawer).toHaveTextContent("Book the hotel")
     fireEvent.click(screen.getByRole("button", { name: /older compaction/i }))
+    flush()
     expect(drawer).toHaveTextContent("Plan the Lisbon trip")
     fireEvent.click(screen.getByRole("button", { name: /newer compaction/i }))
+    flush()
     expect(drawer).toHaveTextContent("Book the hotel")
     fireEvent.keyDown(drawer, { key: "Escape" })
+    flush()
     expect(onClose).toHaveBeenCalledWith(false)
     composer.remove()
   })
@@ -532,9 +560,12 @@ describe("CompactionSummaryDialog", () => {
     ))
     const close = screen.getByRole("button", { name: "Close" })
     fireEvent.click(close, { detail: 1 })
+    flush()
     expect(onClose).not.toHaveBeenCalled()
     fireEvent.pointerDown(close, { pointerType: "touch", pointerId: 7 })
+    flush()
     fireEvent.click(close, { detail: 1 })
+    flush()
     expect(onClose).toHaveBeenCalledExactlyOnceWith(false)
   })
 
@@ -559,6 +590,7 @@ describe("CompactionSummaryDialog", () => {
     expect(dialog.textContent).toContain("Compaction 1 of 2")
     expect(dialog.textContent).toContain("Updated 2 hours ago")
     fireEvent.click(screen.getByRole("button", { name: /newer compaction/i }))
+    flush()
     expect(onActiveKeyChange).toHaveBeenCalledWith("compaction:2")
   })
 
@@ -609,6 +641,7 @@ describe("CompactionLiveIndicator", () => {
       "Compacted 12 turns"
     )
     fireEvent.click(screen.getByRole("button", { name: /view summary/i }))
+    flush()
     expect(onOpen).toHaveBeenCalledWith("compaction:2")
     cleanup()
     render(() => (

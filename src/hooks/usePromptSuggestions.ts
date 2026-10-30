@@ -3,8 +3,7 @@ import {
   type Accessor,
   createEffect,
   createSignal,
-  onCleanup,
-  onMount,
+  onSettled,
   untrack,
 } from "solid-js"
 import {
@@ -74,14 +73,13 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
       [...(options.memorySourceProviders?.() ?? [])].sort(),
     ])
 
-  onMount(() => {
+  onSettled(() => {
     const change = () => setVisible(document.visibilityState !== "hidden")
     document.addEventListener("visibilitychange", change)
-    onCleanup(() => document.removeEventListener("visibilitychange", change))
+    return () => document.removeEventListener("visibilitychange", change)
   })
 
-  createEffect(() => {
-    const account = loginKey()
+  createEffect(loginKey, (account) => {
     if (account !== currentAccount) {
       sentThreads.clear()
       attempted.clear()
@@ -117,92 +115,122 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     currentAccount = account
   })
 
-  createEffect(() => {
-    activeController?.abort()
-    setSuggestion(null)
-    if (!options.enabled()) return
-    const user = options.user()
-    const agentId = options.agentId()
-    const kgId = options.kgId()
-    const newThread = options.newThread?.() ?? false
-    const scope = scopeFor(agentId, kgId, newThread)
-    void options.accountVersion()
-    const blocked = options.blocked()
-    const busy = options.busy()
-    const text = options.text()
-    const composing = options.composing()
-    const isVisible = visible()
-    const dismissedKey = dismissed()
-    const skipMemories = options.skipMemories?.() ?? false
-    const memorySourceProviders = [...(options.memorySourceProviders?.() ?? [])]
-    const recall = recallKey()
-    void sentRevision()
-    if (!user || !agentId || blocked || busy || composing || !isVisible) return
-    const mode = text === "" ? "followup" : "autocomplete"
-    const turn = sentThreads.get(scope)
-    if (mode === "followup" && (newThread || !turn)) return
-    const focused = mode === "autocomplete" ? options.focused() : true
-    const [start, end] = mode === "autocomplete" ? options.selection() : [0, 0]
-    if (
-      mode === "autocomplete" &&
-      (!focused ||
-        text.trim().length < 3 ||
-        start !== text.length ||
-        end !== start)
-    )
-      return
-    const key = `${scope}\0${turn ?? 0}\0${recall}\0${text}`
-    if (dismissedKey === key || attempted.has(key)) return
-    const controller = new AbortController()
-    activeController = controller
-    const timer = setTimeout(
-      () => {
-        attempted.add(key)
-        if (attempted.size > 80)
-          attempted.delete(attempted.values().next().value!)
-        const request = options.request ?? streamPromptSuggestion
-        const state: PromptSuggestion = {
-          text: "",
-          prefix: text,
-          mode,
-          complete: false,
-        }
-        void request(
-          user,
-          {
-            mode,
-            agentId,
-            kgId,
+  createEffect(
+    () => {
+      if (!options.enabled()) return null
+      const text = options.text()
+      const mode = text === "" ? "followup" : "autocomplete"
+      return {
+        user: options.user(),
+        agentId: options.agentId(),
+        kgId: options.kgId(),
+        newThread: options.newThread?.() ?? false,
+        login: loginKey(),
+        accountVersion: options.accountVersion(),
+        blocked: options.blocked(),
+        busy: options.busy(),
+        text,
+        composing: options.composing(),
+        isVisible: visible(),
+        dismissedKey: dismissed(),
+        skipMemories: options.skipMemories?.() ?? false,
+        memorySourceProviders: [...(options.memorySourceProviders?.() ?? [])],
+        recall: recallKey(),
+        sentRevision: sentRevision(),
+        mode,
+        focused: mode === "autocomplete" ? options.focused() : true,
+        selection: mode === "autocomplete" ? options.selection() : [0, 0],
+      } as const
+    },
+    (input) => {
+      activeController?.abort()
+      setSuggestion(null)
+      if (!input) return
+      const {
+        user,
+        agentId,
+        kgId,
+        newThread,
+        login,
+        blocked,
+        busy,
+        text,
+        composing,
+        isVisible,
+        dismissedKey,
+        skipMemories,
+        memorySourceProviders,
+        recall,
+        mode,
+        focused,
+        selection: [start, end],
+      } = input
+      const scope = `${login}\0${kgId ?? ""}\0${agentId}${newThread ? "\0new-thread" : ""}`
+      if (!user || !agentId || blocked || busy || composing || !isVisible)
+        return
+      const turn = sentThreads.get(scope)
+      if (mode === "followup" && (newThread || !turn)) return
+      if (
+        mode === "autocomplete" &&
+        (!focused ||
+          text.trim().length < 3 ||
+          start !== text.length ||
+          end !== start)
+      )
+        return
+      const key = `${scope}\0${turn ?? 0}\0${recall}\0${text}`
+      if (dismissedKey === key || attempted.has(key)) return
+      const controller = new AbortController()
+      activeController = controller
+      const timer = setTimeout(
+        () => {
+          attempted.add(key)
+          if (attempted.size > 80)
+            attempted.delete(attempted.values().next().value!)
+          const request = options.request ?? streamPromptSuggestion
+          const state: PromptSuggestion = {
+            text: "",
             prefix: text,
-            suffix: "",
-            skipMemories,
-            memorySourceProviders,
-            ...(newThread ? { newThread: true } : {}),
-          },
-          controller.signal,
-          (delta) => {
-            if (controller.signal.aborted) return
-            state.text += delta
-            setSuggestion({ ...state })
+            mode,
+            complete: false,
           }
-        )
-          .then((complete) => {
-            if (controller.signal.aborted) return
-            if (complete && state.text.trim())
-              setSuggestion({ ...state, complete: true })
-            else setSuggestion(null)
-          })
-          .catch(() => {
-            if (!controller.signal.aborted) setSuggestion(null)
-          })
-      },
-      mode === "followup" ? 150 : DEBOUNCE_MS
-    )
-    onCleanup(() => {
-      clearTimeout(timer)
-      controller.abort()
-    })
-  })
+          void request(
+            user,
+            {
+              mode,
+              agentId,
+              kgId,
+              prefix: text,
+              suffix: "",
+              skipMemories,
+              memorySourceProviders: [...memorySourceProviders],
+              ...(newThread ? { newThread: true } : {}),
+            },
+            controller.signal,
+            (delta) => {
+              if (controller.signal.aborted) return
+              state.text += delta
+              setSuggestion({ ...state })
+            }
+          )
+            .then((complete) => {
+              if (controller.signal.aborted) return
+              if (complete && state.text.trim())
+                setSuggestion({ ...state, complete: true })
+              else setSuggestion(null)
+            })
+            .catch(() => {
+              if (!controller.signal.aborted) setSuggestion(null)
+            })
+        },
+        mode === "followup" ? 150 : DEBOUNCE_MS
+      )
+      return () => {
+        clearTimeout(timer)
+        controller.abort()
+      }
+    }
+  )
 
   const dismiss = () => {
     const scope = scopeFor(
@@ -240,6 +268,7 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     accept(): string | null {
       const current = suggestion()
       if (
+        activeController?.signal.aborted ||
         !current?.complete ||
         !current.text ||
         current.prefix !== options.text()

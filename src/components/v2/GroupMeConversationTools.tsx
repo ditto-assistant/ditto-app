@@ -4,9 +4,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  Index,
-  type JSX,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -71,6 +68,7 @@ import {
 } from "@/lib/connectorChat"
 import GroupMeRichContent from "./GroupMeRichContent"
 import GroupMeMessageText from "./GroupMeMessageText"
+import type { JSX } from "@solidjs/web"
 
 export type GroupMeToolRequest = (
   | GroupMeRichReference
@@ -222,8 +220,8 @@ export default function GroupMeConversationTools(props: {
         : kind === "events"
           ? t(msg("Events"))
           : t(msg("Albums"))
-  const hydrateForm = () => {
-    const scope = draftScope(`create:${tab()}`)
+  const hydrateForm = (kind = tab()) => {
+    const scope = draftScope(`create:${kind}`)
     const stored = scope ? readLocalDraft(scope) : null
     try {
       const defaults = emptyForm()
@@ -280,28 +278,26 @@ export default function GroupMeConversationTools(props: {
       )
     }
   }
-  createEffect(
-    on(scopeKey, () => {
-      generation++
-      viewGeneration++
-      staleTabs.clear()
-      readSequence++
-      setOpen(false)
-      setPages({})
-      setDetail(null)
-      setDetailReference(null)
-      setLoading(false)
-      setLoadFailed(false)
-      setCreating(false)
-      setBusy(false)
-      stagedAlbumFiles.clear()
-      setAbandonAlbumIntent(null)
-      setAlbumFiles([])
-      setRestoredFiles([])
-      setDurable(true)
-      hydrateForm()
-    })
-  )
+  createEffect(scopeKey, () => {
+    generation++
+    viewGeneration++
+    staleTabs.clear()
+    readSequence++
+    setOpen(false)
+    setPages({})
+    setDetail(null)
+    setDetailReference(null)
+    setLoading(false)
+    setLoadFailed(false)
+    setCreating(false)
+    setBusy(false)
+    stagedAlbumFiles.clear()
+    setAbandonAlbumIntent(null)
+    setAlbumFiles([])
+    setRestoredFiles([])
+    setDurable(true)
+    hydrateForm()
+  })
   const report = (error: unknown) =>
     notifyError(error, t, {
       operation: t(msg("Couldn't update GroupMe")),
@@ -358,7 +354,7 @@ export default function GroupMeConversationTools(props: {
     setValidation("")
     setAlbumFiles([])
     setRestoredFiles([])
-    hydrateForm()
+    hydrateForm(kind)
     if (!pages()[kind] || staleTabs.has(kind)) void loadPage(kind)
   }
   const showCreate = () => {
@@ -455,12 +451,13 @@ export default function GroupMeConversationTools(props: {
     payload: string,
     perform: (scope: GroupMeScope, actionId: string) => Promise<Result<T>>,
     success: (value: T) => void,
-    scopeOverride?: DraftScope
+    scopeOverride?: DraftScope,
+    ownsBusy = false
   ) => {
     const captured = capture(),
       scope = scopeOverride ?? draftScope(suffix)
     if (!captured || !scope || !props.canWrite) return
-    if (busy()) {
+    if (busy() && !ownsBusy) {
       setValidation(
         t(msg("Wait for the current change to finish, then try again."))
       )
@@ -686,51 +683,49 @@ export default function GroupMeConversationTools(props: {
       }
     )
   createEffect(
-    on(
-      () => props.request,
-      (request) => {
-        if (!request) return
-        if (
-          request.sessionId !== props.sessionId ||
-          request.uid !== user()?.uid ||
-          request.accountVersion !== accountScopedStateVersion()
-        ) {
-          props.onRequestHandled?.()
-          return
-        }
-        if (request.kind === "pin") {
-          viewGeneration++
-          readSequence++
-          setDetailReference(null)
-          setLoading(false)
-          setLoadFailed(false)
-          setValidation("")
-          setAlbumFiles([])
-          setRestoredFiles([])
-          setOpen(true)
-          setTab("pins")
-          setCreating(false)
-          setDetail(null)
-          const captured = capture()
-          void pin(request.id, true).then((result) => {
-            // A successful write already refreshes through its callback. A
-            // failed write still opens a usable cold/stale collection, but
-            // cannot start a read for a view the user has since left.
-            if (
-              !result &&
-              captured?.viewCurrent() &&
-              open() &&
-              tab() === "pins" &&
-              !detail() &&
-              !creating() &&
-              (!pages().pins || staleTabs.has("pins"))
-            )
-              void loadPage("pins")
-          })
-        } else void showDetail(request)
+    () => props.request,
+    (request) => {
+      if (!request) return
+      if (
+        request.sessionId !== props.sessionId ||
+        request.uid !== user()?.uid ||
+        request.accountVersion !== accountScopedStateVersion()
+      ) {
         props.onRequestHandled?.()
+        return
       }
-    )
+      if (request.kind === "pin") {
+        viewGeneration++
+        readSequence++
+        setDetailReference(null)
+        setLoading(false)
+        setLoadFailed(false)
+        setValidation("")
+        setAlbumFiles([])
+        setRestoredFiles([])
+        setOpen(true)
+        setTab("pins")
+        setCreating(false)
+        setDetail(null)
+        const captured = capture()
+        void pin(request.id, true).then((result) => {
+          // A successful write already refreshes through its callback. A
+          // failed write still opens a usable cold/stale collection, but
+          // cannot start a read for a view the user has since left.
+          if (
+            !result &&
+            captured?.viewCurrent() &&
+            open() &&
+            tab() === "pins" &&
+            !detail() &&
+            !creating() &&
+            (!pages().pins || staleTabs.has("pins"))
+          )
+            void loadPage("pins")
+        })
+      } else void showDetail(request)
+      props.onRequestHandled?.()
+    }
   )
 
   const createResource = async (event: SubmitEvent) => {
@@ -1112,7 +1107,6 @@ export default function GroupMeConversationTools(props: {
         setValidation(unresolvedAlbumMessage())
         return
       }
-      setBusy(false)
       const receipt = await mutate(
         `media:${selected.value.album.id}`,
         payload,
@@ -1120,7 +1114,9 @@ export default function GroupMeConversationTools(props: {
           addGroupMeAlbumMedia(scope, selected.value.album.id, files, actionId),
         (value) => {
           setDetail({ kind: "album", value })
-        }
+        },
+        undefined,
+        true
       )
       // A view change cannot make provider-committed files available to send
       // again. Retire only the exact selection owned by this request.
@@ -1339,7 +1335,7 @@ export default function GroupMeConversationTools(props: {
             toolsTrigger = element
           }}
           class="min-h-11"
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={open() ? panelId : undefined}
           onClick={() => {
             viewGeneration++
@@ -1551,7 +1547,7 @@ export default function GroupMeConversationTools(props: {
               </label>
               <Show when={tab() === "polls"}>
                 <div class="space-y-3">
-                  <Index each={pollOptions()}>
+                  <For keyed={false} each={pollOptions()}>
                     {(option, index) => (
                       <div class="flex items-end gap-2">
                         <label class="min-w-0 flex-1 space-y-1 text-sm">
@@ -1597,7 +1593,7 @@ export default function GroupMeConversationTools(props: {
                         </Show>
                       </div>
                     )}
-                  </Index>
+                  </For>
                   <Button
                     type="button"
                     variant="outline"
@@ -2035,7 +2031,9 @@ export default function GroupMeConversationTools(props: {
                                 event().rsvp === rsvp ? "secondary" : "outline"
                               }
                               class="min-h-11"
-                              aria-pressed={event().rsvp === rsvp}
+                              aria-pressed={
+                                event().rsvp === rsvp ? "true" : "false"
+                              }
                               disabled={busy() || !props.canWrite}
                               onClick={() => {
                                 const id = event().id

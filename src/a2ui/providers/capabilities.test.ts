@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import { GenUICardSchema } from "@/components/chat-message/genUIProtocol"
 import {
@@ -130,6 +131,7 @@ describe("capability destination mapping", () => {
       const target = tabForCapabilityLink(path)
       expect(target).toBe(tab)
       requestSettings(target!)
+      flush()
       expect(mainSurface()).toBe(space)
       expect(settingsSurfaceTab()).toBe(tab)
     }

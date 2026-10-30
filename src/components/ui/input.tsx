@@ -1,9 +1,11 @@
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Input(props: ComponentProps<"input">) {
-  const [local, others] = splitProps(props, ["class", "type"])
+  const local = props
+  const others = omit(props, "class", "type")
   return (
     <input
       type={local.type}

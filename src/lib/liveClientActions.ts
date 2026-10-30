@@ -1,11 +1,11 @@
 import {
   type Accessor,
-  createComputed,
   createEffect,
+  createRenderEffect,
   createRoot,
   createSignal,
-  on,
   onCleanup,
+  runWithOwner,
 } from "solid-js"
 import { parseThreadTopic } from "@/api/chatSocket"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
@@ -233,7 +233,7 @@ const [activeDriver, setActiveDriver] = createSignal<LiveActionDriver | null>(
 export function registerLiveActionDriver(driver: LiveActionDriver): () => void {
   setActiveDriver(() => driver)
   return () => {
-    if (activeDriver() === driver) setActiveDriver(null)
+    setActiveDriver((current) => (current === driver ? null : current))
   }
 }
 
@@ -630,23 +630,20 @@ export function createLiveClientActions(
   }
 
   createEffect(
-    on(
-      () => {
-        const current = snapshot()
-        return current
-          ? `${current.route}\n${current.surface}\n${current.activeAgentId}\n${current.activeThreadId}`
-          : ""
-      },
-      (key) => {
-        if (!key || !options.sessionReady()) return
-        if (contextTimer) clearTimeout(contextTimer)
-        contextTimer = setTimeout(
-          () => flushContext(false),
-          options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS
-        )
-      },
-      { defer: true }
-    )
+    () => {
+      const current = snapshot()
+      return current
+        ? `${current.route}\n${current.surface}\n${current.activeAgentId}\n${current.activeThreadId}`
+        : ""
+    },
+    (key, previous) => {
+      if (previous === undefined || !key || !options.sessionReady()) return
+      if (contextTimer) clearTimeout(contextTimer)
+      contextTimer = setTimeout(
+        () => flushContext(false),
+        options.debounceMs ?? CLIENT_CONTEXT_DEBOUNCE_MS
+      )
+    }
   )
   // Back/Forward is a navigation the server did not ask for. Resend the
   // context once the router and shell have applied it — even if the snapshot
@@ -803,14 +800,14 @@ export function followClientEvents<Frame>(
   } | null>,
   listener: (frame: Frame) => void
 ): () => void {
-  return createRoot((dispose) => {
-    createComputed(() => {
-      const current = client()
-      if (!current) return
-      onCleanup(current.onEvent(listener))
+  return runWithOwner(null, () =>
+    createRoot((dispose) => {
+      createRenderEffect(client, (current) => {
+        if (current) return current.onEvent(listener)
+      })
+      return dispose
     })
-    return dispose
-  })
+  )
 }
 
 /**

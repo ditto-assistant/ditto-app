@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatAgentDirectory } from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
@@ -151,9 +151,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")
@@ -178,6 +178,7 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("private")
     mocks.fetch.mockImplementationOnce(() => new Promise(() => {}))
     setKg("different-space")
+    flush()
     expect(screen.queryByText("private")).not.toBeInTheDocument()
   })
 
@@ -201,9 +202,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")

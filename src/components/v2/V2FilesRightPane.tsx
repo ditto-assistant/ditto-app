@@ -1,4 +1,4 @@
-import { Show, Suspense } from "solid-js"
+import { Loading, Show } from "solid-js"
 import V2FilePreview from "@/components/v2/V2FilePreview"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { msg, T, useT } from "@/i18n"
@@ -23,7 +23,7 @@ export function V2FilesRightPaneContent(props: { onBack?: () => void } = {}) {
 
   return (
     <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <Suspense
+      <Loading
         fallback={
           <div
             class="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground"
@@ -53,7 +53,7 @@ export function V2FilesRightPaneContent(props: { onBack?: () => void } = {}) {
             />
           )}
         </Show>
-      </Suspense>
+      </Loading>
     </div>
   )
 }

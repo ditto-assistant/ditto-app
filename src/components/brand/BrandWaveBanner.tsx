@@ -1,4 +1,4 @@
-import { createSignal, mergeProps, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, merge, onCleanup, onSettled, Show } from "solid-js"
 import { V2AppMark } from "@/components/v2/V2Brand"
 import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import DittoLogo from "./DittoLogo"
@@ -17,7 +17,7 @@ export interface BrandWaveBannerProps {
 
 /** The same kit marks, palette and wave renderer used by the V2 shell. */
 const BrandWaveBanner = (props: BrandWaveBannerProps) => {
-  const merged = mergeProps(
+  const merged = merge(
     {
       animated: true,
       autoplay: true,
@@ -38,7 +38,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
   }
   const syncMotion = () => setReducedMotion(motionQuery?.matches ?? false)
 
-  onMount(() => {
+  onSettled(() => {
     motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)")
     syncMotion()
     motionQuery.addEventListener("change", syncMotion)
@@ -52,11 +52,13 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
 
   return (
     <section
-      class="ditto-wave-banner"
-      classList={{
-        "is-frozen": !isAnimating(),
-        "is-square": merged.variant === "square",
-      }}
+      class={[
+        "ditto-wave-banner",
+        {
+          "is-frozen": !isAnimating(),
+          "is-square": merged.variant === "square",
+        },
+      ]}
       aria-label={
         merged.variant === "square"
           ? "Ditto app icon on a wavegrid"

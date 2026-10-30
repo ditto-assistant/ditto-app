@@ -7,6 +7,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
   Show,
@@ -109,6 +110,7 @@ export function SettingsSectionSelector(props: {
     motion?.cancel()
     setPresent(true)
     setOpen(true)
+    flush()
     queueMicrotask(() => {
       if (!open()) return
       const rows = options()
@@ -163,18 +165,22 @@ export function SettingsSectionSelector(props: {
       )
     }
   }
-  createEffect(() => {
-    if (!open()) return
-    const outside = (event: Event) => {
-      if (event.target instanceof Node && !root?.contains(event.target)) close()
+  createEffect(
+    () => open(),
+    () => {
+      if (!open()) return
+      const outside = (event: Event) => {
+        if (event.target instanceof Node && !root?.contains(event.target))
+          close()
+      }
+      document.addEventListener("pointerdown", outside)
+      document.addEventListener("focusin", outside)
+      return () => {
+        document.removeEventListener("pointerdown", outside)
+        document.removeEventListener("focusin", outside)
+      }
     }
-    document.addEventListener("pointerdown", outside)
-    document.addEventListener("focusin", outside)
-    onCleanup(() => {
-      document.removeEventListener("pointerdown", outside)
-      document.removeEventListener("focusin", outside)
-    })
-  })
+  )
   onCleanup(() => {
     clearTimeout(typeaheadTimer)
     motion?.cancel()
@@ -184,8 +190,10 @@ export function SettingsSectionSelector(props: {
       ref={(element) => {
         root = element
       }}
-      class="v2-settings-mobile-section v2-studio-settings-disclosure"
-      classList={{ "is-page-title": props.asPageTitle }}
+      class={[
+        "v2-settings-mobile-section v2-studio-settings-disclosure",
+        { "is-page-title": props.asPageTitle },
+      ]}
       onKeyDown={onKeyDown}
     >
       <button
@@ -197,7 +205,7 @@ export function SettingsSectionSelector(props: {
         class="v2-settings-section-trigger"
         aria-label={sectionLabel()}
         aria-describedby={currentLabelId}
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls={menuId}
         aria-haspopup="menu"
         onClick={() => (open() ? close() : show())}
@@ -216,7 +224,7 @@ export function SettingsSectionSelector(props: {
         </Show>
         <span
           id={currentLabelId}
-          classList={{ "sr-only": !!props.contextLabel && !props.asPageTitle }}
+          class={{ "sr-only": !!props.contextLabel && !props.asPageTitle }}
         >
           {currentItem() ? t(currentItem()!.label) : sectionLabel()}
         </span>
@@ -256,8 +264,8 @@ export function SettingsSectionSelector(props: {
                       type="button"
                       role="menuitemradio"
                       class="v2-studio-settings-section-option"
-                      aria-checked={props.activeTab === id}
-                      tabIndex={-1}
+                      aria-checked={props.activeTab === id ? "true" : "false"}
+                      tabindex={-1}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
                           event.preventDefault()

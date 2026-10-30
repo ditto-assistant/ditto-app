@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
@@ -7,6 +8,8 @@ const mocks = vi.hoisted(() => ({ connect: vi.fn(), confirm: vi.fn() }))
 const status = () => ({
   isLoading: false,
   isPending: false,
+  isSuccess: true,
+  isRefetchError: false,
   isError: false,
   data: {
     connected: true,
@@ -66,6 +69,7 @@ it.each(["slack", "discord"])(
     })
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).not.toHaveBeenCalled()
     const remove = screen.getByRole("button", {
       name:
@@ -75,6 +79,7 @@ it.each(["slack", "discord"])(
     })
     expect(remove).toBeEnabled()
     fireEvent.click(remove)
+    flush()
     expect(mocks.confirm).toHaveBeenCalledOnce()
   }
 )
@@ -102,14 +107,19 @@ it.each(["slack", "discord"])(
     })
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).not.toHaveBeenCalled()
     setChecking(false)
+    flush()
     expect(add).toBeEnabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).toHaveBeenCalledOnce()
     setRestricted(true)
+    flush()
     expect(add).toBeDisabled()
     fireEvent.click(add)
+    flush()
     expect(mocks.connect).toHaveBeenCalledOnce()
   }
 )

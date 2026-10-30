@@ -1,5 +1,5 @@
 import { render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it } from "vitest"
 import {
   AccountSettings,
@@ -44,8 +44,10 @@ describe("V2Icon", () => {
     const icon = screen.getByRole("img", { name: "Expand threads" })
     expect(icon).toHaveClass("is-collapsed")
     setExpanded(true)
+    flush()
     expect(icon).not.toHaveClass("is-collapsed")
     setExpanded(false)
+    flush()
     expect(icon).toHaveClass("is-collapsed")
     expect(screen.getByRole("img", { name: "Expand threads" })).toBe(icon)
   })

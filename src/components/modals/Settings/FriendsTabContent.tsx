@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
@@ -10,13 +11,14 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import {
   friendDisplayName,
   type Friendship,
@@ -92,8 +94,8 @@ function AddFriendCombobox() {
 
   const results = createMemo<FriendUser[]>(() => {
     if (debouncedTerm().trim().length < 2) return []
-    if (search.isLoading || search.isPending) return []
-    return search.data ?? []
+    if (search.isPending) return []
+    return queryData(search) ?? []
   })
 
   const options = createMemo<SearchOption[]>(() => {
@@ -170,7 +172,7 @@ function AddFriendCombobox() {
       <Input
         id="friend-search-input"
         role="combobox"
-        aria-expanded={showListbox()}
+        aria-expanded={showListbox() ? "true" : "false"}
         aria-controls={LISTBOX_ID}
         aria-autocomplete="list"
         aria-activedescendant={
@@ -197,7 +199,7 @@ function AddFriendCombobox() {
               <li
                 id={optionId(index())}
                 role="option"
-                aria-selected={activeIndex() === index()}
+                aria-selected={activeIndex() === index() ? "true" : "false"}
                 class="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index())}
@@ -316,47 +318,64 @@ export default function FriendsTabContent() {
     field: "friends" | "requests",
     next: Friendship[]
   ) => {
-    setRetained(field, reconcile(next, { key: "id" }))
-    next.forEach((friendship, index) =>
-      setRetained(field, index, reconcile(friendship, { key: null }))
-    )
+    setRetained((state) => {
+      reconcile(next, "id")(state[field])
+      next.forEach((friendship, index) =>
+        reconcile(friendship, null)(state[field][index])
+      )
+    })
   }
   let retainedUserID: string | undefined
-  createEffect(() => {
-    const currentUserID = authUser()?.uid
-    if (shouldClearRetainedFriends(retainedUserID, currentUserID)) {
-      retainedUserID = currentUserID
-      setRetained({ friends: [], requests: [] })
+  createEffect(
+    () => authUser()?.uid,
+    (currentUserID) => {
+      if (shouldClearRetainedFriends(retainedUserID, currentUserID)) {
+        retainedUserID = currentUserID
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(friendsQuery.error, 401) ||
-      hasErrorStatus(friendsQuery.error, 403)
-    ) {
-      // Friends and requests share the same private account scope. Once either
-      // endpoint rejects that scope, neither collection is safe to retain.
-      setRetained({ friends: [], requests: [] })
-      return
+  )
+  createEffect(
+    () => ({
+      error: friendsQuery.error,
+      next: deep(queryData(friendsQuery) ?? null) ?? undefined,
+    }),
+    ({ error, next }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        // Friends and requests share the same private account scope. Once either
+        // endpoint rejects that scope, neither collection is safe to retain.
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+        return
+      }
+      if (next !== undefined) {
+        retainByFriendshipID("friends", next)
+      }
     }
-    const next = friendsQuery.data
-    if (next !== undefined) {
-      retainByFriendshipID("friends", next)
+  )
+  createEffect(
+    () => ({
+      error: requestsQuery.error,
+      next: deep(queryData(requestsQuery) ?? null) ?? undefined,
+    }),
+    ({ error, next }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+        return
+      }
+      if (next !== undefined) {
+        retainByFriendshipID("requests", next)
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(requestsQuery.error, 401) ||
-      hasErrorStatus(requestsQuery.error, 403)
-    ) {
-      setRetained({ friends: [], requests: [] })
-      return
-    }
-    const next = requestsQuery.data
-    if (next !== undefined) {
-      retainByFriendshipID("requests", next)
-    }
-  })
+  )
   const friends = () => retained.friends
   const requests = () => retained.requests
   const incomingRequests = createMemo(() =>
@@ -432,12 +451,7 @@ export default function FriendsTabContent() {
               <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
-          <Match
-            when={
-              (friendsQuery.isLoading || friendsQuery.isPending) &&
-              friends().length === 0
-            }
-          >
+          <Match when={friendsQuery.isPending && friends().length === 0}>
             <div
               class="v2-settings-state flex items-center gap-2 text-sm text-muted-foreground"
               role="status"

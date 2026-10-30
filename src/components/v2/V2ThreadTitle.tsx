@@ -37,10 +37,15 @@ export function V2ThreadTitle(props: {
   // — its stand-in can never win again — so drop it. Without this, a thread
   // whose titling was skipped keeps an entry for the rest of the session and
   // the map stops meaning "first message genuinely in flight".
-  createEffect(() => {
-    if (props.threadId && !isPlaceholderThreadTitle(props.title))
-      forgetThreadTitleState(props.threadId)
-  })
+  createEffect(
+    () =>
+      props.threadId && !isPlaceholderThreadTitle(props.title)
+        ? props.threadId
+        : null,
+    (threadId) => {
+      if (threadId) forgetThreadTitleState(threadId)
+    }
+  )
   const display = () =>
     threadTitleDisplay(props.title, {
       generating: isThreadTitlePending(props.threadId) || !!props.streaming,

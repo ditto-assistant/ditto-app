@@ -7,10 +7,6 @@ const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
 )
-const sidebarContextSource = readFileSync(
-  resolve("src/components/v2/V2SidebarContext.tsx"),
-  "utf8"
-)
 const mobileMenuSource = readFileSync(
   resolve("src/components/v2/V2MobileAppMenu.tsx"),
   "utf8"
@@ -106,7 +102,7 @@ describe("V2 desktop sidebar style contract", () => {
     expect(mobileMenuSource).toMatch(
       /<V2StudioSidebar\s+mobile\s+onToggle=\{props\.onClose\}\s+onNavigate=\{navigate\}\s*\/>/
     )
-    expect(studioSidebarSource).toContain("<Suspense")
+    expect(studioSidebarSource).toContain("<Loading")
     expect(shellSource).not.toContain("V2GlobalRail")
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")
@@ -114,23 +110,20 @@ describe("V2 desktop sidebar style contract", () => {
     expect(styles).toContain(".v2-desktop-global-rail")
   })
 
-  it("keeps the expanded desktop destinations in the vertical rail", () => {
-    expect(studioSidebarSource).toContain(
-      "<For each={V2_PRIMARY_DESTINATIONS}>"
-    )
-    expect(studioSidebarSource).toContain('class="v2-studio-primary-nav"')
+  it("folds the desktop sidebar to nothing, with no icon rail track, and keeps the destinations in the launcher", () => {
+    // DITTO-1753: the rail is gone; the destinations are in the launcher in
+    // the panel header and, while folded, in the shell's top-bar controls.
+    expect(studioSidebarSource).not.toContain("V2_PRIMARY_DESTINATIONS")
+    expect(studioSidebarSource).not.toContain("v2-studio-primary-nav")
+    expect(studioSidebarSource).toContain('"v2-studio-sidebar is-paned"')
+    expect(studioSidebarSource).toContain("<V2Launcher")
+    expect(shellSource).toContain("<V2Launcher")
+    expect(studioStyles).toMatch(/--v2-desktop-rail-width: 0px;/)
+    expect(studioStyles).not.toMatch(/--v2-desktop-rail-width: [1-9]/)
+    expect(studioStyles).not.toContain(".v2-studio-rail")
+    expect(studioStyles).not.toContain(".is-railed")
     expect(studioStyles).toMatch(
-      /\.v2-studio-primary-nav \{[^}]*display: flex;[^}]*flex-direction: column;/
+      /\.v2-studio-sidebar\.is-paned \{[^}]*display: flex;[^}]*flex-direction: column;/
     )
-  })
-
-  it("styles the Settings group trigger class rendered by the sidebar", () => {
-    expect(sidebarContextSource).toContain(
-      'class="v2-sidebar-settings-group-trigger"'
-    )
-    expect(styles).toMatch(
-      /\.v2-sidebar-settings-group-trigger \{[\s\S]*?display: grid;[\s\S]*?grid-template-columns: minmax\(0, 1fr\) auto 16px;/
-    )
-    expect(styles).not.toContain(".v2-sidebar-settings-group-label")
   })
 })

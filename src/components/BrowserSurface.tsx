@@ -1,11 +1,10 @@
 import {
   createEffect,
-  createResource,
+  createMemo,
   createSignal,
   For,
-  type JSX,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import {
@@ -31,6 +30,7 @@ import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
 import { closeBrowser } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
+import type { JSX } from "@solidjs/web"
 
 // A floating window earns its separation from the page with elevation, not a
 // frame: one hairline ring plus a soft drop, both mixed from the theme's own
@@ -56,22 +56,20 @@ export default function BrowserSurface() {
   registerComposerOccluder(() => !minimized())
   const [maximized, setMaximized] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
-  const [session] = createResource(generation, async () => {
-    setConnectionError(false)
-    try {
-      return await createBrowserSession()
-    } catch {
-      // A rejected resource read throws into the enclosing chat boundary.
-      // Keep transport failures local and preserve any previously loaded view.
-      if (!disposed) setConnectionError(true)
-      return undefined
-    }
+  const session = createMemo(() => {
+    generation()
+    // Resolve failures as data so transport errors remain inside this window.
+    return createBrowserSession().then(
+      (value) => ({ value, failed: false }),
+      () => ({ value: undefined, failed: true })
+    )
   })
 
-  createEffect(() => {
-    const value = session()
-    if (value && !disposed) {
-      setViewSession(value)
+  createEffect(session, (result) => {
+    if (disposed) return
+    setConnectionError(result.failed)
+    if (result.value) {
+      setViewSession(result.value)
       setDisconnected(false)
     }
   })
@@ -141,6 +139,7 @@ export default function BrowserSurface() {
   }
 
   const retry = () => {
+    setConnectionError(false)
     setGeneration((value) => value + 1)
   }
 
@@ -220,10 +219,10 @@ export default function BrowserSurface() {
     if (event.data === "browserbase-disconnected") setDisconnected(true)
   }
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("message", handleMessage)
     const interval = window.setInterval(refreshTabs, 3_000)
-    onCleanup(() => window.clearInterval(interval))
+    return () => window.clearInterval(interval)
   })
   onCleanup(() => {
     disposed = true
@@ -304,8 +303,10 @@ export default function BrowserSurface() {
 
   return (
     <section
-      class="fixed z-[90] flex min-h-9 min-w-56 flex-col overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10"
-      classList={{ resize: !maximized() && !minimized() }}
+      class={[
+        "fixed z-[90] flex min-h-9 min-w-56 flex-col overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10",
+        { resize: !maximized() && !minimized() },
+      ]}
       style={windowStyle()}
       data-main-surface="browser"
       aria-label="Remote browser"
@@ -342,13 +343,15 @@ export default function BrowserSurface() {
                   type="button"
                   id={`browser-tab-${tab.id}`}
                   role="tab"
-                  aria-selected={tab.id === selectedTabID()}
+                  aria-selected={tab.id === selectedTabID() ? "true" : "false"}
                   aria-controls="remote-browser-panel"
-                  class="max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none"
-                  classList={{
-                    "bg-muted text-foreground": tab.id === selectedTabID(),
-                    "text-muted-foreground": tab.id !== selectedTabID(),
-                  }}
+                  class={[
+                    "max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none",
+                    {
+                      "bg-muted text-foreground": tab.id === selectedTabID(),
+                      "text-muted-foreground": tab.id !== selectedTabID(),
+                    },
+                  ]}
                   disabled={switchingTab()}
                   onClick={() => switchToTab(tab.id)}
                   title={tab.url}

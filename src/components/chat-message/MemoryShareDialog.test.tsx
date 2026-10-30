@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifactShareState } from "@/api/artifactShares"
 import MemoryShareDialog from "./MemoryShareDialog"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   ensureConversationMemoryShare: vi.fn(),

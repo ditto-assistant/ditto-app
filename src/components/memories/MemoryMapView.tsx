@@ -2,11 +2,11 @@ import {
   type Component,
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
   Match,
   onCleanup,
+  refresh,
   Show,
   Switch,
 } from "solid-js"
@@ -259,66 +259,82 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   // empty namespace and render an empty map. See useAtlasStatus for rationale.
   const activeKgID = useActiveGraphKgID()
   const memoryCount = useMemoryCount()
-  const [data, { refetch }] = createResource(
-    () => {
-      const kg = activeKgID()
-      if (kg === undefined) return undefined
-      return { kg, cluster: props.cluster }
-    },
-    async ({ kg, cluster }): Promise<KGGraph> => {
-      const res = cluster
-        ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
-        : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
-      if (res.err) {
-        if (
-          cluster &&
-          res.err instanceof DittoHTTPError &&
-          res.err.status === 409
-        ) {
-          props.onStale?.()
+  const graphSource = createMemo(() => ({
+    kg: activeKgID(),
+    cluster: props.cluster,
+  }))
+  const request = createMemo(async () => {
+    const source = graphSource()
+    const { kg, cluster } = source
+    if (kg === undefined) return { source, value: undefined, error: undefined }
+    try {
+      const value = await (async (): Promise<KGGraph> => {
+        const res = cluster
+          ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
+          : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
+        if (res.err) {
+          if (
+            cluster &&
+            res.err instanceof DittoHTTPError &&
+            res.err.status === 409
+          ) {
+            props.onStale?.()
+          }
+          throw res.err
         }
-        throw res.err
-      }
-      return res.ok ?? { nodes: [], edges: [] }
+        return res.ok ?? { nodes: [], edges: [] }
+      })()
+      return { source, value, error: undefined }
+    } catch (error) {
+      return { source, value: undefined, error }
     }
-  )
-  // A resource read throws on failure and registers refreshes with Suspense.
-  // Keep the settled map mounted while polling and handle failures locally.
-  const graphData = (): KGGraph | undefined => {
-    if (
-      data.state === "unresolved" ||
-      data.state === "pending" ||
-      data.state === "errored"
-    ) {
-      return undefined
-    }
-    return data.latest
+  })
+  const [settled, setSettled] = createSignal<ReturnType<typeof request>>()
+  createEffect(request, (value) => {
+    setSettled(value)
+  })
+  const data = {
+    get loading() {
+      return !settled() || settled()?.source !== graphSource()
+    },
+    get state() {
+      return this.loading ? "pending" : this.error ? "errored" : "ready"
+    },
+    get error() {
+      return settled()?.source === graphSource() ? settled()?.error : undefined
+    },
   }
+  const refetch = () => refresh(request)
+  // Keep settled graph data outside the async graph so polling never remounts Sigma.
+  const graphData = (): KGGraph | undefined =>
+    settled()?.source === graphSource() ? settled()?.value : undefined
   // Background subject generation does not change this view's graph key.
   // Recheck an empty, whole-graph map until saved memories have subjects.
-  createEffect(() => {
-    if (
-      props.cluster ||
-      memoryCount.loading ||
-      memoryCount.count === 0 ||
-      data.loading ||
-      data.error ||
-      (graphData()?.nodes.length ?? 0) > 0
-    ) {
-      return
-    }
-    const refreshIfVisible = () => {
-      if (document.visibilityState === "visible" && !data.loading) {
-        void refetch()
+  createEffect(
+    () =>
+      !props.cluster &&
+      !memoryCount.loading &&
+      memoryCount.count > 0 &&
+      !data.loading &&
+      !data.error &&
+      (graphData()?.nodes.length ?? 0) === 0,
+    (shouldPoll) => {
+      if (!shouldPoll) {
+        return
+      }
+      const refreshIfVisible = () => {
+        if (document.visibilityState === "visible" && !data.loading) {
+          void refetch()
+        }
+      }
+      const interval = window.setInterval(refreshIfVisible, 30_000)
+      document.addEventListener("visibilitychange", refreshIfVisible)
+      return () => {
+        window.clearInterval(interval)
+        document.removeEventListener("visibilitychange", refreshIfVisible)
       }
     }
-    const interval = window.setInterval(refreshIfVisible, 30_000)
-    document.addEventListener("visibilitychange", refreshIfVisible)
-    onCleanup(() => {
-      window.clearInterval(interval)
-      document.removeEventListener("visibilitychange", refreshIfVisible)
-    })
-  })
+  )
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [viewMode, setViewMode] = useMemoryViewMode("ditto:memory-subject-view")
@@ -1296,26 +1312,32 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   }
 
   // (Re)mount the Sigma graph whenever data, container, or layout changes.
-  createEffect(() => {
-    const model = graphModel()
-    if (viewMode() === "list") {
-      destroySigma()
-      return
-    }
-    if (props.compactSmallGraph && model && model.count <= 6) {
-      destroySigma()
-      return
-    }
+  createEffect(
+    () => ({
+      model: graphModel(),
+      view: viewMode(),
+      compact: props.compactSmallGraph,
+      el: containerEl(),
+      mode: layoutMode(),
+    }),
+    ({ model, view, compact, el, mode }) => {
+      if (view === "list") {
+        destroySigma()
+        return
+      }
+      if (compact && model && model.count <= 6) {
+        destroySigma()
+        return
+      }
 
-    const el = containerEl()
-    const mode = layoutMode()
-    if (!el || !model) return
-    const frame = requestAnimationFrame(() => {
-      if (viewMode() === "map" && containerEl() === el)
-        mountGraph(el, model, mode)
-    })
-    onCleanup(() => cancelAnimationFrame(frame))
-  })
+      if (!el || !model) return
+      const frame = requestAnimationFrame(() => {
+        if (viewMode() === "map" && containerEl() === el)
+          mountGraph(el, model, mode)
+      })
+      return () => cancelAnimationFrame(frame)
+    }
+  )
 
   const zoom = (dir: "in" | "out" | "reset") => {
     const camera = sigma?.getCamera()
@@ -1350,13 +1372,16 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   })
 
   // Live search → refresh reducers.
-  createEffect(() => {
-    searchTerm = query().trim().toLowerCase()
-    sigma?.refresh()
-  })
+  createEffect(
+    () => query().trim().toLowerCase(),
+    (value) => {
+      searchTerm = value
+      sigma?.refresh()
+    }
+  )
   // Live edge-type filter.
-  createEffect(() => {
-    edgeFilterValue = edgeFilter()
+  createEffect(edgeFilter, (value) => {
+    edgeFilterValue = value
     sigma?.refresh()
   })
   // Open subject → refresh the spotlight, and bring the node into view ONLY when
@@ -1364,8 +1389,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   // the camera (it used to always animate, starting from wherever the last
   // auto-center left it — a jump). Deferred a frame so the panel has opened and
   // the canvas resized before we measure.
-  createEffect(() => {
-    const sel = selected()
+  createEffect(selected, (sel) => {
     selectedNodeId = sel?.id
     if (!sigma) return
     sigma.refresh()
@@ -1493,7 +1517,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
             ref={(element) => {
               listViewButton = element
             }}
-            aria-pressed={viewMode() === "list"}
+            aria-pressed={viewMode() === "list" ? "true" : "false"}
             aria-label={t(msg("List view"))}
             onClick={() => setViewMode("list")}
             class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1505,7 +1529,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
             ref={(element) => {
               mapViewButton = element
             }}
-            aria-pressed={viewMode() === "map"}
+            aria-pressed={viewMode() === "map" ? "true" : "false"}
             aria-label={t(msg("Map view"))}
             onClick={() => setViewMode("map")}
             class="flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted aria-pressed:bg-muted aria-pressed:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -1636,11 +1660,14 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 </p>
               </div>
               <div
-                class="v2-memory-seed-nodes"
-                classList={{
-                  "is-connected-pair":
-                    graphData()!.nodes.length === 2 && renderedEdgeCount() > 0,
-                }}
+                class={[
+                  "v2-memory-seed-nodes",
+                  {
+                    "is-connected-pair":
+                      graphData()!.nodes.length === 2 &&
+                      renderedEdgeCount() > 0,
+                  },
+                ]}
                 role="group"
                 aria-label="Memory graph subjects"
               >
@@ -1707,7 +1734,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                               onClick={(event) =>
                                 openSubjectFromList(node, event.currentTarget)
                               }
-                              aria-pressed={selected()?.id === node.id}
+                              aria-pressed={
+                                selected()?.id === node.id ? "true" : "false"
+                              }
                               class="flex min-h-16 w-full items-center gap-3 rounded-lg px-3 py-3 text-left hover:bg-muted aria-pressed:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <span class="min-w-0 flex-1">
@@ -1802,7 +1831,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         <button
                           type="button"
                           onClick={() => setEdgeFilter(f.id)}
-                          aria-pressed={edgeFilter() === f.id}
+                          aria-pressed={
+                            edgeFilter() === f.id ? "true" : "false"
+                          }
                           title={
                             f.id === "semantic"
                               ? t(
@@ -1838,7 +1869,9 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => setLayoutMode("radial")}
-                      aria-pressed={layoutMode() === "radial"}
+                      aria-pressed={
+                        layoutMode() === "radial" ? "true" : "false"
+                      }
                       title={t(
                         msg("Clustered layout, grouped by topic region")
                       )}
@@ -1858,7 +1891,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => setLayoutMode("force")}
-                      aria-pressed={layoutMode() === "force"}
+                      aria-pressed={layoutMode() === "force" ? "true" : "false"}
                       title={t(msg("Organic (force-directed) layout"))}
                       class={cn(
                         "v2-memory-layout-option",
@@ -1927,7 +1960,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   <button
                     type="button"
                     onClick={() => setLegendOpen((v) => !v)}
-                    aria-expanded={legendOpen()}
+                    aria-expanded={legendOpen() ? "true" : "false"}
                     aria-controls="memory-map-legend"
                     class="pointer-events-auto flex min-h-11 items-center gap-1.5 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] font-medium text-muted-foreground shadow-sm backdrop-blur transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                   >

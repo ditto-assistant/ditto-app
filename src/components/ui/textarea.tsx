@@ -1,10 +1,12 @@
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 function Textarea(props: ComponentProps<"textarea">) {
   // Split out class, value, and style to handle them specially for SolidJS reactivity
-  const [local, others] = splitProps(props, ["class", "value", "style"])
+  const local = props
+  const others = omit(props, "class", "value", "style")
 
   // Merge touch scrolling styles with any passed styles
   const mergedStyle = (): JSX.CSSProperties => ({
@@ -21,8 +23,7 @@ function Textarea(props: ComponentProps<"textarea">) {
         local.class
       )}
       style={mergedStyle()}
-      // Use prop: prefix to ensure SolidJS handles value reactively
-      prop:value={local.value ?? ""}
+      value={local.value ?? ""}
       {...others}
     />
   )

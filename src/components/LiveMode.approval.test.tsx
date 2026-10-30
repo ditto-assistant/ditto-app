@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   ApprovalResolution,
@@ -94,7 +94,9 @@ describe("LiveMode feedback approval UI", () => {
       "Call is still active. You can ask a new question or end the call."
     expect(screen.queryByText(copy)).toBeNull()
     setNotice(true)
+    flush()
     setNotice(true)
+    flush()
     const notices = screen.getAllByText(copy)
     expect(notices).toHaveLength(1)
     expect(notices[0]).toHaveAttribute("role", "status")
@@ -113,6 +115,7 @@ describe("LiveMode feedback approval UI", () => {
     fireEvent.click(end)
     expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
     setNotice(false)
+    flush()
     expect(screen.queryByText(copy)).toBeNull()
   })
 
@@ -161,12 +164,14 @@ describe("LiveMode feedback approval UI", () => {
       mocks.recoveryUnmuteAccessor = unmute
       render(() => <LiveMode />)
       setNotice(true)
+      flush()
       const copy =
         "Connection recovered. Please tell me what you’d like to do next."
       expect(screen.getByText(copy)).toHaveAttribute("role", "status")
       expect(screen.getByText(copy)).toHaveAttribute("aria-live", "polite")
       expect(screen.queryByText(/speech may be missing/)).toBeNull()
       setUnmute(true)
+      flush()
       expect(screen.queryByText(copy)).toBeNull()
       expect(
         screen.getByText("Connection recovered. Unmute to continue.")
@@ -177,10 +182,12 @@ describe("LiveMode feedback approval UI", () => {
         })
       ).not.toBeDisabled()
       setNotice(false)
+      flush()
       expect(
         screen.getByText("Connection recovered. Unmute to continue.")
       ).toBeVisible()
       setUnmute(false)
+      flush()
       expect(screen.queryByText(/Connection recovered/)).toBeNull()
     }
   )
@@ -215,7 +222,9 @@ describe("LiveMode feedback approval UI", () => {
         "Your call can continue, but some speech may be missing from the transcript."
       expect(screen.queryByText(copy)).toBeNull()
       setNotice(true)
+      flush()
       setNotice(true)
+      flush()
       const notices = screen.getAllByText(copy)
       expect(notices).toHaveLength(1)
       expect(notices[0]).toHaveAttribute("role", "status")
@@ -228,6 +237,7 @@ describe("LiveMode feedback approval UI", () => {
       fireEvent.click(end)
       expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
       setNotice(false)
+      flush()
       expect(screen.queryByText(copy)).toBeNull()
     }
   )

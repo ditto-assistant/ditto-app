@@ -6,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 
@@ -117,7 +117,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkeys: (
     hotkeys: TestHotkeyDefinition[] | (() => TestHotkeyDefinition[]),
     options: TestHotkeyOptions | (() => TestHotkeyOptions)
@@ -176,6 +176,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       get isPending() {
         return fileMocks.pending
       },
+      get isSuccess() {
+        return !fileMocks.pending
+      },
+      isRefetchError: false,
       isError: false,
       get data() {
         fileMocks.reads++
@@ -246,6 +250,7 @@ vi.mock("@/lib/analytics", () => ({
 
 import QuickSearch from "@/components/QuickSearch"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import type { JSX } from "@solidjs/web"
 
 const searchInput = () => screen.getByRole("textbox", { name: "Search Ditto" })
 
@@ -266,12 +271,14 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.queryByRole("dialog", { name: "Quick search" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Search Ditto" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Finish earlier" }))
+    flush()
     const picker = await screen.findByRole("dialog", { name: "Quick search" })
     expect(picker.closest("#v2-top-drawer-root")).not.toBeNull()
     expect(picker).toHaveClass("v2-top-drawer-dialog")
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     await waitFor(() => expect(searchInput()).toHaveFocus())
     fireEvent.click(screen.getByRole("button", { name: /Ditto Features/ }))
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
   })
@@ -297,6 +304,7 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Research brief research/brief.md" })
     )
+    flush()
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
     expect(mockOnClose).toHaveBeenCalledOnce()
   })
@@ -359,7 +367,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
@@ -374,8 +384,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
@@ -388,8 +401,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(input, { key: "ArrowUp" })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
   })
@@ -422,6 +438,7 @@ describe("QuickSearch keyboard navigation", () => {
       fireEvent.input(searchInput(), {
         target: { value: "Hidden Search Card" },
       })
+      flush()
       expect(screen.queryByText("Hidden Search Card")).toBeNull()
     } finally {
       mockSessions.pop()
@@ -434,7 +451,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "preferences" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mockRequestSettings).toHaveBeenCalledOnce()
@@ -454,12 +473,15 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "image" } })
+    flush()
     expect(screen.queryByText("Features")).not.toBeInTheDocument()
     fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
     expect(mockOnClose).not.toHaveBeenCalled()
     expect(mockFocusMainInput).not.toHaveBeenCalled()
 
     setChatsOnly(false)
+    flush()
     expect(screen.getByText("Features")).toBeVisible()
   })
 
@@ -485,6 +507,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(screen.getByText("Pricing starts at $20")).toBeVisible()
 
     fireEvent.input(searchInput(), { target: { value: "shipping" } })
+    flush()
     expect(screen.queryByText("Pricing starts at $20")).not.toBeInTheDocument()
     expect(searchInput()).not.toHaveAttribute("aria-activedescendant")
     expect(mockSetPendingMemory).not.toHaveBeenCalled()
@@ -504,6 +527,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
 
     expect(screen.getByText("Family Chat")).toBeInTheDocument()
   })
@@ -515,6 +539,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     vi.advanceTimersByTime(350)
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
@@ -527,10 +552,12 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.input(searchInput(), {
       target: { value: "aaliyah_legacy_handle" },
     })
+    flush()
 
     expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
       "aaliyah_legacy_handle"
@@ -550,6 +577,7 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     await vi.runOnlyPendingTimersAsync()
 
     expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
@@ -599,6 +627,7 @@ describe("QuickSearch keyboard navigation", () => {
     ).toHaveLength(2)
     expect(screen.queryByText(/provider_user_id/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByText("Pricing starts at $20"))
+    flush()
     expect(mockSetPendingMemory).toHaveBeenCalledWith(first)
     expect(first.output![0].content).toContain("provider_user_id")
   })
@@ -648,6 +677,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "ditto-code" } })
+    flush()
 
     expect(screen.getByText("ditto-code review notes")).toBeInTheDocument()
     expect(screen.getByText("ditto-code fans")).toBeInTheDocument()
@@ -679,7 +709,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "research" } })
+    flush()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-standalone")
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(
@@ -724,9 +756,11 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
     )
+    flush()
 
     expect(closeAndClear).toHaveBeenCalledOnce()
     expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(oldSession, [
@@ -750,7 +784,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+    flush()
 
     expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
   })
@@ -766,6 +802,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "models" } })
+    flush()
 
     expect(mockThreadSearchState.queryAccessor?.()).toBe("")
     expect(mockThreadSearchState.sessions).toEqual([])
@@ -806,10 +843,13 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    flush()
     expect(dismiss).not.toHaveBeenCalled()
     fireEvent.keyDown(searchInput(), { key: "Escape" })
+    flush()
     expect(dismiss).toHaveBeenCalledOnce()
     fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    flush()
     expect(dismiss).toHaveBeenCalledTimes(2)
     expect(mockOnClose).not.toHaveBeenCalled()
   })
@@ -852,6 +892,7 @@ describe("QuickSearch keyboard navigation", () => {
     const availableHeight = () =>
       search.style.getPropertyValue("--v2-search-available-height")
     fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
     expect(availableHeight()).toBe("768px")
 
     viewport.height = 420
@@ -876,6 +917,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(availableHeight()).toBe("0px")
 
     setOpen(false)
+    flush()
     expect(screen.queryByRole("search")).toBeNull()
     expect(removeViewportListener).toHaveBeenCalledWith(
       "resize",
@@ -922,7 +964,9 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
     fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
@@ -949,7 +993,9 @@ describe("QuickSearch keyboard navigation", () => {
 
     const button = screen.getByRole("button", { name: "Page action" })
     fireEvent.pointerDown(button)
+    flush()
     fireEvent.click(button)
+    flush()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(dismiss).not.toHaveBeenCalled()
     expect(pageAction).toHaveBeenCalledOnce()
@@ -986,15 +1032,17 @@ describe("QuickSearch keyboard navigation", () => {
     })
     expect(fileMocks.enabled?.()).toBe(true)
     setOpen(false)
+    flush()
     expect(view.container.querySelector(".v2-quick-search")).toBe(search)
     expect(row.isConnected).toBe(true)
     expect(input).toHaveValue("research")
     expect(search).toHaveAttribute("data-closing", "true")
-    expect((search as HTMLElement).inert).toBe(true)
+    expect(search).toHaveAttribute("inert")
     expect(search).toHaveAttribute("aria-hidden", "true")
     expect(fileMocks.enabled?.()).toBe(false)
     expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
     fireEvent.keyDown(input, { key: "Enter" })
+    flush()
     expect(fileMocks.viewArtifact).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(189)
     expect(row.isConnected).toBe(true)
@@ -1019,8 +1067,10 @@ describe("QuickSearch keyboard navigation", () => {
     const input = searchInput()
     const row = screen.getByText("Ditto Features")
     setOpen(false)
+    flush()
     await vi.advanceTimersByTimeAsync(80)
     setOpen(true)
+    flush()
     await vi.advanceTimersByTimeAsync(20)
     expect(screen.getByRole("search")).toBe(search)
     expect(searchInput()).toBe(input)
@@ -1028,7 +1078,7 @@ describe("QuickSearch keyboard navigation", () => {
     expect(document.activeElement).toBe(input)
     expect(screen.getByText("Ditto Features")).toBe(row)
     expect(search).not.toHaveAttribute("data-closing")
-    expect((search as HTMLElement).inert).toBe(false)
+    expect(search).not.toHaveAttribute("inert")
     expect(search).not.toHaveAttribute("aria-hidden")
     await vi.advanceTimersByTimeAsync(200)
     expect(input.isConnected).toBe(true)
@@ -1052,6 +1102,7 @@ describe("QuickSearch keyboard navigation", () => {
         />
       ))
       setOpen(false)
+      flush()
       expect(view.container.querySelector(".v2-quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
@@ -1070,6 +1121,7 @@ describe("QuickSearch keyboard navigation", () => {
         />
       ))
       setOpen(false)
+      flush()
       expect(view.container.querySelector(".v2-quick-search")).toBeNull()
       expect(mockUnifiedSearchState.clear).toHaveBeenCalledOnce()
     }
@@ -1086,6 +1138,7 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     setOpen(false)
+    flush()
     expect(view.container.querySelector("[data-closing='true']")).not.toBeNull()
     motionPolicy.spatial = false
     document.documentElement.dataset.interfaceMotion = "reduced"
@@ -1106,6 +1159,7 @@ describe("QuickSearch keyboard navigation", () => {
       />
     ))
     setOpen(false)
+    flush()
     view.unmount()
     await vi.advanceTimersByTimeAsync(250)
     expect(mockUnifiedSearchState.clear).not.toHaveBeenCalled()
@@ -1133,23 +1187,29 @@ describe("QuickSearch keyboard navigation", () => {
       ))
       expect(screen.queryByRole("search")).toBeNull()
       setOpen(true)
+      flush()
       await Promise.resolve()
       const input = searchInput()
       fireEvent.input(input, { target: { value: "ditto" } })
+      flush()
       expect(screen.getByText("Ditto Features")).toBeInTheDocument()
       if (interaction === "Escape") {
         motionPolicy.spatial = false
         fireEvent.keyDown(input, { key: "Escape" })
+        flush()
         expect(dismiss).toHaveBeenCalledOnce()
         expect(close).not.toHaveBeenCalled()
       } else {
         const outside = screen.getByRole("button", { name: "Page action" })
         if (interaction === "outside pointer") {
           fireEvent.pointerDown(outside)
+          flush()
           fireEvent.click(outside)
+          flush()
           expect(pageAction).toHaveBeenCalledOnce()
         } else {
           outside.focus()
+          flush()
         }
         expect(close).toHaveBeenCalledOnce()
         expect(dismiss).not.toHaveBeenCalled()

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -53,24 +54,30 @@ describe("SelectedModel", () => {
     state.fusionEnabled = () => true
     const [allowed, setAllowed] = createSignal<boolean | undefined>(undefined)
     render(() => <SelectedModel manualModelsAllowed={allowed()} />)
+    flush()
     expect(screen.getByText("Fusion")).toBeVisible()
     setAllowed(false)
+    flush()
     expect(screen.queryByText("Fusion")).not.toBeInTheDocument()
     expect(screen.getByText("Example model")).toBeVisible()
     expect(state.fusionEnabled()).toBe(true)
     setAllowed(true)
+    flush()
     expect(screen.getByText("Fusion")).toBeVisible()
   })
   it("shows the image attachment limit without requiring hover", () => {
     const [model, setModel] = createSignal(state.model())
     state.model = model
     render(() => <SelectedModel />)
+    flush()
 
     expect(screen.getByText("Image input")).toBeVisible()
     expect(screen.getByText("x3")).toBeVisible()
     setModel({ ...model()!, attachableImageCount: 8 })
+    flush()
     expect(screen.getByText("x8")).toBeVisible()
     setModel({ ...model()!, attachableImageCount: 0 })
+    flush()
     expect(screen.queryByText("Image input")).not.toBeInTheDocument()
   })
 
@@ -78,12 +85,14 @@ describe("SelectedModel", () => {
     const [pending, setPending] = createSignal(false)
     state.pending = pending
     render(() => <SelectedModel />)
+    flush()
     const details = screen.getByRole("button", {
       name: "Current model details",
     })
 
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     setPending(true)
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Switching...")
     expect(screen.getByRole("status")).toBeVisible()
     expect(screen.getByText("Example model")).toBeVisible()
@@ -91,6 +100,7 @@ describe("SelectedModel", () => {
       details
     )
     setPending(false)
+    flush()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 })

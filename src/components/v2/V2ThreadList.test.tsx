@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
@@ -205,6 +206,7 @@ describe("V2ThreadList", () => {
 
     // Expanding lists them as ordinary chat rows, marked by source.
     fireEvent.click(header)
+    flush()
     expect(header).toHaveAttribute("aria-expanded", "true")
     expect(localStorage.getItem("ditto:sidebar:external-agents-open")).toBe("1")
     // The summary belongs to the collapsed state; every row says it expanded.
@@ -223,6 +225,7 @@ describe("V2ThreadList", () => {
       )
     ).toBeInTheDocument()
     fireEvent.click(telegram)
+    flush()
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
 
     localStorage.removeItem("ditto:sidebar:external-agents-open")
@@ -250,6 +253,7 @@ describe("V2ThreadList", () => {
       ).toBe(true)
 
       fireEvent.click(screen.getByRole("button", { name: /Connected agents/ }))
+      flush()
       expect(
         external.contains(
           screen.getByRole("button", { name: /Telegram.*Synced/ })
@@ -302,6 +306,7 @@ describe("V2ThreadList", () => {
       fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
         target: { value: "roadmap" },
       })
+      flush()
 
       const results = screen.getByRole("region", {
         name: "Chat search results",
@@ -335,6 +340,7 @@ describe("V2ThreadList", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
       target: { value: "roadmap" },
     })
+    flush()
     const results = screen.getByRole("region", { name: "Chat search results" })
     expect(results).toHaveTextContent("1 chat")
     expect(within(results).queryByText("Roadmap Code")).toBeNull()
@@ -394,6 +400,7 @@ describe("V2ThreadList", () => {
       render(() => <V2ThreadList />)
       if (mode === "unread")
         fireEvent.click(screen.getByRole("button", { name: /Unread chats/ }))
+      flush()
       expect(screen.queryByText("Local Code Task")).toBeNull()
       expect(screen.queryByText("External Code Task")).toBeNull()
       expect(screen.queryByText("Legacy Code Child")).toBeNull()
@@ -444,6 +451,7 @@ describe("V2ThreadList", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
       target: { value: "roadmap" },
     })
+    flush()
     const results = screen.getByRole("region", { name: "Chat search results" })
     expect(results).toHaveTextContent("1 chat")
     expect(within(results).queryByText("Roadmap Code child")).toBeNull()
@@ -524,6 +532,7 @@ describe("V2ThreadList", () => {
       fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
         target: { value: "telegram" },
       })
+      flush()
 
       expect(
         screen.getByRole("button", { name: /Design group.*Telegram/ })
@@ -534,6 +543,7 @@ describe("V2ThreadList", () => {
       fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
         target: { value: "launch" },
       })
+      flush()
       expect(
         screen.getByRole("button", { name: /Launch room.*Discord/ })
       ).toBeInTheDocument()
@@ -657,6 +667,7 @@ describe("V2ThreadList", () => {
       name: "Unread chats, 1 unread",
     })
     fireEvent.click(unreadFilter)
+    flush()
     expect(unreadFilter).toHaveAttribute("aria-pressed", "true")
     expect(
       screen.getByRole("region", { name: "Unread chats" })
@@ -666,6 +677,7 @@ describe("V2ThreadList", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Unread older.*Unread/ })
     )
+    flush()
     expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
       expect.objectContaining({ id: "unread-older" }),
       []
@@ -819,12 +831,15 @@ describe("V2ThreadList", () => {
 
       // Collapsing hides the folder's threads and persists across renders.
       fireEvent.click(folder)
+      flush()
       expect(folder).toHaveAttribute("aria-expanded", "false")
       expect(screen.queryByRole("button", { name: /Mom/ })).toBeNull()
 
       // Opening a folder thread routes like any other conversation.
       fireEvent.click(folder)
+      flush()
       fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
+      flush()
       expect(mocks.openThread).toHaveBeenCalledWith("tg-1")
 
       // The connector threads do NOT leak into the Connected agents section or
@@ -859,6 +874,7 @@ describe("V2ThreadList", () => {
       expect(header).toHaveAttribute("aria-expanded", "true")
 
       fireEvent.click(header)
+      flush()
       expect(header).toHaveAttribute("aria-expanded", "false")
       expect(
         within(chatApps).queryByRole("button", { name: /Telegram/ })
@@ -905,6 +921,7 @@ describe("V2ThreadList", () => {
 
       // Tapping the collapsed header expands the folder…
       fireEvent.click(folder)
+      flush()
       expect(folder).toHaveAttribute("aria-expanded", "true")
       // …the explicit choice persists (survives the size-based default)…
       expect(
@@ -914,6 +931,7 @@ describe("V2ThreadList", () => {
       ).toMatchObject({ telegram: true })
       // …and its threads open like any conversation.
       fireEvent.click(screen.getByRole("button", { name: /Telegram chat 3/ }))
+      flush()
       expect(mocks.openThread).toHaveBeenCalledWith("tg-3")
     } finally {
       mocks.sessions = BASE_SESSIONS
@@ -949,6 +967,7 @@ describe("V2ThreadList", () => {
       // One thread would default open; the migrated collapse wins.
       expect(folder).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(folder)
+      flush()
       expect(folder).toHaveAttribute("aria-expanded", "true")
     } finally {
       mocks.sessions = BASE_SESSIONS
@@ -984,15 +1003,19 @@ it("keeps authoritative unread and overflow beyond loaded rows", async () => {
   ).toBeTruthy()
 
   await fireEvent.click(loadOlderChats)
+  flush()
   await fireEvent.click(
     screen.getByRole("button", { name: "Load older pinned chats" })
   )
+  flush()
   await fireEvent.click(
     screen.getByRole("button", { name: "Unread chats, 234 unread" })
   )
+  flush()
   await fireEvent.click(
     screen.getByRole("button", { name: "Load older unread chats" })
   )
+  flush()
   expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
   expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
   expect(mocks.fetchNextUnreadPage).toHaveBeenCalledOnce()

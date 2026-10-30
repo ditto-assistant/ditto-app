@@ -17,6 +17,7 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
 import {
@@ -57,9 +58,12 @@ export const AutomationDetail: Component<{
   const del = useDeleteAutomation()
   const [editing, setEditing] = createSignal(false)
 
-  createEffect(() => {
-    if (!props.writable) setEditing(false)
-  })
+  createEffect(
+    () => props.writable,
+    (writable) => {
+      if (!writable) setEditing(false)
+    }
+  )
 
   // The model a run uses: the picked one, else Auto, which is what a run with
   // no model chosen gets.
@@ -203,13 +207,14 @@ export const AutomationDetail: Component<{
                 size="sm"
                 title={t(msg("Run now"))}
                 disabled={runNow.isPending}
-                onClick={() =>
-                  runNow.mutate(a().id, {
-                    // Land on the live run; its view follows a multi-step
-                    // workflow's dispatch to the run doing the work.
-                    onSuccess: (run) => props.onSelectRun(run.id),
-                  })
-                }
+                onClick={() => {
+                  // Land on the live run; its view follows a multi-step
+                  // workflow's dispatch to the run doing the work.
+                  void runNow.mutate(a().id).then(
+                    (run) => props.onSelectRun(run.id),
+                    () => undefined
+                  )
+                }}
               >
                 <Run size={15} /> <T>Run now</T>
               </Button>
@@ -258,7 +263,7 @@ export const AutomationDetail: Component<{
                     confirmLabel: t(msg("Delete")),
                     variant: "destructive",
                     onConfirm: async () => {
-                      await del.mutateAsync(id)
+                      await del.mutate(id)
                       props.onDeleted()
                     },
                   })
@@ -323,11 +328,9 @@ export const AutomationDetail: Component<{
           <h4 class="mb-1 text-sm font-medium">
             <T>Run history</T>
           </h4>
-          {/* isPending must be checked BEFORE reading runs.data: a cold or
-              re-keyed query suspends on the .data read and blanks the whole
-              Settings surface to its LazyShow skeleton (scroll reset). */}
+          {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
-            when={!runs.isPending && (runs.data?.runs ?? []).length > 0}
+            when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
             fallback={
               <Show
                 when={runs.isError}
@@ -353,7 +356,7 @@ export const AutomationDetail: Component<{
             }
           >
             <div class="flex flex-col gap-1">
-              <For each={runs.data?.runs ?? []}>
+              <For each={queryData(runs)?.runs ?? []}>
                 {(r) => (
                   <button
                     type="button"
@@ -365,7 +368,7 @@ export const AutomationDetail: Component<{
                       <span class="truncate text-xs text-muted-foreground">
                         {t(triggerLabel(r.trigger))} ·{" "}
                         <time
-                          dateTime={r.createdAt}
+                          datetime={r.createdAt}
                           title={fmtDateTime(r.createdAt)}
                         >
                           {fmtShortDateTime(r.createdAt)}

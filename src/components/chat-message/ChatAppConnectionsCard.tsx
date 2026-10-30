@@ -12,7 +12,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
@@ -111,7 +111,7 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
       catalog.isPlaceholderData
     )
       return new Map<string, import("@/api/composio").ComposioApp>()
-    const data = untrackedQueryData(catalog)
+    const data = queryData(catalog)
     return new Map(
       data?.pages.flatMap((page) =>
         page.apps

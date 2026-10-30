@@ -17,7 +17,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   onCleanup,
   Show,
 } from "solid-js"
@@ -56,6 +55,7 @@ import {
 } from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import type { JSX } from "@solidjs/web"
 
 interface Choice<T extends string> {
   value: T
@@ -158,9 +158,9 @@ function RovingRadioGroup<T extends string>(props: {
             <button
               type="button"
               role="radio"
-              aria-checked={selected()}
+              aria-checked={selected() ? "true" : "false"}
               data-value={choice.value}
-              tabIndex={
+              tabindex={
                 selected() || (!hasSelection() && index() === 0) ? 0 : -1
               }
               disabled={props.disabled}
@@ -1006,7 +1006,9 @@ const PreferencesTabContent: Component<{
               role="switch"
               class="v2-studio-motion-switch"
               aria-label={t(msg("Interface motion"))}
-              aria-checked={interfaceMotionEnabled() && !reducedMotion()}
+              aria-checked={
+                interfaceMotionEnabled() && !reducedMotion() ? "true" : "false"
+              }
               disabled={reducedMotion()}
               onClick={() =>
                 setInterfaceMotionEnabled(!interfaceMotionEnabled())

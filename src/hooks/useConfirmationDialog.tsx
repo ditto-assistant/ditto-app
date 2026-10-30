@@ -3,7 +3,6 @@ import {
   Accessor,
   createContext,
   createSignal,
-  JSX,
   onCleanup,
   Show,
   useContext,
@@ -21,6 +20,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
 import { getNotificationPendingLabel } from "@/components/v2/notificationActionLabel"
+import type { JSX } from "@solidjs/web"
 
 export interface ConfirmationDialogConfig {
   title: string
@@ -44,9 +44,8 @@ interface ConfirmationDialogContextType {
   ) => Promise<boolean>
 }
 
-const ConfirmationDialogContext = createContext<
-  ConfirmationDialogContextType | undefined
->(undefined)
+const ConfirmationDialogContext =
+  createContext<ConfirmationDialogContextType | null>(null)
 
 export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const t = useT()
@@ -202,7 +201,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   })
 
   return (
-    <ConfirmationDialogContext.Provider
+    <ConfirmationDialogContext
       value={{
         config,
         showConfirmationDialog,
@@ -271,14 +270,14 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
             </Show>
             <DialogFooter class="v2-confirmation-actions">
               <Button
-                ref={(element: HTMLButtonElement) => {
-                  confirmButton = element
+                ref={(element: HTMLElement) => {
+                  confirmButton = element as HTMLButtonElement
                 }}
                 variant="default"
                 class="v2-notification-action is-primary"
                 onClick={handleConfirm}
                 disabled={pending()}
-                aria-busy={pendingAction() === "confirm"}
+                aria-busy={pendingAction() === "confirm" ? "true" : "false"}
               >
                 <span class="v2-notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
@@ -305,14 +304,14 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                 </span>
               </Button>
               <Button
-                ref={(element: HTMLButtonElement) => {
-                  cancelButton = element
+                ref={(element: HTMLElement) => {
+                  cancelButton = element as HTMLButtonElement
                 }}
                 variant="ghost"
                 class="v2-notification-action"
                 onClick={handleCancel}
                 disabled={pending()}
-                aria-busy={pendingAction() === "cancel"}
+                aria-busy={pendingAction() === "cancel" ? "true" : "false"}
               >
                 <span class="v2-notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
@@ -332,7 +331,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
           </Show>
         </DialogContent>
       </Dialog>
-    </ConfirmationDialogContext.Provider>
+    </ConfirmationDialogContext>
   )
 }
 
@@ -340,7 +339,7 @@ export function useConfirmationDialog() {
   const context = useContext(ConfirmationDialogContext)
   const drawer = useContext(DrawerDialogContext)
 
-  if (context === undefined) {
+  if (context === null) {
     throw new Error(
       "useConfirmationDialog must be used within a ConfirmationDialogProvider"
     )

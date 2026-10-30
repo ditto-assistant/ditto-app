@@ -5,8 +5,7 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  mergeProps,
+  merge,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -60,6 +59,7 @@ import SenderTag, {
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
+import type { JSX } from "@solidjs/web"
 
 interface ChatMessageProps {
   content?: string
@@ -157,7 +157,7 @@ interface ChatMessageProps {
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
   // SolidJS: Use mergeProps for defaults instead of destructuring
-  const props = mergeProps(
+  const props = merge(
     {
       isOptimistic: false,
       hideActions: {},
@@ -583,20 +583,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      class={cn(
-        "chat-message-row flex flex-col w-full", // stack each message
-        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
-      )}
-      classList={{
-        "is-user": props.isUser,
-        "has-other-author": !!senderIdentity(),
-        "has-compact-message-meta": usesCompactMessageMeta(),
-        "is-assistant": !props.isUser,
-        "is-agent-memory": isAgentMemory(),
-        "is-onboarding-message": isOnboardingMessage(),
-        "is-onboarding-card": isOnboardingCard(),
-        "has-response-layout": !props.isUser && !connectorSource(),
-      }}
+      class={[
+        cn(
+          "chat-message-row flex flex-col w-full", // stack each message
+          props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        ),
+        {
+          "is-user": props.isUser,
+          "has-other-author": !!senderIdentity(),
+          "has-compact-message-meta": usesCompactMessageMeta(),
+          "is-assistant": !props.isUser,
+          "is-agent-memory": isAgentMemory(),
+          "is-onboarding-message": isOnboardingMessage(),
+          "is-onboarding-card": isOnboardingCard(),
+          "has-response-layout": !props.isUser && !connectorSource(),
+        },
+      ]}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>

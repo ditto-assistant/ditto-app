@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -147,7 +148,9 @@ describe("Image Studio in the real app", () => {
         target: { value: "A blue bird" },
       }
     )
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
+    flush()
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -156,6 +159,7 @@ describe("Image Studio in the real app", () => {
     const image = await screen.findByRole("img", { name: "Blue bird" })
     expect(image.getAttribute("src")).toBe("blob:studio-image")
     await fireEvent.load(image)
+    flush()
     expect(
       screen
         .getByRole("button", { name: "Download image" })
@@ -167,6 +171,7 @@ describe("Image Studio in the real app", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Download image" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.content).toHaveBeenCalledWith("main", first.id, {
         kg: "",
@@ -186,15 +191,18 @@ describe("Image Studio in the real app", () => {
     })
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
+    flush()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Revise selected image" }),
       {
         target: { value: "Put the bird in flight" },
       }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Make new version" })
     )
+    flush()
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope)).toMatchObject({
         status: "ready",
@@ -211,6 +219,7 @@ describe("Image Studio in the real app", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Show in Library" })
     )
+    flush()
     expect(mocks.openArtifactById).toHaveBeenCalledWith(edited.id, "main")
   })
 
@@ -222,6 +231,7 @@ describe("Image Studio in the real app", () => {
     })
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
+    flush()
     const saved = readCreativeProjectDraft(draftScope)
     if (saved.status !== "ready") throw new Error("Expected saved project")
     expect(
@@ -240,9 +250,11 @@ describe("Image Studio in the real app", () => {
         target: { value: "Put the bird in flight" },
       }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Make new version" })
     )
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Reload newer project" })
@@ -255,6 +267,7 @@ describe("Image Studio in the real app", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reload newer project" })
     )
+    flush()
     expect(screen.getByText("Loaded the newer local project.")).toBeTruthy()
   })
 
@@ -267,7 +280,9 @@ describe("Image Studio in the real app", () => {
         target: { value: "A blue bird" },
       }
     )
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
+    flush()
     await waitFor(() =>
       expect(screen.getByText(/No saved image was returned/)).toBeTruthy()
     )
@@ -278,6 +293,7 @@ describe("Image Studio in the real app", () => {
     mocks.images = [first]
     render(() => <V2StudioImageWorkbench />)
     await fireEvent.click(screen.getByRole("button", { name: "Blue bird" }))
+    flush()
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -299,7 +315,9 @@ describe("Image Studio in the real app", () => {
         target: { value: "A blue bird" },
       }
     )
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Create image" }))
+    flush()
     await waitFor(() => expect(mocks.prompt).toHaveBeenCalledOnce())
     expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
     expect(mocks.noteOpenedArtifact).not.toHaveBeenCalled()
@@ -328,6 +346,7 @@ describe("Image Studio in the real app", () => {
         .hasAttribute("disabled")
     ).toBe(true)
     await fireEvent.load(await screen.findByRole("img", { name: "Blue bird" }))
+    flush()
     expect(
       screen
         .getByRole("button", { name: "Make new version" })
@@ -340,6 +359,7 @@ describe("Image Studio in the real app", () => {
     ).toBe(false)
 
     await fireEvent.click(screen.getByRole("button", { name: "Upgrade plan" }))
+    flush()
     expect(mocks.openSettings).toHaveBeenCalledExactlyOnceWith("usage")
     expect(mocks.prompt).not.toHaveBeenCalled()
   })

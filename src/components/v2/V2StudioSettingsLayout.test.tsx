@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { visibleNavigationSpaceItems } from "@/components/modals/Settings/settingsNav"
@@ -134,16 +135,21 @@ describe("Studio Settings keyboard navigation", () => {
     expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
     const press = async (element: Element) => {
       await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+      flush()
       await fireEvent.click(element)
+      flush()
     }
     const trigger = screen.getByRole("button", { name: "Agents & AI section" })
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
     await press(await screen.findByRole("menuitemradio", { name: "Models" }))
     expect(select).toHaveBeenCalledWith("models")
     expect(surfaces.openConnections).not.toHaveBeenCalled()
 
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    flush()
     await press(
       await screen.findByRole("menuitemradio", { name: "Connectors" })
     )

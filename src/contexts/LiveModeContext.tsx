@@ -4,10 +4,9 @@ import {
   createContext,
   createEffect,
   createSignal,
-  type JSX,
-  on,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -31,6 +30,7 @@ import {
   createLiveClientActions,
   liveActionDriver,
 } from "@/lib/liveClientActions"
+import type { JSX } from "@solidjs/web"
 
 type LiveModeState =
   | "idle"
@@ -284,9 +284,7 @@ interface LiveModeContextValue {
   setActionCaption: (caption: string | null) => void
 }
 
-const LiveModeContext = createContext<LiveModeContextValue | undefined>(
-  undefined
-)
+const LiveModeContext = createContext<LiveModeContextValue | null>(null)
 
 export function useLiveMode(): LiveModeContextValue {
   const context = useContext(LiveModeContext)
@@ -298,7 +296,7 @@ export function useLiveMode(): LiveModeContextValue {
 
 /** For chrome that may render outside the provider (tests, embeds). */
 export function useOptionalLiveMode(): LiveModeContextValue | undefined {
-  return useContext(LiveModeContext)
+  return useContext(LiveModeContext) ?? undefined
 }
 
 interface LiveModeProviderProps {
@@ -329,17 +327,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [liveView, setLiveView] = createSignal<LiveView>("orb")
   const [actionCaption, setActionCaption] = createSignal<string | null>(null)
   // Every session opens as the orb; presentation never outlives its session.
-  createEffect(
-    on(
-      isActive,
-      (active) => {
-        if (active) return
-        setLiveView("orb")
-        setActionCaption(null)
-      },
-      { defer: true }
-    )
-  )
+  createEffect(isActive, (active, previous) => {
+    if (previous === undefined || active) return
+    setLiveView("orb")
+    setActionCaption(null)
+  })
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
@@ -393,62 +385,62 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  createEffect(
-    on(approvalResolution, (resolution) => {
-      if (!resolution) {
-        dismissPendingApprovalFeedback()
-        return
-      }
+  createEffect(approvalResolution, (resolution) => {
+    if (!resolution) {
+      dismissPendingApprovalFeedback()
+      return
+    }
 
-      const id = `live-approval:${resolution.id}`
-      const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
-      // Brief success receipts settle quickly; explanations need reading time.
-      // Use the same lifetime for the drawer and its resolution bookkeeping.
-      const duration = !terminal
-        ? Infinity
+    const id = `live-approval:${resolution.id}`
+    const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
+    // Brief success receipts settle quickly; explanations need reading time.
+    // Use the same lifetime for the drawer and its resolution bookkeeping.
+    const duration = !terminal
+      ? Infinity
+      : resolution.status === "sent"
+        ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
+        : resolution.status === "interrupted"
+          ? 8000
+          : 6000
+    if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
+    if (
+      lastApprovalFeedback?.id !== id ||
+      lastApprovalFeedback.status !== resolution.status
+    ) {
+      const publish = !terminal
+        ? toast.loading
         : resolution.status === "sent"
-          ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
-          : resolution.status === "interrupted"
-            ? 8000
-            : 6000
-      if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
-      if (
-        lastApprovalFeedback?.id !== id ||
-        lastApprovalFeedback.status !== resolution.status
-      ) {
-        const publish = !terminal
-          ? toast.loading
-          : resolution.status === "sent"
-            ? toast.success
-            : resolution.status === "failed"
-              ? toast.error
-              : resolution.status === "interrupted"
-                ? toast.warning
-                : toast.info
-        publish(resolutionHeading(resolution, t), {
-          id,
-          description: resolutionDescription(resolution, t),
-          retention: "transient",
-          duration,
-        })
-        lastApprovalFeedback = { id, status: resolution.status }
-      }
-      if (!terminal) return
+          ? toast.success
+          : resolution.status === "failed"
+            ? toast.error
+            : resolution.status === "interrupted"
+              ? toast.warning
+              : toast.info
+      publish(resolutionHeading(resolution, t), {
+        id,
+        description: resolutionDescription(resolution, t),
+        retention: "transient",
+        duration,
+      })
+      lastApprovalFeedback = { id, status: resolution.status }
+    }
+    if (!terminal) return
 
-      const { status } = resolution
-      const dismissTimer = setTimeout(() => {
-        setApprovalResolution((current) =>
-          current?.id === resolution.id && current.status === status
-            ? null
-            : current
-        )
-      }, duration)
+    const { status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current !== null &&
+        current.id === resolution.id &&
+        current.status === status
+          ? null
+          : current
+      )
+    }, duration)
 
-      // The shared drawer owns visible expiry, including time queued behind a
-      // decision. Clearing bookkeeping must not discard an unseen result.
-      onCleanup(() => clearTimeout(dismissTimer))
-    })
-  )
+    // The shared drawer owns visible expiry, including time queued behind a
+    // decision. Clearing bookkeeping must not discard an unseen result.
+    return () => clearTimeout(dismissTimer)
+  })
   onCleanup(dismissPendingApprovalFeedback)
 
   let ws: WebSocket | null = null
@@ -560,7 +552,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     })
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!import.meta.env.VITE_SIMULATOR) return
     if (typeof window === "undefined") return
     const params = new URL(window.location.href).searchParams
@@ -1258,12 +1250,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       if (import.meta.env.VITE_SIMULATOR) {
         showSimulatorLiveSession(nextMode)
+        flush()
         return
       }
 
       setMode(nextMode)
       setState("connecting")
       setIsActive(true)
+      flush()
       sessionStartedAt = Date.now()
       setTranscripts([])
       setMeetingSummary("")
@@ -1392,14 +1386,17 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       cleanupSession()
     } finally {
       if (activeStartup === generation) activeStartup = null
+      flush()
     }
   }
 
   function startLiveMode(): Promise<void> {
+    flush()
     return startSession("live")
   }
 
   function startMeetingMode(): Promise<void> {
+    flush()
     return startSession("meeting")
   }
 
@@ -1458,6 +1455,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   async function restartLiveMode(): Promise<void> {
     const currentMode = mode()
     cleanupSession()
+    flush()
     await startSession(currentMode)
   }
 
@@ -1814,9 +1812,5 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActionCaption,
   }
 
-  return (
-    <LiveModeContext.Provider value={value}>
-      {props.children}
-    </LiveModeContext.Provider>
-  )
+  return <LiveModeContext value={value}>{props.children}</LiveModeContext>
 }

@@ -1,4 +1,3 @@
-import { JSX } from "solid-js"
 import { toast, type ToastId } from "@/lib/toast"
 import {
   deleteConversation,
@@ -10,6 +9,7 @@ import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { useConfirmationDialog } from "./useConfirmationDialog"
+import type { JSX } from "@solidjs/web"
 
 interface MemoryDeletionOptions {
   kgID?: string

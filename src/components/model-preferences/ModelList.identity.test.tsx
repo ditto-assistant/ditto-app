@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -198,6 +199,7 @@ describe("ModelList identity", () => {
           workspaceMissing={missing}
         />
       ))
+      flush()
       expect(screen.getByRole("status")).toHaveTextContent(
         missing
           ? "This workspace is unavailable. Choose another workspace."
@@ -223,7 +225,9 @@ describe("ModelList identity", () => {
           models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
         />
       ))
+      flush()
       fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+      flush()
       expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
         mainModel: "gpt-5.6-sol",
         reasoningEffort: prefs.expected,
@@ -244,7 +248,9 @@ describe("ModelList identity", () => {
         models={[model("gpt-5.6-sol", "GPT-5.6 Sol", "Reasoning")]}
       />
     ))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    flush()
     expect(detailsState.updatePreferences).toHaveBeenCalledExactlyOnceWith({
       mainModel: "gpt-5.6-sol",
       reasoningEffort: "high",
@@ -277,27 +283,39 @@ describe("ModelList identity", () => {
     })
 
     fireEvent.scroll(scroller)
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     expect(loadMore).toHaveBeenCalledTimes(1)
 
     height = 900
     setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
+    flush()
     setRequestKey("openrouter:search-luna")
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     expect(loadMore).toHaveBeenCalledTimes(2)
 
     setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refetched", "New")])
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     expect(loadMore).toHaveBeenCalledTimes(2)
     expect(container.querySelector("[data-model-list-scroll]")).toBe(scroller)
 
     height = 1300
     setFetching(true)
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     expect(loadMore).toHaveBeenCalledTimes(2)
     setFetching(false)
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     fireEvent.scroll(scroller)
+    flush()
     expect(loadMore).toHaveBeenCalledTimes(3)
   })
 
@@ -315,6 +333,7 @@ describe("ModelList identity", () => {
           isCatalogLoading={loading()}
         />
       ))
+      flush()
 
       const trigger = screen.getByRole("button", { name: "Details" })
       await fireEvent.click(trigger)
@@ -323,12 +342,16 @@ describe("ModelList identity", () => {
       expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
 
       setLoading(true)
+      flush()
       setModels([])
+      flush()
       expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
       expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
 
       setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
+      flush()
       setLoading(false)
+      flush()
       expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
       expect(dialog).toHaveTextContent("GPT-5.6 Luna refreshed:Fresh")
     }
@@ -339,11 +362,13 @@ describe("ModelList identity", () => {
     const terra = model("gpt-5.6-terra", "GPT-5.6 Terra", "Terra")
     const [models, setModels] = createSignal<LLMModel[]>([luna, terra])
     render(() => <ModelList {...baseProps} models={models()} />)
+    flush()
 
     const family = screen.getByTestId("family-openai-GPT-5.6")
     expect(family).toHaveTextContent("GPT-5.6 Luna|GPT-5.6 Terra")
 
     setModels([model("gpt-5.6-terra", "GPT-5.6 Terra refreshed", "Fresh")])
+    flush()
     expect(screen.getByTestId("family-openai-GPT-5.6")).toBe(family)
     expect(family).toHaveTextContent("GPT-5.6 Terra refreshed")
   })
@@ -362,15 +387,18 @@ describe("manual-model write entitlement", () => {
         models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
       />
     ))
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Checking model access…"
     )
     expect(screen.queryByRole("button", { name: "Select model" })).toBeNull()
     expect(detailsState.updatePreferences).not.toHaveBeenCalled()
     setReady(true)
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
     expect(detailsState.updatePreferences).not.toHaveBeenCalled()
     setAllowed(true)
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
     expect(detailsState.updatePreferences).toHaveBeenCalledOnce()
   })
@@ -385,6 +413,7 @@ describe("manual-model write entitlement", () => {
           models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
         />
       ))
+      flush()
       await fireEvent.click(
         screen.getByRole("button", { name: "Select model" })
       )
@@ -408,6 +437,7 @@ describe("manual-model write entitlement", () => {
         models={[model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")]}
       />
     ))
+    flush()
     await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
     expect(detailsState.updatePreferences).toHaveBeenCalledOnce()
     detailsState.updatePreferences.mockClear()
@@ -415,6 +445,7 @@ describe("manual-model write entitlement", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Select model" }))
     expect(detailsState.finishSelection).toBeDefined()
     setAllowed(false)
+    flush()
     detailsState.finishSelection!()
     expect(detailsState.updatePreferences).not.toHaveBeenCalled()
   })

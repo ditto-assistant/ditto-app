@@ -42,7 +42,7 @@ export const FeedbackFollowUpCard: Component<{
   const onSend = async () => {
     setState("sending")
     try {
-      await send.mutateAsync({
+      await send.mutate({
         reportId: props.proposal.reportId,
         body: props.proposal.body,
       })

@@ -68,7 +68,6 @@ export function useGMModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      placeholderData: (previousData) => previousData,
       enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
       // Plans without manual models are served only what their own keys run,

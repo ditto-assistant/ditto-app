@@ -1,10 +1,11 @@
 import { Check, Coins, Minus } from "lucide-solid"
-import { For, type JSX, Show } from "solid-js"
+import { For, Show } from "solid-js"
 import type { OnboardingCredits } from "@/api/onboardingProfile"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { formatTokens } from "@/components/onboarding/onboardingModel"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type DoneSummaryItem = {
   id: string

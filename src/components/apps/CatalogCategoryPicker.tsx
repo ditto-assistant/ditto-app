@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { Check, ChevronDown } from "lucide-solid"
 import {
   Popover,
@@ -17,8 +17,25 @@ export default function CatalogCategoryPicker(props: {
   const t = useT()
   const [open, setOpen] = createSignal(false)
   const [search, setSearch] = createSignal("")
+  let trigger: HTMLButtonElement | undefined
   let input: HTMLInputElement | undefined
   let choices: HTMLDivElement | undefined
+  createEffect(open, (isOpen, wasOpen) => {
+    // Kobalte only runs autofocus for modal popovers; this picker is nonmodal.
+    queueMicrotask(() => {
+      if (isOpen) {
+        if (open() && input?.isConnected) input.focus()
+      } else if (
+        wasOpen &&
+        trigger?.isConnected &&
+        (document.activeElement === document.body ||
+          document.activeElement === input ||
+          choices?.contains(document.activeElement))
+      ) {
+        trigger.focus()
+      }
+    })
+  })
   const selected = () =>
     props.options.find((option) => option.value === props.value)?.label ??
     props.value
@@ -56,6 +73,9 @@ export default function CatalogCategoryPicker(props: {
       }}
     >
       <PopoverTrigger
+        ref={(element: HTMLButtonElement) => {
+          trigger = element
+        }}
         aria-label={t(msg("App category: {{category}}"), {
           category: selected(),
         })}
@@ -114,7 +134,7 @@ export default function CatalogCategoryPicker(props: {
                 <button
                   type="button"
                   class="flex min-h-11 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-muted"
-                  aria-pressed={props.value === option.value}
+                  aria-pressed={props.value === option.value ? "true" : "false"}
                   onClick={() => {
                     props.onChange(option.value)
                     setOpen(false)

@@ -1280,41 +1280,40 @@ body.platform-native.native-keyboard-animating
   display: none;
 }
 
+/* Running tasks: a quiet chip above the greeting, never in place of it. */
 .v2-whats-next {
-  display: flex;
-  min-height: 210px;
-  width: 100%;
-  flex-direction: column;
-  justify-content: flex-end;
-  align-items: flex-start;
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--v2-line);
-  border-radius: 17px;
-  padding: 18px;
+  border-radius: 999px;
   background: var(--v2-surface);
   color: var(--v2-ink);
-  text-align: left;
+  font-size: 13px;
+  transform: translateX(-50%);
   cursor: pointer;
+}
+
+.v2-whats-next strong {
+  font-weight: 500;
 }
 
 .v2-whats-next > span {
   color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
-.v2-whats-next strong {
-  margin: 8px 0;
-  font-size: 23px;
-  line-height: 1.12;
-  letter-spacing: -0.025em;
-}
-
-.v2-whats-next small {
+.v2-thread-zero-bot {
+  max-width: 420px;
+  margin: -4px auto 8px;
   color: var(--v2-muted);
-  font-size: 13px;
-  line-height: 1.4;
+  font-size: 14px;
+  line-height: 20px;
+  text-align: center;
 }
 
 .v2-thread-zero {
@@ -8357,98 +8356,6 @@ button.v2-search-result {
   height: 21px;
 }
 
-.v2-sidebar-settings-list,
-.v2-sidebar-settings-group {
-  display: grid;
-}
-
-.v2-sidebar-settings-list {
-  gap: 15px;
-}
-
-.v2-sidebar-settings-group {
-  gap: 2px;
-}
-
-.v2-sidebar-settings-group-trigger {
-  display: grid;
-  width: 100%;
-  min-height: var(--v2-target-min);
-  grid-template-columns: minmax(0, 1fr) auto 16px;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  border: 0;
-  border-radius: var(--v2-radius-control);
-  padding: 7px 9px;
-  background: transparent;
-  color: var(--v2-muted);
-  text-align: left;
-  font-size: 12px;
-  font-weight: 680;
-}
-
-.v2-sidebar-settings-group-trigger:is(:hover, :focus-visible),
-.v2-sidebar-settings-group-trigger[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--v2-raised) 48%, transparent);
-  color: var(--v2-ink);
-}
-
-.v2-sidebar-settings-group-trigger > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.v2-sidebar-settings-group-trigger small {
-  display: grid;
-  min-width: 22px;
-  height: 20px;
-  place-items: center;
-  border-radius: var(--v2-radius-pill);
-  padding-inline: 6px;
-  background: var(--v2-raised);
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 680;
-  line-height: 1;
-}
-
-.v2-sidebar-settings-group-trigger .v2-icon {
-  width: 16px;
-  height: 16px;
-  color: var(--v2-muted);
-}
-
-.v2-sidebar-settings-group-items {
-  display: grid;
-  gap: 2px;
-}
-
-.v2-sidebar-settings-link {
-  display: grid;
-  width: 100%;
-  min-height: var(--v2-target-min);
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: center;
-  gap: 9px;
-  border: 0;
-  border-radius: 12px;
-  padding: 7px 9px;
-  background: transparent;
-  color: var(--v2-muted);
-  cursor: pointer;
-  text-align: left;
-}
-
-.v2-sidebar-settings-link:hover,
-.v2-sidebar-settings-link:focus-visible,
-.v2-sidebar-settings-link.is-active {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-}
-
 .v2-html-preview {
   width: 100%;
   height: 100%;
@@ -8549,33 +8456,6 @@ button.v2-search-result {
     Consolas,
     monospace;
   white-space: pre-wrap;
-}
-
-.v2-sidebar-settings-link.is-danger {
-  color: var(--v2-danger, oklch(62% 0.2 25));
-}
-
-.v2-sidebar-settings-link > span {
-  display: grid;
-  place-items: center;
-}
-
-.v2-sidebar-settings-link svg {
-  width: 16px;
-  height: 16px;
-}
-
-.v2-sidebar-settings-link strong {
-  overflow: hidden;
-  font-size: 12px;
-  font-weight: 680;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* A quiet count (new suggested workflows) after the label. */
-.v2-sidebar-settings-link:has(> .settings-nav-count) {
-  grid-template-columns: 22px minmax(0, 1fr) auto;
 }
 
 @media (min-width: 1024px) {
@@ -11225,43 +11105,6 @@ html.dark .v2-mobile-sidebar-wave {
   color: var(--v2-muted);
 }
 
-.v2-mobile-utility-directory .v2-sidebar-settings-list {
-  gap: 12px;
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-group {
-  gap: 0;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-group:last-child {
-  padding-bottom: 0;
-  border-bottom: 0;
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-group-trigger {
-  min-height: 48px;
-  padding-inline: 8px;
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-link {
-  min-height: 44px;
-  border-radius: 10px;
-  padding: 7px 8px;
-  color: var(--v2-ink);
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-link:hover,
-.v2-mobile-utility-directory .v2-sidebar-settings-link:focus-visible {
-  background: color-mix(in srgb, var(--v2-raised) 56%, transparent);
-}
-
-.v2-mobile-utility-directory .v2-sidebar-settings-link.is-active {
-  background: transparent;
-  box-shadow: none;
-}
-
 /* SettingsSurfaceContent is shared by desktop and full-page mobile Settings.
    Own the visual language here so legacy panels cannot fall back to glossy
    modal cards or oversized pill controls depending on where they mount.
@@ -12279,14 +12122,6 @@ html.dark .v2-mobile-sidebar-wave {
 
 .v2-mobile-settings-directory .v2-sidebar-section-header {
   display: none;
-}
-
-html.dark
-  .v2-portal-scope
-  .v2-mobile-settings-directory
-  .v2-sidebar-settings-link.is-active {
-  background: color-mix(in srgb, var(--v2-raised) 72%, transparent) !important;
-  box-shadow: none !important;
 }
 
 @keyframes v2-sidebar-in {
@@ -13529,11 +13364,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   justify-content: flex-end;
   color: var(--v2-muted);
   font-weight: 500;
-}
-
-.v2-composer-model-reasoning {
-  flex: none;
-  margin-inline-end: auto;
 }
 
 .v2-composer-model-logo {
@@ -17258,8 +17088,7 @@ html.dark
   :is(
     .v2-sidebar-settings-link,
     .v2-sidebar-nav-button,
-    .v2-files-sidebar-folder,
-    .v2-sidebar-settings-group-trigger
+    .v2-files-sidebar-folder
   )
   > .v2-icon:first-child {
   width: var(--v2-icon-control-size) !important;

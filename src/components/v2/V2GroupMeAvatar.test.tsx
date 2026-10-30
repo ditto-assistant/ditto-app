@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { expect, it, vi } from "vitest"
@@ -26,9 +27,11 @@ it("keeps the provider photo through session parsing and restores initials if by
   const image = container.querySelector("img")!
   expect(image.getAttribute("src")).toBe("blob:group-photo")
   fireEvent.error(image)
+  flush()
   expect(container.querySelector("img")).toBeNull()
   expect(screen.getByText("S")).toBeTruthy()
   setPhoto("blob:recovered-photo")
+  flush()
   expect(container.querySelector("img")?.getAttribute("src")).toBe(
     "blob:recovered-photo"
   )

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrandWaveBanner from "./BrandWaveBanner"
@@ -38,6 +39,7 @@ describe("BrandWaveBanner", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Replay Ditto banner animation" })
     )
+    flush()
     expect(screen.getByTestId("shared-kit-wave")).not.toBe(firstWave)
     expect(container.querySelector("section")).toHaveAttribute(
       "data-state",
@@ -52,6 +54,7 @@ describe("BrandWaveBanner", () => {
     expect(screen.queryByTestId("shared-kit-wave")).toBeNull()
     expect(container.querySelector("[data-ditto-wordmark]")).toBeNull()
     window.dispatchEvent(new Event("brand-wave:play"))
+    flush()
     expect(screen.getByTestId("shared-kit-wave")).toBeTruthy()
     expect(
       container.querySelector('[data-ditto-wordmark="hybrid"]')
@@ -90,6 +93,7 @@ describe("BrandWaveBanner", () => {
     expect(screen.getByTestId("shared-kit-wave")).toBeTruthy()
     reduced = true
     for (const listener of listeners) listener()
+    flush()
     expect(screen.queryByTestId("shared-kit-wave")).toBeNull()
     expect(
       view.container.querySelector('[data-ditto-wordmark="hybrid"]')

@@ -17,7 +17,8 @@ import {
   For,
   Show,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
+import { queryData } from "@/lib/queryData"
 import { Button } from "@/components/ui/button"
 import { manualModelAccess } from "@/api/billingResources"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
@@ -325,21 +326,22 @@ const ManualModelPreferences: Component<{
         item.catalogProvider === model.catalogProvider
     )
   const collectionLoadError = () =>
-    collection() !== "all" && curation.isError && !curation.data
-  createEffect(() => {
-    const loaded = filteredPromptModels()
-    const current = comparison()
-    const refreshed = current.map(
-      (selected) =>
-        loaded.find(
-          (model) =>
-            model.name === selected.name &&
-            model.catalogProvider === selected.catalogProvider
-        ) || selected
-    )
-    if (refreshed.some((model, index) => model !== current[index]))
-      setComparison(refreshed)
-  })
+    collection() !== "all" && curation.isError && !queryData(curation)
+  createEffect(
+    () => ({ loaded: filteredPromptModels(), current: comparison() }),
+    ({ loaded, current }) => {
+      const refreshed = current.map(
+        (selected) =>
+          loaded.find(
+            (model) =>
+              model.name === selected.name &&
+              model.catalogProvider === selected.catalogProvider
+          ) || selected
+      )
+      if (refreshed.some((model, index) => model !== current[index]))
+        setComparison(refreshed)
+    }
+  )
   const toggleCompare = (model: LLMModel) =>
     setComparison((items) =>
       isCompared(model)
@@ -383,45 +385,64 @@ const ManualModelPreferences: Component<{
   })
 
   let lastScanIdentity = ""
-  createEffect(() => {
-    const identity = `${paginationKey()}:${collection()}`
-    if (lastScanIdentity !== identity) {
-      lastScanIdentity = identity
-      lastScanRequest = ""
-      setFavoriteLoadError(false)
-      setAutoScannedPages(0)
+  createEffect(
+    () => ({
+      identity: `${paginationKey()}:${collection()}`,
+      count: filteredPromptModels().length,
+      collection: collection(),
+      favorites: favoriteIds().size,
+      missing: missingFavorite(),
+      pages: autoScannedPages(),
+      error: favoriteLoadError(),
+      blocked:
+        curation.isPending ||
+        curation.isError ||
+        isLoadingPromptModels() ||
+        isErrorPromptModels() ||
+        isFetchingNextPromptModels() ||
+        !hasNextPromptModels(),
+    }),
+    (state) => {
+      const changed = lastScanIdentity !== state.identity
+      if (changed) {
+        lastScanIdentity = state.identity
+        lastScanRequest = ""
+        setFavoriteLoadError(false)
+        setAutoScannedPages(0)
+      }
+      const pages = changed ? 0 : state.pages
+      const shouldScan =
+        pages < MAX_COLLECTION_AUTO_PAGES &&
+        (state.collection === "recommended" ||
+          (state.collection === "favorites" &&
+            state.favorites > 0 &&
+            state.missing))
+      const scanKey = `${state.identity}:${state.count}`
+      if (
+        !shouldScan ||
+        state.blocked ||
+        (!changed && state.error) ||
+        scanKey === lastScanRequest
+      )
+        return
+      lastScanRequest = scanKey
+      setAutoScannedPages(pages + 1)
+      void fetchNextPromptModels()
+        .then(() => {
+          if (
+            `${paginationKey()}:${collection()}` === state.identity &&
+            lastScanRequest === scanKey &&
+            hasNextPromptModels() &&
+            filteredPromptModels().length === state.count
+          )
+            setFavoriteLoadError(true)
+        })
+        .catch(() => {
+          if (`${paginationKey()}:${collection()}` === state.identity)
+            setFavoriteLoadError(true)
+        })
     }
-    const scanKey = `${identity}:${filteredPromptModels().length}`
-    if (
-      !shouldScanCollection() ||
-      curation.isPending ||
-      curation.isError ||
-      isLoadingPromptModels() ||
-      isErrorPromptModels() ||
-      isFetchingNextPromptModels() ||
-      !hasNextPromptModels() ||
-      favoriteLoadError() ||
-      scanKey === lastScanRequest
-    )
-      return
-    lastScanRequest = scanKey
-    setAutoScannedPages((pages) => pages + 1)
-    const count = filteredPromptModels().length
-    void fetchNextPromptModels()
-      .then(() => {
-        if (
-          `${paginationKey()}:${collection()}` === identity &&
-          lastScanRequest === scanKey &&
-          hasNextPromptModels() &&
-          filteredPromptModels().length === count
-        )
-          setFavoriteLoadError(true)
-      })
-      .catch(() => {
-        if (`${paginationKey()}:${collection()}` === identity)
-          setFavoriteLoadError(true)
-      })
-  })
+  )
 
   // Group models by family for the grid view
   const groupedModels = createMemo(() => {
@@ -457,20 +478,30 @@ const ManualModelPreferences: Component<{
     }))
   })
 
-  createEffect(() => {
-    const active = filters().catalogProvider || "openrouter"
-    if (catalogOptions().some((option) => option.id === active)) return
-    const fallback = catalogOptions()[0]?.id ?? "openrouter"
-    if (fallback === active) return
-    setFilters({ ...filters(), catalogProvider: fallback, vendor: null })
-  })
+  createEffect(
+    () => ({ filters: filters(), options: catalogOptions() }),
+    ({ filters: current, options }) => {
+      const active = current.catalogProvider || "openrouter"
+      if (options.some((option) => option.id === active)) return
+      const fallback = options[0]?.id ?? "openrouter"
+      if (fallback === active) return
+      setFilters({ ...current, catalogProvider: fallback, vendor: null })
+    }
+  )
 
-  createEffect(() => {
-    if (!fusion.enabled()) return
-    if (viewMode() !== "list") setViewMode("list")
-    if (filters().catalogProvider === "openrouter") return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
-  })
+  createEffect(
+    () => ({ enabled: fusion.enabled(), view: viewMode(), filters: filters() }),
+    (state) => {
+      if (!state.enabled) return
+      if (state.view !== "list") setViewMode("list")
+      if (state.filters.catalogProvider === "openrouter") return
+      setFilters({
+        ...state.filters,
+        catalogProvider: "openrouter",
+        vendor: null,
+      })
+    }
+  )
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
     if (fusion.enabled() && catalogProvider !== "openrouter") return
@@ -496,8 +527,8 @@ const ManualModelPreferences: Component<{
       current.capability,
     ].filter(Boolean).length
   })
-  const resetFilters = () =>
-    setFilters({
+  const clearedFilters = () =>
+    ({
       search: filters().search,
       speed: null,
       pricing: null,
@@ -511,7 +542,8 @@ const ManualModelPreferences: Component<{
       vendor: null,
       modelFamily: null,
       capability: null,
-    } satisfies FilterValues)
+    }) satisfies FilterValues
+  const resetFilters = () => setFilters(clearedFilters())
 
   return (
     <div
@@ -543,7 +575,7 @@ const ManualModelPreferences: Component<{
               optionsTrigger = element
             }}
             aria-label={t(msg("Model options"))}
-            aria-expanded={setupOpen()}
+            aria-expanded={setupOpen() ? "true" : "false"}
             aria-controls="model-setup-options"
             onClick={() => setSetupOpen(!setupOpen())}
           >
@@ -651,7 +683,7 @@ const ManualModelPreferences: Component<{
             }}
             aria-label={t(msg("Filters: filter and sort models"))}
             aria-haspopup={!isDesktop() ? "dialog" : undefined}
-            aria-expanded={filtersOpen()}
+            aria-expanded={filtersOpen() ? "true" : "false"}
             aria-controls={filtersOpen() ? "model-filter-panel" : undefined}
             onClick={() => {
               setFiltersOpen(!filtersOpen())
@@ -784,7 +816,7 @@ const ManualModelPreferences: Component<{
                 )}
                 title={t(msg("List view"))}
                 aria-label={t(msg("List view"))}
-                aria-pressed={viewMode() === "list"}
+                aria-pressed={viewMode() === "list" ? "true" : "false"}
                 onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 onClick={() => setViewMode("list")}
               >
@@ -802,7 +834,7 @@ const ManualModelPreferences: Component<{
                     : t(msg("Card view"))
                 }
                 aria-label={t(msg("Card view"))}
-                aria-pressed={viewMode() === "grid"}
+                aria-pressed={viewMode() === "grid" ? "true" : "false"}
                 disabled={fusion.enabled()}
                 onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 onClick={() => setViewMode("grid")}
@@ -821,21 +853,21 @@ const ManualModelPreferences: Component<{
         >
           <button
             type="button"
-            aria-pressed={collection() === "all"}
+            aria-pressed={collection() === "all" ? "true" : "false"}
             onClick={() => selectCollection("all")}
           >
             <T>All models</T>
           </button>
           <button
             type="button"
-            aria-pressed={collection() === "recommended"}
+            aria-pressed={collection() === "recommended" ? "true" : "false"}
             onClick={() => selectCollection("recommended")}
           >
             <T>Ditto picks</T>
           </button>
           <button
             type="button"
-            aria-pressed={collection() === "favorites"}
+            aria-pressed={collection() === "favorites" ? "true" : "false"}
             onClick={() => selectCollection("favorites")}
           >
             <T>Favorites</T>
@@ -1037,8 +1069,7 @@ const ManualModelPreferences: Component<{
               comparisonFull={comparison().length >= 3}
               onResetFilters={() => {
                 selectCollection("all")
-                resetFilters()
-                setFilters({ ...filters(), search: "" })
+                setFilters({ ...clearedFilters(), search: "" })
               }}
             />
           </Show>

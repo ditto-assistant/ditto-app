@@ -1,10 +1,10 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
-  batch,
   createContext,
   createSignal,
-  JSX,
+  deep,
   useContext,
 } from "solid-js"
 import {
@@ -20,6 +20,7 @@ import AIDataConsentDialog from "@/components/AIDataConsentDialog"
 import { useAuth } from "@/hooks/useAuth"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { JSX } from "@solidjs/web"
 
 export const AI_DATA_CONSENT_QUERY_KEY = "aiDataConsent"
 
@@ -50,9 +51,9 @@ interface AIDataConsentContextValue {
   ) => Promise<boolean>
 }
 
-const AIDataConsentContext = createContext<
-  AIDataConsentContextValue | undefined
->(undefined)
+const AIDataConsentContext = createContext<AIDataConsentContextValue | null>(
+  null
+)
 
 export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
@@ -78,12 +79,12 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   // resource read there registers the shell's Suspense boundary, so a startup
   // refresh can detach the focused composer when the response arrives.
   const status = createQueryProjection(() =>
-    statusQuery.isLoading || statusQuery.isPending
+    statusQuery.isPending
       ? EMPTY_AI_DATA_CONSENT_STATUS
-      : (statusQuery.data ?? EMPTY_AI_DATA_CONSENT_STATUS)
+      : deep(queryData(statusQuery) ?? EMPTY_AI_DATA_CONSENT_STATUS)
   )
   const hasAccepted = () => hasAcceptedCurrentAIDataConsent(status())
-  const isLoading = () => statusQuery.isLoading || statusQuery.isPending
+  const isLoading = () => statusQuery.isPending
   const isAccepting = () => acceptMutation.isPending
   const isPromptOpen = () => request() !== null
 
@@ -123,17 +124,17 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   const acceptAIDataConsentForSurface: AIDataConsentContextValue["acceptAIDataConsent"] =
     (surface, options = {}) => {
       setError(null)
-      return acceptMutation.mutateAsync({
+      return acceptMutation.mutate({
         surface,
         passive: options.passive === true,
       })
     }
 
   const closeRequest = (accepted: boolean) => {
-    batch(() => {
+    {
       setRequest(null)
       setError(null)
-    })
+    }
     resolveActive?.(accepted)
     activePromise = null
     resolveActive = null
@@ -195,7 +196,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
   }
 
   return (
-    <AIDataConsentContext.Provider value={value}>
+    <AIDataConsentContext value={value}>
       {props.children}
       <AIDataConsentDialog
         open={request() !== null}
@@ -208,7 +209,7 @@ export function AIDataConsentProvider(props: { children: JSX.Element }) {
         onAccept={handleAccept}
         onCancel={() => closeRequest(false)}
       />
-    </AIDataConsentContext.Provider>
+    </AIDataConsentContext>
   )
 }
 

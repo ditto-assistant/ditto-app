@@ -1,6 +1,7 @@
 import { X } from "lucide-solid"
-import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, onSettled, Show } from "solid-js"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 /** How far, in px, a card must travel sideways before letting go dismisses it. */
 const SWIPE_DISMISS_DISTANCE = 80
@@ -126,11 +127,17 @@ type NoticeCardProps = {
  * can. Shared so every corner notice looks the same.
  */
 export function NoticeCard(props: NoticeCardProps) {
-  onMount(() => onCleanup(dockAboveComposer()))
+  onSettled(() => dockAboveComposer())
   const [dx, setDx] = createSignal(0)
   const [dragging, setDragging] = createSignal(false)
   const [leaving, setLeaving] = createSignal(0)
-  let start: { x: number; y: number; t: number; id: number } | null = null
+  let start: {
+    x: number
+    y: number
+    t: number
+    id: number
+    dragging: boolean
+  } | null = null
 
   const onPointerDown = (e: PointerEvent) => {
     if (!props.onSwipeDismiss || e.button !== 0) return
@@ -139,19 +146,21 @@ export function NoticeCard(props: NoticeCardProps) {
       y: e.clientY,
       t: performance.now(),
       id: e.pointerId,
+      dragging: false,
     }
   }
   const onPointerMove = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return
     const x = e.clientX - start.x
     const y = e.clientY - start.y
-    if (!dragging()) {
+    if (!start.dragging) {
       // A mostly vertical move belongs to Sonner's swipe-down or the page.
       if (Math.abs(y) > Math.abs(x) && Math.abs(y) > SWIPE_START) {
         start = null
         return
       }
       if (Math.abs(x) < SWIPE_START) return
+      start.dragging = true
       setDragging(true)
       // Missing in some test DOMs; the swipe works without it.
       ;(e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId)
@@ -164,10 +173,11 @@ export function NoticeCard(props: NoticeCardProps) {
   const onPointerUp = (e: PointerEvent) => {
     if (!start || e.pointerId !== start.id) return
     const elapsed = Math.max(1, performance.now() - start.t)
+    const { x, dragging: wasDragging } = start
     start = null
-    if (!dragging()) return
+    if (!wasDragging) return
     setDragging(false)
-    const distance = dx()
+    const distance = e.clientX - x
     if (
       Math.abs(distance) >= SWIPE_DISMISS_DISTANCE ||
       Math.abs(distance) / elapsed > SWIPE_DISMISS_VELOCITY

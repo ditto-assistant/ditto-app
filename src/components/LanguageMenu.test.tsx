@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
@@ -21,8 +22,11 @@ function renderMenu() {
 function openMenu() {
   const trigger = screen.getByRole("button", { name: "Change language" })
   fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.click(trigger)
+  flush()
   return trigger
 }
 
@@ -51,8 +55,11 @@ describe("LanguageMenu", () => {
     // Kobalte menu items commit on pointerup, not a synthetic click.
     const spanish = screen.getByRole("menuitem", { name: /Español/ })
     fireEvent.pointerDown(spanish, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.pointerUp(spanish, { button: 0, pointerType: "mouse" })
+    flush()
     fireEvent.click(spanish)
+    flush()
 
     await vi.waitFor(() =>
       expect(localStorage.getItem("ditto:locale")).toBe("es")

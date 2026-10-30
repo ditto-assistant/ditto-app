@@ -1,3 +1,4 @@
+import { deep } from "solid-js"
 import {
   AlertTriangle,
   Check,
@@ -14,8 +15,9 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import type { AppGrant } from "@/api/appGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -54,15 +56,21 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   const { showConfirmationDialog } = useConfirmationDialog()
   // Pre-select only non-main scopes; main requires a deliberate opt-in.
   const [selected, setSelected] = createSignal<Set<string>>(
-    new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
+    untrack(
+      () => new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
+    )
   )
-  createEffect(() => {
-    const available = new Set(props.scopes.map((grant) => grant.scope))
-    setSelected((current) => {
-      const next = new Set([...current].filter((scope) => available.has(scope)))
-      return next.size === current.size ? current : next
-    })
-  })
+  createEffect(
+    () => new Set(props.scopes.map((grant) => grant.scope)),
+    (available) => {
+      setSelected((current) => {
+        const next = new Set(
+          [...current].filter((scope) => available.has(scope))
+        )
+        return next.size === current.size ? current : next
+      })
+    }
+  )
 
   const toggle = (scope: string) => {
     const next = new Set(selected())
@@ -128,7 +136,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
             <button
               type="button"
               onClick={() => toggle(g.scope)}
-              aria-pressed={selected().has(g.scope)}
+              aria-pressed={selected().has(g.scope) ? "true" : "false"}
               class={cn(
                 "flex w-full items-start gap-3 rounded-md border p-2.5 text-left transition-colors",
                 selected().has(g.scope)
@@ -305,54 +313,52 @@ const AppDataSharing: Component = () => {
     { appID: string; scopes: AppGrant[] }[]
   >([])
   let uid = user()?.uid
-  let lastData: typeof grantsQuery.data
-  let dataUID = uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    const settled =
-      grantsQuery.isSuccess && nextUID ? grantsQuery.data : undefined
-    if (
-      !nextUID ||
-      nextUID !== uid ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    ) {
-      setData(undefined)
-      setPendingRows(reconcile([], { key: "appID" }))
-      setActiveRows(reconcile([], { key: "appID" }))
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      settled:
+        grantsQuery.isSuccess && user()?.uid
+          ? deep(grantsQuery.data)
+          : undefined,
+      error: grantsQuery.error,
+    }),
+    ({ nextUID, settled, error }) => {
+      if (
+        !nextUID ||
+        nextUID !== uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setData(undefined)
+        setPendingRows(reconcile([], (item) => item.appID))
+        setActiveRows(reconcile([], (item) => item.appID))
+      }
+      uid = nextUID
+      if (!nextUID || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+      if (settled === undefined) return
+      if (!settled) return
+      setData(() => settled)
+      setPendingRows(
+        reconcile(
+          Array.from(groupByApp(settled.pending ?? []).entries()).map(
+            ([appID, scopes]) => ({ appID, scopes })
+          ),
+          (item) => item.appID
+        )
+      )
+      setActiveRows(
+        reconcile(
+          Array.from(
+            groupByApp(
+              (settled.grants ?? []).filter((g) => g.status === "active")
+            ).entries()
+          ).map(([appID, scopes]) => ({ appID, scopes })),
+          (item) => item.appID
+        )
+      )
     }
-    uid = nextUID
-    if (
-      !nextUID ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    )
-      return
-    if (settled === undefined || (settled === lastData && nextUID !== dataUID))
-      return
-    lastData = settled
-    dataUID = nextUID
-    if (!settled) return
-    setData(() => settled)
-    setPendingRows(
-      reconcile(
-        Array.from(groupByApp(settled.pending ?? []).entries()).map(
-          ([appID, scopes]) => ({ appID, scopes })
-        ),
-        { key: "appID" }
-      )
-    )
-    setActiveRows(
-      reconcile(
-        Array.from(
-          groupByApp(
-            (settled.grants ?? []).filter((g) => g.status === "active")
-          ).entries()
-        ).map(([appID, scopes]) => ({ appID, scopes })),
-        { key: "appID" }
-      )
-    )
-  })
+  )
 
   const pendingByApp = () => pendingRows
   const activeByApp = () => activeRows

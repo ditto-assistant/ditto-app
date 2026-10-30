@@ -1,13 +1,6 @@
+import { queryData } from "@/lib/queryData"
 import { CircleAlert, Loader2, RefreshCw, Search, X } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  on,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
@@ -69,6 +62,7 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
+import type { JSX } from "@solidjs/web"
 
 const PROVIDER_ORDER = [
   "google",
@@ -207,7 +201,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("openrouter")
 
-  const userProfile = () => (userQuery.isPending ? undefined : userQuery.data)
+  const userProfile = () => queryData(userQuery)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const pickerModels = createMemo(() => {
@@ -238,18 +232,23 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     })).filter((option) => option.count > 0)
   })
 
-  createEffect(() => {
-    if (fusion.enabled() && activeProviderFilter() !== "openrouter") {
-      setActiveProviderFilter("openrouter")
-      return
+  createEffect(
+    () => ({
+      enabled: fusion.enabled(),
+      active: activeProviderFilter(),
+      options: providerFilterOptions(),
+    }),
+    ({ enabled, active, options }) => {
+      if (enabled && active !== "openrouter") {
+        setActiveProviderFilter("openrouter")
+        return
+      }
+      const available = new Set(options.map((option) => option.id))
+      if (!available.has(active)) {
+        setActiveProviderFilter(options[0]?.id ?? "openrouter")
+      }
     }
-    const available = new Set(
-      providerFilterOptions().map((option) => option.id)
-    )
-    if (!available.has(activeProviderFilter())) {
-      setActiveProviderFilter(providerFilterOptions()[0]?.id ?? "openrouter")
-    }
-  })
+  )
 
   const filteredPickerModels = createMemo(() =>
     pickerModels().filter(
@@ -258,22 +257,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   )
 
   createEffect(
-    on(
-      () => [
-        props.isOpen,
-        hasNextPromptModels(),
-        isFetchingNextPromptModels(),
-        isLoadingPromptModels(),
-      ],
-      ([isOpen, hasNext, isFetchingNext, isLoading]) => {
-        if (!isOpen || !hasNext || isFetchingNext || isLoading) {
-          if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
-          return
-        }
-        setIsEagerLoadingModels(true)
-        void fetchNextPromptModels()
+    () => [
+      props.isOpen,
+      hasNextPromptModels(),
+      isFetchingNextPromptModels(),
+      isLoadingPromptModels(),
+    ],
+    ([isOpen, hasNext, isFetchingNext, isLoading]) => {
+      if (!isOpen || !hasNext || isFetchingNext || isLoading) {
+        if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
+        return
       }
-    )
+      setIsEagerLoadingModels(true)
+      void fetchNextPromptModels()
+    }
   )
   const isModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
@@ -291,16 +288,14 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return byId
   })
 
-  const starredModelIds = createMemo(() =>
-    modelCuration.isPending ? [] : (modelCuration.data?.starredModelIds ?? [])
+  const starredModelIds = createMemo(
+    () => queryData(modelCuration)?.starredModelIds ?? []
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.isPending
-      ? []
-      : (modelCuration.data?.dittoPicks ?? [])
+    const picks = queryData(modelCuration)?.dittoPicks ?? []
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS
     return [...picks]
       .sort((a, b) => a.rank - b.rank)
@@ -398,16 +393,21 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return pickerSections().flatMap((section) => section.families)
   })
 
-  createEffect(() => {
-    const lastIndex = keyboardFamilies().length - 1
-    if (lastIndex < 0) {
-      if (keyboardHighlightIndex() !== 0) setKeyboardHighlightIndex(0)
-      return
+  createEffect(
+    () => ({
+      lastIndex: keyboardFamilies().length - 1,
+      index: keyboardHighlightIndex(),
+    }),
+    ({ lastIndex, index }) => {
+      if (lastIndex < 0) {
+        if (index !== 0) setKeyboardHighlightIndex(0)
+        return
+      }
+      if (index > lastIndex) {
+        setKeyboardHighlightIndex(lastIndex)
+      }
     }
-    if (keyboardHighlightIndex() > lastIndex) {
-      setKeyboardHighlightIndex(lastIndex)
-    }
-  })
+  )
 
   const highlightedKeyboardFamily = createMemo(
     () => keyboardFamilies()[keyboardHighlightIndex()]
@@ -608,7 +608,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               contentRef = element
             }}
             hideCloseButton={isMobile}
-            tabIndex={-1}
+            tabindex={-1}
             onOpenAutoFocus={(event) => {
               if (!isMobile) return
               event.preventDefault()
@@ -767,7 +767,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 {(option) => (
                   <button
                     type="button"
-                    aria-pressed={activeProviderFilter() === option.id}
+                    aria-pressed={
+                      activeProviderFilter() === option.id ? "true" : "false"
+                    }
                     onClick={() => {
                       setActiveProviderFilter(option.id)
                       setKeyboardHighlightIndex(0)

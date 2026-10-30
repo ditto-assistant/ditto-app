@@ -163,3 +163,103 @@
     min-height: 44px;
   }
 }
+
+/* Bottom of the pane (DITTO-1753): Connect apps, then the account row. */
+.v2-studio-panel-foot {
+  flex: none;
+  padding: 8px 0 4px;
+}
+
+.v2-studio-pane-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.v2-studio-pane-account {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.v2-studio-pane-account
+  :is(.v2-studio-account, .v2-studio-account-placeholder) {
+  flex: 1;
+  min-width: 0;
+}
+
+.v2-connect-apps {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px 8px 12px;
+  border: 1px solid
+    color-mix(in srgb, var(--v2-action, #4c8dff) 32%, var(--v2-line));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--v2-action, #4c8dff) 10%, transparent);
+  color: var(--v2-ink);
+  text-align: left;
+}
+
+.v2-connect-apps:hover,
+.v2-connect-apps[aria-current="page"] {
+  background: color-mix(in srgb, var(--v2-action, #4c8dff) 16%, transparent);
+}
+
+.v2-connect-apps__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.v2-connect-apps__copy > strong {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.v2-connect-apps__copy > small {
+  overflow: hidden;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-connect-apps__logos {
+  display: inline-flex;
+}
+
+.v2-connect-apps__logo {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: -5px;
+  border: 2px solid var(--v2-surface);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.v2-connect-apps__logo:first-child {
+  margin-left: 0;
+}
+
+/* Phone drawer header: Search, the launcher and the account row's Settings
+   are 44px touch targets, like the rest of the drawer. */
+.v2-studio-sidebar.is-mobile
+  :is(
+    .v2-studio-brand-row .v2-studio-icon-button,
+    .v2-studio-pane-account .v2-studio-icon-button
+  ) {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}

@@ -149,6 +149,28 @@ describe("GitHubOAuthCallback", () => {
     )
   })
 
+  it("removes the opener handshake listener when the callback unmounts", () => {
+    window.history.pushState(
+      {},
+      "",
+      "/github/callback?code=code-1&state=state-1"
+    )
+    const view = render(() => <GitHubOAuthCallback />)
+    view.unmount()
+    mocks.openerPostMessage.mockClear()
+
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: window.location.origin,
+        source: mocks.opener,
+        data: { type: GITHUB_CALLBACK_TARGET_MESSAGE_TYPE },
+      })
+    )
+
+    expect(mocks.openerPostMessage).not.toHaveBeenCalled()
+    expect(mocks.closeWindow).not.toHaveBeenCalled()
+  })
+
   it("does not return OAuth results to an untrusted opener origin", () => {
     window.history.pushState(
       {},

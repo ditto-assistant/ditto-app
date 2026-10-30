@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer"
 import { readFileSync } from "node:fs"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -194,6 +194,7 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   }),
 }))
 
@@ -235,6 +236,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       },
       isLoading: false,
       isPending: false,
+      isSuccess: true,
     }
   },
   useRecentProjects: (...args: unknown[]) => {
@@ -244,11 +246,13 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       isError: mocks.projectsError,
       isLoading: false,
       isPending: false,
+      isSuccess: true,
     }
   },
   useCreateAgentArtifact: () => ({
     isPending: false,
-    mutateAsync: mocks.createArtifact,
+    isSuccess: true,
+    mutate: mocks.createArtifact,
   }),
 }))
 
@@ -628,6 +632,7 @@ describe("V2FilesDirectory", () => {
       artifactId: null,
       ownerAgentId: null,
     })
+    flush()
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {
       directory = useV2FilesDirectory()
@@ -639,7 +644,9 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.setQuery("Meeting")
+    flush()
     directory.toggleTypeFilter("document")
+    flush()
     await Promise.resolve()
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
@@ -650,6 +657,7 @@ describe("V2FilesDirectory", () => {
       mocks.feed.bump()
     })
     directory.retryListing()
+    flush()
     expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
     expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
     await waitFor(() => expect(mocks.feed.fetches).toBe(1))
@@ -669,6 +677,7 @@ describe("V2FilesDirectory", () => {
       artifactId: null,
       ownerAgentId: null,
     })
+    flush()
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {
       directory = useV2FilesDirectory()
@@ -680,6 +689,7 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.selectSourceFilter("generated")
+    flush()
     await waitFor(() => expect(mocks.feed.fetches).toBe(1))
     expect(directory.categoryError()).toBe(false)
   })
@@ -691,6 +701,7 @@ describe("V2FilesDirectory", () => {
       artifactId: null,
       ownerAgentId: null,
     })
+    flush()
     let directory!: ReturnType<typeof useV2FilesDirectory>
     const Capture = () => {
       directory = useV2FilesDirectory()
@@ -702,13 +713,17 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.selectSourceFilter("google-drive")
+    flush()
     expect(directory.categoryError()).toBe(true)
     directory.retryListing()
+    flush()
     expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
     expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
     directory.selectSourceFilter("generated")
+    flush()
     expect(directory.categoryError()).toBe(false)
     directory.retryListing()
+    flush()
     expect(mocks.refetchLibrary).toHaveBeenCalledOnce()
   })
 
@@ -891,9 +906,13 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.selectCategory("images")
+    flush()
     directory.selectAgentFilter("agent-9")
+    flush()
     directory.selectSort("name")
+    flush()
     directory.openArtifact(image)
+    flush()
     expect(directory.view()).toBe("list")
     expect(directory.previewTarget()).toBeNull()
     expect(mocks.openImage).toHaveBeenCalledWith(
@@ -938,6 +957,7 @@ describe("V2FilesDirectory", () => {
       fileType: "png",
       fileURL: "javascript:alert(1)",
     })
+    flush()
     expect(mocks.openImage).not.toHaveBeenCalled()
     expect(directory.view()).toBe("editor")
     expect(directory.previewTarget()?.artifactId).toBe(artifact.id)
@@ -963,14 +983,18 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.noteOpenedArtifact(image)
+    flush()
     directory.noteOpenedArtifact(otherArtifact)
+    flush()
     directory.selectCategory("recents")
+    flush()
     const row = screen.getByRole("button", { name: "Open Project brief" })
     row.focus()
     mocks.openImage.mockImplementationOnce(() => {
       expect(document.activeElement).toBe(row)
     })
     directory.openArtifact(image)
+    flush()
     expect(screen.getByRole("button", { name: "Open Project brief" })).toBe(row)
   })
 
@@ -983,6 +1007,7 @@ describe("V2FilesDirectory", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
     expect(screen.getByTestId("view")).toHaveTextContent("editor")
     requestFiles({ view: "projects", workspaceId: "agent-9" })
+    flush()
     expect(screen.getByTestId("view")).toHaveTextContent("list")
     expect(screen.getByTestId("category")).toHaveTextContent("projects")
     expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
@@ -991,11 +1016,13 @@ describe("V2FilesDirectory", () => {
     )
 
     requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    flush()
     expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
       "All agents"
     )
     expect(screen.getByTestId("view")).toHaveTextContent("list")
     clearRequestedFilesNavigation()
+    flush()
   })
   it("maps visible document types into the Hugeicons file family", () => {
     expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
@@ -1100,6 +1127,7 @@ describe("V2FilesDirectory", () => {
       artifactId: null,
       ownerAgentId: null,
     })
+    flush()
     mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
@@ -1124,7 +1152,9 @@ describe("V2FilesDirectory", () => {
     mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "files" })
     window.localStorage.clear()
     resetV2FilePreviewRequests()
+    flush()
     setRightSidebarOpen(false)
+    flush()
   })
 
   describe("project navigation ownership", () => {
@@ -1163,6 +1193,7 @@ describe("V2FilesDirectory", () => {
         </V2FilesDirectoryProvider>
       ))
       directory.selectCategory("projects")
+      flush()
       return { directory, unmount: rendered.unmount }
     }
 
@@ -1180,11 +1211,16 @@ describe("V2FilesDirectory", () => {
         mocks.loadProject.mockReturnValueOnce(pending.promise)
         const { directory } = mountDirectory()
         const opening = directory.openProject(project)
+        flush()
         expect(directory.openingProject()).toBe(project.projectDir)
         if (destination === "category") directory.selectCategory("images")
+        flush()
         if (destination === "list") directory.showList()
+        flush()
         if (destination === "create") directory.showCreate()
+        flush()
         if (destination === "artifact") directory.openArtifact(otherArtifact)
+        flush()
         if (destination === "image")
           directory.openArtifact({
             ...artifact,
@@ -1192,8 +1228,10 @@ describe("V2FilesDirectory", () => {
             fileType: "png",
             fileURL: "https://example.com/photo.png",
           })
+        flush()
         if (destination === "preview")
           directory.openArtifactById("selected-file", "main")
+        flush()
         const chosenView = directory.view()
         const chosenTarget = directory.previewTarget()
         const navigations = mocks.openFiles.mock.calls.length
@@ -1218,8 +1256,10 @@ describe("V2FilesDirectory", () => {
         const { directory } = mountDirectory()
         const opening = directory.openProject(project)
         setScope({ ...original, [field]: "other" })
+        flush()
         expect(directory.openingProject()).toBeNull()
         setScope(original)
+        flush()
         pending.resolve(artifact)
         await opening
         expect(directory.view()).toBe("list")
@@ -1276,6 +1316,7 @@ describe("V2FilesDirectory", () => {
         "First project has no files to open."
       )
       directory.selectCategory("docs")
+      flush()
       expect(directory.projectError()).toBe("")
     })
 
@@ -1356,6 +1397,7 @@ describe("V2FilesDirectory", () => {
     ))
 
     requestV2FilePreview("artifact-99", "agent-3")
+    flush()
     await Promise.resolve()
 
     expect(screen.getByTestId("view")).toHaveTextContent("editor")
@@ -1368,6 +1410,7 @@ describe("V2FilesDirectory", () => {
 
   it("keeps a desktop pane request on the current chat surface", async () => {
     setRightSidebarOpen(true)
+    flush()
     render(() => (
       <V2FilesDirectoryProvider>
         <DirectoryHarness />
@@ -1375,6 +1418,7 @@ describe("V2FilesDirectory", () => {
     ))
 
     requestV2FilePreview("artifact-from-chat", "agent-3")
+    flush()
     await Promise.resolve()
 
     expect(screen.getByTestId("preview-target")).toHaveTextContent(
@@ -1661,6 +1705,7 @@ describe("V2FilesDirectory", () => {
       </V2FilesDirectoryProvider>
     ))
     directory.selectAgentFilter("connector:telegram")
+    flush()
     await waitFor(() => expect(mocks.feed.fetches).toBe(20))
     expect(directory.categoryError()).toBe(true)
     expect(directory.filterDraining()).toBe(false)
@@ -1671,6 +1716,7 @@ describe("V2FilesDirectory", () => {
       mocks.feed.bump()
     })
     directory.retryListing()
+    flush()
     await waitFor(() => expect(mocks.feed.fetches).toBe(21))
     expect(mocks.refetchArtifacts).toHaveBeenCalledOnce()
     expect(directory.categoryError()).toBe(false)
@@ -1721,8 +1767,10 @@ describe("V2FilesDirectory", () => {
       screen.getByRole("button", { name: "Star Project brief" })
     )
     directory.setStarredOnly(true)
+    flush()
     expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
     directory.selectLayout("grid")
+    flush()
     expect(document.querySelector(".v2-file-list")).toHaveClass("is-grid")
     first.unmount()
     render(() => (
@@ -1734,6 +1782,7 @@ describe("V2FilesDirectory", () => {
     expect(directory.isStarred(artifact)).toBe(true)
     expect(directory.isStarred(otherArtifact)).toBe(false)
     directory.setStarredOnly(true)
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Unstar Project brief" })
     )
@@ -1761,12 +1810,17 @@ describe("V2FilesDirectory", () => {
     ))
     expect(directory.folderOptions()).toEqual(["", "research"])
     directory.selectFolderFilter("research")
+    flush()
     expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
     directory.setQuery("missing")
+    flush()
     directory.setStarredOnly(true)
+    flush()
     directory.selectSourceFilter("generated")
+    flush()
     expect(directory.artifacts()).toEqual([])
     directory.clearFilters()
+    flush()
     expect(directory.filtersActive()).toBe(false)
     expect(directory.artifacts()).toHaveLength(2)
   })
@@ -1902,6 +1956,7 @@ describe("V2FilesDirectory", () => {
       artifactId: "image-2",
       ownerAgentId: "agent-9",
     })
+    flush()
     render(() => (
       <V2FilesDirectoryProvider>
         <DirectoryHarness />
@@ -1916,6 +1971,7 @@ describe("V2FilesDirectory", () => {
       artifactId: null,
       ownerAgentId: null,
     })
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("category")).toHaveTextContent("projects")
     )
@@ -1952,6 +2008,7 @@ describe("V2FilesDirectory", () => {
       agentId: "main",
     })
     requestV2FilePreview("new-file", "agent-9")
+    flush()
     render(() => (
       <V2FilesDirectoryProvider>
         <DirectoryHarness />

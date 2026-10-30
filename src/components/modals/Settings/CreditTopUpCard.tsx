@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
@@ -12,7 +13,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
@@ -59,6 +59,7 @@ import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
+import type { JSX } from "@solidjs/web"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
@@ -241,8 +242,8 @@ export const NativeCreditTopUpSection: Component<{
   }))
 
   const creditPacks = createMemo(() => {
-    if (packsQuery.isLoading || packsQuery.isPending) return []
-    return [...(packsQuery.data?.packs ?? [])].sort(sortCreditPacks)
+    if (packsQuery.isPending) return []
+    return [...(queryData(packsQuery)?.packs ?? [])].sort(sortCreditPacks)
   })
   const productIds = createMemo(() =>
     creditPacks().map((pack) => pack.revenueCatProductId)
@@ -256,17 +257,13 @@ export const NativeCreditTopUpSection: Component<{
       queryKey: ["revenuecat-credit-products", appUserID, ...ids],
       queryFn: () => loadRevenueCatCreditProducts(appUserID, ids),
       staleTime: CREDIT_PACK_STALE_TIME_MS,
-      enabled:
-        !!appUserID &&
-        !packsQuery.isLoading &&
-        !packsQuery.isPending &&
-        ids.length > 0,
+      enabled: !!appUserID && !packsQuery.isPending && ids.length > 0,
     }
   })
 
   const nativeProducts = createMemo(() => {
-    if (productsQuery.isLoading || productsQuery.isPending) return []
-    return productsQuery.data ?? []
+    if (productsQuery.isPending) return []
+    return queryData(productsQuery) ?? []
   })
   const productsById = createMemo(() => {
     const entries = nativeProducts().map(
@@ -286,10 +283,7 @@ export const NativeCreditTopUpSection: Component<{
       null
   )
   const isNativeCreditPackLoading = createMemo(
-    () =>
-      packsQuery.isLoading ||
-      packsQuery.isPending ||
-      (hasProductIds() && (productsQuery.isLoading || productsQuery.isPending))
+    () => packsQuery.isPending || (hasProductIds() && productsQuery.isPending)
   )
   const isNativeCreditPackError = createMemo(
     () => packsQuery.isError || (hasProductIds() && productsQuery.isError)
@@ -302,7 +296,7 @@ export const NativeCreditTopUpSection: Component<{
       toast.error(t(msg("You must be signed in to buy credits")))
       return
     }
-    if (userQuery.isPending || userQuery.isError || !userQuery.data) {
+    if (userQuery.isPending || userQuery.isError || !queryData(userQuery)) {
       toast.error(t(msg("Your billing profile is not available yet")))
       return
     }
@@ -310,8 +304,8 @@ export const NativeCreditTopUpSection: Component<{
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
     let purchaseCompleted = false
-    const startingBalance = finiteBalance(userQuery.data?.balance)
-    const startingTestBalance = finiteBalance(userQuery.data?.testBalance)
+    const startingBalance = finiteBalance(queryData(userQuery)?.balance)
+    const startingTestBalance = finiteBalance(queryData(userQuery)?.testBalance)
     try {
       const purchase = await purchaseRevenueCatCreditProduct(
         appUserID,
@@ -412,7 +406,7 @@ export const NativeCreditTopUpSection: Component<{
                             : ""
                         )}
                         disabled={isBusy()}
-                        aria-pressed={isSelected()}
+                        aria-pressed={isSelected() ? "true" : "false"}
                         onClick={() =>
                           setSelectedProductId(pack.revenueCatProductId)
                         }
@@ -466,7 +460,7 @@ export const NativeCreditTopUpSection: Component<{
                 !selectedPack() ||
                 userQuery.isPending ||
                 userQuery.isError ||
-                !untrack(() => userQuery.data)
+                !untrack(() => queryData(userQuery))
               }
               onClick={() => {
                 const pack = selectedPack()
@@ -525,16 +519,15 @@ const CreditTopUpCard: Component<{
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
   const balance = createMemo(() => {
-    if (userQuery.isLoading || userQuery.isPending || userQuery.isError)
-      return undefined
+    if (userQuery.isPending || userQuery.isError) return undefined
     void userQuery.dataUpdatedAt
-    return untrack(() => userQuery.data)?.balance
+    return untrack(() => queryData(userQuery))?.balance
   })
   const isUserReady = (): boolean => {
     if (props.companyId) return true
     if (userQuery.isPending || userQuery.isError) return false
     void userQuery.dataUpdatedAt
-    return !!untrack(() => userQuery.data)
+    return !!untrack(() => queryData(userQuery))
   }
   const webTopUpUsd = createMemo(() => {
     const value = webTopUpUsdInput().trim()
@@ -714,10 +707,10 @@ const CreditTopUpCard: Component<{
                         type="number"
                         min={MIN_TOKEN_TOPUP_USD}
                         step="1"
-                        inputMode="numeric"
+                        inputmode="numeric"
                         value={webTopUpUsdInput()}
                         class="pl-7"
-                        aria-invalid={!!webTopUpError() || undefined}
+                        aria-invalid={webTopUpError() ? "true" : undefined}
                         aria-describedby={
                           webTopUpError() ? "credit-top-up-error" : undefined
                         }

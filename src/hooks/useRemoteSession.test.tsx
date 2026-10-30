@@ -1,7 +1,7 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
-import { batch, createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   noRemoteSessionCapabilities,
@@ -10,6 +10,7 @@ import {
 } from "@/api/remoteSessionAccess"
 import {
   type RemoteSessionController,
+  remoteSessionScopeKey,
   useRemoteSession,
 } from "./useRemoteSession"
 
@@ -101,6 +102,15 @@ function mount(
   ))
   return { remote, setSelected, setUser, setVersion, client, view }
 }
+// TanStack Solid Query v6 runs a manual refetch as a quiet refresh, so the
+// observer's fetchStatus stays idle; the cache entry is the source of truth.
+function currentControlFetchStatus(h: ReturnType<typeof mount>) {
+  const current = h.remote.scope()!
+  return h.client.getQueryState([
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ])?.fetchStatus
+}
 beforeEach(() => {
   for (const item of Object.values(mocks))
     if (vi.isMockFunction(item)) item.mockReset()
@@ -123,8 +133,10 @@ it("does not publish an old graph response after A → B → A", async () => {
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(1))
   const oldScope = h.remote.scope()!
   h.setSelected({ ...target, graphKgId: "app_other" })
+  flush()
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
   h.setSelected({ ...target })
+  flush()
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
   first.resolve(control())
   other.resolve(control({ ...target, graphKgId: "app_other" }))
@@ -150,10 +162,10 @@ it("keeps an old send bound to its captured account without cancelling the new G
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
   const next = deferred<RemoteSessionControl>()
   mocks.getControl.mockReturnValueOnce(next.promise)
-  batch(() => {
-    h.setUser({ uid: "other-account" } as User)
-    h.setVersion(2)
-  })
+  // One flush commits both writes together, as the old batch did.
+  h.setUser({ uid: "other-account" } as User)
+  h.setVersion(2)
+  flush()
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
   const signal = mocks.getControl.mock.calls[1][2] as AbortSignal
   sent.resolve({ turnId: "turn", status: "delivered" })
@@ -179,8 +191,10 @@ it("does not cancel a newer active GET when an old same-account send settles aft
   const sending = h.remote.submit({ text: "Owned prompt", attachmentIds: [] })
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
   h.setSelected({ ...target, graphKgId: "app_other" })
+  flush()
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
   h.setSelected({ ...target })
+  flush()
   await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
   await waitFor(() => expect(h.remote.query.fetchStatus).toBe("idle"))
   expect(h.remote.scope()?.generation).not.toBe(oldScope.generation)
@@ -196,7 +210,7 @@ it("does not cancel a newer active GET when an old same-account send settles aft
   await sending
   expect(signal.aborted).toBe(false)
   expect(mocks.getControl).toHaveBeenCalledTimes(4)
-  expect(h.remote.query.fetchStatus).toBe("fetching")
+  expect(currentControlFetchStatus(h)).toBe("fetching")
   next.resolve(control(target, false))
   await fetching
   await waitFor(() =>
@@ -244,9 +258,11 @@ it("keeps the owner’s access list scoped when changing sessions", async () => 
     expect(h.remote.control()?.capabilities.canManageAccess).toBe(true)
   )
   h.remote.setAccessOpen(true)
+  flush()
   await waitFor(() => expect(mocks.listGrants).toHaveBeenCalledTimes(1))
   const captured = h.remote.scope()!
   h.setSelected({ ...target, threadId: "another-visible-thread" })
+  flush()
   await waitFor(() => expect(h.remote.accessOpen()).toBe(false))
   list.resolve([])
   expect(h.remote.isCurrent(captured)).toBe(false)

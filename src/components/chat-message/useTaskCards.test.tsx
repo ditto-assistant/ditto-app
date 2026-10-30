@@ -1,10 +1,11 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import {
   QueryClient,
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { clearCardProviders, provideCard } from "@/a2ui/providers/live"
 import { AgentJobSchema } from "@/api/agentJobs"
@@ -63,7 +64,9 @@ const list = (title: string) => ({
 
 beforeEach(() => {
   setUID("user-a")
+  flush()
   setKG("graph-a")
+  flush()
   api.list.mockReset()
   api.list.mockImplementation(async () => list("Cached task"))
 })
@@ -89,9 +92,9 @@ const mount = (client: QueryClient) => {
   }
   render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>Composer fallback</p>}>
+      <Loading fallback={<p>Composer fallback</p>}>
         <Composer />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
@@ -116,6 +119,7 @@ describe("useTaskCards", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("Cached task"))
+    flush()
     mount(client)
     const input = await screen.findByRole("textbox", { name: "Message" })
     await screen.findByText("Cached task")
@@ -143,21 +147,26 @@ describe("useTaskCards", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("First graph"), { updatedAt: 100 })
+    flush()
     client.setQueryData(
       ["agent-jobs", "all", "graph-b", "user-a"],
       list("Second graph"),
       { updatedAt: 100 }
     )
+    flush()
     client.setQueryData(
       ["agent-jobs", "all", "graph-b", "user-b"],
       list("Other account"),
       { updatedAt: 100 }
     )
+    flush()
     mount(client)
     await screen.findByText("First graph")
     setKG("graph-b")
+    flush()
     await screen.findByText("Second graph")
     setUID("user-b")
+    flush()
     await screen.findByText("Other account")
     client.clear()
   })
@@ -167,9 +176,11 @@ describe("useTaskCards", () => {
       defaultOptions: { queries: { retry: false } },
     })
     client.setQueryData(key(), list("Original"), { updatedAt: 100 })
+    flush()
     mount(client)
     await screen.findByText("Original")
     client.setQueryData(key(), list("Latest task"), { updatedAt: 100 })
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Latest task")).toBeInTheDocument()
     )

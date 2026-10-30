@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   createEffect,
@@ -5,13 +6,11 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
-  on,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
-  untrack,
+  snapshot,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { User } from "@/api/getUser"
@@ -54,6 +53,7 @@ import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
+import type { JSX } from "@solidjs/web"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -75,14 +75,12 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   let accountSettingsButton: HTMLButtonElement | undefined
   let returnFocusTo: "profile" | "account" | null = null
   createEffect(
-    on(
-      [settingsSurfaceTab, () => user()?.uid],
-      () => {
-        returnFocusTo = null
-        setAccountDetail(null)
-      },
-      { defer: true }
-    )
+    () => [settingsSurfaceTab(), user()?.uid],
+    (_, previous) => {
+      if (previous === undefined) return
+      returnFocusTo = null
+      setAccountDetail(null)
+    }
   )
   const restoreAccountTriggerFocus = () => {
     const target =
@@ -101,7 +99,7 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   }
 
   return (
-    <MobileSettingsSectionOwnerContext.Provider value={true}>
+    <MobileSettingsSectionOwnerContext value={true}>
       <V2StudioSettingsLayout
         enabled
         space="settings"
@@ -138,7 +136,7 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
               />
             }
           >
-            <Suspense fallback={<SettingsSkeleton />}>
+            <Loading fallback={<SettingsSkeleton />}>
               <V2AccountLanding
                 onReady={restoreAccountTriggerFocus}
                 onEditProfile={() => setAccountDetail("profile")}
@@ -159,11 +157,11 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
                   ((path) => window.location.assign(path))
                 }
               />
-            </Suspense>
+            </Loading>
           </Show>
         </div>
       </V2StudioSettingsLayout>
-    </MobileSettingsSectionOwnerContext.Provider>
+    </MobileSettingsSectionOwnerContext>
   )
 }
 
@@ -380,7 +378,7 @@ function V2AccountLanding(props: {
   // Wait for its next paint: focusing in the closing microtask races the
   // overview's DOM handoff and the button immediately loses focus again.
   let readyFrame: number | undefined
-  onMount(() => {
+  onSettled(() => {
     readyFrame = requestAnimationFrame(props.onReady)
   })
   onCleanup(() => {
@@ -398,9 +396,8 @@ function V2AccountLanding(props: {
       if (profile.isPending || profile.isLoading || profile.isError)
         return retained
       void profileRevision()
-      void profile.dataUpdatedAt
-      const data = untrack(() => profile.data)
-      return data ? { uid, data } : undefined
+      const data = queryData(profile)
+      return data ? { uid, data: snapshot(data) } : undefined
     }
   )
   const profileData = () => retainedProfile()?.data
@@ -423,7 +420,9 @@ function V2AccountLanding(props: {
   let accountSwitcherTrigger: HTMLButtonElement | undefined
   let firstSwitchTarget: HTMLButtonElement | undefined
   let addAccountTarget: HTMLButtonElement | undefined
-  createEffect(on(avatarURL, () => setAvatarFailed(false)))
+  createEffect(avatarURL, () => {
+    setAvatarFailed(false)
+  })
   const description = createMemo(() => profileData()?.profileDescription || "")
   const profileLinks = createMemo(() => profileData()?.profileLinks ?? [])
   // A Flex, Plus or Pro subscription is the account's real plan; the profile's
@@ -464,17 +463,19 @@ function V2AccountLanding(props: {
     if (storage.isPending || storage.isLoading)
       return t(msg("Loading storage…"))
     if (storage.isError) return t(msg("Storage unavailable"))
-    if (!storage.data?.configured) return t(msg("Not connected"))
-    if (!storage.data.enabled) return t(msg("Connected · Paused"))
-    if (storage.data.credentialState === "reconnect_required")
+    const data = queryData(storage)
+    if (!data?.configured) return t(msg("Not connected"))
+    if (!data.enabled) return t(msg("Connected · Paused"))
+    if (data.credentialState === "reconnect_required")
       return t(msg("Reconnect storage"))
-    return storage.data.bucket || t(msg("Connected"))
+    return data.bucket || t(msg("Connected"))
   })
   const storageState = createMemo(() => {
     if (storage.isPending || storage.isLoading) return "…"
-    if (storage.isError || !storage.data?.configured) return t(msg("Off"))
-    if (!storage.data.enabled) return t(msg("Paused"))
-    if (storage.data.credentialState === "reconnect_required")
+    const data = queryData(storage)
+    if (storage.isError || !data?.configured) return t(msg("Off"))
+    if (!data.enabled) return t(msg("Paused"))
+    if (data.credentialState === "reconnect_required")
       return t(msg("Action needed"))
     return t(msg("Ready"))
   })
@@ -490,9 +491,12 @@ function V2AccountLanding(props: {
   })
   const connectedServices = createMemo<ConnectedService[]>(() => {
     const services: ConnectedService[] = []
+    const slackData = queryData(slack)
+    const googleData = queryData(google)
+    const storageData = queryData(storage)
 
-    if (!(slack.isPending || slack.isLoading) && slack.data?.connected) {
-      const installs = slack.data.installs ?? []
+    if (!(slack.isPending || slack.isLoading) && slackData?.connected) {
+      const installs = slackData.installs ?? []
       services.push({
         id: "slack",
         // Slack and Google are brand names and stay untranslated.
@@ -504,8 +508,8 @@ function V2AccountLanding(props: {
       })
     }
 
-    if (!(google.isPending || google.isLoading) && google.data?.isConnected) {
-      const accountCount = google.data.accounts.length
+    if (!(google.isPending || google.isLoading) && googleData?.isConnected) {
+      const accountCount = googleData.accounts.length
       services.push({
         id: "google",
         label: "Google",
@@ -518,13 +522,13 @@ function V2AccountLanding(props: {
 
     if (
       !(storage.isPending || storage.isLoading || storage.isError) &&
-      storage.data?.configured
+      storageData?.configured
     ) {
       services.push({
         id: "storage",
         label: "DittoStorage",
-        detail: storage.data.enabled
-          ? storage.data.bucket || t(msg("Connected"))
+        detail: storageData.enabled
+          ? storageData.bucket || t(msg("Connected"))
           : t(msg("Paused")),
       })
     }
@@ -533,7 +537,7 @@ function V2AccountLanding(props: {
   })
   const connectedAgents = createMemo(() => {
     if (agentAccounts.isPending || agentAccounts.isLoading) return []
-    return (agentAccounts.data?.agents ?? []).filter(
+    return (queryData(agentAccounts)?.agents ?? []).filter(
       (agent) => agent.status !== "revoked"
     )
   })
@@ -545,7 +549,7 @@ function V2AccountLanding(props: {
     ) {
       return []
     }
-    return (sharedArtifactsQuery.data?.pages ?? [])
+    return (queryData(sharedArtifactsQuery)?.pages ?? [])
       .flatMap((page) => page.items)
       .filter(
         (artifact) => !!artifact.userId && artifact.userId !== user()?.uid
@@ -765,7 +769,7 @@ function V2AccountLanding(props: {
                       { account: accountLabel(account(), accountFallback()) }
                     )}
                     aria-haspopup="menu"
-                    aria-expanded={accountSwitcherOpen()}
+                    aria-expanded={accountSwitcherOpen() ? "true" : "false"}
                     aria-controls="v2-account-switcher"
                     onClick={toggleAccountSwitcher}
                   >
@@ -826,8 +830,10 @@ function V2AccountLanding(props: {
                           }}
                           type="button"
                           role="menuitem"
-                          class="v2-account-switcher-row"
-                          classList={{ "is-active": isActive() }}
+                          class={[
+                            "v2-account-switcher-row",
+                            { "is-active": isActive() },
+                          ]}
                           aria-label={
                             isActive()
                               ? t(msg("Current account: {{account}}"), {
@@ -917,9 +923,9 @@ function V2AccountLanding(props: {
           </div>
         </section>
 
-        <Suspense fallback={<SettingsSkeleton />}>
+        <Loading fallback={<SettingsSkeleton />}>
           <AccountProfileEditor embedded />
-        </Suspense>
+        </Loading>
 
         <section
           class="v2-profile-section v2-profile-connections"

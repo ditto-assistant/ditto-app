@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2NewAgentSheet from "./V2NewAgentSheet"
@@ -34,7 +35,7 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useChatAgents", () => ({
-  useCreateChatAgent: () => ({ mutateAsync: mocks.createAgent }),
+  useCreateChatAgent: () => ({ mutate: mocks.createAgent }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kg,
@@ -83,6 +84,7 @@ vi.mock("@/lib/interactive-overlay-root", async () => ({
 
 const typeInto = (element: HTMLElement, value: string) => {
   fireEvent.input(element, { target: { value } })
+  flush()
 }
 
 describe("V2NewAgentSheet", () => {
@@ -120,6 +122,7 @@ describe("V2NewAgentSheet", () => {
       "Cite evidence and show uncertainty"
     )
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
     await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
     expect(mocks.createThread).toHaveBeenCalledWith({
       title: "Research",
@@ -144,6 +147,7 @@ describe("V2NewAgentSheet", () => {
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Launch war room")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
 
     await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
     expect(mocks.createAgent).toHaveBeenCalledWith({
@@ -166,6 +170,7 @@ describe("V2NewAgentSheet", () => {
     mocks.kg = undefined
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
     expect(mocks.createAgent).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Wait for this memory to finish loading"
@@ -182,6 +187,7 @@ describe("V2NewAgentSheet", () => {
     )
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
     await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
     mocks.kg = "other-space"
     resolve({
@@ -204,11 +210,14 @@ describe("V2NewAgentSheet", () => {
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Pricing")
     fireEvent.click(screen.getByRole("button", { name: "Launch planning" }))
+    flush()
 
     typeInto(screen.getByLabelText("Add a note"), "Ship date is Sept 12")
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
 
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
 
     await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
     const payload = mocks.createThread.mock.calls[0][0]
@@ -237,6 +246,7 @@ describe("V2NewAgentSheet", () => {
     // Whitespace is not a name — the backend titles the session itself.
     typeInto(screen.getByTestId("v2-new-agent-name"), "   ")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
 
     await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
     expect(mocks.createAgent).toHaveBeenCalledWith({
@@ -254,6 +264,7 @@ describe("V2NewAgentSheet", () => {
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Doomed")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
 
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
     expect(mocks.openThread).not.toHaveBeenCalled()
@@ -267,6 +278,7 @@ describe("V2NewAgentSheet", () => {
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
 
     fireEvent.click(screen.getByRole("button", { name: "Launch planning" }))
+    flush()
 
     await waitFor(() =>
       expect(

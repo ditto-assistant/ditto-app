@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -128,6 +129,7 @@ describe("useComposioApps", () => {
     })
 
     setFilters({ query: "gmail", limit: 10 })
+    flush()
     await waitFor(() => expect(mocks.listComposioApps).toHaveBeenCalledTimes(3))
     expect(mocks.listComposioApps).toHaveBeenNthCalledWith(3, "user-1", {
       query: "gmail",
@@ -159,7 +161,7 @@ describe("useComposioApps", () => {
         success ? { ok: response } : { err: new Error("Unavailable") }
       )
       const connect = renderWithClient(() => useConnectComposioApp())
-      const operation = connect().mutateAsync({
+      const operation = connect().mutate({
         slug: "confluence",
         connectionId: "ca-existing",
       })
@@ -185,7 +187,7 @@ describe("useComposioApps", () => {
     const connect = renderWithClient(() => useConnectComposioApp())
 
     await expect(
-      connect().mutateAsync({ slug: "gmail", alias: "Work" })
+      connect().mutate({ slug: "gmail", alias: "Work" })
     ).resolves.toEqual(response)
 
     expect(mocks.connectComposioApp).toHaveBeenCalledWith("user-1", "gmail", {
@@ -208,7 +210,7 @@ describe("useComposioApps", () => {
       })
     )
     const connect = renderWithClient(() => useConnectComposioApp())
-    const request = connect().mutateAsync({ slug: "outlook" })
+    const request = connect().mutate({ slug: "outlook" })
     await waitFor(() =>
       expect(mocks.connectComposioApp).toHaveBeenCalledWith(
         "user-1",
@@ -236,11 +238,11 @@ describe("useComposioApps", () => {
     )
     const first = renderWithClient(() => useConnectComposioApp())
     const second = renderWithClient(() => useConnectComposioApp())
-    const pending = first().mutateAsync({ slug: "outlook" })
+    const pending = first().mutate({ slug: "outlook" })
     await waitFor(() =>
       expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
     )
-    await expect(second().mutateAsync({ slug: "outlook" })).rejects.toThrow(
+    await expect(second().mutate({ slug: "outlook" })).rejects.toThrow(
       "Finish the current account connection"
     )
     expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
@@ -263,12 +265,10 @@ describe("useComposioApps", () => {
       })
     const first = renderWithClient(() => useConnectComposioApp())
     const second = renderWithClient(() => useConnectComposioApp())
-    await expect(first().mutateAsync({ slug: "outlook" })).rejects.toThrow(
-      "failed"
-    )
-    await expect(
-      second().mutateAsync({ slug: "outlook" })
-    ).resolves.toMatchObject({ connectedAccountId: "ca-retried" })
+    await expect(first().mutate({ slug: "outlook" })).rejects.toThrow("failed")
+    await expect(second().mutate({ slug: "outlook" })).resolves.toMatchObject({
+      connectedAccountId: "ca-retried",
+    })
     expect(mocks.connectComposioApp).toHaveBeenCalledTimes(2)
   })
 
@@ -278,7 +278,7 @@ describe("useComposioApps", () => {
     const disconnect = renderWithClient(() => useDisconnectComposioApp())
 
     await expect(
-      disconnect().mutateAsync({ slug: "gmail", connectionId: "ca_123" })
+      disconnect().mutate({ slug: "gmail", connectionId: "ca_123" })
     ).resolves.toEqual({ success: true })
 
     expect(mocks.disconnectComposioApp).toHaveBeenCalledWith(
@@ -305,7 +305,7 @@ describe("useComposioApps", () => {
     )
 
     await expect(
-      updateAlias().mutateAsync({
+      updateAlias().mutate({
         slug: "gmail",
         connectionId: "ca_123",
         alias: "Work",

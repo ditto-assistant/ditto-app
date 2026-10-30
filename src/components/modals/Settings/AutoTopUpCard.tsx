@@ -1,9 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { ChevronDown, ChevronUp, CreditCard, ExternalLink } from "lucide-solid"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   type Component,
   createEffect,
   createSignal,
+  deep,
   Match,
   Show,
   Switch,
@@ -52,25 +54,27 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   // Turned off here while sales were paused: keep the card to confirm it.
   const [turnedOff, setTurnedOff] = createSignal(false)
   let identity = ""
-  createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
-    if (identity !== next) {
-      identity = next
-      setConfig(undefined)
-      setAmount("25")
-      setThreshold("5")
-      setBudget("")
-      setConsent(false)
-      setEditing(false)
-      setDirty(false)
-      setFailure("")
-      setBusy(false)
-      setTurnedOff(false)
+  createEffect(
+    () => `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+    (next) => {
+      if (identity !== next) {
+        identity = next
+        setConfig(undefined)
+        setAmount("25")
+        setThreshold("5")
+        setBudget("")
+        setConsent(false)
+        setEditing(false)
+        setDirty(false)
+        setFailure("")
+        setBusy(false)
+        setTurnedOff(false)
+      }
     }
-  })
-  const adopt = (next: AutoTopUp) => {
+  )
+  const adopt = (next: AutoTopUp, preserveDraft: boolean) => {
     setConfig(next)
-    if (!dirty()) {
+    if (!preserveDraft) {
       setAmount(String(next.amountCents / 100))
       setThreshold(String(next.thresholdCents / 100))
       setBudget(
@@ -80,27 +84,38 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   }
   // Effect reads don't subscribe any outer Suspense boundary. Preserve drafts
   // on refresh; drop financial state immediately when identity/access changes.
-  createEffect(() => {
-    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403)) {
-      setConfig(undefined)
-      setConsent(false)
-      setEditing(false)
-      setAmount("25")
-      setThreshold("5")
-      setBudget("")
-      setDirty(false)
-    } else if (query.isSuccess && query.data) {
-      adopt(query.data)
+  createEffect(
+    () => ({
+      error: query.error,
+      data: deep(queryData(query) ?? null) ?? undefined,
+      scope: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+      dirty: dirty(),
+    }),
+    ({ error, data, dirty }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setConfig(undefined)
+        setConsent(false)
+        setEditing(false)
+        setAmount("25")
+        setThreshold("5")
+        setBudget("")
+        setDirty(false)
+      } else if (data) {
+        adopt(data, dirty)
+      }
     }
-  })
+  )
   const limits = () => ({
     amountCents: autoTopUpDollarsToCents(amount()),
     thresholdCents: autoTopUpDollarsToCents(threshold()),
     monthlyBudgetCents: autoTopUpDollarsToCents(budget()),
   })
-  const updateDirty = () => {
+  const updateDirty = (
+    field: "amountCents" | "thresholdCents" | "monthlyBudgetCents",
+    value: string
+  ) => {
     const current = config()
-    const next = limits()
+    const next = { ...limits(), [field]: autoTopUpDollarsToCents(value) }
     setDirty(
       !current ||
         next.amountCents !== current.amountCents ||
@@ -169,7 +184,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
       setConsent(false)
       if (wasPaused && !updated.enabled) setTurnedOff(true)
       // The mutation response is authoritative; polling can refresh it later.
-      adopt(updated)
+      adopt(updated, false)
     } catch (error) {
       if (snapshot === identity) report(error)
     } finally {
@@ -323,7 +338,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                     type="button"
                     variant="outline"
                     class="min-h-11"
-                    aria-expanded={editing()}
+                    aria-expanded={editing() ? "true" : "false"}
                     aria-controls={
                       editing() ? `${prefix()}-configuration` : undefined
                     }
@@ -427,7 +442,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           value={threshold()}
                           onInput={(e) => {
                             setThreshold(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty("thresholdCents", e.currentTarget.value)
                           }}
                         />
                       </label>
@@ -440,7 +455,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           value={amount()}
                           onInput={(e) => {
                             setAmount(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty("amountCents", e.currentTarget.value)
                           }}
                         />
                       </label>
@@ -454,7 +469,10 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
                           placeholder=""
                           onInput={(e) => {
                             setBudget(e.currentTarget.value)
-                            updateDirty()
+                            updateDirty(
+                              "monthlyBudgetCents",
+                              e.currentTarget.value
+                            )
                           }}
                         />
                       </label>

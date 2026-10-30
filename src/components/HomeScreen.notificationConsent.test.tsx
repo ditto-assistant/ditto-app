@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import HomeScreen from "./HomeScreen"
@@ -121,22 +121,28 @@ it("waits for loaded, accepted consent and both dialogs to close without spendin
     </TranslationProvider>
   ))
   await waitFor(() => expect(mocks.check).toHaveBeenCalled())
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
 
   setTosLoading(false)
   setAiLoading(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(true)
   setTosAccepted(true)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   // Terms save first. AI consent may still be pending or fail at this point.
   setTosOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setAiOpen(true)
   setAiAccepted(true)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(true)
   setAiOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
   setTosOpen(false)
   expect(
@@ -145,5 +151,6 @@ it("waits for loaded, accepted consent and both dialogs to close without spendin
   fireEvent.click(screen.getByRole("button", { name: "Not now" }))
   setTosOpen(true)
   setTosOpen(false)
+  flush()
   expect(screen.queryByRole("dialog")).toBeNull()
 })

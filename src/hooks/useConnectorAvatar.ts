@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 
 import { fetchConnectorAvatar } from "@/api/connectors"
 import { useAuth } from "@/hooks/useAuth"
@@ -143,18 +143,22 @@ export function useConnectorAvatar(
   const { user } = useAuth()
   const [blob, setBlob] = createSignal<string | null>(null)
 
-  createEffect(() => {
-    const source = url()
-    const uid = typeof source === "function" ? user()?.uid : undefined
-    const avatarUrl =
-      typeof source === "function" ? (uid ? source(uid) : undefined) : source
-    if (!avatarUrl || !avatarUrl.startsWith("/api/")) {
-      setBlob(null)
-      return
+  createEffect(
+    () => {
+      const source = url()
+      const uid = typeof source === "function" ? user()?.uid : undefined
+      const avatarUrl =
+        typeof source === "function" ? (uid ? source(uid) : undefined) : source
+      return avatarUrl
+    },
+    (avatarUrl) => {
+      if (!avatarUrl || !avatarUrl.startsWith("/api/")) {
+        setBlob(null)
+        return
+      }
+      return acquireAvatar(avatarUrl, setBlob)
     }
-    const release = acquireAvatar(avatarUrl, setBlob)
-    onCleanup(release)
-  })
+  )
 
   return blob
 }

@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js"
+import { onSettled } from "solid-js"
 import {
   interfaceSpatialMotionAllowed,
   useInterfaceMotionPolicy,
@@ -12,7 +12,7 @@ const PANEL_SELECTOR =
 export default function V2StudioHeaderCard() {
   let surface: HTMLDivElement | undefined
   useInterfaceMotionPolicy()
-  onMount(() => {
+  onSettled(() => {
     const header = surface?.closest<HTMLElement>(".v2-shell-header")
     if (!header || !surface) return
     const backing = surface
@@ -231,7 +231,7 @@ export default function V2StudioHeaderCard() {
       attributeFilter: ["data-interface-motion", "data-interface-input"],
     })
     sync()
-    onCleanup(() => {
+    return () => {
       observer.disconnect()
       resize?.disconnect()
       preference.disconnect()
@@ -243,7 +243,7 @@ export default function V2StudioHeaderCard() {
           panel.style.removeProperty(property)
         }
       }
-    })
+    }
   })
   return (
     <div

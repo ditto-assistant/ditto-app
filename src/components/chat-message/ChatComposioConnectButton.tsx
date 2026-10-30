@@ -1,4 +1,4 @@
-import { createSignal, type JSX, onCleanup, Show } from "solid-js"
+import { createSignal, flush, onCleanup, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
@@ -11,6 +11,7 @@ import { msg, useT } from "@/i18n"
 import { openComposioConnectPopup } from "@/lib/composioConnectFlow"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 /** A deliberate chat click starts the existing OAuth flow without leaving chat. */
 export function ChatComposioConnectButton(props: {
@@ -80,10 +81,12 @@ export function ChatComposioConnectButton(props: {
     }
     setBusy(true)
     setStarted(true)
+    // Publish the busy state and enable completion before the mutation transition.
+    flush()
     try {
       // Await the mutation itself: per-call mutate callbacks disappear when
       // their observer unmounts, which could otherwise strand a blank window.
-      const { redirectUrl, connectedAccountId } = await connect.mutateAsync({
+      const { redirectUrl, connectedAccountId } = await connect.mutate({
         slug: props.slug,
         ...(reconnect()
           ? { connectionId: props.reconnectId, verifyReconnect: true }
@@ -155,8 +158,8 @@ export function ChatComposioConnectButton(props: {
           props.class
         )}
         aria-label={actionLabel()}
-        aria-disabled={busy() || undefined}
-        aria-busy={busy() || undefined}
+        aria-disabled={busy() ? "true" : undefined}
+        aria-busy={busy() ? "true" : undefined}
         onClick={start}
       >
         {props.children ?? actionLabel()}
@@ -173,7 +176,7 @@ export function ChatComposioConnectButton(props: {
         ref={(element) => {
           receipt = element
         }}
-        tabIndex={-1}
+        tabindex={-1}
         role="group"
         data-connection-status={props.connectionStatus}
         class={cn(

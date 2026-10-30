@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createSignal } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
@@ -291,7 +292,7 @@ export function useNotifications() {
   })
 
   const fileNotificationsUnreadCount = () =>
-    query.isPending ? 0 : (query.data?.count ?? 0)
+    query.isPending ? 0 : (queryData(query)?.count ?? 0)
 
   return {
     fileNotificationsUnreadCount,

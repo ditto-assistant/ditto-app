@@ -1,6 +1,6 @@
 import { Code2, XIcon } from "lucide-solid"
 import { Component, Show } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import type { AutomationTool } from "@/api/automations"
 import { msg, T, useT } from "@/i18n"
 import { CodeModeReference } from "./CodeModeReference"

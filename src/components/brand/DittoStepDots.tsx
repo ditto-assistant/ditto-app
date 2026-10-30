@@ -1,6 +1,7 @@
-import { Index, type JSX, mergeProps, splitProps } from "solid-js"
+import { For, merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoStepDotsProps extends JSX.HTMLAttributes<HTMLDivElement> {
   /** Total number of steps. */
@@ -15,8 +16,9 @@ export interface DittoStepDotsProps extends JSX.HTMLAttributes<HTMLDivElement> {
  * ink, upcoming steps are faint. Announced as "Step x of y".
  */
 const DittoStepDots = (props: DittoStepDotsProps) => {
-  const merged = mergeProps({}, props)
-  const [local, rest] = splitProps(merged, ["count", "active", "class"])
+  const merged = merge({}, props)
+  const local = merged
+  const rest = omit(merged, "count", "active", "class")
 
   return (
     <div
@@ -25,7 +27,7 @@ const DittoStepDots = (props: DittoStepDotsProps) => {
       class={cn("ditto-step-dots", local.class)}
       {...rest}
     >
-      <Index each={Array.from({ length: local.count })}>
+      <For keyed={false} each={Array.from({ length: local.count })}>
         {(_, i) => (
           <span
             class="ditto-step-dot"
@@ -34,7 +36,7 @@ const DittoStepDots = (props: DittoStepDotsProps) => {
             }
           />
         )}
-      </Index>
+      </For>
     </div>
   )
 }

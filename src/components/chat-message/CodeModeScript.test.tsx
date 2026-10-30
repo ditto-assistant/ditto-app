@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -51,6 +52,7 @@ describe("CodeModeScript", () => {
     expect(screen.queryByTestId("code-mode-source")).toBeNull()
     await waitFor(() => expect(pending.has("return 1;")).toBe(true))
     setSource("return 2;")
+    flush()
     await waitFor(() => expect(pending.has("return 2;")).toBe(true))
     pending.get("return 1;")!("return 1;")
     await Promise.resolve()
@@ -67,7 +69,9 @@ describe("CodeModeScript", () => {
         .querySelector('span[class*="--cm-keyword"]')
     ).not.toBeNull()
     setEnabled(false)
+    flush()
     setEnabled(true)
+    flush()
     expect(screen.getByTestId("code-mode-source")).toHaveTextContent(
       "return 2;"
     )
@@ -89,11 +93,14 @@ describe("CodeModeScript", () => {
     const [enabled, setEnabled] = createSignal(true)
     render(() => <PreparedScript source="return 42;" enabled={enabled()} />)
     setEnabled(false)
+    flush()
     await Promise.resolve()
     expect(format).not.toHaveBeenCalled()
     setEnabled(true)
+    flush()
     await waitFor(() => expect(finish).toBeDefined())
     setEnabled(false)
+    flush()
     finish!("return 42;")
     await Promise.resolve()
     expect(highlight).not.toHaveBeenCalled()
@@ -110,6 +117,7 @@ describe("CodeModeScript", () => {
       )
     )
     fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
+    flush()
     const displayed = screen.getByTestId("code-mode-source").textContent
     expect(displayed).not.toBe(source)
     expect(displayed).toContain("\nreturn r;")
@@ -130,6 +138,7 @@ describe("CodeModeScript", () => {
     expect(format).not.toHaveBeenCalled()
     expect(highlight).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
+    flush()
     expect(copyTextToClipboard).toHaveBeenCalledWith(source)
   })
 
@@ -146,6 +155,7 @@ describe("CodeModeScript", () => {
     expect(container.querySelector("img")).toBeNull()
     expect(container.querySelector("script")).toBeNull()
     setCode("const r = mcp.search({")
+    flush()
     await waitFor(() =>
       expect(screen.getByTestId("code-mode-source").textContent).toBe(
         "const r = mcp.search({"

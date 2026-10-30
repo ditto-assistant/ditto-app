@@ -1,11 +1,9 @@
 import "./V2Code.css"
-import { A } from "@solidjs/router"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
   onCleanup,
   Show,
@@ -62,6 +60,7 @@ import {
 } from "./codeTasks"
 import { useCodeTaskList } from "./useCodeTasks"
 import { V2CodeProjectEditor } from "./V2CodeProjectEditor"
+import type { JSX } from "@solidjs/web"
 
 // Short enough for the rail's right-hand column; the dot's accessible name
 // carries the full status.
@@ -156,8 +155,8 @@ export function V2CodeSidebarPanel(props: {
     selectedCodeTask(uid(), graph().kgID)
   // Teach the shell which threads are code tasks, so a thread opened from
   // anywhere (a link, a reload) is framed as Code.
-  createEffect(() => {
-    for (const job of list.jobs()) {
+  createEffect(list.jobs, (jobs) => {
+    for (const job of jobs) {
       if (job.threadId) rememberCodeThread(job.threadId, job.id, job.createdAt)
     }
   })
@@ -359,8 +358,10 @@ export function V2CodeSidebarPanel(props: {
     const active = () => isActiveCodeTask(row.job)
     return (
       <div
-        class="v2-studio-recent-row v2-code-task-row"
-        classList={{ "is-selected": selected() }}
+        class={[
+          "v2-studio-recent-row v2-code-task-row",
+          { "is-selected": selected() },
+        ]}
       >
         <button
           type="button"
@@ -381,7 +382,7 @@ export function V2CodeSidebarPanel(props: {
               <span class="v2-code-task-origin">
                 <T>Workflow run</T>
                 {" · "}
-                <time dateTime={row.job.createdAt}>
+                <time datetime={row.job.createdAt}>
                   {new Date(row.job.createdAt).toLocaleString(undefined, {
                     month: "short",
                     day: "numeric",
@@ -397,7 +398,7 @@ export function V2CodeSidebarPanel(props: {
               {repoRefFromUrl(row.job.repoUrl).name}
             </span>
           </Show>
-          <span class="v2-code-task-age" classList={{ "is-active": active() }}>
+          <span class={["v2-code-task-age", { "is-active": active() }]}>
             {active()
               ? t(STATUS_SHORT[row.job.status] ?? STATUS_LABEL[row.job.status])
               : shortAge(row.job.updatedAt || row.job.createdAt, now())}
@@ -431,7 +432,7 @@ export function V2CodeSidebarPanel(props: {
         <button
           type="button"
           class="v2-code-workflow-toggle"
-          aria-expanded={expanded()}
+          aria-expanded={expanded() ? "true" : "false"}
           onClick={toggleExpanded}
         >
           <V2Icon name="workflow" size={16} />
@@ -451,12 +452,12 @@ export function V2CodeSidebarPanel(props: {
         </button>
         <Show when={expanded()}>
           <Show when={props.entry.recipeId}>
-            <A
+            <a
               class="v2-code-workflow-link"
               href={`/ai/workflows?r=${encodeURIComponent(props.entry.recipeId!)}`}
             >
               <T>Open workflow</T>
-            </A>
+            </a>
           </Show>
           <For each={props.entry.tasks}>
             {(job) => <TaskRow job={job} showRepo={props.showRepo} />}
@@ -513,7 +514,7 @@ export function V2CodeSidebarPanel(props: {
           <button
             type="button"
             class="v2-studio-section-toggle"
-            aria-expanded={!collapsed()}
+            aria-expanded={!collapsed() ? "true" : "false"}
             aria-controls={bodyId()}
             aria-label={`${collapsed() ? t(msg("Expand")) : t(msg("Collapse"))} ${label()}`}
             onClick={() => toggleCollapsed(key())}

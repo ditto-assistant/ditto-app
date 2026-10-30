@@ -7,7 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { TranslationProvider } from "solid-translate"
-import { createResource, createSignal, Suspense } from "solid-js"
+import { createMemo, createSignal, flush, Loading } from "solid-js"
 import { SettingsSurfaceContent } from "@/components/modals/Settings/Settings"
 import V2AccountSurface from "./V2AccountSurface"
 import { V2ShellNavigationContext } from "./V2ShellNavigationContext"
@@ -126,7 +126,7 @@ vi.mock("@/simulator/useSimulatorGate", () => ({
 }))
 vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
   default: () => {
-    const [ready] = createResource(
+    const ready = createMemo(
       () => mocks.preferencesPending ?? Promise.resolve("ready")
     )
     return <div>Personalization {ready()}</div>
@@ -181,6 +181,10 @@ vi.mock("@/hooks/useUser", () => ({
     get dataUpdatedAt() {
       return mocks.profileRevisionRead?.() ?? 1
     },
+    get isSuccess() {
+      return !mocks.profilePending && !mocks.profileError
+    },
+    isRefetchError: false,
     isLoading: false,
     get isError() {
       mocks.profileRevisionRead?.()
@@ -208,6 +212,8 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -219,6 +225,8 @@ vi.mock("@/hooks/useGoogleApps", () => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -230,6 +238,8 @@ vi.mock("@/hooks/useSlack", () => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -249,6 +259,8 @@ vi.mock("@/hooks/useAgentAccounts", () => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -271,6 +283,8 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
   }),
 }))
 
@@ -302,7 +316,7 @@ function renderAccountLanding() {
       sourceLocale="en"
       persistLocale={{ key: "ditto:locale" }}
     >
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -316,7 +330,7 @@ function renderAccountLanding() {
             </div>
           }
         />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     </TranslationProvider>
   ))
 }
@@ -430,7 +444,7 @@ describe("V2AccountSurface", () => {
 
   it("lets the desktop shell own the Settings detail title and back control", () => {
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -438,7 +452,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(screen.getByText("Storage settings")).toBeInTheDocument()
@@ -601,7 +615,7 @@ describe("V2AccountSurface", () => {
         resolve = done
       })
       const { container } = render(() => (
-        <Suspense fallback={<div>Outer loading</div>}>
+        <Loading fallback={<div>Outer loading</div>}>
           <main id="main-content">
             <textarea aria-label="Preserved draft" value="unsent draft" />
             <div
@@ -615,7 +629,7 @@ describe("V2AccountSurface", () => {
               />
             </div>
           </main>
-        </Suspense>
+        </Loading>
       ))
       const main = container.querySelector("#main-content")!
       const draft = screen.getByRole("textbox", { name: "Preserved draft" })
@@ -731,7 +745,7 @@ describe("V2AccountSurface", () => {
       mocks.isDesktop = desktop
       mocks.settingsTab = "general"
       render(() => (
-        <V2ShellNavigationContext.Provider
+        <V2ShellNavigationContext
           value={{
             openSidebar: mocks.openSidebar,
             sidebarOpen: () => false,
@@ -739,7 +753,7 @@ describe("V2AccountSurface", () => {
           }}
         >
           <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
-        </V2ShellNavigationContext.Provider>
+        </V2ShellNavigationContext>
       ))
       if (desktop) {
         await fireEvent.click(
@@ -765,7 +779,7 @@ describe("V2AccountSurface", () => {
     mocks.isDesktop = false
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -773,7 +787,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Storage settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(screen.getByText("Storage settings")).toBeInTheDocument()
@@ -795,7 +809,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "usage"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -803,7 +817,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(document.querySelectorAll(".v2-usage-page")).toHaveLength(1)
@@ -815,7 +829,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "general"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -823,7 +837,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     const back = screen.getByRole("button", { name: "Back to Files" })
@@ -838,7 +852,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "general"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -846,7 +860,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(
@@ -880,7 +894,7 @@ describe("V2AccountSurface", () => {
     }
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -888,7 +902,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(screen.getByText(`${planName} · Active`)).toBeInTheDocument()
@@ -912,7 +926,7 @@ describe("V2AccountSurface", () => {
     }
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -920,7 +934,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(screen.getByText("Pro · Active")).toBeInTheDocument()
@@ -932,7 +946,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "general"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -940,7 +954,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     const trigger = screen.getByRole("button", { name: /switch account/i })
@@ -994,7 +1008,7 @@ describe("V2AccountSurface", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1002,7 +1016,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     const trigger = screen.getByRole("button", { name: /switch account/i })
@@ -1029,7 +1043,7 @@ describe("V2AccountSurface", () => {
     )
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1037,7 +1051,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     const trigger = screen.getByRole("button", { name: /switch account/i })
@@ -1067,7 +1081,7 @@ describe("V2AccountSurface", () => {
     window.history.replaceState({}, "", "/settings/general?graph=team#profile")
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1078,7 +1092,7 @@ describe("V2AccountSurface", () => {
           settingsSurface={<div>Account settings</div>}
           navigateToAccountLogin={navigateToAccountLogin}
         />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     await fireEvent.click(
@@ -1103,7 +1117,7 @@ describe("V2AccountSurface", () => {
 
     try {
       render(() => (
-        <V2ShellNavigationContext.Provider
+        <V2ShellNavigationContext
           value={{
             openSidebar: mocks.openSidebar,
             sidebarOpen: () => false,
@@ -1114,7 +1128,7 @@ describe("V2AccountSurface", () => {
             settingsSurface={<div>Account settings</div>}
             navigateToAccountLogin={navigateToAccountLogin}
           />
-        </V2ShellNavigationContext.Provider>
+        </V2ShellNavigationContext>
       ))
       const trigger = screen.getByRole("button", { name: /switch account/i })
       await fireEvent.click(trigger)
@@ -1137,7 +1151,7 @@ describe("V2AccountSurface", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1145,7 +1159,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     const trigger = screen.getByRole("button", { name: /switch account/i })
@@ -1167,7 +1181,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "general"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1175,7 +1189,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     await fireEvent.click(screen.getByRole("button", { name: /Slack/ }))
@@ -1193,7 +1207,7 @@ describe("V2AccountSurface", () => {
     mocks.settingsTab = "general"
 
     render(() => (
-      <V2ShellNavigationContext.Provider
+      <V2ShellNavigationContext
         value={{
           openSidebar: mocks.openSidebar,
           sidebarOpen: () => false,
@@ -1201,7 +1215,7 @@ describe("V2AccountSurface", () => {
         }}
       >
         <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-      </V2ShellNavigationContext.Provider>
+      </V2ShellNavigationContext>
     ))
 
     expect(
@@ -1258,7 +1272,7 @@ describe("V2AccountSurface", () => {
       mocks.settingsTab = "general"
       mocks.switchAccount.mockClear()
       render(() => (
-        <V2ShellNavigationContext.Provider
+        <V2ShellNavigationContext
           value={{
             openSidebar: mocks.openSidebar,
             sidebarOpen: () => false,
@@ -1266,10 +1280,11 @@ describe("V2AccountSurface", () => {
           }}
         >
           <V2AccountSurface settingsSurface={<div>Account settings</div>} />
-        </V2ShellNavigationContext.Provider>
+        </V2ShellNavigationContext>
       ))
       const trigger = screen.getByRole("button", { name: /switch account/i })
       fireEvent.click(trigger)
+      flush()
       let resolve!: (value: boolean) => void
       const pending = new Promise<boolean>((done) => {
         resolve = done
@@ -1288,7 +1303,9 @@ describe("V2AccountSurface", () => {
         await pending
         await Promise.resolve()
         expect(mocks.switchAccount).toHaveBeenCalledTimes(allowed ? 1 : 0)
-        expect(trigger).toHaveAttribute("aria-expanded", String(!allowed))
+        await waitFor(() =>
+          expect(trigger).toHaveAttribute("aria-expanded", String(!allowed))
+        )
       } finally {
         unregister()
       }

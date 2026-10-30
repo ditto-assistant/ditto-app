@@ -27,7 +27,7 @@ import {
   VoiceSettings,
 } from "@/components/v2/V2AppIcons"
 import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
-import { JSX } from "solid-js"
+
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
@@ -35,6 +35,7 @@ import {
   NAVIGATION_SPACE_TABS,
   type NavigationSpace,
 } from "@/lib/navigationSpaces"
+import type { JSX } from "@solidjs/web"
 
 // Shared searchable registry. Each primary destination selects its own pages
 // with visibleNavigationSpaceItems; QuickSearch may search the complete registry.

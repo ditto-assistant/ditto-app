@@ -1,12 +1,5 @@
 import { Check, FolderGit2, Lock } from "@/components/v2/V2AppIcons"
-import {
-  createMemo,
-  createSignal,
-  createUniqueId,
-  For,
-  type JSX,
-  Show,
-} from "solid-js"
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
@@ -17,6 +10,7 @@ import { getRecentRepos } from "@/lib/recentRepos"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import type { CodeWorkspace } from "./codeModeState"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
+import type { JSX } from "@solidjs/web"
 
 export interface RepoOption {
   key: string
@@ -343,12 +337,14 @@ export function V2CodeWorkspacePicker(props: {
           type="button"
           role="option"
           tabindex={-1}
-          aria-selected={props.value.repos.length === 0}
-          class="v2-code-repo-option"
-          classList={{
-            "is-active": active() === 0,
-            "is-current": props.value.repos.length === 0,
-          }}
+          aria-selected={props.value.repos.length === 0 ? "true" : "false"}
+          class={[
+            "v2-code-repo-option",
+            {
+              "is-active": active() === 0,
+              "is-current": props.value.repos.length === 0,
+            },
+          ]}
           data-testid="code-workspace-none"
           onMouseEnter={() => setActive(0)}
           onClick={clear}
@@ -383,12 +379,14 @@ export function V2CodeWorkspacePicker(props: {
                 type="button"
                 role="option"
                 tabindex={-1}
-                aria-selected={isChosen(option)}
-                class="v2-code-repo-option"
-                classList={{
-                  "is-active": active() === index() + 1,
-                  "is-current": isChosen(option),
-                }}
+                aria-selected={isChosen(option) ? "true" : "false"}
+                class={[
+                  "v2-code-repo-option",
+                  {
+                    "is-active": active() === index() + 1,
+                    "is-current": isChosen(option),
+                  },
+                ]}
                 data-testid={
                   option.projectId
                     ? "code-workspace-project"
@@ -476,7 +474,7 @@ export function V2CodeWorkspacePicker(props: {
           workspace: label(),
         })}
         aria-haspopup="dialog"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls={open() ? drawerId : undefined}
         title={t(msg("Where am I working?"))}
         data-testid="code-workspace-picker"

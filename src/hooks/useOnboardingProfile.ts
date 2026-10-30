@@ -1,4 +1,5 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { optimisticMutate } from "@/lib/optimisticMutate"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   EMPTY_ONBOARDING_PROFILE,
   ONBOARDING_PROFILE_PATH,
@@ -63,44 +64,56 @@ export function usePatchOnboardingProfile() {
   const { user } = useAuth()
   const key = () => [...onboardingProfileBaseKey, user()?.uid ?? ""]
 
-  return createMutation(() => ({
+  const apply = (patch: OnboardingProfilePatch) => {
+    const uid = user()?.uid ?? ""
+    rememberOnboardingPatch(uid, patch)
+    const previous = client.getQueryData<OnboardingProfile>(key())
+    const base = previous ?? EMPTY_ONBOARDING_PROFILE
+    const now = new Date().toISOString()
+    client.setQueryData<OnboardingProfile>(
+      key(),
+      {
+        ...base,
+        exists: true,
+        role: patch.role ?? base.role,
+        roleDetail: patch.roleDetail ?? base.roleDetail,
+        steps: { ...base.steps, ...(patch.steps ?? {}) },
+        completedAt:
+          patch.completed === undefined
+            ? base.completedAt
+            : patch.completed
+              ? (base.completedAt ?? now)
+              : null,
+        dismissedAt:
+          patch.dismissed === undefined
+            ? base.dismissedAt
+            : patch.dismissed
+              ? (base.dismissedAt ?? now)
+              : null,
+      },
+      // Keep the server's clock: an optimistic write must not make a stale
+      // seed look fresh, or `settled()` would lie.
+      { updatedAt: client.getQueryState(key())?.dataUpdatedAt || 1 }
+    )
+  }
+  const mutation = useMutation(() => ({
     mutationFn: (patch: OnboardingProfilePatch) =>
       patchOnboardingProfile(patch),
-    onMutate: (patch: OnboardingProfilePatch) => {
-      const uid = user()?.uid ?? ""
-      rememberOnboardingPatch(uid, patch)
-      const previous = client.getQueryData<OnboardingProfile>(key())
-      const base = previous ?? EMPTY_ONBOARDING_PROFILE
-      const now = new Date().toISOString()
-      client.setQueryData<OnboardingProfile>(
-        key(),
-        {
-          ...base,
-          exists: true,
-          role: patch.role ?? base.role,
-          roleDetail: patch.roleDetail ?? base.roleDetail,
-          steps: { ...base.steps, ...(patch.steps ?? {}) },
-          completedAt:
-            patch.completed === undefined
-              ? base.completedAt
-              : patch.completed
-                ? (base.completedAt ?? now)
-                : null,
-          dismissedAt:
-            patch.dismissed === undefined
-              ? base.dismissedAt
-              : patch.dismissed
-                ? (base.dismissedAt ?? now)
-                : null,
-        },
-        // Keep the server's clock: an optimistic write must not make a stale
-        // seed look fresh, or `settled()` would lie.
-        { updatedAt: client.getQueryState(key())?.dataUpdatedAt || 1 }
-      )
-      return { previous }
-    },
     onSuccess: (saved: OnboardingProfile) => {
       client.setQueryData(key(), saved)
     },
   }))
+  return new Proxy(mutation, {
+    get(target, property, receiver) {
+      if (property === "mutate")
+        return (patch: OnboardingProfilePatch) =>
+          optimisticMutate(
+            () => {
+              apply(patch)
+            },
+            () => target.mutate(patch)
+          )
+      return Reflect.get(target, property, receiver)
+    },
+  })
 }

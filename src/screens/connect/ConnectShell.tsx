@@ -5,7 +5,7 @@ import {
   createSignal,
   For,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -104,7 +104,7 @@ const InstallCard: Component<{
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "prompt"}
+              aria-selected={tab() === "prompt" ? "true" : "false"}
               onClick={() => handleTabChange("prompt")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -118,7 +118,7 @@ const InstallCard: Component<{
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "cli"}
+              aria-selected={tab() === "cli" ? "true" : "false"}
               onClick={() => handleTabChange("cli")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -185,7 +185,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
   const t = useT()
   const [searchParams] = useSearchParams<{ source?: string }>()
 
-  onMount(() => {
+  onSettled(() => {
     track(props.brand.trackEvent, {
       action: "view",
       source: searchParams.source ?? "direct",

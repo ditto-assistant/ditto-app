@@ -11,6 +11,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useClaimKgKey, useKgKeyClaimPreview } from "@/hooks/useKgKeyClaim"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
@@ -35,16 +36,10 @@ export default function KgKeyClaim() {
   const [copiedKey, setCopiedKey] = createSignal(false)
   const [toolsOpen, setToolsOpen] = createSignal(true)
 
-  const graphName = createMemo(() =>
-    preview.isLoading || preview.isPending
-      ? ""
-      : (preview.data?.graphName ?? preview.data?.appID ?? "")
+  const graphName = createMemo(
+    () => queryData(preview)?.graphName ?? queryData(preview)?.appID ?? ""
   )
-  const agentId = createMemo(() =>
-    preview.isLoading || preview.isPending
-      ? ""
-      : (preview.data?.managedByAgentId ?? "")
-  )
+  const agentId = createMemo(() => queryData(preview)?.managedByAgentId ?? "")
   const mintedToolsLabel = createMemo(() => {
     const tools = minted()?.tools
     return tools && tools.length
@@ -60,7 +55,7 @@ export default function KgKeyClaim() {
     }
     setState("claiming")
     try {
-      const res = await claim.mutateAsync(token())
+      const res = await claim.mutate(token())
       setMinted(res ?? null)
       setToolsOpen(true)
       setState("success")

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   authUser: { uid: "user-1" } as { uid: string } | null,
   kgID: "" as string | undefined,
   userQuery: {
+    isSuccess: true,
     data: undefined as User | undefined,
     isPending: false,
   },
@@ -101,8 +103,11 @@ describe("useV2ChatsSidebarPrefs", () => {
   it("defaults to agents sorted by last activity", () => {
     const prefs = renderPrefs()
 
+    flush()
     expect(prefs().organize()).toBe("by-agent")
+    flush()
     expect(prefs().sort()).toBe("updated")
+    flush()
     expect(prefs().deviceOnly()).toBe(false)
   })
 
@@ -111,7 +116,9 @@ describe("useV2ChatsSidebarPrefs", () => {
     const prefs = renderPrefs()
 
     await waitFor(() => expect(prefs().organize()).toBe("by-agent"))
+    flush()
     expect(prefs().sort()).toBe("priority")
+    flush()
     expect(
       JSON.parse(localStorage.getItem("ditto.v2.chatsSidebar.synced")!)
     ).toEqual({ organize: "one-list", sort: "priority" })
@@ -120,7 +127,9 @@ describe("useV2ChatsSidebarPrefs", () => {
   it("saves a change to the account and applies it immediately", async () => {
     const prefs = renderPrefs()
     prefs().setSort("priority")
+    flush()
 
+    flush()
     expect(prefs().sort()).toBe("priority")
     await waitFor(() =>
       expect(mocks.updateUserPreferences).toHaveBeenCalledWith({
@@ -134,15 +143,19 @@ describe("useV2ChatsSidebarPrefs", () => {
     const prefs = renderPrefs()
 
     prefs().setSort("manual")
+    flush()
     await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
 
     // Cosmetic preference: reverting the list a second after the click would
     // read as the menu being broken.
+    flush()
     expect(prefs().sort()).toBe("manual")
     // And it stops asking, rather than 400ing on every later change.
     mocks.updateUserPreferences.mockClear()
     prefs().setSort("priority")
+    flush()
     await waitFor(() => expect(prefs().sort()).toBe("priority"))
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 
@@ -157,9 +170,13 @@ describe("useV2ChatsSidebarPrefs", () => {
     )
     resetV2ChatsSidebarPrefsForTests()
     const prefs = renderPrefs()
+    flush()
     expect(prefs().organize()).toBe("by-agent")
     prefs().setOrganize("one-list")
+    flush()
+    flush()
     expect(prefs().organize()).toBe("one-list")
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 
@@ -169,16 +186,23 @@ describe("useV2ChatsSidebarPrefs", () => {
     await waitFor(() => expect(prefs().sort()).toBe("updated"))
 
     prefs().setDeviceOnly(true)
+    flush()
+    flush()
     expect(prefs().deviceOnly()).toBe(true)
     mocks.updateUserPreferences.mockClear()
 
     prefs().setSort("manual")
+    flush()
+    flush()
     expect(prefs().sort()).toBe("manual")
+    flush()
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+    flush()
     expect(
       JSON.parse(localStorage.getItem("ditto.v2.chatsSidebar.device")!)
     ).toEqual({ organize: "by-agent", sort: "manual" })
     // The account value is untouched, so another device still sees it.
+    flush()
     expect(
       JSON.parse(localStorage.getItem("ditto.v2.chatsSidebar.synced")!).sort
     ).toBe("updated")
@@ -189,14 +213,18 @@ describe("useV2ChatsSidebarPrefs", () => {
     await waitFor(() => expect(prefs().manualOrder("root")).toEqual([]))
 
     prefs().seedManualOrder("root", ["a", "b", "c"])
+    flush()
     expect(prefs().manualOrder("root")).toEqual(["a", "b", "c"])
     // Seeding is idempotent: a later settled list must not overwrite the
     // arrangement the user has been dragging.
     prefs().seedManualOrder("root", ["c", "b", "a"])
+    flush()
     expect(prefs().manualOrder("root")).toEqual(["a", "b", "c"])
 
     prefs().moveInManualOrder("root", ["a", "b", "c"], "a", 2)
+    flush()
     expect(prefs().manualOrder("root")).toEqual(["b", "c", "a"])
+    flush()
     expect(
       JSON.parse(
         localStorage.getItem("ditto.v2.chatsSidebar.manualOrder:user-1:")!

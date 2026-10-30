@@ -5,12 +5,11 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { toast } from "@/lib/toast"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -34,6 +33,7 @@ import {
   sendPasswordResetToSelf,
 } from "@/lib/authCredentials"
 import type { FederatedProviderID } from "@/lib/authProviders"
+import type { JSX } from "@solidjs/web"
 
 const MIN_PASSWORD_LENGTH = 6
 
@@ -94,14 +94,14 @@ export const SignInSecuritySection: Component<{
 
   const closeForm = () => {
     setMode("idle")
-    setForm(emptyForm())
+    setForm(() => emptyForm())
     setFormError("")
     setShowCurrent(false)
     setShowNew(false)
   }
 
   const openForm = (next: Mode) => {
-    setForm(emptyForm())
+    setForm(() => emptyForm())
     setFormError("")
     setMode(next)
   }
@@ -297,7 +297,11 @@ export const SignInSecuritySection: Component<{
                   aria-describedby={
                     formError() ? "credential-error" : undefined
                   }
-                  onInput={(e) => setForm("newEmail", e.currentTarget.value)}
+                  onInput={(e) =>
+                    setForm((state) => {
+                      state.newEmail = e.currentTarget.value
+                    })
+                  }
                   class="h-11 rounded-md bg-input px-3 shadow-none"
                 />
               </div>
@@ -308,7 +312,9 @@ export const SignInSecuritySection: Component<{
                   placeholder={t(msg("Your current password"))}
                   value={form.currentPassword}
                   onInput={(e) =>
-                    setForm("currentPassword", e.currentTarget.value)
+                    setForm((state) => {
+                      state.currentPassword = e.currentTarget.value
+                    })
                   }
                   showPassword={showCurrent()}
                   togglePasswordVisibility={() =>
@@ -453,7 +459,9 @@ export const SignInSecuritySection: Component<{
                     placeholder={t(msg("Your current password"))}
                     value={form.currentPassword}
                     onInput={(e) =>
-                      setForm("currentPassword", e.currentTarget.value)
+                      setForm((state) => {
+                        state.currentPassword = e.currentTarget.value
+                      })
                     }
                     showPassword={showCurrent()}
                     togglePasswordVisibility={() =>
@@ -469,7 +477,11 @@ export const SignInSecuritySection: Component<{
                   label={t(msg("New password"))}
                   placeholder={t(msg("At least 6 characters"))}
                   value={form.newPassword}
-                  onInput={(e) => setForm("newPassword", e.currentTarget.value)}
+                  onInput={(e) =>
+                    setForm((state) => {
+                      state.newPassword = e.currentTarget.value
+                    })
+                  }
                   showPassword={showNew()}
                   togglePasswordVisibility={() => setShowNew(!showNew())}
                   autoComplete="new-password"
@@ -483,7 +495,9 @@ export const SignInSecuritySection: Component<{
                   placeholder={t(msg("Re-enter your new password"))}
                   value={form.confirmPassword}
                   onInput={(e) =>
-                    setForm("confirmPassword", e.currentTarget.value)
+                    setForm((state) => {
+                      state.confirmPassword = e.currentTarget.value
+                    })
                   }
                   showPassword={showNew()}
                   togglePasswordVisibility={() => setShowNew(!showNew())}

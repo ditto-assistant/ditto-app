@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { type Accessor, createSignal, untrack } from "solid-js"
@@ -195,7 +196,7 @@ export function useThreadCompactions(threadId: Accessor<string>) {
     void query.fetchStatus
     return !graph().ready || query.isPending
       ? []
-      : (untrack(() => query.data)?.items ?? []).filter((item) =>
+      : (untrack(() => queryData(query))?.items ?? []).filter((item) =>
           hasCompactedContent(item.compactedState)
         )
   }

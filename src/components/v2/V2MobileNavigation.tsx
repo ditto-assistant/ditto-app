@@ -76,11 +76,13 @@ export function V2DestinationButton(props: {
   return (
     <a
       href={href()}
-      class={props.compact ? "v2-tab-button" : "v2-sidebar-nav-button"}
-      classList={{
-        "is-selected": selected(),
-        "is-detached-temporary": !!props.detached,
-      }}
+      class={[
+        props.compact ? "v2-tab-button" : "v2-sidebar-nav-button",
+        {
+          "is-selected": selected(),
+          "is-detached-temporary": !!props.detached,
+        },
+      ]}
       aria-current={selected() ? "page" : undefined}
       aria-label={t(definition().label)}
       title={props.compact || props.tooltip ? t(definition().label) : undefined}
@@ -102,7 +104,7 @@ export function V2DestinationButton(props: {
   )
 }
 
-function destinationIcon(destination: V2PrimaryDestination): V2IconName {
+export function destinationIcon(destination: V2PrimaryDestination): V2IconName {
   switch (destination) {
     case "chats":
       return "chats"

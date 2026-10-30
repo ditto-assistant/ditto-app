@@ -10,7 +10,7 @@
 // stack; only firebase auth, useAuth, and global fetch are mocked.
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Show, Suspense } from "solid-js"
+import { createSignal, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
@@ -55,6 +55,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 globalThis.fetch = mocks.mockFetch as unknown as typeof fetch
 
+import { queryData } from "./queryData"
 import { useDittoQuery } from "./useDittoQuery"
 import { invalidateBillingQueries } from "./invalidateBillingQueries"
 
@@ -150,7 +151,7 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     await waitFor(() => {
       expect(query.isSuccess).toBe(true)
     })
-    expect(query.data?.consentRequest.consentID).toBe("consent-123")
+    expect(queryData(query)?.consentRequest.consentID).toBe("consent-123")
     expect(query.isError).toBe(false)
 
     expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
@@ -178,13 +179,13 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     const query = renderQueryHook(() => useConsentQuery(consentId))
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-a")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-a")
     })
 
     setConsentId("consent-b")
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-b")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-b")
     })
     expect(requestedUrls()).toEqual([
       "http://localhost:3400/api/v5/consent-requests/consent-a",
@@ -227,7 +228,7 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
         placeholderData: (previousData) => previousData,
       })
       return (
-        <Suspense
+        <Loading
           fallback={
             <span ref={() => (fallbackMounts += 1)}>settings loading</span>
           }
@@ -235,7 +236,7 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
           <Show when={!query.isPending}>
             <span data-testid="account-uid">{query.data?.uid}</span>
           </Show>
-        </Suspense>
+        </Loading>
       )
     }
 

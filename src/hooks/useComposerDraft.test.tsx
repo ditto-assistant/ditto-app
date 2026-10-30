@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -154,7 +155,9 @@ describe("useComposerDraft restoration", () => {
         connectorSend: sent,
         connectorRetry: sent,
       })
+      flush()
       expect(draft().discardSent(captured, sent.actionId)).toBe(false)
+      flush()
       expect(readLocalDraft(captured)).toMatchObject({
         prompt: prompt === "Sent text" ? "" : "Newer text",
         meta: newer,
@@ -175,11 +178,16 @@ describe("useComposerDraft restoration", () => {
       const captured = { ...draft().scope()! }
       const sent = { actionId: "account-return-send", payload: "sent-payload" }
       draft().save("Delivered A", { connectorSend: sent })
+      flush()
       setUID("user-b")
+      flush()
       setVersion(1)
+      flush()
       draft().save("Unsent B")
+      flush()
       const calls = api.remove.mock.calls.length
       expect(draft().discardSent(captured, sent.actionId)).toBe(false)
+      flush()
       expect(api.remove.mock.calls).toHaveLength(calls)
       expect(draft().hydration()?.prompt).toBe("Unsent B")
       // Remount while switched away, then deliver the original account's next
@@ -187,7 +195,9 @@ describe("useComposerDraft restoration", () => {
       cleanup()
       serverState = { isPending: true, data: undefined }
       setUID("user-a")
+      flush()
       setVersion(2)
+      flush()
       const returned = mount({ agentID: () => "thread-A", kgID: () => null })
       deliverServer({
         isPending: false,
@@ -203,6 +213,7 @@ describe("useComposerDraft restoration", () => {
             : { connectorSend: sent },
         },
       })
+      flush()
       await waitFor(() =>
         expect(returned().hydration()?.prompt).toBe(newer ? "Newer A" : "")
       )
@@ -234,6 +245,7 @@ describe("useComposerDraft restoration", () => {
       draft().save("delivered once", {
         connectorSend: { actionId: "cached-send", payload: "owned-payload" },
       })
+      flush()
       expect(draft().isDurable()).toBe(false)
       expect(readLocalDraft(captured)).toBeNull()
       const key = [
@@ -249,6 +261,7 @@ describe("useComposerDraft restoration", () => {
         metadata: { connectorSend: { actionId: "cached-send" } },
       })
       expect(draft().discardSent(captured, "cached-send")).toBe(true)
+      flush()
       expect(queryClient.getQueryData(key)).toMatchObject({ prompt: "" })
       await waitFor(() =>
         expect(api.remove).toHaveBeenCalledWith("thread-A", null)
@@ -269,12 +282,14 @@ describe("useComposerDraft restoration", () => {
       draft().save("old text", {
         connectorSend: { actionId: "old-send", payload: "old-payload" },
       })
+      flush()
       writeLocalDraft(captured, {
         prompt: "newer text",
         updatedAt: Date.now() + 1,
         ...(meta ? { meta } : {}),
       })
       expect(draft().discardSent(captured, "old-send")).toBe(false)
+      flush()
       expect(readLocalDraft(captured)?.prompt).toBe("newer text")
       expect(api.remove).not.toHaveBeenCalled()
     }
@@ -288,9 +303,13 @@ describe("useComposerDraft restoration", () => {
       composerMode: "thread",
       connectorSend: { actionId: "sent-A", payload: "payload-A" },
     })
+    flush()
     setAgentID("thread-B")
+    flush()
     draft().save("unsent B")
+    flush()
     expect(draft().discardSent(captured, "sent-A")).toBe(true)
+    flush()
     expect(readLocalDraft(captured)?.prompt).toBe("")
     expect(
       queryClient.getQueryData([
@@ -314,13 +333,18 @@ describe("useComposerDraft restoration", () => {
       payload: "original-payload",
     }
     draft().save("Original", { connectorSend: retry, connectorRetry: retry })
+    flush()
     draft().save("Newer input", {
       connectorRetry: retry,
       replyTo: { messageId: "new-parent", preview: "new quote" },
     })
+    flush()
     setAgentID("thread-B")
+    flush()
     draft().save("Unsent B")
+    flush()
     expect(draft().discardSent(captured, retry.actionId)).toBe(false)
+    flush()
     expect(readLocalDraft(captured)).toMatchObject({
       prompt: "Newer input",
       meta: { replyTo: { messageId: "new-parent" } },
@@ -365,6 +389,7 @@ describe("useComposerDraft restoration", () => {
       try {
         // A was edited after submission, retaining only the uncertain retry ID.
         draft().save("Same words", { ...newer, connectorRetry: receipt })
+        flush()
         if (originalSave === "flushed") await flushDraftWrites()
         const oldRead = queryClient
           .fetchQuery({
@@ -377,8 +402,11 @@ describe("useComposerDraft restoration", () => {
           .catch(() => undefined)
         expect(queryClient.getQueryState(key)?.fetchStatus).toBe("fetching")
         setAgentID("thread-B")
+        flush()
         draft().save("Unsent B")
+        flush()
         expect(draft().discardSent(captured, receipt.actionId)).toBe(false)
+        flush()
         await flushDraftWrites()
 
         // The acknowledged server timestamp proves the actual ownership callback
@@ -424,8 +452,11 @@ describe("useComposerDraft restoration", () => {
     const captured = { ...draft().scope()! }
     const receipt = { actionId: "replaced-owner-receipt", payload: "old" }
     draft().save("Keep this input", { connectorRetry: receipt })
+    flush()
     setAgentID("thread-B")
+    flush()
     expect(draft().discardSent(captured, receipt.actionId)).toBe(false)
+    flush()
     let acknowledge!: (value: { ok: { updatedAt: number } }) => void
     api.save.mockImplementationOnce(
       () =>
@@ -452,14 +483,19 @@ describe("useComposerDraft restoration", () => {
     draft().save("same words", {
       connectorSend: { actionId: "original", payload: "payload" },
     })
+    flush()
     draft().save("same words")
+    flush()
     expect(draft().discardSent(captured, "original")).toBe(false)
+    flush()
     expect(readLocalDraft(captured)?.prompt).toBe("same words")
     draft().save("same words", {
       connectorSend: { actionId: "other-original", payload: "payload" },
     })
+    flush()
     currentUser = () => ({ uid: "user-b" })
     expect(draft().discardSent(captured, "other-original")).toBe(false)
+    flush()
     expect(readLocalDraft(captured)?.prompt).toBe("same words")
     expect(api.remove).not.toHaveBeenCalled()
   })
@@ -512,10 +548,12 @@ describe("useComposerDraft restoration", () => {
     const draft = mount({ agentID })
     expect(draft().hydration()?.prompt).toBe("root message draft")
     setAgentID("thread-9")
+    flush()
     await waitFor(() =>
       expect(draft().hydration()?.prompt).toBe("thread reply draft")
     )
     setAgentID("root")
+    flush()
     await waitFor(() =>
       expect(draft().hydration()?.prompt).toBe("root message draft")
     )
@@ -531,6 +569,7 @@ describe("useComposerDraft restoration", () => {
     const draft = mount({ agentID: () => "main" })
     expect(draft().hydration()?.prompt).toBe("A private draft")
     setUID("user-b")
+    flush()
     await waitFor(() => expect(draft().hydration()).toBeUndefined())
   })
 
@@ -546,6 +585,7 @@ describe("useComposerDraft restoration", () => {
     currentUser = () => ({ uid: uid() })
     mount({ agentID: () => "main" })
     setUID("user-a")
+    flush()
     await waitFor(() =>
       expect(localStorage.getItem(draftStorageKey(other))).toBeNull()
     )
@@ -556,6 +596,7 @@ describe("useComposerDraft restoration", () => {
 const deliverServer = (next: typeof serverState) => {
   serverState = next
   setServerTick(serverTick() + 1)
+  flush()
 }
 
 describe("useComposerDraft staleness after a successful sync", () => {
@@ -587,6 +628,7 @@ describe("useComposerDraft staleness after a successful sync", () => {
       dataUpdatedAt: 4001,
       data: { prompt: "newer from another device", updatedAt: 9000 },
     })
+    flush()
 
     // Without re-reading the mirror when server data arrives, the memo still
     // holds the unsynced copy, local wins, and the remote draft is masked.
@@ -614,6 +656,7 @@ describe("useComposerDraft staleness after a successful sync", () => {
       dataUpdatedAt: 1,
       data: { prompt: "older but server-stamped later", updatedAt: 9000 },
     })
+    flush()
     // The flag is still set, so the local edit must survive the arrival.
     await waitFor(() =>
       expect(draft().hydration()?.prompt).toBe("typed here and never synced")
@@ -625,6 +668,7 @@ describe("useComposerDraft persistence", () => {
   it("mirrors on save and reports the draft as durable", () => {
     const draft = mount({ agentID: () => "main" })
     draft().save("typing this out")
+    flush()
     expect(draft().isDurable()).toBe(true)
     expect(draft().hydration()?.prompt).toBe("typing this out")
   })
@@ -642,6 +686,7 @@ describe("useComposerDraft persistence", () => {
     })
     const draft = mount({ agentID: () => "main" })
     draft().save("at risk")
+    flush()
     expect(draft().isDurable()).toBe(false)
     vi.unstubAllGlobals()
   })
@@ -651,7 +696,9 @@ describe("useComposerDraft persistence", () => {
     const [agentID, setAgentID] = createSignal("thread-a")
     const draft = mount({ agentID })
     draft().save("belongs to thread a")
+    flush()
     setAgentID("thread-b")
+    flush()
     await vi.advanceTimersByTimeAsync(350)
     expect(api.save).toHaveBeenCalledWith(
       "thread-a",
@@ -668,6 +715,7 @@ describe("useComposerDraft persistence", () => {
       kgID: () => null,
     })
     draft().save("to the group chat")
+    flush()
     await vi.advanceTimersByTimeAsync(350)
     expect(api.save).toHaveBeenCalledWith(
       "external:telegram-1",
@@ -685,6 +733,7 @@ describe("useComposerDraft persistence", () => {
       attachments: [{ name: "shot.png", size: 90, type: "image/png" }],
       composerMode: "thread",
     })
+    flush()
     await vi.advanceTimersByTimeAsync(350)
     expect(api.save).toHaveBeenCalledWith(
       "external:telegram-1",
@@ -701,7 +750,9 @@ describe("useComposerDraft persistence", () => {
     vi.useFakeTimers()
     const draft = mount({ agentID: () => "main" })
     draft().save("about to send")
+    flush()
     draft().discard()
+    flush()
     // A tombstone, not an absence: a stale server copy must not resurrect it.
     expect(draft().hydration()?.prompt).toBe("")
     expect(draft().hydration()?.source).toBe("local")
@@ -717,6 +768,7 @@ describe("useComposerDraft persistence", () => {
       localOnly: true,
     })
     draft().save("a temporary question")
+    flush()
     await vi.advanceTimersByTimeAsync(350)
     expect(api.save).not.toHaveBeenCalled()
     expect(draft().hydration()?.prompt).toBe("a temporary question")
@@ -762,6 +814,7 @@ describe("useComposerDraft Suspense safety", () => {
     expect(readsAfterFirst).toBeGreaterThan(0)
 
     setProbe(1)
+    flush()
     expect(draft().hydration()?.prompt).toBe("srv")
     expect(dataReads).toBe(readsAfterFirst)
   })
@@ -795,6 +848,7 @@ describe("bounded acknowledged draft repairs", () => {
           payload: JSON.stringify(["Delivered", "", [], []]),
         },
       })
+      flush()
       const original = readLocalDraft(captured)
       const denied = vi
         .spyOn(localStorage, "setItem")
@@ -808,6 +862,7 @@ describe("bounded acknowledged draft repairs", () => {
         })
       try {
         expect(() => draft().discardSent(captured, actionId)).not.toThrow()
+        flush()
         expect(draft().hydration()?.prompt).toBe("")
         expect(draft().isDurable()).toBe(false)
         expect(readLocalDraft(captured)).toEqual(original)
@@ -819,6 +874,7 @@ describe("bounded acknowledged draft repairs", () => {
         deniedRemoval.mockRestore()
       }
       draft().save("New input")
+      flush()
       expect(draft().isDurable()).toBe(true)
       expect(readLocalDraft(captured)?.prompt).toBe("New input")
     }
@@ -836,14 +892,17 @@ describe("bounded acknowledged draft repairs", () => {
           payload: JSON.stringify(["Delivered", "", [], []]),
         },
       })
+      flush()
       const original = readLocalDraft(captured)
       setAgentID("current-thread")
+      flush()
       draft().save("Current input", {
         connectorRetry: {
           actionId: crypto.randomUUID(),
           payload: "protected-current-operation",
         },
       })
+      flush()
       const denied = vi
         .spyOn(localStorage, "setItem")
         .mockImplementation(() => {
@@ -851,6 +910,7 @@ describe("bounded acknowledged draft repairs", () => {
         })
       try {
         expect(draft().discardSent(captured, actionId)).toBe(!retained)
+        flush()
         expect(draft().isDurable()).toBe(true)
         expect(draft().hydration()?.prompt).toBe("Current input")
         expect(readLocalDraft(captured)).toEqual(original)
@@ -875,6 +935,7 @@ it("admits a later receipt for a new draft while the clock advances during faile
           payload: JSON.stringify([prompt, "", [], []]),
         },
       })
+      flush()
       expect(draft().isDurable()).toBe(true)
       const denied = vi
         .spyOn(localStorage, "setItem")
@@ -883,6 +944,7 @@ it("admits a later receipt for a new draft while the clock advances during faile
         })
       try {
         expect(() => draft().discardSent(captured, actionId)).not.toThrow()
+        flush()
         expect(draft().hydration()?.prompt).toBe("")
         expect(denied.mock.calls.length).toBeLessThan(20)
         expect(draft().isDurable()).toBe(false)
@@ -913,6 +975,7 @@ describe("failed mirror query ownership", () => {
           payload: JSON.stringify(["Sent A", "", [], []]),
         },
       })
+      flush()
       const denied = vi
         .spyOn(localStorage, "setItem")
         .mockImplementation(() => {
@@ -925,12 +988,16 @@ describe("failed mirror query ownership", () => {
             payload: JSON.stringify(["Sent A", "", [], []]),
           },
         })
+        flush()
         if (change === "uid") setUID("user-b")
         if (change === "version") setVersion(1)
         if (change === "graph") setGraph("graph-b")
+        flush()
         draft().save("B input")
+        flush()
         expect(draft().isDurable()).toBe(false)
         draft().discardSent(captured, actionId)
+        flush()
         expect(draft().hydration()?.prompt).toBe("B input")
         expect(draft().isDurable()).toBe(false)
         expect(
@@ -954,6 +1021,7 @@ describe("failed mirror query ownership", () => {
       let draft = mount({ agentID: () => "failed-discard", localOnly })
       const captured = { ...draft().scope()! }
       draft().save("Physical input")
+      flush()
       const denied = vi
         .spyOn(localStorage, "setItem")
         .mockImplementation(() => {
@@ -966,7 +1034,9 @@ describe("failed mirror query ownership", () => {
         })
       try {
         draft().save("Failed replacement")
+        flush()
         draft().discard()
+        flush()
         expect(draft().hydration()?.prompt).toBe("")
         expect(draft().isDurable()).toBe(false)
         expect(readLocalDraft(captured)?.prompt).toBe("Physical input")
@@ -979,6 +1049,7 @@ describe("failed mirror query ownership", () => {
         deniedRemoval.mockRestore()
       }
       draft().discard()
+      flush()
       expect(draft().isDurable()).toBe(true)
       expect(readLocalDraft(captured)?.prompt ?? "").toBe("")
     }
@@ -999,12 +1070,14 @@ it("keeps only unresolved retry identity in a failed clear and retires it on con
     attachments: [{ name: "sent.png", size: 3, type: "image/png" }],
     mentions: [{ userId: "one", label: "One" }],
   })
+  flush()
   const original = readLocalDraft(captured)
   const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
     throw new DOMException("QuotaExceededError")
   })
   try {
     draft().discard()
+    flush()
     expect(draft().hydration()).toMatchObject({
       prompt: "",
       meta: { connectorRetry: intent },
@@ -1014,6 +1087,7 @@ it("keeps only unresolved retry identity in a failed clear and retires it on con
     expect(draft().hydration()?.meta?.attachments).toBeUndefined()
     expect(draft().hydration()?.meta?.mentions).toBeUndefined()
     draft().discardSent(captured, actionId)
+    flush()
     expect(draft().hydration()?.meta?.connectorRetry).toBeUndefined()
     expect(draft().hydration()?.prompt).toBe("")
     expect(draft().isDurable()).toBe(false)
@@ -1046,8 +1120,10 @@ describe("rejected connector intent retirement", () => {
         ...(mode !== "send" ? { connectorRetry: intent } : {}),
       }
       draft().save("Keep all input", meta)
+      flush()
       const captured = { ...draft().scope()! }
       expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+      flush()
       expect(readLocalDraft(captured)).toMatchObject({
         prompt: "Keep all input",
         meta: content,
@@ -1075,16 +1151,21 @@ describe("rejected connector intent retirement", () => {
         connectorSend: intent,
         connectorRetry: intent,
       })
+      flush()
       const captured = { ...draft().scope()! }
       if (change === "thread") {
         setAgent("rejected-B")
+        flush()
         draft().save("B input")
+        flush()
       }
       if (change === "uid") setUID("user-b")
       if (change === "version") setVersion(1)
+      flush()
       expect(draft().retireRejected(captured, intent.actionId)).toBe(
         change === "active" || change === "thread"
       )
+      flush()
       if (change === "thread")
         expect(draft().hydration()?.prompt).toBe("B input")
       if (change === "uid" || change === "version")
@@ -1117,6 +1198,7 @@ describe("rejected connector intent retirement", () => {
       expect(draft().retireRejected(captured, intent.actionId)).toBe(
         source !== "none"
       )
+      flush()
       if (source !== "none")
         expect(readLocalDraft(captured)).toMatchObject({
           prompt: record.prompt,
@@ -1132,6 +1214,7 @@ describe("rejected connector intent retirement", () => {
       connectorSend: intent,
       connectorRetry: intent,
     })
+    flush()
     const captured = { ...draft().scope()! }
     const physical = readLocalDraft(captured)
     const denied = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
@@ -1143,7 +1226,9 @@ describe("rejected connector intent retirement", () => {
         connectorSend: intent,
         connectorRetry: intent,
       })
+      flush()
       expect(draft().retireRejected(captured, intent.actionId)).toBe(false)
+      flush()
       expect(draft().isDurable()).toBe(false)
       expect(draft().hydration()).toMatchObject({
         prompt: "Latest failed input",
@@ -1167,6 +1252,7 @@ describe("rejected connector intent retirement", () => {
       denied.mockRestore()
     }
     expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    flush()
     expect(readLocalDraft(captured)).toMatchObject({
       prompt: "Latest failed input",
       meta: content,
@@ -1181,6 +1267,7 @@ describe("rejected connector intent retirement", () => {
       connectorSend: { actionId: "newer", payload: "newer" },
       connectorRetry: intent,
     })
+    flush()
     queryClient.setQueryData(
       ["agentDraft", 0, "user-a", captured.agentID, "__thread__", "user-a"],
       {
@@ -1192,6 +1279,7 @@ describe("rejected connector intent retirement", () => {
       }
     )
     expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    flush()
     expect(readLocalDraft(captured)).toMatchObject({
       prompt: "Newer owned input",
       meta: { connectorSend: { actionId: "newer", payload: "newer" } },
@@ -1218,6 +1306,7 @@ describe("rejected connector intent retirement", () => {
       }
     )
     expect(draft().retireRejected(captured, intent.actionId)).toBe(true)
+    flush()
     expect(readLocalDraft(captured)).toMatchObject({
       prompt: "Same input",
       meta: content,

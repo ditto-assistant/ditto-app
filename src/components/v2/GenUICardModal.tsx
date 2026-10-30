@@ -93,18 +93,18 @@ export const GenUICardModal: Component<{
   // shell on its own while the id points at nothing, so a card that truly
   // never returns simply stays hidden).
   let lastOpenUI = ""
-  createEffect(() => {
-    const card = openCard()
-    if (card) {
-      lastOpenUI = card.uiId ?? ""
-      return
+  createEffect(
+    () => ({ card: openCard(), id: v2OpenCardModalID(), cards: props.cards }),
+    ({ card, id, cards }) => {
+      if (card) {
+        lastOpenUI = card.uiId ?? ""
+        return
+      }
+      if (!id || !lastOpenUI) return
+      const successor = cards.find((candidate) => candidate.uiId === lastOpenUI)
+      if (successor) openV2CardModal(successor.id)
     }
-    if (!v2OpenCardModalID() || !lastOpenUI) return
-    const successor = props.cards.find(
-      (candidate) => candidate.uiId === lastOpenUI
-    )
-    if (successor) openV2CardModal(successor.id)
-  })
+  )
 
   return (
     <Show when={openCard()}>{(card) => <GenUICardDialog card={card()} />}</Show>

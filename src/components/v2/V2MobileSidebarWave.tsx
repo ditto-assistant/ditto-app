@@ -1,4 +1,4 @@
-import { type JSX, onCleanup, onMount } from "solid-js"
+import { onCleanup, onSettled } from "solid-js"
 import brandThemes from "@/lib/brand-kit-themes.json"
 import {
   createRenderer,
@@ -6,6 +6,7 @@ import {
   paletteFromTokens,
   posterTime,
 } from "./brand-wavegrid-engine.js"
+import type { JSX } from "@solidjs/web"
 
 export const V2_MOBILE_SIDEBAR_WAVE_LOOP_MS = loopDuration
 const FRAME_INTERVAL = 1_000 / 30
@@ -125,7 +126,7 @@ export default function V2MobileSidebarWave(): JSX.Element {
     syncAnimation()
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!canvas || !layer) return
     reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)")
     syncTheme()

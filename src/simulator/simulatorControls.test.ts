@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import {
@@ -98,6 +99,7 @@ describe("explicit simulator navigation after ordinary launch", () => {
       vi.stubEnv("VITE_SIMULATOR", "true")
       startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
       setMainSurface("new-chat")
+      flush()
       const setActiveThreadId = vi.fn()
       const queryClient = new QueryClient()
       installSimulatorControls(
@@ -110,6 +112,7 @@ describe("explicit simulator navigation after ordinary launch", () => {
       else if (destination === "thread")
         window.__dittoSimulator!.openThread("main")
       else window.__dittoSimulator!.openNewChat()
+      flush()
       expect(pendingAgentThread()).toBeNull()
       expect(mainSurface()).toBe(
         destination === "directory" ? "new-chat" : "chat"

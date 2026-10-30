@@ -14,6 +14,7 @@
  */
 
 import type { InfiniteData } from "@tanstack/solid-query"
+import { rememberMessageRenderKey } from "./messageRenderKeys"
 import type { ContentV2 } from "@/api/getMemories"
 import type { Memory } from "@/api/memories"
 
@@ -310,6 +311,8 @@ export function swapPendingPairId(
   finalizedPairId: string
 ): ConversationInfiniteData | undefined {
   if (!oldData) return oldData
+  // The row keeps its first key, so the finished turn is not rebuilt.
+  rememberMessageRenderKey(finalizedPairId, pendingId)
   return {
     ...oldData,
     pages: oldData.pages.map((page, idx) => {

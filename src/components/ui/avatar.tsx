@@ -1,14 +1,16 @@
 import { Image as ImagePrimitive } from "@kobalte/core/image"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps, JSX } from "@solidjs/web"
 
 // Avatar wraps Kobalte's Image which provides the context
-// Using splitProps to prevent class from being overwritten by spread
+// Omit class to prevent it from being overwritten by the spread
 function Avatar(
   props: ComponentProps<typeof ImagePrimitive> & { children?: JSX.Element }
 ) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <ImagePrimitive
       data-slot="avatar"
@@ -24,7 +26,8 @@ function Avatar(
 }
 
 function AvatarImage(props: ComponentProps<typeof ImagePrimitive.Img>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <ImagePrimitive.Img
       data-slot="avatar-image"
@@ -35,7 +38,8 @@ function AvatarImage(props: ComponentProps<typeof ImagePrimitive.Img>) {
 }
 
 function AvatarFallback(props: ComponentProps<typeof ImagePrimitive.Fallback>) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <ImagePrimitive.Fallback
       data-slot="avatar-fallback"

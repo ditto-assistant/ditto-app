@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage from "./ChatMessage"
+import type { JSX } from "@solidjs/web"
 
 interface AvatarMockProps {
   children?: JSX.Element

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
@@ -106,16 +107,19 @@ describe("owner-funded org spend controls", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Use default member limit" })
     )
+    flush()
     fireEvent.input(
       screen.getByLabelText("Default monthly member limit (USD)"),
       { target: { value: "23" } }
     )
+    flush()
     expect(screen.getByLabelText("Monthly limit for Alex (USD)")).toHaveValue(
       "23"
     )
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         defaultMemberLimitCreditUnits: 23_000_000_000,
@@ -136,11 +140,14 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "75" },
     })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
     setCanManage(false)
+    flush()
     const error = new Error("save rejected after revocation")
     reject(error)
     await waitFor(() =>
@@ -175,17 +182,21 @@ describe("owner-funded org spend controls", () => {
         screen.getByLabelText("Monthly org spending limit (USD)"),
         { target: { value: "75" } }
       )
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: "Save org spending limits" })
       )
+      flush()
       await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
       setCanManage(false)
+      flush()
       if (changed === "actor") setActor("another-user")
       else if (changed === "org") setCompany("another-org")
       else if (changed === "funding owner")
         setSnapshot({ ...mocks.snapshot!, ownerUID: "another-owner" })
       else if (changed === "disposed") view.unmount()
       else setCanManage(true)
+      flush()
       reject(new Error("stale private error"))
       await new Promise((resolve) => setTimeout(resolve, 0))
       expect(notifyError).not.toHaveBeenCalled()
@@ -208,12 +219,15 @@ describe("owner-funded org spend controls", () => {
       name: "Save org spending limits",
     })
     fireEvent.input(input, { target: { value: "75" } })
+    flush()
     fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
     expect(input).toHaveValue("75")
     expect(input).toBeDisabled()
     expect(save).toBeDisabled()
     fireEvent.click(save)
+    flush()
     expect(mocks.save).toHaveBeenCalledOnce()
     const fresh = {
       ...mocks.snapshot!,
@@ -221,6 +235,7 @@ describe("owner-funded org spend controls", () => {
       orgLimitAutomatic: false,
     }
     setSnapshot(fresh)
+    flush()
     expect(input).toHaveValue("75")
     complete({ isSuccess: true, data: fresh })
     await waitFor(() => expect(input).toHaveValue("74"))
@@ -240,7 +255,9 @@ describe("owner-funded org spend controls", () => {
         name: "Save org spending limits",
       })
       fireEvent.input(input, { target: { value: "75" } })
+      flush()
       fireEvent.click(save)
+      flush()
       await waitFor(() =>
         expect(notifyError).toHaveBeenCalledWith(
           error,
@@ -266,19 +283,25 @@ describe("owner-funded org spend controls", () => {
     card(true, 1_000_000_000, company)
     const input = screen.getByLabelText("Monthly org spending limit (USD)")
     fireEvent.input(input, { target: { value: "75" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
     setCompany("other")
+    flush()
     setCompany("org")
+    flush()
     fireEvent.input(input, { target: { value: "90" } })
+    flush()
     complete({
       isSuccess: true,
       data: { ...mocks.snapshot!, orgLimitCreditUnits: 75_000_000_000 },
     })
     await Promise.resolve()
     setSnapshot({ ...mocks.snapshot!, orgLimitCreditUnits: 80_000_000_000 })
+    flush()
     expect(input).toHaveValue("90")
     expect(
       screen.getByRole("button", { name: "Save org spending limits" })
@@ -301,7 +324,9 @@ describe("owner-funded org spend controls", () => {
       name: "Save org spending limits",
     })
     fireEvent.input(input, { target: { value: "75" } })
+    flush()
     fireEvent.click(save)
+    flush()
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
     const fresh = {
       ...mocks.snapshot!,
@@ -309,6 +334,7 @@ describe("owner-funded org spend controls", () => {
       orgLimitCreditUnits: 40_000_000_000,
     }
     setSnapshot(fresh)
+    flush()
     expect(input).toHaveValue("40")
     expect(save).toBeDisabled()
     complete({ isSuccess: true, data: fresh })
@@ -326,9 +352,11 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "75" },
     })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: "Save org spending limits" })
@@ -348,8 +376,10 @@ describe("owner-funded org spend controls", () => {
       name: "Fund org from my shared credits",
     })
     fireEvent.click(consent)
+    flush()
     expect(fund).toBeEnabled()
     setSnapshot({ ...snapshot(), ownerUID: "new-owner" })
+    flush()
     expect(consent).not.toBeChecked()
     expect(fund).toBeDisabled()
     expect(mocks.save).not.toHaveBeenCalled()
@@ -366,11 +396,14 @@ describe("owner-funded org spend controls", () => {
     card(canManage)
     const input = screen.getByLabelText("Monthly org spending limit (USD)")
     fireEvent.input(input, { target: { value: "75" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
     setCanManage(false)
+    flush()
     complete({
       isSuccess: true,
       data: { ...mocks.snapshot!, orgLimitCreditUnits: 75_000_000_000 },
@@ -390,18 +423,22 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText(/Monthly limit for/), {
       target: { value: "" },
     })
+    flush()
     expect(
       screen.getByRole("button", { name: "Save org spending limits" })
     ).toBeDisabled()
     setSnapshot({ ...mocks.snapshot!, members: [] })
+    flush()
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "75" },
     })
+    flush()
     const save = screen.getByRole("button", {
       name: "Save org spending limits",
     })
     expect(save).toBeEnabled()
     fireEvent.click(save)
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 75000000000,
@@ -413,6 +450,7 @@ describe("owner-funded org spend controls", () => {
     card()
     const input = screen.getByLabelText("Monthly org spending limit (USD)")
     fireEvent.input(input, { target: { value: "" } })
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Enter a valid org limit"
     )
@@ -420,6 +458,7 @@ describe("owner-funded org spend controls", () => {
       screen.getByRole("button", { name: "Save org spending limits" })
     ).toBeDisabled()
     fireEvent.input(input, { target: { value: "75" } })
+    flush()
     expect(screen.queryByRole("alert")).toBeNull()
     expect(
       screen.getByRole("button", { name: "Save org spending limits" })
@@ -429,10 +468,12 @@ describe("owner-funded org spend controls", () => {
     card()
     const input = screen.getByLabelText("Default monthly member limit (USD)")
     fireEvent.input(input, { target: { value: "" } })
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Enter a valid default member limit"
     )
     fireEvent.input(input, { target: { value: "20" } })
+    flush()
     expect(screen.queryByText(/Enter a valid default member limit/)).toBeNull()
   })
   it("updates only the changed org cap without converting member defaults into overrides", async () => {
@@ -440,9 +481,11 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "75" },
     })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 75000000000,
@@ -457,9 +500,11 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "75" },
     })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 150000000000,
@@ -473,11 +518,13 @@ describe("owner-funded org spend controls", () => {
     fireEvent.click(
       screen.getByLabelText("Keep the org cap equal to the included allowance")
     )
+    flush()
     const save = screen.getByRole("button", {
       name: "Save org spending limits",
     })
     expect(save).toBeEnabled()
     fireEvent.click(save)
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 1,
@@ -505,11 +552,15 @@ describe("owner-funded org spend controls", () => {
       "0.000000003",
     ])
     fireEvent.input(org, { target: { value: "0.000000002" } })
+    flush()
     fireEvent.input(defaults, { target: { value: "0.000000003" } })
+    flush()
     fireEvent.input(member, { target: { value: "0.000000004" } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 2,
@@ -539,9 +590,11 @@ describe("owner-funded org spend controls", () => {
     ])
     for (const input of [org, defaults, member])
       fireEvent.input(input, { target: { value: input.value } })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 1,
@@ -556,6 +609,7 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "0.333333333333333334" },
     })
+    flush()
     expect(
       screen.getByRole("button", { name: "Save org spending limits" })
     ).toBeDisabled()
@@ -566,9 +620,11 @@ describe("owner-funded org spend controls", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Use default member limit" })
     )
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         memberLimits: [{ userUID: "member", limitCreditUnits: null }],
@@ -580,9 +636,11 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly org spending limit (USD)"), {
       target: { value: "3.000003" },
     })
+    flush()
     fireEvent.click(
       screen.getByRole("button", { name: "Save org spending limits" })
     )
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitCreditUnits: 3_000_003_000,
@@ -595,6 +653,7 @@ describe("owner-funded org spend controls", () => {
     fireEvent.input(screen.getByLabelText("Monthly limit for Alex (USD)"), {
       target: { value: "" },
     })
+    flush()
     expect(screen.getByRole("alert")).toHaveTextContent("valid member limit")
     expect(
       screen.getByRole("button", { name: "Save org spending limits" })
@@ -619,12 +678,14 @@ describe("owner-funded org spend controls", () => {
     card()
     const amount = screen.getByLabelText("Monthly org spending limit (USD)")
     fireEvent.input(amount, { target: { value: "1e3" } })
+    flush()
     expect(
       screen
         .getByRole("button", { name: "Save org spending limits" })
         .hasAttribute("disabled")
     ).toBe(true)
     fireEvent.input(amount, { target: { value: "25." } })
+    flush()
     expect(
       screen
         .getByRole("button", { name: "Save org spending limits" })
@@ -640,7 +701,9 @@ describe("owner-funded org spend controls", () => {
     })
     expect(fund.hasAttribute("disabled")).toBe(true)
     fireEvent.click(screen.getByLabelText(/I authorize this org/))
+    flush()
     fireEvent.click(fund)
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith("org", {
         orgLimitAutomatic: true,
@@ -660,11 +723,13 @@ describe("owner-funded org spend controls", () => {
       card()
       const consent = screen.getByLabelText(/I authorize this org/)
       fireEvent.click(consent)
+      flush()
       fireEvent.click(
         screen.getByRole("button", {
           name: "Fund org from my shared credits",
         })
       )
+      flush()
       await waitFor(() =>
         expect(notifyError).toHaveBeenCalledWith(error, expect.anything(), {
           operation: "Unable to verify org funding",
@@ -692,9 +757,11 @@ describe("owner-funded org spend controls", () => {
       card(true, 1_000_000_000, "org", changed)
       const consent = screen.getByLabelText(/I authorize this org/)
       fireEvent.click(consent)
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: "Fund org from my shared credits" })
       )
+      flush()
       await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
       if (ownerFunded) {
         await waitFor(() => expect(changed).toHaveBeenCalledOnce())
@@ -723,11 +790,13 @@ describe("owner-funded org spend controls", () => {
     card()
     const consent = screen.getByLabelText(/I authorize this org/)
     fireEvent.click(consent)
+    flush()
     fireEvent.click(
       screen.getByRole("button", {
         name: "Fund org from my shared credits",
       })
     )
+    flush()
     await waitFor(() =>
       expect(notifyError).toHaveBeenCalledWith(error, expect.anything(), {
         operation: "Unable to fund the org from your plan",
@@ -742,6 +811,7 @@ describe("owner-funded org spend controls", () => {
     queryPendingAccessor = pending
     expect(() => card()).not.toThrow()
     setPending(false)
+    flush()
     expect(
       screen.getByLabelText("Monthly org spending limit (USD)")
     ).toHaveValue("60")

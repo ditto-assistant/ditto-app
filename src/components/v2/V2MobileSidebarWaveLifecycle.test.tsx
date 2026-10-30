@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2MobileSidebarWave from "./V2MobileSidebarWave"
@@ -66,8 +67,10 @@ describe("mobile sidebar wave lifecycle", () => {
     )
     expect(requestFrame).toHaveBeenCalledOnce()
     setIntersection([{ isIntersecting: false }])
+    flush()
     expect(cancelFrame).toHaveBeenCalledWith(17)
     setIntersection([{ isIntersecting: true }])
+    flush()
     expect(requestFrame).toHaveBeenCalledTimes(2)
     hidden = true
     document.dispatchEvent(new Event("visibilitychange"))

@@ -4,7 +4,7 @@
  */
 
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -78,6 +78,7 @@ vi.mock("@/components/v2/V2Brand", () => ({
 }))
 
 import { ComposerAttachMenu } from "./ComposerAttachMenu"
+import type { JSX } from "@solidjs/web"
 
 const png = (name = "shot.png") =>
   new File(["bytes"], name, { type: "image/png" })

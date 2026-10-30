@@ -1,9 +1,11 @@
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 function Card(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card"
@@ -17,7 +19,8 @@ function Card(props: ComponentProps<"div">) {
 }
 
 function CardHeader(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card-header"
@@ -31,7 +34,8 @@ function CardHeader(props: ComponentProps<"div">) {
 }
 
 function CardTitle(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card-title"
@@ -42,7 +46,8 @@ function CardTitle(props: ComponentProps<"div">) {
 }
 
 function CardDescription(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card-description"
@@ -53,7 +58,8 @@ function CardDescription(props: ComponentProps<"div">) {
 }
 
 function CardAction(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card-action"
@@ -67,14 +73,16 @@ function CardAction(props: ComponentProps<"div">) {
 }
 
 function CardContent(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div data-slot="card-content" class={cn("px-6", local.class)} {...rest} />
   )
 }
 
 function CardFooter(props: ComponentProps<"div">) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <div
       data-slot="card-footer"

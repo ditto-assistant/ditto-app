@@ -1,4 +1,4 @@
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -19,7 +19,7 @@ vi.mock(
 )
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
-  useConnectComposioApp: () => ({ mutateAsync: vi.fn() }),
+  useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "tile-user" }) }),
@@ -38,28 +38,30 @@ it("uses the router's native-anchor interception to reach the exact app review w
   const href = "/connections/apps?connect=github&connectSource=ditto"
   const push = vi.spyOn(window.history, "pushState")
   render(() => (
-    <Router>
-      <Route
-        path="/"
-        component={() => (
-          <ChatAppConnectionsCard
-            apps={[
-              {
-                slug: "github",
-                name: "GitHub",
-                source: "ditto",
-                connectionStatus: "available",
-                connectUrl: href,
-              },
-            ]}
-          />
-        )}
-      />
-      <Route
-        path="/connections/apps"
-        component={() => <div>GitHub connection review route</div>}
-      />
-    </Router>
+    <TestRouter
+      routes={[
+        {
+          path: "/",
+          component: () => (
+            <ChatAppConnectionsCard
+              apps={[
+                {
+                  slug: "github",
+                  name: "GitHub",
+                  source: "ditto",
+                  connectionStatus: "available",
+                  connectUrl: href,
+                },
+              ]}
+            />
+          ),
+        },
+        {
+          path: "/connections/apps",
+          component: () => <div>GitHub connection review route</div>,
+        },
+      ]}
+    />
   ))
   fireEvent.click(screen.getByRole("link", { name: "Connect GitHub" }), {
     button: 0,

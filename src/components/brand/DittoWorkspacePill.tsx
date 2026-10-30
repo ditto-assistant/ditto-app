@@ -1,6 +1,7 @@
-import { createMemo, For, type JSX, mergeProps, splitProps } from "solid-js"
+import { createMemo, For, merge, omit } from "solid-js"
 import { cn } from "@/lib/utils"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoWorkspacePillOption {
   value: string
@@ -24,14 +25,9 @@ export interface DittoWorkspacePillProps extends Omit<
  * CSS custom properties instead of the source's hardcoded 2-column grid.
  */
 const DittoWorkspacePill = (props: DittoWorkspacePillProps) => {
-  const merged = mergeProps({ label: "Workspace" }, props)
-  const [local, rest] = splitProps(merged, [
-    "options",
-    "value",
-    "onChange",
-    "label",
-    "class",
-  ])
+  const merged = merge({ label: "Workspace" }, props)
+  const local = merged
+  const rest = omit(merged, "options", "value", "onChange", "label", "class")
 
   const activeIndex = createMemo(() =>
     Math.max(
@@ -57,9 +53,9 @@ const DittoWorkspacePill = (props: DittoWorkspacePillProps) => {
           <button
             type="button"
             role="radio"
-            aria-checked={option.value === local.value}
+            aria-checked={option.value === local.value ? "true" : "false"}
             class="ditto-workspace-option"
-            data-selected={option.value === local.value}
+            data-selected={option.value === local.value ? "true" : "false"}
             onClick={() => local.onChange(option.value)}
           >
             {option.label}

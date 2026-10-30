@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { render, screen, within } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -70,6 +70,7 @@ vi.mock("./RecipeCanvas", () => ({
 }))
 
 import { RecipeDetail } from "./RecipeDetail"
+import type { JSX } from "@solidjs/web"
 
 const at = { createdAt: "2026-10-06", updatedAt: "2026-10-06" }
 // What the list hands the page: the workflow without its steps.

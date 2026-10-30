@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { createStore, flush } from "solid-js"
 import { render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import UsageTabContent from "./UsageTabContent"
@@ -10,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     fetchStatus: "idle" as "idle" | "fetching",
     isError: false,
     isPending: false,
+    isSuccess: true,
   },
 }))
 
@@ -25,8 +27,14 @@ vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
   ),
 }))
 
+let balanceData = () => mocks.userQuery.data
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => mocks.userQuery,
+  useUser: () => ({
+    ...mocks.userQuery,
+    get data() {
+      return balanceData()
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -44,6 +52,7 @@ vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
 describe("UsageTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    balanceData = () => mocks.userQuery.data
     mocks.userQuery.data = { balance: 2_500_000_000 }
     mocks.userQuery.isPending = false
     mocks.userQuery.isError = false
@@ -72,6 +81,20 @@ describe("UsageTabContent", () => {
     expect(
       screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
     ).toBeInTheDocument()
+  })
+
+  it("updates the balance when settled query data reconciles in place", () => {
+    const [data, setData] = createStore({ balance: 2_500_000_000 })
+    balanceData = () => data
+    render(() => <UsageTabContent />)
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+
+    setData((draft) => {
+      draft.balance = 3_750_000_000
+    })
+    flush()
+    expect(screen.getByText("$3.75")).toBeInTheDocument()
+    expect(screen.queryByText("$2.50")).toBeNull()
   })
 
   it("does not present an unavailable balance as zero", () => {

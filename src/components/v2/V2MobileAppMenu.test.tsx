@@ -23,7 +23,10 @@ vi.mock("./V2StudioSidebar", () => ({
     onToggle?: () => void
     onNavigate?: () => void
   }) => (
-    <nav aria-label="Shared Studio navigation" data-mobile={props.mobile}>
+    <nav
+      aria-label="Shared Studio navigation"
+      data-mobile={props.mobile ? "true" : "false"}
+    >
       <button onClick={props.onToggle}>Close app menu</button>
       <button onClick={props.onNavigate}>Open destination</button>
     </nav>

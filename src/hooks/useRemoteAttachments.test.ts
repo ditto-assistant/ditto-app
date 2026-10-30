@@ -1,5 +1,5 @@
 import type { User } from "firebase/auth"
-import { createRoot, createSignal } from "solid-js"
+import { createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { EagerUpload } from "@/api/eagerUploads"
 import type { RemoteSessionScope } from "@/hooks/useRemoteSession"
@@ -146,6 +146,7 @@ it("keeps a new account's in-flight upload independent of the old completion", a
     generation: 2,
   }
   h.setScope(nextScope)
+  flush()
   h.files.hydrate([])
   h.files.add([image()])
   const second = h.files.stage(nextScope)
@@ -168,6 +169,7 @@ it("aborts on permission loss without discarding selected files", async () => {
   h.files.add([image()])
   const staged = h.files.stage(initialScope)
   h.setAllowed(false)
+  flush()
   expect((mocks.upload.mock.calls[0][1].signal as AbortSignal).aborted).toBe(
     true
   )
@@ -242,6 +244,7 @@ it("rejects an old API's reference after a backend-origin change", async () => {
 it("does not block a delegated plain-text send when no files are selected", async () => {
   const h = mount()
   h.setAllowed(false)
+  flush()
   expect(await h.files.stage(initialScope)).toMatchObject({
     kind: "ready",
     ids: [],

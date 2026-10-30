@@ -1,6 +1,14 @@
+import { queryData } from "@/lib/queryData"
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
-import { Portal } from "solid-js/web"
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
+import { Portal } from "@solidjs/web"
 import { Button } from "@/components/ui/button"
 import { DrawerDialogContext } from "@/components/ui/dialog"
 import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
@@ -17,6 +25,7 @@ import {
   getTopDrawerPortalRoot,
 } from "@/lib/topDrawer"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export interface ModalTab {
   id: string
@@ -172,11 +181,18 @@ export default function Modal({
   const usesTopDrawer =
     fixedCentered || id === ModalId.newAgent || id === ModalId.newThread
 
+  const isDocked = () => !!mobileDock && isSmallViewport() && !isFullscreen()
+  const allowsBackgroundInteraction = () =>
+    backgroundInteractive || (dockBackgroundInteractive && isDocked())
+
   const drawerSlot = createTopDrawerDialogSlot()
-  createEffect(() => {
-    if (modalState && usesTopDrawer) drawerSlot.request()
-    else drawerSlot.release()
-  })
+  createEffect(
+    () => !!modalState && usesTopDrawer,
+    (active) => {
+      if (active) drawerSlot.request()
+      else drawerSlot.release()
+    }
+  )
   onCleanup(drawerSlot.release)
   onCleanup(
     onV2NotificationScopeReset(() => {
@@ -184,42 +200,57 @@ export default function Modal({
       if (usesTopDrawer) defaultCloseModal()
     })
   )
-  createEffect(() => {
-    if (!usesTopDrawer || !drawerSlot.isActive()) return
-    onCleanup(acquireTopDrawerDialog())
-  })
+  createEffect(
+    () => usesTopDrawer && drawerSlot.isActive(),
+    (active) => {
+      if (!active) return
+      return acquireTopDrawerDialog()
+    }
+  )
 
-  createEffect(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return
     const mediaQuery = window.matchMedia(mobileDockBreakpoint)
     const handleChange = () => setIsSmallViewport(mediaQuery.matches)
     handleChange()
     mediaQuery.addEventListener("change", handleChange)
-    onCleanup(() => mediaQuery.removeEventListener("change", handleChange))
+    return () => mediaQuery.removeEventListener("change", handleChange)
   })
 
-  createEffect(() => {
-    if (!modalState) {
-      setFullscreenTouched(false)
-      return
+  // The provider mounts a Modal only while it is open, but read the open
+  // state reactively anyway so these effects stay correct if that changes.
+  const isOpen = () => !!getModalState(id)
+  createEffect(
+    () => ({
+      open: isOpen(),
+      touched: fullscreenTouched(),
+      small: isSmallViewport(),
+    }),
+    ({ open, touched, small }) => {
+      if (!open) {
+        setFullscreenTouched(false)
+        return
+      }
+      if (!mobileDock || touched) return
+      setIsFullscreen(small ? false : fullScreen)
     }
-    if (!mobileDock || fullscreenTouched()) return
-    setIsFullscreen(isSmallViewport() ? false : fullScreen)
-  })
+  )
 
   // Update activeTabId when modal opens with an initialTabId
-  if (
-    modalState?.initialTabId &&
-    modalState.initialTabId !== prevInitialTabId() &&
-    tabs &&
-    tabs.length > 0
-  ) {
-    const tabExists = tabs.some((tab) => tab.id === modalState.initialTabId)
-    if (tabExists) {
-      setPrevInitialTabId(modalState.initialTabId)
-      setActiveTabId(modalState.initialTabId)
+  onSettled(() => {
+    if (
+      modalState?.initialTabId &&
+      modalState.initialTabId !== prevInitialTabId() &&
+      tabs &&
+      tabs.length > 0
+    ) {
+      const tabExists = tabs.some((tab) => tab.id === modalState.initialTabId)
+      if (tabExists) {
+        setPrevInitialTabId(modalState.initialTabId)
+        setActiveTabId(modalState.initialTabId)
+      }
     }
-  }
+  })
 
   const handleStartDrag = (e: MouseEvent | TouchEvent) => {
     // Skip if target is a control element
@@ -251,183 +282,188 @@ export default function Modal({
   }
 
   // Handle window bounds and dragging/resizing
-  createEffect(() => {
-    const getBoundedPosition = (
-      x: number,
-      y: number,
-      width: number,
-      height: number
-    ) => {
-      const maxX = window.innerWidth - width
-      const maxY = window.innerHeight - height
-      return {
-        x: Math.max(0, Math.min(x, maxX)),
-        y: Math.max(0, Math.min(y, maxY)),
-      }
-    }
-
-    const getBoundedSize = (width: number, height: number) => {
-      const maxWidth = window.innerWidth - position().x
-      const maxHeight = window.innerHeight - position().y
-      return {
-        width: Math.max(MIN_WIDTH, Math.min(width, maxWidth)),
-        height: Math.max(MIN_HEIGHT, Math.min(height, maxHeight)),
-      }
-    }
-
-    const handleEnd = () => {
-      if (isDragging()) {
-        const finalPosition = {
-          x: position().x + localTransform().x,
-          y: position().y + localTransform().y,
+  createEffect(
+    () => isDragging() || isResizing(),
+    (moving) => {
+      const getBoundedPosition = (
+        x: number,
+        y: number,
+        width: number,
+        height: number
+      ) => {
+        const maxX = window.innerWidth - width
+        const maxY = window.innerHeight - height
+        return {
+          x: Math.max(0, Math.min(x, maxX)),
+          y: Math.max(0, Math.min(y, maxY)),
         }
-        setPosition(finalPosition)
-        setLocalTransform({ x: 0, y: 0 })
-      }
-      setIsDragging(false)
-      setIsResizing(false)
-      setResizeEdge(null)
-    }
-
-    const handleMove = (e: MouseEvent | TouchEvent) => {
-      const clientX = "touches" in e ? e.touches[0].clientX : e.clientX
-      const clientY = "touches" in e ? e.touches[0].clientY : e.clientY
-
-      if (isDragging()) {
-        const newX = clientX - dragOffset().x
-        const newY = clientY - dragOffset().y
-        const boundedPos = getBoundedPosition(
-          newX,
-          newY,
-          size().width,
-          size().height
-        )
-        setLocalTransform({
-          x: boundedPos.x - position().x,
-          y: boundedPos.y - position().y,
-        })
       }
 
-      if (isResizing() && resizeEdge()) {
-        let newWidth = size().width
-        let newHeight = size().height
-        let newX = position().x
-        let newY = position().y
-
-        const dx = clientX - resizeStart().x
-        const dy = clientY - resizeStart().y
-
-        if (resizeEdge()!.includes("e")) newWidth = size().width + dx
-        if (resizeEdge()!.includes("s")) newHeight = size().height + dy
-        if (resizeEdge()!.includes("w")) {
-          newWidth = size().width - dx
-          newX = position().x + dx
+      const getBoundedSize = (width: number, height: number) => {
+        const maxWidth = window.innerWidth - position().x
+        const maxHeight = window.innerHeight - position().y
+        return {
+          width: Math.max(MIN_WIDTH, Math.min(width, maxWidth)),
+          height: Math.max(MIN_HEIGHT, Math.min(height, maxHeight)),
         }
-        if (resizeEdge()!.includes("n")) {
-          newHeight = size().height - dy
-          newY = position().y + dy
+      }
+
+      const handleEnd = () => {
+        if (isDragging()) {
+          const finalPosition = {
+            x: position().x + localTransform().x,
+            y: position().y + localTransform().y,
+          }
+          setPosition(finalPosition)
+          setLocalTransform({ x: 0, y: 0 })
         }
+        setIsDragging(false)
+        setIsResizing(false)
+        setResizeEdge(null)
+      }
 
-        const boundedSize = getBoundedSize(newWidth, newHeight)
-        setSize(boundedSize)
+      const handleMove = (e: MouseEvent | TouchEvent) => {
+        const clientX = "touches" in e ? e.touches[0].clientX : e.clientX
+        const clientY = "touches" in e ? e.touches[0].clientY : e.clientY
 
-        if (resizeEdge()!.includes("w") || resizeEdge()!.includes("n")) {
+        if (isDragging()) {
+          const newX = clientX - dragOffset().x
+          const newY = clientY - dragOffset().y
           const boundedPos = getBoundedPosition(
             newX,
             newY,
-            boundedSize.width,
-            boundedSize.height
+            size().width,
+            size().height
           )
-          setPosition(boundedPos)
+          setLocalTransform({
+            x: boundedPos.x - position().x,
+            y: boundedPos.y - position().y,
+          })
         }
 
-        setResizeStart({ x: clientX, y: clientY })
+        if (isResizing() && resizeEdge()) {
+          let newWidth = size().width
+          let newHeight = size().height
+          let newX = position().x
+          let newY = position().y
+
+          const dx = clientX - resizeStart().x
+          const dy = clientY - resizeStart().y
+
+          if (resizeEdge()!.includes("e")) newWidth = size().width + dx
+          if (resizeEdge()!.includes("s")) newHeight = size().height + dy
+          if (resizeEdge()!.includes("w")) {
+            newWidth = size().width - dx
+            newX = position().x + dx
+          }
+          if (resizeEdge()!.includes("n")) {
+            newHeight = size().height - dy
+            newY = position().y + dy
+          }
+
+          const boundedSize = getBoundedSize(newWidth, newHeight)
+          setSize(boundedSize)
+
+          if (resizeEdge()!.includes("w") || resizeEdge()!.includes("n")) {
+            const boundedPos = getBoundedPosition(
+              newX,
+              newY,
+              boundedSize.width,
+              boundedSize.height
+            )
+            setPosition(boundedPos)
+          }
+
+          setResizeStart({ x: clientX, y: clientY })
+        }
+      }
+
+      if (moving) {
+        window.addEventListener("mousemove", handleMove)
+        window.addEventListener("mouseup", handleEnd)
+        window.addEventListener("touchmove", handleMove)
+        window.addEventListener("touchend", handleEnd)
+
+        return () => {
+          window.removeEventListener("mousemove", handleMove)
+          window.removeEventListener("mouseup", handleEnd)
+          window.removeEventListener("touchmove", handleMove)
+          window.removeEventListener("touchend", handleEnd)
+        }
       }
     }
+  )
 
-    if (isDragging() || isResizing()) {
-      window.addEventListener("mousemove", handleMove)
-      window.addEventListener("mouseup", handleEnd)
-      window.addEventListener("touchmove", handleMove)
-      window.addEventListener("touchend", handleEnd)
+  createEffect(
+    () => ({
+      open: isOpen(),
+      active: !usesTopDrawer || drawerSlot.isActive(),
+      interactive: allowsBackgroundInteraction(),
+    }),
+    ({ open, active: drawerActive, interactive }) => {
+      if (!open || !modalRef || !drawerActive) return
+      // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
+      // stays correct: when the viewport crosses the dock breakpoint and the
+      // modal flips between trapping and background-interactive, the trap is torn
+      // down / recreated to match. Recreating used to steal focus from a field
+      // the user is typing in (e.g. ArtifactsModal rename) on resize/fullscreen;
+      // we now stop the steal at its source below instead of disabling tracking.
+      if (interactive) return
 
-      onCleanup(() => {
-        window.removeEventListener("mousemove", handleMove)
-        window.removeEventListener("mouseup", handleEnd)
-        window.removeEventListener("touchmove", handleMove)
-        window.removeEventListener("touchend", handleEnd)
+      const activeModalRef = modalRef
+      const activeTabsContainerRef = tabsContainerRef
+      // If the user is mid-edit in an editable field inside this modal, point the
+      // trap's initial focus at that element so its focus step is a no-op instead
+      // of yanking the caret to the container/active tab.
+      const active = document.activeElement
+      const editableInModal =
+        active instanceof HTMLElement &&
+        activeModalRef.contains(active) &&
+        (active.isContentEditable ||
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement)
+          ? active
+          : null
+      const releaseFocusTrap = activateModalFocusTrap({
+        initialFocusTarget:
+          editableInModal ??
+          activeTabsContainerRef?.querySelector<HTMLElement>(
+            "[data-state=active]"
+          ) ??
+          null,
+        modalElement: activeModalRef,
+        onClose: closeModal,
+        returnFocusTo,
       })
+
+      return releaseFocusTrap
     }
-  })
-
-  createEffect(() => {
-    if (!modalState || !modalRef || (usesTopDrawer && !drawerSlot.isActive()))
-      return
-    // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
-    // stays correct: when the viewport crosses the dock breakpoint and the
-    // modal flips between trapping and background-interactive, the trap is torn
-    // down / recreated to match. Recreating used to steal focus from a field
-    // the user is typing in (e.g. ArtifactsModal rename) on resize/fullscreen;
-    // we now stop the steal at its source below instead of disabling tracking.
-    if (allowsBackgroundInteraction()) return
-
-    const activeModalRef = modalRef
-    const activeTabsContainerRef = tabsContainerRef
-    // If the user is mid-edit in an editable field inside this modal, point the
-    // trap's initial focus at that element so its focus step is a no-op instead
-    // of yanking the caret to the container/active tab.
-    const active = document.activeElement
-    const editableInModal =
-      active instanceof HTMLElement &&
-      activeModalRef.contains(active) &&
-      (active.isContentEditable ||
-        active instanceof HTMLInputElement ||
-        active instanceof HTMLTextAreaElement ||
-        active instanceof HTMLSelectElement)
-        ? active
-        : null
-    const releaseFocusTrap = activateModalFocusTrap({
-      initialFocusTarget:
-        editableInModal ??
-        activeTabsContainerRef?.querySelector<HTMLElement>(
-          "[data-state=active]"
-        ) ??
-        null,
-      modalElement: activeModalRef,
-      onClose: closeModal,
-      returnFocusTo,
-    })
-
-    onCleanup(() => {
-      releaseFocusTrap()
-    })
-  })
+  )
 
   // Focus the active tab content container to capture key events
-  createEffect(() => {
-    if (
-      !modalState ||
-      !tabsContainerRef ||
-      (usesTopDrawer && !drawerSlot.isActive())
-    )
-      return
-    const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
-    if (!(activeTab instanceof HTMLElement)) return
-    // Don't steal focus from a field that's already focused inside this modal
-    // (e.g. an autofocused input in the first tab's content, or a rename field
-    // mid-edit). Only grab the tab container when focus isn't already on an
-    // editable element within this modal.
-    const active = document.activeElement
-    const focusIsOnEditableInModal =
-      active instanceof HTMLElement &&
-      !!modalRef?.contains(active) &&
-      (active.isContentEditable ||
-        active instanceof HTMLInputElement ||
-        active instanceof HTMLTextAreaElement ||
-        active instanceof HTMLSelectElement)
-    if (focusIsOnEditableInModal) return
-    activeTab.focus()
-  })
+  createEffect(
+    () => !usesTopDrawer || drawerSlot.isActive(),
+    (activeDrawer) => {
+      if (!modalState || !tabsContainerRef || !activeDrawer) return
+      const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
+      if (!(activeTab instanceof HTMLElement)) return
+      // Don't steal focus from a field that's already focused inside this modal
+      // (e.g. an autofocused input in the first tab's content, or a rename field
+      // mid-edit). Only grab the tab container when focus isn't already on an
+      // editable element within this modal.
+      const active = document.activeElement
+      const focusIsOnEditableInModal =
+        active instanceof HTMLElement &&
+        !!modalRef?.contains(active) &&
+        (active.isContentEditable ||
+          active instanceof HTMLInputElement ||
+          active instanceof HTMLTextAreaElement ||
+          active instanceof HTMLSelectElement)
+      if (focusIsOnEditableInModal) return
+      activeTab.focus()
+    }
+  )
 
   const handleTabChange = (tabId: string) => {
     triggerHaptic(HapticPattern.Light)
@@ -447,13 +483,9 @@ export default function Modal({
 
   const isTabLocked = (minimumTier?: number) => {
     if (!minimumTier) return false
-    const userTier = userQuery.isPending ? 0 : userQuery.data?.planTier || 0
+    const userTier = queryData(userQuery)?.planTier || 0
     return userTier < minimumTier
   }
-
-  const isDocked = () => !!mobileDock && isSmallViewport() && !isFullscreen()
-  const allowsBackgroundInteraction = () =>
-    backgroundInteractive || (dockBackgroundInteractive && isDocked())
 
   if (!modalState) return null
 
@@ -524,7 +556,7 @@ export default function Modal({
   }
 
   return (
-    <DrawerDialogContext.Provider
+    <DrawerDialogContext
       value={{
         requestedOpen: () => !!modalState && usesTopDrawer,
         active: drawerSlot.isActive,
@@ -565,7 +597,7 @@ export default function Modal({
           role="dialog"
           aria-modal={allowsBackgroundInteraction() ? "false" : "true"}
           aria-labelledby={titleId}
-          tabIndex={-1}
+          tabindex={-1}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) {
               closeModal()
@@ -837,6 +869,6 @@ export default function Modal({
           </Show>
         </div>
       </Portal>
-    </DrawerDialogContext.Provider>
+    </DrawerDialogContext>
   )
 }

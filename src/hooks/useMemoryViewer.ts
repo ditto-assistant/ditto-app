@@ -1,4 +1,4 @@
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   fetchMemoryByPairID,
@@ -61,7 +61,9 @@ export function useMemoryViewer() {
       setPendingMemory(cached)
       return
     }
-    setLoadingIds(pairID, true)
+    setLoadingIds((draft) => {
+      draft[pairID] = true
+    })
     try {
       const memoryResult = await fetchMemoryByPairID(pairID, kg)
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
@@ -72,7 +74,9 @@ export function useMemoryViewer() {
         t(msg("Failed to load memory: {{error}}"), { error: String(error) })
       )
     } finally {
-      setLoadingIds(pairID, false)
+      setLoadingIds((draft) => {
+        draft[pairID] = false
+      })
     }
   }
 
@@ -83,7 +87,9 @@ export function useMemoryViewer() {
       setPendingMemory(cached)
       return
     }
-    setLoadingIds(key, true)
+    setLoadingIds((draft) => {
+      draft[key] = true
+    })
     try {
       const memoryResult = await fetchMemoryBySourcePairID(sourcePairID)
       memoryViewCache.set(key, { memory: memoryResult, at: Date.now() })
@@ -96,7 +102,9 @@ export function useMemoryViewer() {
         })
       )
     } finally {
-      setLoadingIds(key, false)
+      setLoadingIds((draft) => {
+        draft[key] = false
+      })
     }
   }
 

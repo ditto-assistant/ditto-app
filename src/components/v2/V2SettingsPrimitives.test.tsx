@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -58,10 +59,12 @@ describe("V2 Settings primitives", () => {
     expect(row).toHaveAttribute("data-has-icon", "false")
     expect(controls).toEqual([open, remove])
     fireEvent.click(remove)
+    flush()
     expect(onRemove).toHaveBeenCalledOnce()
     expect(onActivate).not.toHaveBeenCalled()
 
     fireEvent.click(open)
+    flush()
     expect(onActivate).toHaveBeenCalledOnce()
   })
 
@@ -81,6 +84,7 @@ describe("V2 Settings primitives", () => {
     })
     expect(disabled).toBeDisabled()
     fireEvent.click(disabled)
+    flush()
     expect(onActivate).not.toHaveBeenCalled()
 
     unmount()
@@ -142,10 +146,12 @@ describe("V2 Settings primitives", () => {
     expect(screen.queryByText("Key list")).not.toBeInTheDocument()
 
     fireEvent.click(refresh)
+    flush()
     expect(onRefresh).toHaveBeenCalledOnce()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(trigger)
+    flush()
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Key list")).toBeInTheDocument()
     expect(trigger).toHaveAttribute(

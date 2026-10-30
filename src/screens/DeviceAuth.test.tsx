@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -7,9 +8,10 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DeviceAuth, { formatUserCode } from "./DeviceAuth"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
@@ -96,7 +98,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/hooks/useMCPKeys", () => ({
   useDeviceCodeContext: () => mocks.context,
-  useVerifyDeviceCode: () => ({ mutateAsync: mocks.verify }),
+  useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
 }))
 
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
@@ -158,6 +160,7 @@ describe("DeviceAuth", () => {
     }
     mocks.endpoints.isLoading = false
     mocks.endpoints.isError = false
+    mocks.createEndpoint.mockResolvedValue(endpoint({ id: "new-endpoint" }))
     mocks.verify.mockResolvedValue({ success: true, message: "ok" })
     mocks.addAccount.mockResolvedValue(undefined)
     mocks.switchAccount.mockResolvedValue(undefined)
@@ -218,7 +221,9 @@ describe("DeviceAuth", () => {
     expect(alpha).toHaveAttribute("aria-checked", "true")
 
     fireEvent.click(screen.getByRole("radio", { name: /beta/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
 
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
@@ -238,7 +243,9 @@ describe("DeviceAuth", () => {
       .find((el) => el.tagName === "INPUT")
     expect(toggleInput).toBeTruthy()
     fireEvent.click(toggleInput!)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0].setDefault).toBe(false)
   })
@@ -277,6 +284,7 @@ describe("DeviceAuth", () => {
     expect(screen.getByText(/No endpoints yet/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
     fireEvent.click(screen.getByRole("button", { name: "New endpoint" }))
+    flush()
     expect(mocks.createEndpoint).toHaveBeenCalledTimes(1)
     expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
   })
@@ -303,6 +311,7 @@ describe("DeviceAuth", () => {
     ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
     await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
     expect(mocks.verify.mock.calls[0][0]).toEqual({
       userCode: "ABCD-1234",
@@ -378,7 +387,9 @@ describe("DeviceAuth", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Alt Account" }))
+    flush()
     await waitFor(() => expect(mocks.switchAccount).toHaveBeenCalledWith("alt"))
   })
 
@@ -386,7 +397,9 @@ describe("DeviceAuth", () => {
     mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
     renderPage()
     fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1))
     expect(mocks.navigate.mock.calls[0][0]).toBe(

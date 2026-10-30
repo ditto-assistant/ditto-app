@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -60,6 +61,7 @@ const sharedWorkspace = {
 describe("V2 notification navigation", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
+    flush()
     mocks.workspacePending = false
     mocks.workspaceError = null
     vi.clearAllMocks()

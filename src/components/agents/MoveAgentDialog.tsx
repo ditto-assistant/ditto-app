@@ -93,14 +93,14 @@ export const MoveAgentDialog: Component<{
   const confirm = () => {
     const destination = target()
     if (!destination || move.isPending) return
-    move.mutate(
-      {
+    move
+      .mutate({
         agentId: props.agent.id,
         input: { targetKg: moveTargetKg(destination) },
         kg: props.currentKgID || undefined,
-      },
-      { onSuccess: () => props.onOpenChange(false) }
-    )
+      })
+      .then(() => props.onOpenChange(false))
+      .catch(() => {})
   }
 
   return (
@@ -161,7 +161,7 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
-                              aria-checked={selected()}
+                              aria-checked={selected() ? "true" : "false"}
                               onClick={() => setTargetKg(moveTargetKg(graph))}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",

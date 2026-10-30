@@ -1,9 +1,10 @@
 import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-menu"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
-import { ComponentProps, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
 /**
  * Pass-through root. Kobalte takes popper `placement` here (not on the
@@ -23,7 +24,8 @@ function DropdownMenuPortal(
 function DropdownMenuTrigger(
   props: ComponentProps<typeof DropdownMenuPrimitive.Trigger>
 ) {
-  const [local, rest] = splitProps(props, ["children"])
+  const local = props
+  const rest = omit(props, "children")
   return (
     <DropdownMenuPrimitive.Trigger {...rest}>
       {local.children}
@@ -36,7 +38,8 @@ function DropdownMenuContent(
     gapSize?: number
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "gapSize", "children"])
+  const local = props
+  const rest = omit(props, "class", "gapSize", "children")
   return (
     // Mount into the interactive overlay root (not <body>) so the menu stays
     // clickable when opened above an open modal. Modals isolate the background
@@ -72,12 +75,8 @@ function DropdownMenuItem(
     variant?: "default" | "destructive"
   }
 ) {
-  const [local, rest] = splitProps(props, [
-    "class",
-    "inset",
-    "variant",
-    "children",
-  ])
+  const local = props
+  const rest = omit(props, "class", "inset", "variant", "children")
   return (
     <DropdownMenuPrimitive.Item
       data-inset={local.inset}
@@ -96,7 +95,8 @@ function DropdownMenuItem(
 function DropdownMenuCheckboxItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children", "checked"])
+  const local = props
+  const rest = omit(props, "class", "children", "checked")
   return (
     <DropdownMenuPrimitive.CheckboxItem
       class={cn(
@@ -125,7 +125,8 @@ function DropdownMenuRadioGroup(
 function DropdownMenuRadioItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.RadioItem>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <DropdownMenuPrimitive.RadioItem
       class={cn(
@@ -149,7 +150,8 @@ function DropdownMenuLabel(
     inset?: boolean
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "inset", "children"])
+  const local = props
+  const rest = omit(props, "class", "inset", "children")
   return (
     <DropdownMenuPrimitive.GroupLabel
       data-inset={local.inset}
@@ -167,7 +169,8 @@ function DropdownMenuLabel(
 function DropdownMenuSeparator(
   props: ComponentProps<typeof DropdownMenuPrimitive.Separator>
 ) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DropdownMenuPrimitive.Separator
       class={cn("bg-border/40 -mx-1.5 my-1.5 h-px", local.class)}
@@ -177,7 +180,8 @@ function DropdownMenuSeparator(
 }
 
 function DropdownMenuShortcut(props: ComponentProps<"span">) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <span
       class={cn(
@@ -202,7 +206,8 @@ function DropdownMenuSubTrigger(
     inset?: boolean
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "inset", "children"])
+  const local = props
+  const rest = omit(props, "class", "inset", "children")
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-inset={local.inset}
@@ -221,7 +226,8 @@ function DropdownMenuSubTrigger(
 function DropdownMenuSubContent(
   props: ComponentProps<typeof DropdownMenuPrimitive.SubContent>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     // Same portal as DropdownMenuContent, and for a second reason: the parent
     // content is `overflow-x-hidden overflow-y-auto`, so a submenu rendered in

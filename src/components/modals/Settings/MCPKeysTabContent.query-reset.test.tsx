@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -11,9 +12,10 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createSignal, type JSX, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MCPKeysTabContent from "./MCPKeysTabContent"
+import type { JSX } from "@solidjs/web"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
 const deferred = <T,>() => {
@@ -86,7 +88,7 @@ vi.mock("@/hooks/useMCPKeys", () => ({
       queryFn: () => state.keysPending?.promise ?? Promise.resolve(state.keys),
       retry: false,
     })),
-  useCreateMCPKey: () => ({ isPending: false, mutateAsync: state.createKey }),
+  useCreateMCPKey: () => ({ isPending: false, mutate: state.createKey }),
   useRevokeMCPKey: () => ({ mutate: vi.fn() }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
@@ -133,7 +135,9 @@ beforeEach(() => {
   state.createKey.mockReset().mockResolvedValue({ key: "test-key" })
   state.loadAgents.mockReset()
   setUID("mcp-user")
+  flush()
   setKgID("kg-test")
+  flush()
 })
 afterEach(() => cleanup())
 
@@ -144,9 +148,9 @@ describe("MCPKeysTabContent query resets", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
           <MCPKeysTabContent autoOpenCreate />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
@@ -154,6 +158,7 @@ describe("MCPKeysTabContent query resets", () => {
     const keyRow = keyName.closest("div.rounded-lg.border")!
     const nameInput = screen.getByLabelText("API key name")
     fireEvent.input(nameInput, { target: { value: "unsaved MCP key" } })
+    flush()
     nameInput.focus()
 
     const keysPending = deferred<unknown>()
@@ -203,14 +208,18 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "private draft" } })
+    flush()
     client.setQueryData(["mcpKeys", "mcp-user"], { keys: [] })
     await waitFor(() => expect(screen.queryByText("Desktop key")).toBeNull())
     setUID("other-user")
+    flush()
     await screen.findByText("Other key")
     expect(screen.queryByDisplayValue("private draft")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Create Key" }))
+    flush()
     expect(screen.getByLabelText("API key name")).toHaveValue("")
     setUID(undefined)
+    flush()
     await screen.findByText("Please log in to manage your MCP API keys.")
     expect(screen.queryByText("Other key")).toBeNull()
   })
@@ -227,6 +236,7 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "error draft" } })
+    flush()
     input.focus()
     const query = client.getQueryCache().find({
       queryKey: ["mcpKeys", "mcp-user"],
@@ -267,9 +277,11 @@ describe("MCPKeysTabContent query resets", () => {
     await screen.findByText("Desktop key")
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "global key draft" } })
+    flush()
 
     fireEvent.click(screen.getByRole("button", { name: "Choose one day" }))
     setKgID("kg-two")
+    flush()
     expect(state.loadAgents).not.toHaveBeenCalled()
     expect(input).toHaveValue("global key draft")
     fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
@@ -298,6 +310,7 @@ it("creates only automatically organized keys with no opt-out or fixed destinati
   fireEvent.input(screen.getByLabelText("API key name"), {
     target: { value: "Automatic key" },
   })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
   await waitFor(() =>
     expect(state.createKey).toHaveBeenCalledWith({

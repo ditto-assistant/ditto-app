@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   fireEvent,
@@ -6,10 +7,11 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError } from "@/types/errors"
 import SecretsTabContent from "./SecretsTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   checkVault: vi.fn(),
@@ -132,6 +134,11 @@ const secret = (over: Record<string, unknown> = {}) => ({
 describe("SecretsTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.setupVault
+      .mockReset()
+      .mockResolvedValue({ recoveryCode: `ditto_rec_${"a".repeat(64)}` })
+    mocks.deleteSecret.mockReset().mockResolvedValue(undefined)
+    mocks.destroyVault.mockReset().mockResolvedValue(undefined)
     mocks.checkVault.mockResolvedValue({ ok: false })
     mocks.state.configured = true
     mocks.state.unattendedAvailable = true
@@ -151,19 +158,23 @@ describe("SecretsTabContent", () => {
   it("retains the one-time kit when vault setup refreshes the configured query", async () => {
     const [configured, setConfigured] = createSignal(false)
     mocks.keyringConfigured = configured
-    mocks.setupVault.mockImplementation((_passphrase, options) => {
-      // The real mutation invalidates/refetches before invoking this callback.
+    mocks.setupVault.mockImplementation(async () => {
+      // The real mutation invalidates/refetches before its promise resolves.
       setConfigured(true)
-      options.onSuccess({ recoveryCode: `ditto_rec_${"a".repeat(64)}` })
+      flush()
+      return { recoveryCode: `ditto_rec_${"a".repeat(64)}` }
     })
     render(() => <SecretsTabContent />)
     fireEvent.input(screen.getByLabelText("Choose a passphrase"), {
       target: { value: "Synthetic handoff passphrase" },
     })
+    flush()
     fireEvent.input(screen.getByLabelText("Confirm passphrase"), {
       target: { value: "Synthetic handoff passphrase" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Create vault" }))
+    flush()
     await screen.findByText("Save your recovery kit")
     expect(screen.getByTestId("secrets-recovery-code").textContent).toBe(
       `ditto_rec_${"a".repeat(64)}`
@@ -172,8 +183,11 @@ describe("SecretsTabContent", () => {
     const next = screen.getByRole("button", { name: "Continue" })
     expect(next).toBeDisabled()
     fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    flush()
     fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    flush()
     fireEvent.click(next)
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByText("Save your recovery kit")
@@ -217,6 +231,7 @@ describe("SecretsTabContent", () => {
     mocks.state.secrets = [secret()]
     render(() => <SecretsTabContent />)
     fireEvent.click(screen.getByLabelText("Delete STRIPE_KEY"))
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Delete this secret?")).toBeInTheDocument()
     )
@@ -226,6 +241,7 @@ describe("SecretsTabContent", () => {
   it("confirms before opening the destroy-vault passphrase prompt", async () => {
     render(() => <SecretsTabContent />)
     fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
+    flush()
     await screen.findByText("Destroy the vault?")
     const dialog = screen.getByTestId("vault-destruction-dialog")
     fireEvent.click(
@@ -233,6 +249,7 @@ describe("SecretsTabContent", () => {
         name: "Destroy",
       })
     )
+    flush()
     await screen.findByText("Destroy your vault?")
     // The passphrase prompt only opens after the confirmation is accepted.
     expect(mocks.destroyVault).not.toHaveBeenCalled()
@@ -242,6 +259,7 @@ describe("SecretsTabContent", () => {
     mocks.checkVault.mockResolvedValue({ ok: true })
     render(() => <SecretsTabContent />)
     fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
+    flush()
     await screen.findByText("You can't destroy this vault")
     expect(screen.queryByText("Destroy your vault?")).toBeNull()
     expect(mocks.destroyVault).not.toHaveBeenCalled()
@@ -251,36 +269,42 @@ describe("SecretsTabContent", () => {
         { name: "Change passphrase" }
       )
     )
+    flush()
     await screen.findByText("Change your passphrase")
   })
 
   it.each(["vault_has_encrypted_graphs", "vault_has_retained_traffic"])(
     "explains a %s server refusal after a clear preflight",
     async (code) => {
-      render(() => <SecretsTabContent />)
-      fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
-      const dialog = await screen.findByTestId("vault-destruction-dialog")
-      fireEvent.click(
-        await within(dialog).findByRole("button", {
-          name: "Destroy",
-        })
-      )
-      fireEvent.input(await screen.findByLabelText("Secrets passphrase"), {
-        target: { value: "synthetic passphrase" },
-      })
-      fireEvent.click(
-        screen.getByRole("button", { name: "Destroy everything" })
-      )
-      const callbacks = mocks.destroyVault.mock.calls[0][1]
-      callbacks.onError(
+      mocks.destroyVault.mockRejectedValueOnce(
         new DittoBackendError({
           status: 409,
           code,
           message: "private server detail",
         })
       )
+      render(() => <SecretsTabContent />)
+      fireEvent.click(screen.getByRole("button", { name: "Destroy" }))
+      flush()
+      const dialog = await screen.findByTestId("vault-destruction-dialog")
+      fireEvent.click(
+        await within(dialog).findByRole("button", {
+          name: "Destroy",
+        })
+      )
+      flush()
+      fireEvent.input(await screen.findByLabelText("Secrets passphrase"), {
+        target: { value: "synthetic passphrase" },
+      })
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Destroy everything" })
+      )
+      flush()
       await screen.findByText("You can't destroy this vault")
-      expect(screen.queryByLabelText("Secrets passphrase")).toBeNull()
+      await waitFor(() =>
+        expect(screen.queryByLabelText("Secrets passphrase")).toBeNull()
+      )
       expect(screen.queryByText("private server detail")).toBeNull()
       expect(
         within(screen.getByTestId("vault-destruction-dialog")).queryByRole(

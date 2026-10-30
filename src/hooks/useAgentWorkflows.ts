@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import {
   AgentWorkflowListResponseSchema,
@@ -74,13 +75,13 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
 export function useRunningWorkflowCount() {
   const query = useAgentWorkflowsList()
   const count = createMemo(() => {
-    if (query.isLoading || query.isPending) return 0
-    const list = query.data?.workflows ?? []
+    if (query.isPending) return 0
+    const list = queryData(query)?.workflows ?? []
     return list.filter((w) =>
       RUNNING_STATUSES.includes(w.status as AgentWorkflowStatus)
     ).length
   })
-  return { count, isLoading: () => query.isLoading || query.isPending }
+  return { count, isLoading: () => query.isPending }
 }
 
 function invalidateAgentWorkflowQueries() {

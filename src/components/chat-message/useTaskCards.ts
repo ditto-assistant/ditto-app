@@ -1,3 +1,6 @@
+import { queryData } from "@/lib/queryData"
+import { useQueryClient } from "@tanstack/solid-query"
+import type { AgentJob } from "@/api/agentJobs"
 /**
  * Turns the user's REAL agent jobs into gen_ui cards.
  *
@@ -12,7 +15,7 @@
 
 import { msg, useT } from "@/i18n"
 import { codeTaskTitle } from "@/components/code/codeTasks"
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal, onCleanup, untrack } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
   attentionCard,
@@ -46,15 +49,40 @@ export function useTaskCards() {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
+  const client = useQueryClient()
+  const [cacheVersion, setCacheVersion] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
+  onCleanup(
+    client.getQueryCache().subscribe(({ query }) => {
+      const key = query.queryKey
+      if (
+        key[0] === "agent-jobs" &&
+        key[1] === "all" &&
+        key[2] === untrack(activeKgID) &&
+        key[3] === untrack(() => user()?.uid)
+      ) {
+        setCacheVersion((v) => v + 1)
+      }
+    })
+  )
   const [tasks, setTasks] = createSignal<TaskView[]>([])
-  // An eager memo can register the composer's Suspense boundary even when
-  // cached jobs are already successful. A later poll then detaches the focused
-  // textarea. Effect reads keep the same reactive query/account/graph behavior
-  // without owning a render boundary, including same-timestamp cache writes.
-  createEffect(() => {
-    const rows = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
-    setTasks(
-      rows.map((job) => ({
+  // Read the cache rather than the async query proxy so job refreshes never
+  // enlist the focused composer in a loading transition. Cache notifications,
+  // not timestamps, also cover multiple writes in the same millisecond.
+  createEffect(
+    () => {
+      cacheVersion()
+      const rows =
+        client.getQueryData<{ jobs: AgentJob[] }>([
+          "agent-jobs",
+          "all",
+          activeKgID(),
+          user()?.uid,
+        ])?.jobs ?? []
+      return rows.map((job) => ({
         id: job.id,
         title: codeTaskTitle(job, t(msg("Task"))),
         status: job.status,
@@ -69,8 +97,11 @@ export function useTaskCards() {
               }
             : undefined,
       }))
-    )
-  })
+    },
+    (rows) => {
+      setTasks(rows)
+    }
+  )
 
   const statusCard = (): GenUICardValue | null => tasksCard(tasks())
   const needsMeCard = (): GenUICardValue | null => attentionCard(tasks())
@@ -79,7 +110,8 @@ export function useTaskCards() {
   /** The job a message is asking about, matched on its title. */
   const findJob = (prompt: string) => {
     const text = prompt.toLowerCase()
-    const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
+    const raw =
+      jobs.isPending || jobs.isLoading ? [] : (queryData(jobs)?.jobs ?? [])
     return raw.find((job) => {
       const title = (job.title?.trim() || job.prompt).toLowerCase()
       // Match on a distinctive chunk of the title rather than the whole
@@ -98,7 +130,7 @@ export function useTaskCards() {
     jobId: string
   ): Promise<GenUICardValue | null> => {
     const uid = user()?.uid
-    const job = (jobs.data?.jobs ?? []).find((j) => j.id === jobId)
+    const job = (queryData(jobs)?.jobs ?? []).find((j) => j.id === jobId)
     if (!uid || !job) return null
 
     const kgID = activeKgID() ?? ""

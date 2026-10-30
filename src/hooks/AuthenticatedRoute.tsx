@@ -1,7 +1,8 @@
 import { useLocation, useNavigate } from "@solidjs/router"
-import { createEffect, JSX } from "solid-js"
+import { createEffect } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import type { JSX } from "@solidjs/web"
 
 type AuthenticatedRouteProps = {
   children: JSX.Element
@@ -21,39 +22,53 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
 
   // SolidJS: createEffect auto-tracks reactive dependencies (signals called inside)
   // No deps array needed - signals must be called as functions
-  createEffect(() => {
-    const loading = isLoading()
-    const currentUser = user()
-    if (!loading && !canAccessAuthenticatedRoutes(currentUser)) {
-      const reason = currentUser ? "email-verification-required" : "signed-out"
-      // An unverified account already exists: always go to sign-in, never to
-      // the create-account card, regardless of the route's funnel preference.
-      const target =
-        currentUser || !props.signedOutPath ? "/login" : props.signedOutPath
-      // Transactional emails land on these settings surfaces. Keep their
-      // destination through signup/login even when ordinary app paths are
-      // discarded after logout.
-      const invitationDestination = /^\/settings\/(friends|companies)\/?$/.test(
-        location.pathname
-      )
-      const connectorDestination =
-        /^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(
-          location.pathname
-        ) && new URLSearchParams(location.search).has("connect")
-      if (
-        props.preserveRedirect === false &&
-        !invitationDestination &&
-        !connectorDestination
-      ) {
-        navigate(`${target}?authReason=${reason}`)
-        return
+  createEffect(
+    () => ({
+      loading: isLoading(),
+      currentUser: user(),
+      pathname: location.pathname,
+      search: location.search,
+      signedOutPath: props.signedOutPath,
+      preserveRedirect: props.preserveRedirect,
+    }),
+    ({
+      loading,
+      currentUser,
+      pathname,
+      search,
+      signedOutPath,
+      preserveRedirect,
+    }) => {
+      if (!loading && !canAccessAuthenticatedRoutes(currentUser)) {
+        const reason = currentUser
+          ? "email-verification-required"
+          : "signed-out"
+        // An unverified account already exists: always go to sign-in, never to
+        // the create-account card, regardless of the route's funnel preference.
+        const target = currentUser || !signedOutPath ? "/login" : signedOutPath
+        // Transactional emails land on these settings surfaces. Keep their
+        // destination through signup/login even when ordinary app paths are
+        // discarded after logout.
+        const invitationDestination =
+          /^\/settings\/(friends|companies)\/?$/.test(pathname)
+        const connectorDestination =
+          /^\/(?:settings\/apps|connections(?:\/apps)?)\/?$/.test(pathname) &&
+          new URLSearchParams(search).has("connect")
+        if (
+          preserveRedirect === false &&
+          !invitationDestination &&
+          !connectorDestination
+        ) {
+          navigate(`${target}?authReason=${reason}`)
+          return
+        }
+        // Preserve the full target URL (e.g. /agent/claim?t=...) so Login can
+        // return here after sign-in — otherwise tokens in the query are lost.
+        const redirect = encodeURIComponent(pathname + search)
+        navigate(`${target}?authReason=${reason}&redirect=${redirect}`)
       }
-      // Preserve the full target URL (e.g. /agent/claim?t=...) so Login can
-      // return here after sign-in — otherwise tokens in the query are lost.
-      const redirect = encodeURIComponent(location.pathname + location.search)
-      navigate(`${target}?authReason=${reason}&redirect=${redirect}`)
     }
-  })
+  )
 
   return props.children
 }

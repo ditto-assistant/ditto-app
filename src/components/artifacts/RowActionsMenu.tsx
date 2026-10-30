@@ -1,5 +1,5 @@
 import { Info, MoreHorizontal, PencilLine, Trash2 } from "lucide-solid"
-import { Component, JSX, Show } from "solid-js"
+import { Component, Show } from "solid-js"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type RowActionsMenuProps = {
   onRename?: () => void

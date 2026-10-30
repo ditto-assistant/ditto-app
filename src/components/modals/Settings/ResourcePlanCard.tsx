@@ -1,3 +1,4 @@
+import { deepData, queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
   type Component,
@@ -6,7 +7,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  on,
   Show,
 } from "solid-js"
 import {
@@ -117,96 +117,108 @@ const WebResourcePlanCard: Component<{
   let identity = ""
   let subscriptionInitialized = false
   let selectionRestored = false
-  createEffect(() => {
-    const next = `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`
-    if (next !== identity) {
-      identity = next
-      setSubscription(undefined)
-      setMembers([])
-      setQuote(undefined)
-      setQuoteError("")
-      setConsent(false)
-      setPaygConsent(false)
-      setPaygMonthlyLimit("100")
-      setPaygQuote(undefined)
-      setPaygQuoteExpired(false)
-      setBusy(false)
-      setNeedsBillingDetails(false)
-      setFundingUnavailable(false)
-      setFundingRecoveryIntent("subscription")
-      setNeedsPaymentReconciliation(false)
-      subscriptionInitialized = false
-      selectionRestored = false
-      setPlanKey(planChoices(props.companyId)[0]!)
-      setSeats("1")
-      setFlexSelected(false)
-      setReviewingPlan(false)
-      setHasReviewedPlan(false)
-      setPendingRestoredFlex(undefined)
-      try {
-        const saved = JSON.parse(
-          sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
-        )
-        if (
-          saved &&
-          Number.isFinite(saved.savedAt) &&
-          Date.now() - saved.savedAt >= 0 &&
-          Date.now() - saved.savedAt < 3_600_000 &&
-          planChoices(props.companyId).includes(saved.planKey) &&
-          typeof saved.seats === "string" &&
-          billedSeatQuantity(saved.seats) !== null
-        ) {
-          setPlanKey(saved.planKey)
-          setSeats(saved.seats)
-          setPendingRestoredFlex(saved.flex === true)
-          selectionRestored = true
-          sessionStorage.removeItem(`ditto.billingSelection:${next}`)
-        }
-      } catch {
-        /* A stored selection is optional; authoritative billing stays on the server. */
-      }
-    }
-  })
-  createEffect(() => {
-    if (plansQuery.isSuccess && plansQuery.data) {
-      setCatalog(plansQuery.data)
-      props.onCatalogReady?.(plansQuery.data.enabled)
-    }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(subscriptionQuery.error, 401) ||
-      hasErrorStatus(subscriptionQuery.error, 403)
-    )
-      setSubscription(undefined)
-    else if (subscriptionQuery.isSuccess && subscriptionQuery.data) {
-      const current = subscriptionQuery.data
-      setSubscription(current)
-      if (!subscriptionInitialized) {
-        subscriptionInitialized = true
-        if (
-          !selectionRestored &&
-          planChoices(props.companyId).includes(current.planKey)
-        )
-          setPlanKey(current.planKey)
-        if (!selectionRestored && current.paidSeats > 0)
-          setSeats(
-            String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
+  createEffect(
+    () => ({
+      next: `${user()?.uid ?? ""}:${props.companyId ?? "personal"}`,
+      companyId: props.companyId,
+    }),
+    ({ next, companyId }) => {
+      if (next !== identity) {
+        identity = next
+        setSubscription(undefined)
+        setMembers([])
+        setQuote(undefined)
+        setQuoteError("")
+        setConsent(false)
+        setPaygConsent(false)
+        setPaygMonthlyLimit("100")
+        setPaygQuote(undefined)
+        setPaygQuoteExpired(false)
+        setBusy(false)
+        setNeedsBillingDetails(false)
+        setFundingUnavailable(false)
+        setFundingRecoveryIntent("subscription")
+        setNeedsPaymentReconciliation(false)
+        subscriptionInitialized = false
+        selectionRestored = false
+        setPlanKey(planChoices(companyId)[0]!)
+        setSeats("1")
+        setFlexSelected(false)
+        setReviewingPlan(false)
+        setHasReviewedPlan(false)
+        setPendingRestoredFlex(undefined)
+        try {
+          const saved = JSON.parse(
+            sessionStorage.getItem(`ditto.billingSelection:${next}`) ?? "null"
           )
+          if (
+            saved &&
+            Number.isFinite(saved.savedAt) &&
+            Date.now() - saved.savedAt >= 0 &&
+            Date.now() - saved.savedAt < 3_600_000 &&
+            planChoices(companyId).includes(saved.planKey) &&
+            typeof saved.seats === "string" &&
+            billedSeatQuantity(saved.seats) !== null
+          ) {
+            setPlanKey(saved.planKey)
+            setSeats(saved.seats)
+            setPendingRestoredFlex(saved.flex === true)
+            selectionRestored = true
+            sessionStorage.removeItem(`ditto.billingSelection:${next}`)
+          }
+        } catch {
+          /* A stored selection is optional; authoritative billing stays on the server. */
+        }
       }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(membersQuery.error, 401) ||
-      hasErrorStatus(membersQuery.error, 403)
-    )
-      setMembers([])
-    else if (membersQuery.isSuccess && membersQuery.data)
-      setMembers(
-        membersQuery.data.members.filter((member) => member.status === "active")
-      )
-  })
+  )
+  createEffect(
+    () => deepData(queryData(plansQuery)),
+    (plans) => {
+      if (plans) {
+        setCatalog(plans)
+        props.onCatalogReady?.(plans.enabled)
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      error: subscriptionQuery.error,
+      current: deepData(queryData(subscriptionQuery)),
+      companyId: props.companyId,
+    }),
+    ({ error, current, companyId }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setSubscription(undefined)
+      else if (current) {
+        setSubscription(current)
+        if (!subscriptionInitialized) {
+          subscriptionInitialized = true
+          if (
+            !selectionRestored &&
+            planChoices(companyId).includes(current.planKey)
+          )
+            setPlanKey(current.planKey)
+          if (!selectionRestored && current.paidSeats > 0)
+            setSeats(
+              String(Math.max(current.paidSeats, target()?.minimumSeats ?? 1))
+            )
+        }
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      error: membersQuery.error,
+      data: deepData(queryData(membersQuery)),
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setMembers([])
+      else if (data)
+        setMembers(data.members.filter((member) => member.status === "active"))
+    }
+  )
   const target = createMemo(() =>
     catalog()?.plans.find((plan) => plan.planKey === planKey())
   )
@@ -217,26 +229,34 @@ const WebResourcePlanCard: Component<{
         planChoices(props.companyId).includes(plan.planKey)
     )
   )
-  createEffect(() => {
-    const choices = selectablePlans()
-    if (choices.length && !choices.some((plan) => plan.planKey === planKey())) {
-      selectionRestored = false
-      const current = subscription()
-      const currentPlan = choices.find(
-        (plan) => plan.planKey === current?.planKey
-      )
-      const fallback = currentPlan ?? choices[0]!
-      setPlanKey(fallback.planKey)
-      setSeats(
-        String(
-          currentPlan && current && current.paidSeats > 0
-            ? current.paidSeats
-            : (fallback.minimumSeats ?? 1)
+  createEffect(
+    () => ({
+      choices: selectablePlans(),
+      selected: planKey(),
+      current: subscription(),
+    }),
+    ({ choices, selected, current }) => {
+      if (
+        choices.length &&
+        !choices.some((plan) => plan.planKey === selected)
+      ) {
+        selectionRestored = false
+        const currentPlan = choices.find(
+          (plan) => plan.planKey === current?.planKey
         )
-      )
-      resetQuote()
+        const fallback = currentPlan ?? choices[0]!
+        setPlanKey(fallback.planKey)
+        setSeats(
+          String(
+            currentPlan && current && current.paidSeats > 0
+              ? current.paidSeats
+              : (fallback.minimumSeats ?? 1)
+          )
+        )
+        resetQuote()
+      }
     }
-  })
+  )
   const paygPlan = () =>
     catalog()?.plans.find((plan) => plan.purchaseType === "deposit")
   // Free and Flex are one tier: Free becomes pay-as-you-go after the first
@@ -261,14 +281,12 @@ const WebResourcePlanCard: Component<{
         subscription()?.price.interval === "month"))
   const seatPlan = () => (target()?.includedSeats ?? 1) > 1
   createEffect(
-    on(
-      () => target()?.minimumSeats,
-      (minimum) => {
-        const count = billedSeatQuantity(seats())
-        if (minimum && count !== null && count < minimum)
-          setSeats(String(minimum))
-      }
-    )
+    () => target()?.minimumSeats,
+    (minimum) => {
+      const count = billedSeatQuantity(seats())
+      if (minimum && count !== null && count < minimum)
+        setSeats(String(minimum))
+    }
   )
   const manager = () =>
     (props.canManage ?? !props.companyId) &&
@@ -316,25 +334,27 @@ const WebResourcePlanCard: Component<{
   const paygEligible = () =>
     !subscription()?.legacy &&
     (noRecurringContract() || retainedCanceledPeriod())
-  createEffect(() => {
-    const savedFlex = pendingRestoredFlex()
-    if (
-      savedFlex === undefined ||
-      !catalog() ||
-      (!subscriptionQuery.isSuccess && !subscriptionQuery.isError)
-    )
-      return
-    setFlexSelected(savedFlex && guidedSelection() && paygEligible())
-    setReviewingPlan(true)
-    setHasReviewedPlan(true)
-    setPendingRestoredFlex(undefined)
-  })
+  createEffect(
+    () => ({
+      savedFlex: pendingRestoredFlex(),
+      catalog: catalog(),
+      settled: subscriptionQuery.isSuccess || subscriptionQuery.isError,
+      eligible: guidedSelection() && paygEligible(),
+    }),
+    ({ savedFlex, catalog, settled, eligible }) => {
+      if (savedFlex === undefined || !catalog || !settled) return
+      setFlexSelected(savedFlex && eligible)
+      setReviewingPlan(true)
+      setHasReviewedPlan(true)
+      setPendingRestoredFlex(undefined)
+    }
+  )
   const paygActionReady = () =>
     purchaseReady() &&
     paygEligible() &&
     paygQuery.isSuccess &&
-    paygQuery.data.available &&
-    !paygQuery.data.activated
+    queryData(paygQuery)?.available &&
+    !queryData(paygQuery)?.activated
   const previewPayg = async () => {
     if (!paygActionReady()) return
     const owner = identity
@@ -1042,8 +1062,8 @@ const WebResourcePlanCard: Component<{
                               plan: deposit() ? freeTierName() : plan.name,
                             })}
                             role="radio"
-                            aria-checked={lastReviewed()}
-                            tabIndex={
+                            aria-checked={lastReviewed() ? "true" : "false"}
+                            tabindex={
                               lastReviewed() ||
                               (!hasReviewedPlan() && index() === 0)
                                 ? 0
@@ -1088,10 +1108,12 @@ const WebResourcePlanCard: Component<{
                               option.focus()
                               option.click()
                             }}
-                            class="flex cursor-pointer min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border border-foreground/50 bg-secondary p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4"
-                            classList={{
-                              "border-foreground bg-muted/30": lastReviewed(),
-                            }}
+                            class={[
+                              "flex cursor-pointer min-h-32 min-w-0 flex-col items-start gap-2 rounded-xl border border-foreground/50 bg-secondary p-1.5 text-left transition-colors hover:border-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:p-4",
+                              {
+                                "border-foreground bg-muted/30": lastReviewed(),
+                              },
+                            ]}
                             onClick={() => {
                               const changingPlan = planKey() !== plan.planKey
                               if (lastReviewed()) return
@@ -1219,7 +1241,9 @@ const WebResourcePlanCard: Component<{
                       </Button>
                     </Show>
                     <Show
-                      when={paygQuery.isSuccess && paygQuery.data.activated}
+                      when={
+                        paygQuery.isSuccess && queryData(paygQuery)?.activated
+                      }
                     >
                       <p role="status">
                         <T>
@@ -1231,12 +1255,16 @@ const WebResourcePlanCard: Component<{
                     <Show
                       when={
                         paygEligible() &&
-                        (!paygQuery.isSuccess || !paygQuery.data.activated) &&
+                        (!paygQuery.isSuccess ||
+                          !queryData(paygQuery)?.activated) &&
                         !paygQuery.isError
                       }
                     >
                       <Show
-                        when={paygQuery.isSuccess && !paygQuery.data.available}
+                        when={
+                          paygQuery.isSuccess &&
+                          !queryData(paygQuery)?.available
+                        }
                       >
                         <p role="status">
                           <T>Flex payments are being prepared.</T>
@@ -1367,7 +1395,7 @@ const WebResourcePlanCard: Component<{
                                 !paygConsent() ||
                                 !paygLimitCents() ||
                                 !paygQuery.isSuccess ||
-                                !paygQuery.data.available
+                                !queryData(paygQuery)?.available
                               }
                             >
                               <T>Continue to Flex Checkout</T>
@@ -1429,7 +1457,7 @@ const WebResourcePlanCard: Component<{
                           step="1"
                           inputmode="numeric"
                           value={seats()}
-                          aria-invalid={invalidSeats()}
+                          aria-invalid={invalidSeats() ? "true" : "false"}
                           aria-describedby={
                             invalidSeats() ? seatValidationID : undefined
                           }

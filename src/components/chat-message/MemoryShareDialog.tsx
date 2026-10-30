@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type AgentArtifactShareState,
@@ -60,13 +60,11 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   }
 
   createEffect(
-    on(
-      () => [props.open, props.pairID] as const,
-      ([open]) => {
-        if (open) void load()
-        else setShare(null)
-      }
-    )
+    () => [props.open, props.pairID] as const,
+    ([open]) => {
+      if (open) void load()
+      else setShare(null)
+    }
   )
 
   const target = () => {

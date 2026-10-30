@@ -15,7 +15,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
@@ -188,10 +188,12 @@ const GenUISectionView: Component<{
               >
                 <button
                   type="button"
-                  class="v2-gen-ui-item is-selectable"
-                  classList={{ "is-picked": picked() }}
+                  class={[
+                    "v2-gen-ui-item is-selectable",
+                    { "is-picked": picked() },
+                  ]}
                   data-status={item.status}
-                  aria-pressed={picked()}
+                  aria-pressed={picked() ? "true" : "false"}
                   onClick={() => props.onToggle?.(item.id)}
                 >
                   {body()}
@@ -719,10 +721,14 @@ export const GenUICard: Component<{
             {(action) => (
               <button
                 type="button"
-                class="v2-gen-ui-choice"
+                class={[
+                  "v2-gen-ui-choice",
+                  { "is-selected": selectedActionId() === action.id },
+                ]}
                 data-style={action.style}
-                aria-pressed={selectedActionId() === action.id}
-                classList={{ "is-selected": selectedActionId() === action.id }}
+                aria-pressed={
+                  selectedActionId() === action.id ? "true" : "false"
+                }
                 disabled={sending() || sent() || !!activeAction()}
                 onClick={() => {
                   setSelectedActionId(action.id)

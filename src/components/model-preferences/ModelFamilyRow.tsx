@@ -246,9 +246,21 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           onPointerCancel={clearLongPress}
           class="model-family-select"
           role={props.fusionEnabled ? "checkbox" : undefined}
-          aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
-          aria-pressed={props.fusionEnabled ? undefined : isActiveFamily()}
-          aria-busy={isPendingInFamily() || undefined}
+          aria-checked={
+            props.fusionEnabled
+              ? isFusedFamily()
+                ? "true"
+                : "false"
+              : undefined
+          }
+          aria-pressed={
+            props.fusionEnabled
+              ? undefined
+              : isActiveFamily()
+                ? "true"
+                : "false"
+          }
+          aria-busy={isPendingInFamily() ? "true" : undefined}
           aria-label={
             props.fusionEnabled
               ? isFusedFamily()
@@ -392,7 +404,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 aria-label={t(msg("Compare {{name}}"), {
                   name: displayModel().displayName,
                 })}
-                aria-pressed={props.isCompared?.(displayModel()) ?? false}
+                aria-pressed={
+                  (props.isCompared?.(displayModel()) ?? false)
+                    ? "true"
+                    : "false"
+                }
                 disabled={
                   props.comparisonFull && !props.isCompared?.(displayModel())
                 }
@@ -448,7 +464,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         <button
           type="button"
           class="model-family-secondary-action"
-          aria-pressed={props.isStarred(displayModel())}
+          aria-pressed={props.isStarred(displayModel()) ? "true" : "false"}
           aria-label={
             props.isStarred(displayModel())
               ? t(msg("Remove {{name}} from favorites"), {
@@ -520,8 +536,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                     type="button"
                     disabled={props.disabled}
                     role={props.fusionEnabled ? "checkbox" : "radio"}
-                    aria-checked={isSelected()}
-                    tabIndex={
+                    aria-checked={isSelected() ? "true" : "false"}
+                    tabindex={
                       props.fusionEnabled ||
                       (selectedBaseFlavor()?.name ||
                         visibleFlavors()[0]?.name) === flavor.name
@@ -574,7 +590,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               type="button"
               disabled={props.disabled}
               role="switch"
-              aria-checked={isProSelected()}
+              aria-checked={isProSelected() ? "true" : "false"}
               aria-label={t(msg("Use {{name}} Pro variants"), {
                 name: props.family.name,
               })}
@@ -657,7 +673,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
               )}
               disabled={props.disabled}
-              aria-pressed={!props.reasoningEffort}
+              aria-pressed={!props.reasoningEffort ? "true" : "false"}
             >
               <T>Auto</T>
             </button>
@@ -676,7 +692,9 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                       : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
                   )}
                   disabled={props.disabled}
-                  aria-pressed={props.reasoningEffort === level.value}
+                  aria-pressed={
+                    props.reasoningEffort === level.value ? "true" : "false"
+                  }
                 >
                   {t(level.label)}
                 </button>

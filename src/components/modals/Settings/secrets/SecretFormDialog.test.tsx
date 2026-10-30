@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -11,20 +12,28 @@ vi.mock("@/hooks/useSecrets", () => ({
   useSecretsVocabulary: () => ({ isPending: true, isSuccess: false }),
 }))
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  mutations.put.mockResolvedValue({})
+  mutations.patch.mockResolvedValue({})
+})
 afterEach(cleanup)
 
 describe("secret name submission", () => {
   const fillForm = (name: string) => {
     render(() => <SecretFormDialog open onClose={vi.fn()} />)
+    flush()
     const input = screen.getByLabelText("Name") as HTMLInputElement
     fireEvent.input(input, { target: { value: name } })
+    flush()
     fireEvent.input(screen.getByLabelText("Value"), {
       target: { value: "synthetic-BlockMachine-Key-42" },
     })
+    flush()
     fireEvent.input(screen.getByLabelText("Vault passphrase"), {
       target: { value: "synthetic-test-passphrase" },
     })
+    flush()
     const form = input.closest("form")
     if (!form) throw new Error("The secret form did not render")
     return { input, form }
@@ -33,13 +42,13 @@ describe("secret name submission", () => {
   it("submits the reported mixed-case name in the backend's accepted format", () => {
     const { input, form } = fillForm("Blockmachine")
     fireEvent.submit(form)
+    flush()
     expect(mutations.put).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         name: "BLOCKMACHINE",
         value: "synthetic-BlockMachine-Key-42",
         passphrase: "synthetic-test-passphrase",
-      }),
-      expect.any(Object)
+      })
     )
     expect(input).toHaveValue("BLOCKMACHINE")
     expect(input).toHaveAccessibleDescription(/Letters become uppercase/)
@@ -54,6 +63,7 @@ describe("secret name submission", () => {
   ])("explains an invalid name without sending it: %s", (name) => {
     const { input, form } = fillForm(name)
     fireEvent.submit(form)
+    flush()
     expect(mutations.put).not.toHaveBeenCalled()
     expect(mutations.patch).not.toHaveBeenCalled()
     expect(toast.error).toHaveBeenCalledWith(
@@ -65,11 +75,12 @@ describe("secret name submission", () => {
   it("keeps the displayed name uppercase when re-entering the same name", () => {
     const { input, form } = fillForm("BLOCKMACHINE_API_KEY")
     fireEvent.input(input, { target: { value: "blockmachine_api_key" } })
+    flush()
     expect(input).toHaveValue("BLOCKMACHINE_API_KEY")
     fireEvent.submit(form)
+    flush()
     expect(mutations.put).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "BLOCKMACHINE_API_KEY" }),
-      expect.any(Object)
+      expect.objectContaining({ name: "BLOCKMACHINE_API_KEY" })
     )
   })
 
@@ -77,9 +88,9 @@ describe("secret name submission", () => {
     const name = "A".repeat(64)
     const { form } = fillForm(name)
     fireEvent.submit(form)
+    flush()
     expect(mutations.put).toHaveBeenCalledWith(
-      expect.objectContaining({ name }),
-      expect.any(Object)
+      expect.objectContaining({ name })
     )
   })
 
@@ -87,7 +98,9 @@ describe("secret name submission", () => {
     const { input } = fillForm("BLOCKMACHINE_KEY")
     input.value = "BLOCKMACHINE_API_KEY"
     input.setSelectionRange(16, 16)
+    flush()
     fireEvent.input(input)
+    flush()
     expect(input.selectionStart).toBe(16)
     expect(input.selectionEnd).toBe(16)
   })
@@ -96,16 +109,20 @@ describe("secret name submission", () => {
     const { input, form } = fillForm("KEY")
     input.value = "ß"
     input.setSelectionRange(1, 1)
+    flush()
     fireEvent.input(input)
+    flush()
     expect(input).toHaveValue("SS")
     expect(input.selectionStart).toBe(2)
     expect(input.selectionEnd).toBe(2)
     input.setRangeText("X", input.selectionStart!, input.selectionEnd!, "end")
+    flush()
     fireEvent.input(input)
+    flush()
     fireEvent.submit(form)
+    flush()
     expect(mutations.put).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "SSX" }),
-      expect.any(Object)
+      expect.objectContaining({ name: "SSX" })
     )
   })
 
@@ -129,19 +146,20 @@ describe("secret name submission", () => {
           }}
         />
       ))
+      flush()
       const input = screen.getByLabelText("Name")
       expect(input).toBeDisabled()
       const form = input.closest("form")
       if (!form) throw new Error("The edit form did not render")
       fireEvent.submit(form)
+      flush()
       expect(mutations.put).not.toHaveBeenCalled()
       expect(mutations.patch).toHaveBeenCalledExactlyOnceWith(
         expect.objectContaining({
           name,
           scope: "blockmachine",
           passphrase: undefined,
-        }),
-        expect.any(Object)
+        })
       )
     }
   )

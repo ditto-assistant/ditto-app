@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -150,11 +150,9 @@ describe("compact chat filter", () => {
       const close = vi.fn()
       function Drawer() {
         let panel!: HTMLDivElement
-        onMount(() =>
-          onCleanup(
-            activateModalFocusTrap({ modalElement: panel, onClose: close })
-          )
-        )
+        onSettled(() => {
+          return activateModalFocusTrap({ modalElement: panel, onClose: close })
+        })
         return (
           <div
             ref={(node) => {
@@ -239,11 +237,9 @@ describe("compact chat filter", () => {
     const change = vi.fn()
     function Drawer() {
       let panel!: HTMLDivElement
-      onMount(() =>
-        onCleanup(
-          activateModalFocusTrap({ modalElement: panel, onClose: close })
-        )
-      )
+      onSettled(() => {
+        return activateModalFocusTrap({ modalElement: panel, onClose: close })
+      })
       return (
         <div
           ref={(node) => {

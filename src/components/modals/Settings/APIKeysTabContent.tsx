@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import "./V2UsageSettings.css"
 import {
   ExternalLink,
@@ -12,13 +13,13 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
   Match,
-  on,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
@@ -86,7 +87,7 @@ const ProviderRow: Component<{
     <button
       type="button"
       onClick={props.onSelect}
-      aria-pressed={props.selected}
+      aria-pressed={props.selected ? "true" : "false"}
       aria-controls={props.detailID}
       class={cn(
         "v2-usage-provider-option flex cursor-pointer min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
@@ -178,42 +179,61 @@ const APIKeysTabContent: Component<{
   const [providersLoaded, setProvidersLoaded] = createSignal(false)
   const [keysLoaded, setKeysLoaded] = createSignal(false)
   let retainedUserID: string | undefined
-  createEffect(() => {
-    const nextUserID = authUser()?.uid
-    if (retainedUserID !== nextUserID || !nextUserID) {
-      retainedUserID = nextUserID
-      setRetained("keys", [])
-      setKeysLoaded(false)
-      setKeyDraft("")
-      setParamsDraft({})
-      setBaseUrlDraft("")
-      setEnabledDraft(true)
-      setConnectionDraftDirty(false)
+  createEffect(
+    () => authUser()?.uid,
+    (nextUserID) => {
+      if (retainedUserID !== nextUserID || !nextUserID) {
+        retainedUserID = nextUserID
+        setRetained((state) => {
+          state.keys = []
+        })
+        setKeysLoaded(false)
+        setKeyDraft("")
+        setParamsDraft({})
+        setBaseUrlDraft("")
+        setEnabledDraft(true)
+        setConnectionDraftDirty(false)
+      }
     }
-  })
-  createEffect(() => {
-    if (providersQuery.data !== undefined) {
-      setRetained(
-        "providers",
-        reconcile(providersQuery.data.providers, { key: "id" })
-      )
-      setProvidersLoaded(true)
+  )
+  createEffect(
+    () => {
+      const data = queryData(providersQuery)
+      return data === undefined ? undefined : deep(data)
+    },
+    (data) => {
+      if (data !== undefined) {
+        setRetained((state) => {
+          reconcile(data.providers, (item) => item.id)(state.providers)
+        })
+        setProvidersLoaded(true)
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(keysQuery.error, 401) ||
-      hasErrorStatus(keysQuery.error, 403)
-    ) {
-      setRetained("keys", [])
-      setKeysLoaded(false)
-      return
+  )
+  createEffect(
+    () => {
+      const data = queryData(keysQuery)
+      return {
+        error: keysQuery.error,
+        data: data === undefined ? undefined : deep(data),
+      }
+    },
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetained((state) => {
+          state.keys = []
+        })
+        setKeysLoaded(false)
+        return
+      }
+      if (data !== undefined) {
+        setRetained((state) => {
+          reconcile(data.keys, (item) => item.provider)(state.keys)
+        })
+        setKeysLoaded(true)
+      }
     }
-    if (keysQuery.data !== undefined) {
-      setRetained("keys", reconcile(keysQuery.data.keys, { key: "provider" }))
-      setKeysLoaded(true)
-    }
-  })
+  )
 
   const providers = () => retained.providers
   const statusesByProvider = createMemo(() => {
@@ -243,56 +263,66 @@ const APIKeysTabContent: Component<{
     return validateProviderAPIKeyDraft(provider.id, keyDraft())
   })
 
-  createEffect(() => {
-    const requested = props.focusProvider
-    if (
-      requested &&
-      providers().some((provider) => provider.id === requested)
-    ) {
-      setActiveCategory("llm")
-      setSelectedProviderID(requested)
-      if (focusedProviderID !== requested) {
-        focusedProviderID = requested
-        requestAnimationFrame(() => {
-          detailHeading
-            ?.closest(".v2-usage-provider-disclosure")
-            ?.scrollIntoView({ block: "start" })
-          detailHeading?.focus({ preventScroll: true })
-        })
-      }
-      return
-    }
-    const first = visibleProviders()[0]
-    if (!selectedProviderID() && first) {
-      setSelectedProviderID(first.id)
-    }
-  })
-
   createEffect(
-    on(selectedProviderID, () => {
-      setKeyDraft("")
-    })
+    () => ({
+      requested: props.focusProvider,
+      providers: providers(),
+      visible: visibleProviders(),
+      selected: selectedProviderID(),
+    }),
+    ({ requested, providers: available, visible, selected }) => {
+      if (
+        requested &&
+        available.some((provider) => provider.id === requested)
+      ) {
+        setActiveCategory("llm")
+        setSelectedProviderID(requested)
+        if (focusedProviderID !== requested) {
+          focusedProviderID = requested
+          requestAnimationFrame(() => {
+            detailHeading
+              ?.closest(".v2-usage-provider-disclosure")
+              ?.scrollIntoView({ block: "start" })
+            detailHeading?.focus({ preventScroll: true })
+          })
+        }
+        return
+      }
+      const first = visible[0]
+      if (!selected && first) {
+        setSelectedProviderID(first.id)
+      }
+    }
   )
+
+  createEffect(selectedProviderID, () => {
+    setKeyDraft("")
+  })
 
   // Prefill connection parameters from the stored key when one exists.
   let initializedProviderID = ""
-  createEffect(() => {
-    const providerID = selectedProviderID()
-    const status = selectedStatus()
-    const providerChanged = providerID !== initializedProviderID
-    if (providerChanged) {
-      initializedProviderID = providerID
-      setConnectionDraftDirty(false)
+  createEffect(
+    () => ({
+      providerID: selectedProviderID(),
+      status: selectedStatus() ? deep(selectedStatus()!) : undefined,
+      dirty: connectionDraftDirty(),
+    }),
+    ({ providerID, status, dirty }) => {
+      const providerChanged = providerID !== initializedProviderID
+      if (providerChanged) {
+        initializedProviderID = providerID
+        setConnectionDraftDirty(false)
+      }
+      if (providerChanged || !dirty) {
+        setParamsDraft({ ...(status?.templateParams ?? {}) })
+        setBaseUrlDraft(status?.baseUrlOverride ?? "")
+        setConnectionBaseline({
+          templateParams: { ...(status?.templateParams ?? {}) },
+          baseUrlOverride: status?.baseUrlOverride ?? "",
+        })
+      }
     }
-    if (providerChanged || !connectionDraftDirty()) {
-      setParamsDraft({ ...(status?.templateParams ?? {}) })
-      setBaseUrlDraft(status?.baseUrlOverride ?? "")
-      setConnectionBaseline({
-        templateParams: { ...(status?.templateParams ?? {}) },
-        baseUrlOverride: status?.baseUrlOverride ?? "",
-      })
-    }
-  })
+  )
   const missingParams = createMemo(() => {
     const provider = selectedProvider()
     if (!provider) return []
@@ -368,10 +398,10 @@ const APIKeysTabContent: Component<{
   // resolved status (not just the provider id) so it updates when the key
   // query finishes loading after a provider has already been auto-selected.
   createEffect(
-    on(
-      () => selectedStatus()?.enabled,
-      (enabled) => setEnabledDraft(enabled ?? true)
-    )
+    () => selectedStatus()?.enabled,
+    (enabled) => {
+      setEnabledDraft(enabled ?? true)
+    }
   )
 
   const selectCategory = (category: APIKeyCategory) => {
@@ -414,7 +444,7 @@ const APIKeysTabContent: Component<{
           return
         }
         const extras = connectionExtras()
-        const saved = await upsertMutation.mutateAsync([
+        const saved = await upsertMutation.mutate([
           {
             provider: provider.id,
             key,
@@ -432,7 +462,9 @@ const APIKeysTabContent: Component<{
           })
           if (keyDraft().trim() === key) setKeyDraft("")
         }
-        setRetained("keys", reconcile(saved.keys, { key: "provider" }))
+        setRetained((state) => {
+          reconcile(saved.keys, (item) => item.provider)(state.keys)
+        })
         toast.success(
           t(msg("{{name}} key saved"), { name: provider.displayName })
         )
@@ -449,7 +481,7 @@ const APIKeysTabContent: Component<{
         return
       }
       if (selectedStatus()?.configured) {
-        const updated = await updateMutation.mutateAsync([
+        const updated = await updateMutation.mutate([
           {
             provider: provider.id,
             enabled: enabledDraft(),
@@ -492,7 +524,7 @@ const APIKeysTabContent: Component<{
       variant: "destructive",
       onConfirm: async () => {
         try {
-          await deleteMutation.mutateAsync([provider.id])
+          await deleteMutation.mutate([provider.id])
           setKeyDraft("")
           toast.success(
             t(msg("{{name}} key removed"), { name: provider.displayName })
@@ -551,7 +583,7 @@ const APIKeysTabContent: Component<{
               <button
                 type="button"
                 onClick={() => selectCategory(category)}
-                aria-pressed={activeCategory() === category}
+                aria-pressed={activeCategory() === category ? "true" : "false"}
                 class={cn(
                   "min-h-11 cursor-pointer flex-1 rounded px-3 py-1.5 text-sm font-medium transition-colors",
                   activeCategory() === category
@@ -569,9 +601,8 @@ const APIKeysTabContent: Component<{
       <Switch>
         <Match
           when={
-            ((providersQuery.isLoading || providersQuery.isPending) &&
-              !providersLoaded()) ||
-            ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
+            (providersQuery.isPending && !providersLoaded()) ||
+            (keysQuery.isPending && !keysLoaded())
           }
         >
           <div class="v2-usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
@@ -608,7 +639,7 @@ const APIKeysTabContent: Component<{
               class="v2-usage-provider-list min-h-0 min-w-0 overflow-y-auto"
               role="region"
               aria-label={t(msg("Available providers"))}
-              tabIndex={0}
+              tabindex={0}
               data-scroll-reset-guard
             >
               <div class="flex flex-col gap-2">
@@ -648,7 +679,7 @@ const APIKeysTabContent: Component<{
                           ref={(element) => {
                             detailHeading = element
                           }}
-                          tabIndex={-1}
+                          tabindex={-1}
                           class="truncate text-base font-semibold focus-visible:outline-2 focus-visible:outline-ring"
                         >
                           {provider().displayName}
@@ -720,7 +751,9 @@ const APIKeysTabContent: Component<{
                           spellcheck={false}
                           data-1p-ignore="true"
                           data-lpignore="true"
-                          aria-invalid={!!keyDraftValidationError()}
+                          aria-invalid={
+                            keyDraftValidationError() ? "true" : "false"
+                          }
                           aria-describedby={
                             keyDraftValidationError()
                               ? "api-key-validation-error"
@@ -830,7 +863,9 @@ const APIKeysTabContent: Component<{
                               <Input
                                 id={`provider-param-${param.name}`}
                                 aria-invalid={
-                                  !!parameterURLErrors()[param.name]
+                                  parameterURLErrors()[param.name]
+                                    ? "true"
+                                    : "false"
                                 }
                                 aria-describedby={
                                   parameterURLErrors()[param.name]
@@ -871,7 +906,9 @@ const APIKeysTabContent: Component<{
                             </label>
                             <Input
                               id="provider-base-url"
-                              aria-invalid={!!overrideURLError()}
+                              aria-invalid={
+                                overrideURLError() ? "true" : "false"
+                              }
                               aria-describedby={
                                 overrideURLError()
                                   ? "provider-base-url-error"

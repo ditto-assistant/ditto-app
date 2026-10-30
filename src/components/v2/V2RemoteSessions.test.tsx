@@ -44,6 +44,8 @@ vi.mock("@tanstack/solid-query", () => ({
         scope: { uid: "user-1", kgID: mocks.kg, accountVersion: 0 },
       },
       isError: false,
+      isSuccess: true,
+      isRefetchError: false,
       refetch: vi.fn(),
     }
   },

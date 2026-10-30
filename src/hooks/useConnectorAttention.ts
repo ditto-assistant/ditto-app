@@ -124,95 +124,110 @@ export function useConnectorAttention() {
   let raisedScope = ""
   let resetAttentionReadState = true
 
-  createEffect(() => {
-    const uid = authUser()?.uid ?? ""
-    if (raisedScope !== uid) {
-      for (const provider of raised)
-        removeV2Notification(notificationID(provider))
-      raised = new Set()
-      raisedScope = uid
-      resetAttentionReadState = true
-    }
-    if (!enabled() || !uid) {
-      for (const provider of raised)
-        removeV2Notification(notificationID(provider))
-      raised = new Set()
-      return
-    }
-    if (!query.isSuccess || query.data === null || query.data.uid !== uid)
-      return
-    // A revoked WhatsApp session has a durable, preference-gated server alert.
-    // Keep the local fallback only while the durable inbox rollout is off.
-    const attention = connectionsNeedingAttention(
-      query.data.connections
-    ).filter(
-      (connection) =>
-        !(
-          durableInbox() &&
-          connection.provider === "whatsapp" &&
-          connection.needsReconnect
-        )
-    )
-    const { clear } = reconcileAttention(
-      raised,
-      attention.map((c) => c.provider)
-    )
+  createEffect(
+    () =>
+      [
+        authUser()?.uid,
+        enabled(),
+        durableInbox(),
+        query.isSuccess
+          ? query.data && {
+              ...query.data,
+              connections: query.data.connections.map((connection) => ({
+                ...connection,
+              })),
+            }
+          : undefined,
+        t,
+      ] as const,
+    ([, , , data]) => {
+      const uid = authUser()?.uid ?? ""
+      if (raisedScope !== uid) {
+        for (const provider of raised)
+          removeV2Notification(notificationID(provider))
+        raised = new Set()
+        raisedScope = uid
+        resetAttentionReadState = true
+      }
+      if (!enabled() || !uid) {
+        for (const provider of raised)
+          removeV2Notification(notificationID(provider))
+        raised = new Set()
+        return
+      }
+      if (!query.isSuccess || !data || data.uid !== uid) return
+      // A revoked WhatsApp session has a durable, preference-gated server alert.
+      // Keep the local fallback only while the durable inbox rollout is off.
+      const attention = connectionsNeedingAttention(data.connections).filter(
+        (connection) =>
+          !(
+            durableInbox() &&
+            connection.provider === "whatsapp" &&
+            connection.needsReconnect
+          )
+      )
+      const { clear } = reconcileAttention(
+        raised,
+        attention.map((c) => c.provider)
+      )
 
-    // Recovery clears the row without the user dismissing it.
-    for (const provider of clear)
-      removeV2Notification(notificationID(provider), { resetReadState: true })
+      // Recovery clears the row without the user dismissing it.
+      for (const provider of clear)
+        removeV2Notification(notificationID(provider), { resetReadState: true })
 
-    for (const connection of attention) {
-      // Reset after this account's state loads: the shell may have restored
-      // its persisted seen set while changing notification scopes.
-      if (resetAttentionReadState)
-        removeV2Notification(notificationID(connection.provider), {
-          resetReadState: true,
-        })
-      // Keyed by provider, so a re-check updates in place instead of stacking
-      // a row every poll.
-      upsertV2Notification({
-        id: notificationID(connection.provider),
-        kind: "mcp",
-        title: connection.needsReconnect
-          ? t(msg("Reconnect {{name}}"), {
-              name:
-                connection.provider === "whatsapp"
-                  ? "WhatsApp"
-                  : connection.provider === "telegram"
-                    ? "Telegram"
-                    : connectionLabel(connection),
-            })
-          : t(msg("{{name}} needs attention"), {
-              name: connectionLabel(connection),
-            }),
-        body: connection.needsReconnect
-          ? t(
-              msg(
-                "Reconnect {{name}} to resume updates. Your imported history is kept."
-              ),
-              {
+      for (const connection of attention) {
+        // Reset after this account's state loads: the shell may have restored
+        // its persisted seen set while changing notification scopes.
+        if (resetAttentionReadState)
+          removeV2Notification(notificationID(connection.provider), {
+            resetReadState: true,
+          })
+        // Keyed by provider, so a re-check updates in place instead of stacking
+        // a row every poll.
+        upsertV2Notification({
+          id: notificationID(connection.provider),
+          kind: "mcp",
+          title: connection.needsReconnect
+            ? t(msg("Reconnect {{name}}"), {
                 name:
                   connection.provider === "whatsapp"
                     ? "WhatsApp"
                     : connection.provider === "telegram"
                       ? "Telegram"
                       : connectionLabel(connection),
-              }
-            )
-          : t(
-              msg(
-                "Ditto stopped syncing this app. Open Apps to check its connection."
+              })
+            : t(msg("{{name}} needs attention"), {
+                name: connectionLabel(connection),
+              }),
+          body: connection.needsReconnect
+            ? t(
+                msg(
+                  "Reconnect {{name}} to resume updates. Your imported history is kept."
+                ),
+                {
+                  name:
+                    connection.provider === "whatsapp"
+                      ? "WhatsApp"
+                      : connection.provider === "telegram"
+                        ? "Telegram"
+                        : connectionLabel(connection),
+                }
               )
-            ),
-        href: "/settings/apps",
-        severity: "warning",
-        timestamp: Date.now(),
-      })
+            : t(
+                msg(
+                  "Ditto stopped syncing this app. Open Apps to check its connection."
+                )
+              ),
+          href: "/settings/apps",
+          severity: "warning",
+          presentation: "inbox",
+          timestamp: Date.now(),
+        })
+      }
+      raised = new Set(attention.map((c) => c.provider))
+      resetAttentionReadState = false
     }
-    raised = new Set(attention.map((c) => c.provider))
-    resetAttentionReadState = false
-  })
+  )
 
   // GitHub, whose attention state is reauthorizationRequired rather than a
   // connection status. NOT gated on chat_connectors — GitHub is not a chat
@@ -221,38 +236,48 @@ export function useConnectorAttention() {
   let githubRaised = false
   let githubScope = ""
   let resetGitHubReadState = true
-  createEffect(() => {
-    const uid = authUser()?.uid ?? ""
-    if (githubScope !== uid) {
-      removeV2Notification(GITHUB_ID)
-      githubRaised = false
-      githubScope = uid
-      resetGitHubReadState = true
-    }
-    if (!uid || !github.isSuccess || github.isPlaceholderData) return
-    const needsAuth = githubNeedsAttention(github.data)
-    if (needsAuth) {
-      if (resetGitHubReadState)
+  createEffect(
+    () =>
+      [
+        authUser()?.uid,
+        github.isSuccess,
+        github.isPlaceholderData,
+        github.isSuccess ? { ...github.data } : undefined,
+      ] as const,
+    ([, , , data]) => {
+      const uid = authUser()?.uid ?? ""
+      if (githubScope !== uid) {
+        removeV2Notification(GITHUB_ID)
+        githubRaised = false
+        githubScope = uid
+        resetGitHubReadState = true
+      }
+      if (!uid || !github.isSuccess || github.isPlaceholderData) return
+      const needsAuth = githubNeedsAttention(data)
+      if (needsAuth) {
+        if (resetGitHubReadState)
+          removeV2Notification(GITHUB_ID, { resetReadState: true })
+        upsertV2Notification({
+          id: GITHUB_ID,
+          kind: "mcp",
+          title: "GitHub needs attention",
+          body: "Reconnect to keep Ditto Code working.",
+          href: "/settings/apps",
+          severity: "warning",
+          presentation: "inbox",
+          timestamp: Date.now(),
+        })
+        githubRaised = true
+        resetGitHubReadState = false
+        return
+      }
+      if (githubRaised || resetGitHubReadState) {
         removeV2Notification(GITHUB_ID, { resetReadState: true })
-      upsertV2Notification({
-        id: GITHUB_ID,
-        kind: "mcp",
-        title: "GitHub needs attention",
-        body: "Reconnect to keep Ditto Code working.",
-        href: "/settings/apps",
-        severity: "warning",
-        timestamp: Date.now(),
-      })
-      githubRaised = true
-      resetGitHubReadState = false
-      return
+        githubRaised = false
+        resetGitHubReadState = false
+      }
     }
-    if (githubRaised || resetGitHubReadState) {
-      removeV2Notification(GITHUB_ID, { resetReadState: true })
-      githubRaised = false
-      resetGitHubReadState = false
-    }
-  })
+  )
 
   // Leaving the shell should not leave stale rows behind.
   onCleanup(() => {

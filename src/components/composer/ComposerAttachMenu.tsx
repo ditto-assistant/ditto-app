@@ -13,7 +13,6 @@
  * as a dead end.
  */
 
-import type { JSX } from "solid-js"
 import { For, Match, Show, Switch } from "solid-js"
 import {
   DropdownMenu,
@@ -31,6 +30,7 @@ import {
   composerAttachSources,
   composerGalleryAccept,
 } from "./composerAttachSources"
+import type { JSX } from "@solidjs/web"
 
 /** The same feedback every composer control gives on press. */
 const vibrateLight = () => triggerHaptic(HapticPattern.Light)

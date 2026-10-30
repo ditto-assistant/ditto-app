@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   fireEvent,
@@ -6,12 +7,13 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createResource, createSignal, type JSX, Suspense } from "solid-js"
+import { createMemo, createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "./settingsNav"
 import V2StudioSettingsNav from "@/components/v2/V2StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
+import type { JSX } from "@solidjs/web"
 
 // The Workflows item's suggestion count has its own tests; it reads the
 // account's suggestions, which this suite does not set up.
@@ -155,7 +157,9 @@ vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => {
-    const [loaded] = createResource(() => mocks.appsPending ?? "ready")
+    const loaded = mocks.appsPending
+      ? createMemo(() => Promise.resolve().then(() => mocks.appsPending!))
+      : () => "ready"
     return (
       <div data-loaded={loaded()}>
         Apps settings content
@@ -370,7 +374,7 @@ describe("SettingsSurfaceContent", () => {
     })
     const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
     const { container } = render(() => (
-      <Suspense fallback={<div>Outer loading</div>}>
+      <Loading fallback={<div>Outer loading</div>}>
         <main id="main-content">
           <SettingsSurfaceContent
             showDesktopSidebar={false}
@@ -378,7 +382,7 @@ describe("SettingsSurfaceContent", () => {
             onTabChange={setActiveTab}
           />
         </main>
-      </Suspense>
+      </Loading>
     ))
     const main = container.querySelector("#main-content")!
     const selector = screen.getByRole("button", { name: "Connections section" })
@@ -477,6 +481,7 @@ describe("SettingsSurfaceContent", () => {
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
 
     setActiveTab("preferences")
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Open AI models" })
     )
@@ -608,6 +613,7 @@ describe("SettingsSurfaceContent", () => {
     )
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
+    flush()
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
@@ -642,11 +648,13 @@ describe("SettingsSurfaceContent", () => {
     expect(panel.scrollTop).toBe(420)
 
     setTab("voice")
+    flush()
     expect(panel.scrollTop).toBe(0)
     expect(panel.dataset.settingsTab).toBe("voice")
 
     panel.scrollTop = 180
     setTab("preferences")
+    flush()
     expect(panel.scrollTop).toBe(420)
   })
 
@@ -888,7 +896,7 @@ describe("Studio settings navigation", () => {
       ...visibleNavigationSpaceItems("connections", () => true),
     ]
     const { container } = render(() => (
-      <Suspense fallback={<div>Outer loading</div>}>
+      <Loading fallback={<div>Outer loading</div>}>
         {/* Desktop section navigation lives in the sidebar's context panel,
             outside #main-content. */}
         <V2StudioSettingsNav
@@ -908,7 +916,7 @@ describe("Studio settings navigation", () => {
             onTabChange={setActiveTab}
           />
         </main>
-      </Suspense>
+      </Loading>
     ))
     const main = container.querySelector("#main-content")!
     expect(within(main as HTMLElement).queryByRole("tablist")).toBeNull()

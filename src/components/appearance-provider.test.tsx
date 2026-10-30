@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { createSignal, JSX } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
 import {
@@ -12,6 +12,7 @@ import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE,
 } from "@/lib/appearance"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "user-1" } as { uid: string } | null,
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
         readonly data: User | undefined
         readonly isLoading: boolean
         readonly isPending: boolean
+        readonly isSuccess: boolean
+        readonly isRefetchError: boolean
         readonly status: "success"
       }
     | undefined,
@@ -102,6 +105,12 @@ function renderAppearanceProvider(initialUser: User) {
     get data() {
       return userData()
     },
+    get isSuccess() {
+      return true
+    },
+    get isRefetchError() {
+      return false
+    },
     get isLoading() {
       return false
     },
@@ -181,6 +190,15 @@ describe("AppearanceProvider", () => {
     })
   })
 
+  it("merges consecutive appearance patches before the reactive flush", () => {
+    const provider = renderAppearanceProvider(makeUser({ theme: "dark" }))
+    provider.appearance().setAppearance({ theme: "tide-dark" })
+    provider.appearance().setAppearance({ density: "compact" })
+    flush()
+    expect(provider.appearance().appearance().theme).toBe("tide-dark")
+    expect(provider.appearance().appearance().density).toBe("compact")
+  })
+
   it("keeps native system bars aligned with the effective appearance", async () => {
     localStorage.setItem(
       APPEARANCE_STORAGE_KEY,
@@ -218,6 +236,7 @@ describe("AppearanceProvider", () => {
     })
     provider.setUserData(makeUser({ theme: "light" }, oldServerTime))
 
+    flush()
     expect(provider.appearance().appearance().theme).toBe("tide-dark")
     expect(
       JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")

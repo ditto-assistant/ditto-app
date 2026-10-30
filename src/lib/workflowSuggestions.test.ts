@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { WorkflowSuggestion } from "@/api/workflowSuggestions"
@@ -27,7 +28,10 @@ const open: WorkflowSuggestion = {
   signature: "github__list_pull_requests,gmail_send",
 }
 
-afterEach(() => clearWorkflowSuggestions())
+afterEach(() => {
+  clearWorkflowSuggestions()
+  flush()
+})
 
 describe("conversation history", () => {
   it("keeps a pair's metadata, with the typed workflow suggestion", () => {
@@ -77,6 +81,7 @@ describe("applyWorkflowSuggestion", () => {
       pairId: "pair-live",
       suggestion: open,
     })
+    flush()
     expect(workflowSuggestionFor("pair-live")).toEqual(open)
   })
 
@@ -226,6 +231,7 @@ describe("who is offered it", () => {
     expect(newestOpenSuggestionPairId(rows, viewer)).toBe("pair-1")
     // The chip mounted: taking it away now would move the page.
     markWorkflowSuggestionAsked("pair-1")
+    flush()
     expect(
       newestOpenSuggestionPairId(rows, viewer, { newerTurnPending: true })
     ).toBe("pair-1")

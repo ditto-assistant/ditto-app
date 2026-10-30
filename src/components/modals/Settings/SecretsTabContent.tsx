@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Component, createSignal, Match, Show, Switch } from "solid-js"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
@@ -63,17 +64,17 @@ const SecretsTabContent: Component = () => {
 
   const configured = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return undefined
-    return keyringQuery.data?.configured ?? false
+    return queryData(keyringQuery)?.configured ?? false
   }
 
   const secrets = () => {
     if (secretsQuery.isPending || !secretsQuery.isSuccess) return []
-    return secretsQuery.data?.secrets ?? []
+    return queryData(secretsQuery)?.secrets ?? []
   }
 
   const sealed = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return false
-    return keyringQuery.data?.unattendedAvailable === false
+    return queryData(keyringQuery)?.unattendedAvailable === false
   }
 
   const openCreate = () => {
@@ -286,10 +287,14 @@ const SecretsTabContent: Component = () => {
           const secret = pendingDelete()
           if (!secret) return
           track("secrets", { action: "delete_secret" })
-          deleteSecret.mutate(
-            { name: secret.name, scope: secret.scope, passphrase },
-            { onSuccess: () => setPendingDelete(null) }
-          )
+          void deleteSecret
+            .mutate({ name: secret.name, scope: secret.scope, passphrase })
+            .then(() => {
+              setPendingDelete(null)
+            })
+            .catch(() => {
+              /* The mutation reports errors. */
+            })
         }}
       />
 
@@ -307,12 +312,13 @@ const SecretsTabContent: Component = () => {
         onCancel={() => setDestroyOpen(false)}
         onConfirm={(passphrase) => {
           track("secrets", { action: "destroy_vault" })
-          destroyVault.mutate(passphrase, {
-            onSuccess: () => {
+          void destroyVault
+            .mutate(passphrase)
+            .then(() => {
               setDestroyOpen(false)
               keyringQuery.refetch()
-            },
-            onError: (error) => {
+            })
+            .catch((error: unknown) => {
               const code = getErrorCode(error)
               if (
                 code !== "vault_has_encrypted_graphs" &&
@@ -326,8 +332,7 @@ const SecretsTabContent: Component = () => {
                   : "retained_traffic"
               )
               setDestroyConfirmationOpen(true)
-            },
-          })
+            })
         }}
       />
     </V2SettingsPage>

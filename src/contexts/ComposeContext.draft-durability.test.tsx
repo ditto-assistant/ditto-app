@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 /**
  * Draft durability for the DITTO composer (root message and thread replies).
@@ -12,6 +13,7 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 import {
   consumeComposerPrefill,
@@ -112,6 +114,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  flush()
   queryClient.clear()
   vi.useRealTimers()
 })
@@ -120,18 +123,24 @@ describe("Ditto composer draft durability", () => {
   it("keeps a queued starter when the restored destination already has a draft", async () => {
     const first = mountComposer()
     first.compose().setMessage("Existing main draft")
+    flush()
+
     first.view.unmount()
     queueComposerPrefill("user-a", "main", "Template starter")
     const second = mountComposer()
     await waitFor(() =>
       expect(second.compose().message()).toBe("Existing main draft")
     )
+
+    flush()
     expect(consumeComposerPrefill("user-a", "main")).toBe("Template starter")
   })
 
   it("restores the exact draft after a reload, with no server answer at all", async () => {
     const first = mountComposer()
     first.compose().setMessage("a prompt I never got to send")
+    flush()
+
     first.view.unmount()
     // A reload keeps nothing in memory. The server query is still pending and
     // will never resolve here, so anything restored came from local storage.
@@ -143,10 +152,15 @@ describe("Ditto composer draft durability", () => {
 
   it("restores a draft typed and reloaded INSIDE the debounce window", async () => {
     vi.useFakeTimers()
+
     const first = mountComposer()
     first.compose().setMessage("typed and reloaded immediately")
+    flush()
+
     // Not one network write has happened yet — this is exactly the window in
     // which the old server-only draft was lost.
+
+    flush()
     expect(api.save).not.toHaveBeenCalled()
     first.view.unmount()
     vi.useRealTimers()
@@ -161,9 +175,15 @@ describe("Ditto composer draft durability", () => {
     vi.useFakeTimers()
     api.save.mockResolvedValue({ err: new Error("offline") })
     const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+
     const first = mountComposer()
     first.compose().setMessage("written with no connection")
+    flush()
+
     await vi.advanceTimersByTimeAsync(400)
+    flush()
+
+    flush()
     expect(api.save).toHaveBeenCalled()
     first.view.unmount()
     vi.useRealTimers()
@@ -177,7 +197,10 @@ describe("Ditto composer draft durability", () => {
 
   it("keeps in-progress typing when a stale server draft lands late", async () => {
     const { compose } = mountComposer()
+
     compose().setMessage("what I am typing right now")
+    flush()
+
     // The GET resolves afterwards with an older copy.
     server = {
       isPending: false,
@@ -186,6 +209,8 @@ describe("Ditto composer draft durability", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("what I am typing right now")
     )
+
+    flush()
     expect(compose().message()).not.toContain("an hour ago")
   })
 
@@ -195,7 +220,10 @@ describe("Ditto composer draft durability", () => {
     // userHasTyped guard is what stops that from clearing live text — this
     // pins it, because the merge rule alone would hand the win to the server.
     const { compose } = mountComposer()
+
     compose().setMessage("what I am typing right now")
+    flush()
+
     server = {
       isPending: false,
       data: {
@@ -206,6 +234,8 @@ describe("Ditto composer draft durability", () => {
     await waitFor(() =>
       expect(compose().message()).toBe("what I am typing right now")
     )
+
+    flush()
     expect(compose().message()).not.toContain("stale")
   })
 
@@ -215,9 +245,13 @@ describe("Ditto composer draft durability", () => {
     const { compose } = mountComposer()
 
     compose().setMessage("root composer text")
+    flush()
+
     setThread("thread-42")
     await waitFor(() => expect(compose().message()).toBe(""))
+
     compose().setMessage("thread reply text")
+    flush()
 
     setThread(null)
     await waitFor(() => expect(compose().message()).toBe("root composer text"))
@@ -227,8 +261,11 @@ describe("Ditto composer draft durability", () => {
 
   it("restores a thread reply draft after a reload, under its own thread", async () => {
     activeThread = () => "thread-42"
+
     const first = mountComposer()
     first.compose().setMessage("unsent reply in a thread")
+    flush()
+
     first.view.unmount()
 
     const second = mountComposer()
@@ -240,20 +277,28 @@ describe("Ditto composer draft durability", () => {
   it("never restores one account's draft into another account", async () => {
     const first = mountComposer()
     first.compose().setMessage("A's private prompt")
+    flush()
+
     first.view.unmount()
 
     currentUser = () => ({ uid: "user-b" })
     currentVersion = () => 1
     const second = mountComposer()
     await waitFor(() => expect(second.compose().message()).toBe(""))
+
+    flush()
     expect(second.compose().message()).not.toContain("private")
   })
 
   it("clears the draft on a confirmed send and does not bring it back", async () => {
     const first = mountComposer()
     first.compose().setMessage("this one gets sent")
+    flush()
+
     // SendMessage blanks the composer once the send has committed.
     first.compose().setMessage("")
+    flush()
+
     await waitFor(() => expect(api.remove).toHaveBeenCalled())
     first.view.unmount()
 
@@ -264,8 +309,14 @@ describe("Ditto composer draft durability", () => {
   it("retains the draft when a failed send restores it to the composer", async () => {
     const first = mountComposer()
     first.compose().setMessage("attempted send")
-    first.compose().setMessage("") // optimistic clear
-    first.compose().setMessage("attempted send") // rollback restores it
+    flush()
+
+    first.compose().setMessage("")
+    flush()
+    flush() // optimistic clear
+    first.compose().setMessage("attempted send")
+    flush()
+    flush() // rollback restores it
     first.view.unmount()
 
     const second = mountComposer()
@@ -277,8 +328,14 @@ describe("Ditto composer draft durability", () => {
   it("does not store an in-progress message edit as the thread's draft", async () => {
     const first = mountComposer()
     first.compose().setMessage("the real draft")
+    flush()
+
     first.compose().beginMessageEdit("pair-1", "an older message")
+    flush()
+
     first.compose().setMessage("rewriting the older message")
+    flush()
+
     first.view.unmount()
 
     // An abandoned edit must not resurface as the thread's draft on reload.

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useMyAppInvites } from "@/hooks/useAppStore"
+import { queryData } from "@/lib/queryData"
 import { msg, T, useT, Var } from "@/i18n"
 
 type AcceptState = "idle" | "accepting" | "success" | "error"
@@ -33,7 +34,7 @@ export default function AppInviteAccept() {
   const invites = useMyAppInvites()
   const match = createMemo(() => {
     if (invites.isPending) return undefined
-    return invites.data?.invites.find((i) => i.token === token())
+    return queryData(invites)?.invites.find((i) => i.token === token())
   })
 
   const accept = async () => {

@@ -1436,8 +1436,8 @@ export default function A2UIDemo() {
 
   // V2 is dark-first; light is `html:not(.dark)`.
   const [dark, setDark] = createSignal(forced ? forced === "dark" : true)
-  createEffect(() => {
-    document.documentElement.classList.toggle("dark", dark())
+  createEffect(dark, (value) => {
+    document.documentElement.classList.toggle("dark", value)
   })
 
   // The outer page is just a splitter; the panes do the rendering.

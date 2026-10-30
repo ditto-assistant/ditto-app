@@ -42,9 +42,12 @@ export const RenameArtifactDialog: Component<{
   const [value, setValue] = createSignal("")
 
   // Re-seed the input each time a new target opens.
-  createEffect(() => {
-    if (props.target) setValue(props.target.currentName)
-  })
+  createEffect(
+    () => [props.target, props.target?.currentName] as const,
+    ([target, name]) => {
+      if (target && name !== undefined) setValue(name)
+    }
+  )
 
   const trimmed = () => value().trim()
   const canSubmit = () =>

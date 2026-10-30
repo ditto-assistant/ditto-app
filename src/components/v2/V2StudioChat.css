@@ -392,7 +392,15 @@ html .v2-product-shell.v2-studio-shell .chat-message-row .chat-message-meta {
   justify-content: center;
   gap: 8px;
   margin-top: 24px;
+  transition:
+    opacity var(--v2-motion-state, 140ms) ease-out,
+    visibility var(--v2-motion-state, 140ms);
 }
+.v2-chat-starters[data-drafting] {
+  opacity: 0;
+  visibility: hidden;
+}
+
 .v2-chat-starters button {
   display: flex;
   align-items: center;
@@ -586,4 +594,25 @@ html
     min-width: 32px;
     min-height: 32px !important;
   }
+}
+
+/* A Home send in flight: the message sits where the chat will draw it. */
+.v2-thread-departing {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  max-width: 48rem;
+  margin: 0 auto;
+  padding: 16px 16px 0;
+}
+.v2-thread-departing__bubble {
+  max-width: 80%;
+  padding: 12px 16px;
+  border-radius: 16px 16px 4px 16px;
+  background: var(--v2-raised, var(--secondary));
+  color: var(--v2-ink);
+  font-size: 1rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

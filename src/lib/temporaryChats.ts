@@ -1,5 +1,5 @@
-import { createSignal } from "solid-js"
-import { createStore, produce, reconcile } from "solid-js/store"
+import { createSignal, flush } from "solid-js"
+import { createStore, reconcile } from "solid-js"
 import type { ContentV2 } from "@/types/memory"
 
 /**
@@ -231,11 +231,14 @@ function persistSoon(): void {
   if (!uid || persistTimer) return
   persistTimer = setTimeout(() => {
     persistTimer = undefined
+    flush()
     writeStoredChats(uid, store.chats)
   }, PERSIST_THROTTLE_MS)
 }
 
 function persistNow(): void {
+  // Persistence must include writes made by this same imperative operation.
+  flush()
   const uid = scope()
   if (!uid) return
   clearTimeout(persistTimer)
@@ -248,7 +251,9 @@ export function sweepExpiredTemporaryChats(now = Date.now()): boolean {
   const before = store.chats.length
   const kept = store.chats.filter((chat) => !isTemporaryChatExpired(chat, now))
   if (kept.length === before) return false
-  setStore("chats", reconcile(kept, { key: "id" }))
+  setStore((state) => {
+    reconcile(kept, "id")(state.chats)
+  })
   const active = activeChatID()
   if (active && !kept.some((chat) => chat.id === active)) {
     setActiveTemporaryChatID(null)
@@ -267,12 +272,15 @@ export function hydrateTemporaryChats(uid: string): void {
   persistTimer = undefined
   setScope(uid)
   if (!uid) {
-    setStore("chats", reconcile([], { key: "id" }))
+    setStore((state) => {
+      state.chats = []
+    })
     setActiveChatIDSignal(null)
     if (sweepTimer) {
       clearInterval(sweepTimer)
       sweepTimer = undefined
     }
+    flush()
     return
   }
   const now = Date.now()
@@ -280,13 +288,16 @@ export function hydrateTemporaryChats(uid: string): void {
     .filter((chat) => !isTemporaryChatExpired(chat, now))
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, MAX_CHATS)
-  setStore("chats", reconcile(chats, { key: "id" }))
+  setStore((state) => {
+    reconcile(chats, "id")(state.chats)
+  })
   const storedActive = readStoredActiveID(uid)
   setActiveChatIDSignal(
     storedActive && chats.some((chat) => chat.id === storedActive)
       ? storedActive
       : null
   )
+  flush()
   writeStoredChats(uid, chats)
   if (!sweepTimer && typeof setInterval === "function") {
     sweepTimer = setInterval(() => {
@@ -324,31 +335,27 @@ export function createTemporaryChat(now = Date.now()): TemporaryChat {
     expiresAt: now + TEMPORARY_CHAT_TTL_MS,
     messages: [],
   }
-  setStore(
-    produce((state) => {
-      state.chats.unshift(chat)
-      if (state.chats.length > MAX_CHATS) state.chats.length = MAX_CHATS
-    })
-  )
+  setStore((state) => {
+    state.chats.unshift(chat)
+    if (state.chats.length > MAX_CHATS) state.chats.length = MAX_CHATS
+  })
   setActiveTemporaryChatID(chat.id)
   persistNow()
   return chat
 }
 
 export function removeTemporaryChat(id: string): void {
-  setStore(
-    "chats",
-    reconcile(
-      store.chats.filter((chat) => chat.id !== id),
-      { key: "id" }
-    )
-  )
+  setStore((state) => {
+    state.chats = state.chats.filter((chat) => chat.id !== id)
+  })
   if (activeChatID() === id) setActiveTemporaryChatID(null)
   persistNow()
 }
 
 export function clearTemporaryChats(): void {
-  setStore("chats", reconcile([], { key: "id" }))
+  setStore((state) => {
+    state.chats = []
+  })
   setActiveTemporaryChatID(null)
   persistNow()
 }
@@ -363,23 +370,21 @@ export function beginTemporaryChatTurn(
   now = Date.now()
 ): string {
   const id = newID()
-  setStore(
-    "chats",
-    (chat) => chat.id === chatID,
-    produce((chat) => {
-      if (!chat.title) {
-        const text = input.find((part) => part.type === "text")?.content ?? ""
-        chat.title = temporaryChatTitleFor(text)
-      }
-      chat.messages.push({
-        id,
-        timestamp: now,
-        input,
-        output: [],
-        status: "streaming",
-      })
+  setStore((state) => {
+    const chat = state.chats.find((chat) => chat.id === chatID)
+    if (!chat) return
+    if (!chat.title) {
+      const text = input.find((part) => part.type === "text")?.content ?? ""
+      chat.title = temporaryChatTitleFor(text)
+    }
+    chat.messages.push({
+      id,
+      timestamp: now,
+      input,
+      output: [],
+      status: "streaming",
     })
-  )
+  })
   persistSoon()
   return id
 }
@@ -394,15 +399,13 @@ export function updateTemporaryChatOutput(
   messageID: string,
   update: (output: ContentV2[]) => void
 ): void {
-  setStore(
-    "chats",
-    (chat) => chat.id === chatID,
-    "messages",
-    (message) => message.id === messageID,
-    produce((message) => {
-      update(message.output)
-    })
-  )
+  setStore((state) => {
+    const message = state.chats
+      .find((chat) => chat.id === chatID)
+      ?.messages.find((message) => message.id === messageID)
+    if (!message) return
+    update(message.output)
+  })
   persistSoon()
 }
 
@@ -411,19 +414,17 @@ export function finishTemporaryChatTurn(
   messageID: string,
   result: { status: "done" } | { status: "error"; error: string }
 ): void {
-  setStore(
-    "chats",
-    (chat) => chat.id === chatID,
-    "messages",
-    (message) => message.id === messageID,
-    produce((message) => {
-      message.status = result.status
-      message.error = result.status === "error" ? result.error : undefined
-      for (const part of message.output) {
-        if (part.isStreaming) part.isStreaming = false
-      }
-    })
-  )
+  setStore((state) => {
+    const message = state.chats
+      .find((chat) => chat.id === chatID)
+      ?.messages.find((message) => message.id === messageID)
+    if (!message) return
+    message.status = result.status
+    message.error = result.status === "error" ? result.error : undefined
+    for (const part of message.output) {
+      if (part.isStreaming) part.isStreaming = false
+    }
+  })
   persistNow()
 }
 
@@ -436,6 +437,9 @@ export function resetTemporaryChatsForTests(): void {
     sweepTimer = undefined
   }
   setScope("")
-  setStore("chats", reconcile([], { key: "id" }))
+  setStore((state) => {
+    state.chats = []
+  })
   setActiveChatIDSignal(null)
+  flush()
 }

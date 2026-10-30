@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -80,6 +81,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { RecipeRunDetail } from "./RecipeRunDetail"
+import type { JSX } from "@solidjs/web"
 
 const step = (over: Record<string, unknown>) => ({
   id: "s1",
@@ -124,6 +126,7 @@ const run = (over: Record<string, unknown>) => ({
 beforeEach(() => {
   mocks.recipeSteps = []
   mocks.rerun.mockReset()
+  mocks.rerun.mockResolvedValue({ id: "run-2" })
   mocks.rerunPending = false
   mocks.run = undefined
   // By default the run on screen is the workflow's only one: its first.
@@ -160,6 +163,7 @@ describe("RecipeRunDetail", () => {
     expect(screen.queryByText(/^Completed/)).toBeNull()
     expect(screen.queryByText("Result")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    flush()
     expect(onFix).toHaveBeenCalledWith("r1")
   })
 
@@ -190,6 +194,7 @@ describe("RecipeRunDetail", () => {
     const fix = screen.getByRole("button", { name: "Fix it" })
     expect(fix).not.toHaveClass("bg-primary")
     fireEvent.click(fix)
+    flush()
     expect(onFix).toHaveBeenCalledWith("r1")
   })
 
@@ -233,6 +238,7 @@ describe("RecipeRunDetail", () => {
     // It has a result, so the way to fix it sits on the check's own line and
     // asks for what was missing.
     fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    flush()
     expect(onFix).toHaveBeenCalledWith(
       "r1",
       "The first run fell short: Only found 1 of 4 providers. Fix the workflow so it does all of it."
@@ -297,6 +303,7 @@ describe("RecipeRunDetail", () => {
     expect(stepButton).toHaveAttribute("aria-expanded", "false")
     expect(stepButton.textContent).toContain("Show data")
     fireEvent.click(stepButton)
+    flush()
     expect(stepButton).toHaveAttribute("aria-expanded", "true")
     expect(stepButton.textContent).toContain("Hide data")
     expect(
@@ -322,7 +329,7 @@ describe("RecipeRunDetail", () => {
       })
     const text = () => document.body.textContent ?? ""
 
-    it("explains itself in the backend's plain words, with Run again first", () => {
+    it("explains itself in the backend's plain words, with Run again first", async () => {
       const onBack = vi.fn()
       const onOpenRun = vi.fn()
       mocks.run = run({
@@ -371,21 +378,20 @@ describe("RecipeRunDetail", () => {
           Node.DOCUMENT_POSITION_FOLLOWING
       ).toBeTruthy()
       fireEvent.click(openWorkflow)
+      flush()
       expect(onBack).toHaveBeenCalledTimes(1)
 
       // Run again starts it the way this run was started, and opens the new run.
       fireEvent.click(again)
+      flush()
       expect(mocks.rerun).toHaveBeenCalledTimes(1)
-      const [vars, opts] = mocks.rerun.mock.calls[0] as [
-        Record<string, unknown>,
-        { onSuccess: (next: { id: string }) => void },
-      ]
+      const [vars] = mocks.rerun.mock.calls[0]
       expect(vars).toEqual({
         id: "r1",
         kgId: "",
         inputs: { services: ["Notion", "Coda"] },
       })
-      opts.onSuccess({ id: "run-2" })
+      await Promise.resolve()
       expect(onOpenRun).toHaveBeenCalledWith("run-2")
     })
 
@@ -402,6 +408,7 @@ describe("RecipeRunDetail", () => {
       const show = screen.getByRole("button", { name: "Show error details" })
       expect(show).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(show)
+      flush()
       expect(
         screen.getByText(
           "output_format: the step's answer did not match its declared output: the answer was not JSON"
@@ -450,12 +457,14 @@ describe("RecipeRunDetail", () => {
       expect(open).toHaveClass("bg-primary")
       expect(screen.queryByRole("button", { name: "Run again" })).toBeNull()
       fireEvent.click(open)
+      flush()
       expect(onBack).toHaveBeenCalledTimes(1)
       // The failed step's row doesn't show its raw error.
       expect(text()).not.toContain("timed out")
       fireEvent.click(
         screen.getByRole("button", { name: "Show error details" })
       )
+      flush()
       expect(
         screen.getByText("search_web: the request timed out")
       ).toBeVisible()
@@ -476,6 +485,7 @@ describe("RecipeRunDetail", () => {
       const again = screen.getByRole("button", { name: "Run again" })
       expect(again).toBeDisabled()
       fireEvent.click(again)
+      flush()
       expect(mocks.rerun).not.toHaveBeenCalled()
     })
   })
@@ -485,6 +495,7 @@ describe("RecipeRunDetail", () => {
     mocks.run = run({})
     render(() => <RecipeRunDetail runId="run-1" onBack={onBack} />)
     fireEvent.click(screen.getByRole("button", { name: /Back to workflow/ }))
+    flush()
     expect(onBack).toHaveBeenCalledTimes(1)
   })
 
@@ -530,7 +541,9 @@ describe("RecipeRunDetail", () => {
         .some((el) => !el.classList.contains("sr-only"))
     ).toBe(true)
     fireEvent.click(screen.getByRole("radio", { name: "Warm" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    flush()
     expect(mocks.answer).toHaveBeenCalledWith({
       runId: "run-1",
       recipeId: "r1",

@@ -113,6 +113,9 @@ export const agentMiscRoutes: SimulatorRoute[] = [
 
   route("POST", "/api/v5/browser/sessions", browserUnavailable),
   route("GET", "/api/v5/browser/sessions/current/tabs", () => ({ tabs: [] })),
+  // Live remote coding sessions (V2RemoteSessions). None are running in the
+  // simulator; answering keeps the sidebar from reporting a refresh failure.
+  route("GET", "/api/v5/sessions/active", () => ({ sessions: [] })),
   route(
     "POST",
     "/api/v5/browser/sessions/current/tabs/:tabID/activate",

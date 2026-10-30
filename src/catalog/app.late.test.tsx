@@ -5,7 +5,7 @@ vi.mock("@/App", () => {
   mocks.loaded()
   return { default: () => null }
 })
-vi.mock("solid-js/web", () => ({ render: mocks.render }))
+vi.mock("@solidjs/web", () => ({ render: mocks.render }))
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.clearAllMocks()

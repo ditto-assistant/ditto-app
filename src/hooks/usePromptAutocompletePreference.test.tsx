@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { flush } from "solid-js"
 import type { User } from "@/api/getUser"
 import {
   usePromptAutocomplete,
@@ -88,6 +89,7 @@ describe("prompt autocomplete preference", () => {
     expect(preference.ready()).toBe(false)
     expect(preference.enabled()).toBe(false)
     client.setQueryData(["user", "user-a"], profile())
+    flush()
     expect(preference.ready()).toBe(true)
     expect(preference.enabled()).toBe(true)
   })
@@ -112,9 +114,11 @@ describe("prompt autocomplete preference", () => {
     const { preference, access } = mount(false)
     expect(preference.enabled()).toBe(false)
     client.setQueryData(["user", "user-a"], profile(true))
+    flush()
     expect(access()).toBe(true)
     mocks.flag = false
     client.setQueryData(["user", "user-a"], profile(false))
+    flush()
     expect(access()).toBe(false)
   })
 
@@ -153,6 +157,7 @@ describe("prompt autocomplete preference", () => {
     await expect(preference.setEnabled(false)).rejects.toThrow(
       "network unavailable"
     )
+    flush()
     expect(preference.enabled()).toBe(true)
     expect(mocks.toast).toHaveBeenCalledTimes(1)
     expect(client.getQueryData<User>(["user", "user-a"])?.balance).toBe(123)

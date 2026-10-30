@@ -2,12 +2,11 @@ import {
   type Component,
   createSignal,
   For,
-  type JSX,
   lazy,
   onCleanup,
-  onMount,
+  onSettled,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -64,6 +63,7 @@ import {
   CollapsibleSection,
   CollapsibleText,
 } from "@/components/agent-tasks/CollapsibleSection"
+import type { JSX } from "@solidjs/web"
 
 const noop = () => {}
 const Row: Component<{ children: JSX.Element }> = (props) => (
@@ -578,7 +578,7 @@ function CollapsibleSections() {
 }
 function Toasts() {
   let toastId: string | number | undefined
-  onMount(() => {
+  onSettled(() => {
     toastId = toast.success("Document saved", { duration: Infinity })
   })
   onCleanup(() => {

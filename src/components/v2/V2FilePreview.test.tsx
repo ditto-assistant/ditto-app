@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { batch, createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { Editor } from "@tiptap/core"
 import {
@@ -174,6 +174,14 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     get data() {
       return mocks.readAccessor().data
     },
+    get isSuccess() {
+      const query = mocks.readAccessor()
+      return !query.isPending && !query.isError && query.data !== undefined
+    },
+    get isRefetchError() {
+      const query = mocks.readAccessor()
+      return !!query.isError && query.data !== undefined
+    },
     get isPending() {
       return mocks.readAccessor().isPending
     },
@@ -185,17 +193,26 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     },
     refetch: mocks.refetch,
   }),
-  useAgentArtifactShare: () => mocks.share,
+  useAgentArtifactShare: () => ({
+    get data() {
+      return mocks.share.data
+    },
+    get isSuccess() {
+      return !mocks.share.isPending && !!mocks.share.data
+    },
+    get isRefetchError() {
+      return false
+    },
+  }),
   useShareAccessList: () => idleQuery,
   useUpdateAgentArtifactContent: () => ({
     isPending: false,
     mutate: mocks.update,
-    mutateAsync: mocks.update,
   }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
   useDeleteAgentArtifact: () => ({
     isPending: false,
-    mutateAsync: mocks.remove,
+    mutate: mocks.remove,
   }),
   usePublishAgentArtifactShare: () => ({ isPending: false, mutate: vi.fn() }),
   useUnpublishAgentArtifactShare: () => ({ isPending: false, mutate: vi.fn() }),
@@ -203,7 +220,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRevokeShareAccess: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
-const render = (ui: () => import("solid-js").JSX.Element) =>
+const render = (ui: () => import("@solidjs/web").JSX.Element) =>
   renderWithDOM(() => (
     <QueryClientProvider client={new QueryClient()}>{ui()}</QueryClientProvider>
   ))
@@ -647,6 +664,7 @@ describe("V2FilePreview", () => {
       item.focus()
       await fireEvent.pointerDown(trigger, { button: 0, pointerType })
       trigger.focus()
+      flush()
       expect(trigger).toHaveAttribute("aria-expanded", "false")
       await fireEvent.pointerUp(trigger, { button: 0, pointerType })
       await fireEvent.click(trigger, { detail })
@@ -706,6 +724,7 @@ describe("V2FilePreview", () => {
     await screen.findByRole("menuitem", { name: "Details" })
     await fireEvent.pointerDown(trigger, { button: 0, pointerType: "touch" })
     trigger.focus()
+    flush()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     await fireEvent.keyDown(trigger, { key: "Enter" })
     await fireEvent.click(trigger, { detail: 0 })
@@ -1245,6 +1264,7 @@ describe("V2FilePreview", () => {
         revision: 4,
       },
     })
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("dialog", { name: "Edit with Ditto" })
@@ -1270,6 +1290,7 @@ describe("V2FilePreview", () => {
       ).toBeVisible()
     )
     setGraph("app_other_owner")
+    flush()
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Edit with Ditto" })
@@ -1308,6 +1329,7 @@ describe("V2FilePreview", () => {
       ...mocks.read,
       data: { artifact, content: "Remote revision", revision: 4 },
     })
+    flush()
 
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -1342,6 +1364,7 @@ describe("V2FilePreview", () => {
       ...mocks.read,
       data: { artifact, content: "Remote revision", revision: 4 },
     })
+    flush()
 
     await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
     expect(screen.queryByRole("alert")).toBeNull()
@@ -1389,6 +1412,7 @@ describe("V2FilePreview", () => {
           ...read(),
           data: { artifact, content: incompatibleContent, revision: 4 },
         })
+        flush()
         await waitFor(() => expect(previous.isDestroyed).toBe(true))
       }
       expect(
@@ -1405,6 +1429,7 @@ describe("V2FilePreview", () => {
         ...read(),
         data: { artifact, content: "# Compatible document", revision: 5 },
       })
+      flush()
 
       await waitFor(() =>
         expect(
@@ -1456,6 +1481,7 @@ describe("V2FilePreview", () => {
       agentId: nextArtifact.agentId,
       artifact: nextArtifact,
     })
+    flush()
     setRead({
       ...mocks.read,
       data: {
@@ -1464,6 +1490,7 @@ describe("V2FilePreview", () => {
         revision: 1,
       },
     })
+    flush()
 
     await waitFor(() => expect(editor).toHaveTextContent("Second file"))
     expect(screen.queryByRole("alert")).toBeNull()
@@ -1496,10 +1523,12 @@ describe("V2FilePreview", () => {
       agentId: nextArtifact.agentId,
       artifact: nextArtifact,
     })
+    flush()
     setRead({
       ...mocks.read,
       data: { artifact: nextArtifact, content: "Shared content", revision: 1 },
     })
+    flush()
 
     await waitFor(() => expect(editorInstance(editor).can().undo()).toBe(false))
     await fireEvent.keyDown(editor, { key: "z", metaKey: true })
@@ -1697,6 +1726,7 @@ describe("V2FilePreview", () => {
     )
 
     setActiveKgID("graph-b")
+    flush()
     setRead({
       ...read(),
       data: {
@@ -1705,6 +1735,7 @@ describe("V2FilePreview", () => {
         revision: 4,
       },
     })
+    flush()
 
     await waitFor(() =>
       expect(
@@ -2168,6 +2199,7 @@ describe("V2FilePreview", () => {
     await editDraft("First account edit")
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
     setUID("user-2")
+    flush()
     await editDraft("Second account edit")
     resolve({ ...artifact, revision: 99 })
     await waitFor(() =>
@@ -2224,6 +2256,7 @@ describe("V2FilePreview", () => {
     renderPreview()
     await editDraft("Original account edit")
     setCurrent({ uid: "user-2", kg: "app_other_owner", pending: true })
+    flush()
     expect(
       screen.queryByRole("textbox", { name: "Document content" })
     ).not.toBeInTheDocument()
@@ -2279,7 +2312,9 @@ describe("V2FilePreview", () => {
     await editDraft("Old edit")
     await fireEvent.click(screen.getByRole("button", { name: "Save" }))
     setUID("user-2")
+    flush()
     setUID("user-1")
+    flush()
     await editDraft("Returned edit")
     resolve({ ...artifact, revision: 99 })
     await Promise.resolve()
@@ -2410,6 +2445,7 @@ describe("V2FilePreview", () => {
           revision: 4,
         },
       })
+      flush()
       await vi.advanceTimersByTimeAsync(0)
       expect(saveSettled).toBe(false)
       expectReading()
@@ -2425,6 +2461,7 @@ describe("V2FilePreview", () => {
           revision: 4,
         },
       })
+      flush()
       await vi.advanceTimersByTimeAsync(0)
       expectReading()
       expect(mocks.update).toHaveBeenCalledTimes(1)
@@ -2469,18 +2506,22 @@ describe("V2FilePreview", () => {
         userId: transition === "account" ? "user-2" : artifact.userId,
         content: "# New context",
       }
-      batch(() => {
-        if (transition === "account") setUser({ uid: "user-2" })
-        setTargetArtifact(nextArtifact)
-        setRead({
-          ...read(),
-          data: {
-            artifact: nextArtifact,
-            content: "# New context",
-            revision: 3,
-          },
-        })
+
+      if (transition === "account") setUser({ uid: "user-2" })
+      flush()
+      setTargetArtifact(nextArtifact)
+      flush()
+      setRead({
+        ...read(),
+        data: {
+          artifact: nextArtifact,
+          content: "# New context",
+          revision: 3,
+        },
       })
+      flush()
+
+      flush()
       expect(
         screen.getByRole("button", { name: "Switch to reading mode" })
       ).toHaveTextContent("Editing")
@@ -2550,6 +2591,7 @@ describe("V2FilePreview", () => {
       ...read(),
       data: { artifact, content: "First edit", revision: 4 },
     })
+    flush()
     expect(screen.queryByText("Save conflict")).not.toBeInTheDocument()
     resolve({ ...artifact, revision: 4 })
     await vi.advanceTimersByTimeAsync(0)
@@ -2630,10 +2672,12 @@ describe("V2FilePreview", () => {
     await fireEvent.input(editor, { target: { value: "First document draft" } })
     const next = { ...artifact, id: "artifact-2", title: "Second document" }
     setTarget({ artifactId: next.id, agentId: next.agentId, artifact: next })
+    flush()
     setRead({
       ...read(),
       data: { artifact: next, content: "Second content", revision: 8 },
     })
+    flush()
     await advanceAutosave()
     expect(mocks.update).not.toHaveBeenCalled()
     expect(readV2FileDraft(scope)?.content).toBe("First document draft")

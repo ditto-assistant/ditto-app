@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -40,8 +41,8 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeTools: () => ({
     data: { tools: [], defaultModel: "" },
     isLoading: false,
@@ -76,6 +77,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 }))
 
 import { RecipeForm } from "./RecipeForm"
+import type { JSX } from "@solidjs/web"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -109,6 +111,7 @@ describe("RecipeForm autosave", () => {
       billingModel: "flexible_credits",
       features: { manualModels: false },
     })
+    flush()
     await sleep(850)
     expect(mocks.createRecipe).not.toHaveBeenCalled()
     setBilling({
@@ -116,6 +119,7 @@ describe("RecipeForm autosave", () => {
       billingModel: "flexible_credits",
       features: { manualModels: true },
     })
+    flush()
     await sleep(850)
     expect(mocks.createRecipe).not.toHaveBeenCalled()
   })
@@ -146,7 +150,9 @@ describe("RecipeForm autosave", () => {
     )
     const goal = screen.getByDisplayValue("Before")
     fireEvent.input(goal, { target: { value: "Pending save" } })
+    flush()
     fireEvent.focusOut(goal)
+    flush()
     await sleep(50)
     expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe(
       "openai/gpt-6-luna"
@@ -158,11 +164,14 @@ describe("RecipeForm autosave", () => {
       billingModel: "flexible_credits",
       features: { manualModels: false },
     })
+    flush()
     await sleep(850)
     expect(mocks.createRecipe).not.toHaveBeenCalled()
     expect(mocks.updateRecipe).not.toHaveBeenCalled()
     fireEvent.input(goal, { target: { value: "Restricted save" } })
+    flush()
     fireEvent.focusOut(goal)
+    flush()
     await sleep(50)
     expect(mocks.updateRecipe.mock.calls[0][2].steps[0].model).toBe("")
     setBilling({
@@ -170,8 +179,11 @@ describe("RecipeForm autosave", () => {
       billingModel: "flexible_credits",
       features: { manualModels: true },
     })
+    flush()
     fireEvent.input(goal, { target: { value: "Entitled save" } })
+    flush()
     fireEvent.focusOut(goal)
+    flush()
     await sleep(50)
     expect(mocks.updateRecipe.mock.calls.at(-1)?.[2].steps[0].model).toBe(
       "openai/gpt-6-luna"
@@ -204,7 +216,9 @@ describe("RecipeForm autosave", () => {
       )
       const goal = screen.getByDisplayValue("Before")
       fireEvent.input(goal, { target: { value: "After" } })
+      flush()
       fireEvent.focusOut(goal)
+      flush()
       await sleep(50)
       expect(mocks.createRecipe).toHaveBeenCalledOnce()
       expect(mocks.createRecipe.mock.calls[0][1].steps[0].model).toBe(
@@ -223,6 +237,7 @@ describe("RecipeForm autosave", () => {
     const longGoal =
       "Summarize the weather data into a friendly note that is well over fifty characters long"
     fireEvent.input(goal, { target: { value: longGoal } })
+    flush()
 
     await sleep(1000) // past the 800ms autosave debounce
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
@@ -233,6 +248,7 @@ describe("RecipeForm autosave", () => {
     // Keep typing — should UPDATE the same draft, not create another.
     const longer = longGoal + " and then some additional trailing content here"
     fireEvent.input(goal, { target: { value: longer } })
+    flush()
     await sleep(1000)
     expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
     expect(mocks.updateRecipe).toHaveBeenCalled()
@@ -254,9 +270,11 @@ describe("RecipeForm autosave", () => {
       fireEvent.input(goal, {
         target: { value: "A goal the user typed then tabbed away from" },
       })
+      flush()
 
       // Blur BEFORE the 800ms debounce would have fired.
       fireEvent.focusOut(goal)
+      flush()
       await sleep(50)
       expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
       expect(mocks.createRecipe.mock.calls[0][1].steps[0].goal).toContain(

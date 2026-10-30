@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -95,6 +96,7 @@ describe("V2 Studio document entry", () => {
   it("saves a local project for a created artifact and reopens through Library by ID", async () => {
     render(() => <V2StudioEntrySurface />)
     await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    flush()
     await waitFor(() =>
       expect(readCreativeProjectDraft(draftScope).status).toBe("ready")
     )
@@ -110,9 +112,11 @@ describe("V2 Studio document entry", () => {
         target: { value: "Second note" },
       }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Save local note" })
     )
+    flush()
     expect(readCreativeProjectDraft(draftScope)).toMatchObject({
       status: "ready",
       draft: {
@@ -124,6 +128,7 @@ describe("V2 Studio document entry", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reopen in Library" })
     )
+    flush()
     expect(mocks.openArtifactById).toHaveBeenCalledExactlyOnceWith(
       artifact.id,
       artifact.agentId
@@ -152,9 +157,11 @@ describe("V2 Studio document entry", () => {
         target: { value: "Stale note" },
       }
     )
+    flush()
     await fireEvent.click(
       screen.getByRole("button", { name: "Save local note" })
     )
+    flush()
     expect(
       screen.getByText("A newer local note exists. Reload it before saving.")
     ).toBeTruthy()
@@ -166,6 +173,7 @@ describe("V2 Studio document entry", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Reload newer note" })
     )
+    flush()
     expect(
       screen.getByRole<HTMLTextAreaElement>("textbox", {
         name: "Project brief",
@@ -183,6 +191,7 @@ describe("V2 Studio document entry", () => {
     })
     render(() => <V2StudioEntrySurface />)
     await fireEvent.click(screen.getByRole("button", { name: "New document" }))
+    flush()
     await waitFor(() => expect(mocks.createDocument).toHaveBeenCalledOnce())
     expect(readCreativeProjectDraft(draftScope).status).toBe("missing")
   })

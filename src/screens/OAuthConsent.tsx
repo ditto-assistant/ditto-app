@@ -12,7 +12,6 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
   Show,
   untrack,
 } from "solid-js"
@@ -46,6 +45,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -510,7 +510,11 @@ export default function OAuthConsent() {
   const listedScopes = () => grantedConsentScopes(scope(), bareClient())
   // A registered app's audience is unknown until this answers: never let the
   // person authorize before they can see whether they are inside it.
-  const contextLoading = () => contextQuery.isLoading
+  const contextLoading = () =>
+    !!user()?.uid &&
+    !!clientId() &&
+    !/^https?:\/\//i.test(clientId()) &&
+    contextQuery.isPending
   const accessDenied = () =>
     consentContext()?.isApp === true && consentContext()?.allowed === false
   const externalSignIn = () =>
@@ -538,8 +542,7 @@ export default function OAuthConsent() {
     staleTime: 60_000,
     retry: false,
   })
-  const agents = () =>
-    agentsQuery.isPending ? undefined : agentsQuery.data?.agents
+  const agents = () => queryData(agentsQuery)?.agents
   const agentOptions = createMemo(() => {
     const rows = agents() ?? []
     const main = rows.find((agent) => agent.id === MAIN_AGENT_ID)
@@ -570,15 +573,13 @@ export default function OAuthConsent() {
   // Optional access is one account holder's consent: switching the acting
   // account starts over rather than carrying a tick or a cap to the next one.
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setConfirmedOptIns([])
-        setSpendingEnabled(false)
-        setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
-      },
-      { defer: true }
-    )
+    () => user()?.uid,
+    () => {
+      setConfirmedOptIns([])
+      setSpendingEnabled(false)
+      setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
+    },
+    { defer: true }
   )
 
   // Connection fields: name defaults to the client, 7 days recommended.
@@ -598,15 +599,17 @@ export default function OAuthConsent() {
   // generated client id. Adopt the registered name unless the person has
   // already typed their own (DITTO-1057).
   const fallbackConnectionName = untrack(() => connection().name)
-  createEffect(() => {
-    const registered = profile()?.name?.trim()
-    if (!registered) return
-    setConnection((current) =>
-      current.name === fallbackConnectionName
-        ? { ...current, name: registered }
-        : current
-    )
-  })
+  createEffect(
+    () => profile()?.name?.trim(),
+    (registered) => {
+      if (!registered) return
+      setConnection((current) =>
+        current.name === fallbackConnectionName
+          ? { ...current, name: registered }
+          : current
+      )
+    }
+  )
   // Partner program members may add CRM access to a memory connection that
   // did not ask for it; anyone sees the boxes for CRM scopes a client asked for.
   const consentFeatures = useDittoQuery({
@@ -622,7 +625,7 @@ export default function OAuthConsent() {
   })
   const partnerProgram = () =>
     consentFeatures.isSuccess &&
-    consentFeatures.data?.features?.partner_program === true
+    queryData(consentFeatures)?.features?.partner_program === true
   const offeredOptIns = () =>
     partnerConsent() ? [] : offeredOptInScopes(scope(), partnerProgram())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
@@ -686,17 +689,22 @@ export default function OAuthConsent() {
   // disagreed with it for non-password providers (social logins are allowed in
   // without email verification), causing an infinite /oauth/consent <-> /login
   // redirect loop ("Too many redirects").
-  createEffect(() => {
-    if (isLoading()) return
-    const currentUser = user()
-    if (!canAccessAuthenticatedRoutes(currentUser)) {
-      const current = new URLSearchParams(window.location.search)
-      const redirectPath = `/oauth/consent?${current.toString()}`
-      navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
-        replace: true,
-      })
+  createEffect(
+    () => ({
+      loading: isLoading(),
+      allowed: canAccessAuthenticatedRoutes(user()),
+    }),
+    ({ loading, allowed }) => {
+      if (loading) return
+      if (!allowed) {
+        const current = new URLSearchParams(window.location.search)
+        const redirectPath = `/oauth/consent?${current.toString()}`
+        navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
+          replace: true,
+        })
+      }
     }
-  })
+  )
 
   const hasValidParams = () =>
     clientId() &&
@@ -794,23 +802,25 @@ export default function OAuthConsent() {
   // whose attempt failed gets one fresh try rather than a stuck screen.
   let autoContinuedFor = ""
   let lastAccountKey = ""
-  createEffect(() => {
-    const key = `${user()?.uid ?? ""}|${clientId()}`
-    if (key !== lastAccountKey) {
-      lastAccountKey = key
-      autoContinuedFor = ""
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}|${clientId()}`,
+      skip: trustedSkip(),
+      valid: hasValidParams(),
+      state: consentState(),
+      changing: accountChanging(),
+    }),
+    ({ key, skip, valid, state, changing }) => {
+      if (key !== lastAccountKey) {
+        lastAccountKey = key
+        autoContinuedFor = ""
+      }
+      if (changing || !skip || !valid || state !== "idle") return
+      if (autoContinuedFor === key) return
+      autoContinuedFor = key
+      untrack(() => void handleAllow())
     }
-    if (
-      accountChanging() ||
-      !trustedSkip() ||
-      !hasValidParams() ||
-      consentState() !== "idle"
-    )
-      return
-    if (autoContinuedFor === key) return
-    autoContinuedFor = key
-    untrack(() => void handleAllow())
-  })
+  )
   const autoSigningIn = () =>
     trustedSkip() &&
     (consentState() === "idle" || consentState() === "authorizing")

@@ -1,15 +1,15 @@
+import { queryData } from "@/lib/queryData"
 import { ArrowUpRight, Bot, ChevronDown, SquarePen, X } from "lucide-solid"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { isSearchCardSession } from "@/api/sessions"
 import { msg, T, useT, Var } from "@/i18n"
@@ -55,16 +55,11 @@ const NewChat: Component = () => {
   // The new-chat surface persists while the active graph changes. A selected
   // agent from graph A must never become the submit target in graph B, even
   // while B's session query is still replacing cached A rows.
-  createEffect(
-    on(
-      graphSelectionKey,
-      () => {
-        setSelectedAgentId(null)
-        setPickerOpen(false)
-      },
-      { defer: true }
-    )
-  )
+  createEffect(graphSelectionKey, (_, previous) => {
+    if (previous === undefined) return
+    setSelectedAgentId(null)
+    setPickerOpen(false)
+  })
 
   const selectedAgentIdForActiveGraph = createMemo(() => {
     const id = selectedAgentId()
@@ -74,7 +69,9 @@ const NewChat: Component = () => {
 
   const firstName = createMemo(() => {
     const profile =
-      userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
+      userQuery.isLoading || userQuery.isPending
+        ? undefined
+        : queryData(userQuery)
     return profile?.firstName || firstNameFromDisplayName(user()?.displayName)
   })
 
@@ -86,7 +83,7 @@ const NewChat: Component = () => {
     const timezone =
       userQuery.isLoading || userQuery.isPending
         ? undefined
-        : userQuery.data?.preferences?.timezone
+        : queryData(userQuery)?.preferences?.timezone
     const greetingText = getGreeting(timezone)
     return name ? `${greetingText}, ${name}` : greetingText
   })
@@ -120,7 +117,7 @@ const NewChat: Component = () => {
     )
   )
 
-  onMount(() => {
+  onSettled(() => {
     registerBeforeSubmitCallback(() => {
       return selectedAgentIdForActiveGraph()
     })

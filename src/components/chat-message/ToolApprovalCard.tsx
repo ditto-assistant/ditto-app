@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQueryClient } from "@tanstack/solid-query"
 import { Check, Loader2, ShieldAlert, X } from "lucide-solid"
 import {
@@ -5,8 +6,8 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -170,17 +171,19 @@ export const ToolApprovalCard: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLSpanElement
 
+  let decisionInFlight = false
+  const [confirmed, setConfirmed] = createSignal<ToolApproval | undefined>()
   let decisionGeneration = 0
   createEffect(
-    on(
-      () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
-      () => {
-        decisionGeneration += 1
-        setDeciding(null)
-        setDecisionError("")
-        setDecidedHere(false)
-      }
-    )
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+    () => {
+      decisionGeneration += 1
+      decisionInFlight = false
+      setConfirmed(undefined)
+      setDeciding(null)
+      setDecisionError("")
+      setDecidedHere(false)
+    }
   )
   onCleanup(() => {
     decisionGeneration += 1
@@ -194,8 +197,14 @@ export const ToolApprovalCard: Component<{
 
   // Guarded read: a pending query never suspends the message list, and a
   // failed background refetch keeps the last row on screen.
-  const row = (): ToolApproval | undefined =>
-    query.isPending ? undefined : query.data
+  const row = (): ToolApproval | undefined => {
+    const local = confirmed()
+    const current = queryData(query)
+    // Approval can return before execution finishes; adopt later poll outcomes.
+    if (local?.status === "applying" && current?.status !== "pending")
+      return current ?? local
+    return local ?? current
+  }
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
@@ -266,10 +275,11 @@ export const ToolApprovalCard: Component<{
   }
 
   const decide = async (decision: "approve" | "reject") => {
-    if (deciding() || state() !== "pending") return
+    if (decisionInFlight || deciding() || state() !== "pending") return
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    decisionInFlight = true
     const generation = decisionGeneration
     setDecisionError("")
     setDeciding(decision)
@@ -282,12 +292,16 @@ export const ToolApprovalCard: Component<{
       auth.user()?.uid !== uid
     )
       return
+    decisionInFlight = false
     if (!response.err) {
+      setConfirmed(response.ok)
       queryClient.setQueryData([...toolApprovalQueryKey(id), uid], response.ok)
       // The response already contains the authoritative outcome. Settling it
       // must not wait for a second request on a slow or offline connection.
       setDecidedHere(true)
       setDeciding(null)
+      // Publish the confirmed outcome before the refresh opens a transition.
+      flush()
       void queryClient
         .invalidateQueries({ queryKey: [...toolApprovalQueryKey(id), uid] })
         .catch(() => {})
@@ -310,11 +324,12 @@ export const ToolApprovalCard: Component<{
   // The buttons disappear once a decision lands; keep keyboard and screen
   // reader users on the outcome instead of dropping focus to the page.
   createEffect(
-    on(state, (current) => {
-      if (decidedHere() && TERMINAL_STATES.has(current)) {
+    () => [state(), decidedHere()] as const,
+    ([current, decided]) => {
+      if (decided && TERMINAL_STATES.has(current)) {
         queueMicrotask(() => statusRef?.focus())
       }
-    })
+    }
   )
 
   const showButtons = () =>

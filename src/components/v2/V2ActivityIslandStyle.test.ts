@@ -35,7 +35,7 @@ describe("V2 activity island styles", () => {
     )
     expect(activityIsland).toContain('"has-notification-control": visible()')
     expect(activityIsland).toMatch(
-      /<Show when=\{visible\(\)\}>[\s\S]*?class="v2-card-indicator-toggle"/
+      /<Show when=\{visible\(\)\}>[\s\S]*?"v2-card-indicator-toggle"/
     )
   })
 

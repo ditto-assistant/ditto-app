@@ -20,11 +20,11 @@ import {
   createSignal,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
@@ -74,11 +74,7 @@ export function useTemplateAgentOpener(options: {
   const [opening, setOpening] = createSignal(false)
   const agents = useChatAgents({ enabled: () => !!options.agentId() })
   const cachedThreadId = (agentId: string) => {
-    const updatedAt = agents.dataUpdatedAt
-    void updatedAt
-    const rows = agents.isSuccess
-      ? (untrack(() => agents.data)?.agents ?? [])
-      : []
+    const rows = agents.isSuccess ? (agents.data?.agents ?? []) : []
     return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
   }
   const open = async (agentId = options.agentId()) => {
@@ -134,20 +130,12 @@ export default function TemplateOnboarding(
   const connect = useConnectComposioApp()
   const oauthTimers = new Set<number>()
 
-  // Track stable query metadata while reading resource-backed data untracked.
-  // Direct `.data` reads below Suspense can detach this entire setup surface on
-  // observer emissions, dropping focus and account selection.
+  // Guard empty queries while tracking the reconciled data fields directly.
   const templateData = () => {
-    const updatedAt = template.dataUpdatedAt
-    void updatedAt
-    return template.isSuccess ? untrack(() => template.data) : undefined
+    return template.isSuccess ? template.data : undefined
   }
   const serverJourney = () => {
-    const updatedAt = journey.dataUpdatedAt
-    void updatedAt
-    return journeyId() && journey.isSuccess
-      ? untrack(() => journey.data)
-      : undefined
+    return journeyId() && journey.isSuccess ? journey.data : undefined
   }
   const editor = useOnboardingEditor(serverJourney)
   const currentJourney = editor.view
@@ -160,7 +148,9 @@ export default function TemplateOnboarding(
   const refreshJourney = () => {
     if (journeyId()) void journey.refetch()
   }
-  onMount(() => window.addEventListener("focus", refreshJourney))
+  onSettled(() => {
+    window.addEventListener("focus", refreshJourney)
+  })
   onCleanup(() => {
     window.removeEventListener("focus", refreshJourney)
     for (const timer of oauthTimers) window.clearInterval(timer)
@@ -181,21 +171,19 @@ export default function TemplateOnboarding(
     const acquisition = parseOnboardingAcquisition(
       new URLSearchParams(window.location.search)
     )
-    mutations.create.mutate(
-      {
+    void mutations.create
+      .mutate({
         acquisition,
         idempotencyKey: stableOnboardingCreateKey(
           user()?.uid ?? "signed-out",
           "google-docs-notion",
           acquisition
         ),
-      },
-      {
-        onSuccess: (created) =>
-          setParams({ journey: created.id }, { replace: true }),
-        onError: (error) => toast.error(getErrorMessage(error)),
-      }
-    )
+      })
+      .then((created) => {
+        setParams({ journey: created.id }, { replace: true })
+      })
+      .catch((error) => toast.error(getErrorMessage(error)))
   }
 
   const finishLater = () => {
@@ -234,26 +222,23 @@ export default function TemplateOnboarding(
       toast.error(`Allow pop-ups to connect ${label}.`)
       return
     }
-    connect.mutate(
-      { slug },
-      {
-        onSuccess: ({ redirectUrl, connectedAccountId }) => {
-          popup.location.href = redirectUrl
-          const timer = window.setInterval(() => {
-            if (!popup.closed) return
-            window.clearInterval(timer)
-            oauthTimers.delete(timer)
-            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-            void journey.refetch()
-          }, 300)
-          oauthTimers.add(timer)
-        },
-        onError: (error) => {
-          popup.close()
-          toast.error(getErrorMessage(error))
-        },
-      }
-    )
+    void connect
+      .mutate({ slug })
+      .then(({ redirectUrl, connectedAccountId }) => {
+        popup.location.href = redirectUrl
+        const timer = window.setInterval(() => {
+          if (!popup.closed) return
+          window.clearInterval(timer)
+          oauthTimers.delete(timer)
+          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
+          void journey.refetch()
+        }, 300)
+        oauthTimers.add(timer)
+      })
+      .catch((error) => {
+        popup.close()
+        toast.error(getErrorMessage(error))
+      })
   }
 
   const bindAccount = (slot: string, connectionId: string) => {

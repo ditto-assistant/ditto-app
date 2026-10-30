@@ -3,18 +3,19 @@ import {
   createContext,
   createEffect,
   createSignal,
-  JSX,
+  flush,
   Setter,
   untrack,
   useContext,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
 import {
   consumeComposerPrefill,
   discardBlockedComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
+import type { JSX } from "@solidjs/web"
 
 type CallbackDisposer = () => void
 
@@ -81,6 +82,13 @@ interface ComposeContextType {
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
   /**
+   * The prompt a Home send has taken from the composer but not yet written
+   * into a chat (placement and chat creation are still resolving). Home draws
+   * it at once so pressing Enter never shows an empty feed.
+   */
+  departingPrompt: Accessor<string | null>
+  setDepartingPrompt: (prompt: string | null) => void
+  /**
    * Per-thread ("agent") waiting state. Keyed by thread/agent id ("main" for
    * the default thread). Foundation for background-stream awareness where
    * several agents can be waiting/streaming at once while the user views a
@@ -102,7 +110,7 @@ interface ComposeContextType {
   focusMainInput: () => void
 }
 
-const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
+const ComposeContext = createContext<ComposeContextType | null>(null)
 
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
@@ -110,12 +118,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const { user, accountScopedStateVersion } = useAuth()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  const [departingPrompt, setDepartingPrompt] = createSignal<string | null>(
+    null
+  )
   // Per-thread waiting map — see ComposeContextType.setThreadWaiting.
   const [waitingByAgentId, setWaitingByAgentId] = createStore<
     Record<string, boolean>
   >({})
   const setThreadWaiting = (id: string, waiting: boolean) => {
-    setWaitingByAgentId(id, waiting)
+    setWaitingByAgentId((state) => {
+      state[id] = waiting
+    })
   }
   const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   const isAnyThreadWaiting = () =>
@@ -150,99 +163,104 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // Identity of the draft last applied, so each resolved value is applied at
   // most once and reading the composer's own text cannot feed back into a loop.
   let lastAppliedHydration: string | null = null
-  createEffect(() => {
-    const draftScope = promptStorage.scopeKey()
-    const accountScope = `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
-    // Tracked here so a draft arriving later (a server copy newer than this
-    // device's, typed on another device) re-runs hydration below.
-    const resolved = promptStorage.hydration()
-    const accountChanged =
-      previousAccountScope !== null && previousAccountScope !== accountScope
-    const scopeChanged =
-      previousDraftScope !== null && previousDraftScope !== draftScope
-    if (accountChanged) {
-      setEditingMessage(null)
-      composerBeforeEdit = null
-      setLocalMessage("")
-      setUserHasTyped(false)
-      setImages([])
-      setDocuments([])
-      setAudios([])
-      setIsWaitingForResponse(false)
-      for (const id of Object.keys(waitingByAgentId)) {
-        setWaitingByAgentId(id, false)
+  createEffect(
+    () => ({
+      draftScope: promptStorage.scopeKey(),
+      accountScope: `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      // Track late server drafts without subscribing to the composer's own text.
+      resolved: promptStorage.hydration(),
+    }),
+    ({ draftScope, accountScope, resolved }) => {
+      const accountChanged =
+        previousAccountScope !== null && previousAccountScope !== accountScope
+      const scopeChanged =
+        previousDraftScope !== null && previousDraftScope !== draftScope
+      if (accountChanged) {
+        setEditingMessage(null)
+        composerBeforeEdit = null
+        setLocalMessage("")
+        setUserHasTyped(false)
+        setImages([])
+        setDocuments([])
+        setAudios([])
+        setIsWaitingForResponse(false)
+        for (const id of Object.keys(waitingByAgentId)) {
+          setWaitingByAgentId((state) => {
+            state[id] = false
+          })
+        }
+        setIsOpen(false)
+        lastAppliedHydration = null
       }
-      setIsOpen(false)
-      lastAppliedHydration = null
-    }
-    if (scopeChanged) {
-      // An edit belongs to the thread where it started. Do not carry the edit
-      // text or its cancel snapshot into another thread. Restore any attachment
-      // draft kept in the snapshot on an ordinary graph/thread switch. Across
-      // account changes, no transient content may survive into the next user.
-      if (composerBeforeEdit && !accountChanged) {
-        setImages(composerBeforeEdit.images)
-        setDocuments(composerBeforeEdit.documents)
-        setAudios(composerBeforeEdit.audios)
+      if (scopeChanged) {
+        // An edit belongs to the thread where it started. Do not carry the edit
+        // text or its cancel snapshot into another thread. Restore any attachment
+        // draft kept in the snapshot on an ordinary graph/thread switch. Across
+        // account changes, no transient content may survive into the next user.
+        if (composerBeforeEdit && !accountChanged) {
+          setImages(composerBeforeEdit.images)
+          setDocuments(composerBeforeEdit.documents)
+          setAudios(composerBeforeEdit.audios)
+        }
+        setEditingMessage(null)
+        composerBeforeEdit = null
+        setLocalMessage("")
+        setUserHasTyped(false)
+        // Re-apply for the scope we just switched to even if its resolved draft
+        // is byte-identical to the one last applied for the previous scope.
+        lastAppliedHydration = null
       }
-      setEditingMessage(null)
-      composerBeforeEdit = null
-      setLocalMessage("")
-      setUserHasTyped(false)
-      // Re-apply for the scope we just switched to even if its resolved draft
-      // is byte-identical to the one last applied for the previous scope.
-      lastAppliedHydration = null
-    }
-    previousDraftScope = draftScope
-    previousAccountScope = accountScope
+      previousDraftScope = draftScope
+      previousAccountScope = accountScope
 
-    // Populate the composer with this scope's saved draft.
-    //
-    // The resolved draft is available SYNCHRONOUSLY when this device has a
-    // local mirror, so a reload restores the text on the first frame instead
-    // of after a round trip — and restores it at all when the network never
-    // answers. A late server copy NEVER wins over text typed in this session:
-    // `userHasTyped` is the guard that makes async hydration unable to clobber
-    // an in-progress edit.
-    if (!resolved) return
-    const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
-    if (identity === lastAppliedHydration) return
-    const initialHydration = lastAppliedHydration === null
-    lastAppliedHydration = identity
-    untrack(() => {
-      if (
-        initialHydration &&
-        (resolved.prompt ||
-          localMessage() ||
-          userHasTyped() ||
-          editingMessage())
-      ) {
-        discardBlockedComposerPrefill(
-          user()?.uid ?? "",
-          promptStorage.agentId()
-        )
-      }
-      if (userHasTyped()) return
-      if (editingMessage()) return
-      const starter =
-        initialHydration && !resolved.prompt && !localMessage()
-          ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
-          : null
-      if (!resolved.prompt && !localMessage() && starter) {
-        setLocalMessage(starter)
-        promptStorage.savePrompt(starter)
-        return
-      }
-      if (localMessage() === resolved.prompt) return
-      setLocalMessage(resolved.prompt)
-    })
-  })
+      // Populate the composer with this scope's saved draft.
+      //
+      // The resolved draft is available SYNCHRONOUSLY when this device has a
+      // local mirror, so a reload restores the text on the first frame instead
+      // of after a round trip — and restores it at all when the network never
+      // answers. A late server copy NEVER wins over text typed in this session:
+      // `userHasTyped` is the guard that makes async hydration unable to clobber
+      // an in-progress edit.
+      if (!resolved) return
+      const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+      if (identity === lastAppliedHydration) return
+      const initialHydration = lastAppliedHydration === null
+      lastAppliedHydration = identity
+      untrack(() => {
+        const message = accountChanged || scopeChanged ? "" : localMessage()
+        const typed = !accountChanged && !scopeChanged && userHasTyped()
+        const editing = !accountChanged && !scopeChanged && editingMessage()
+        if (
+          initialHydration &&
+          (resolved.prompt || message || typed || editing)
+        ) {
+          discardBlockedComposerPrefill(
+            user()?.uid ?? "",
+            promptStorage.agentId()
+          )
+        }
+        if (typed || editing) return
+        const starter =
+          initialHydration && !resolved.prompt && !message
+            ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
+            : null
+        if (!resolved.prompt && !message && starter) {
+          setLocalMessage(starter)
+          promptStorage.savePrompt(starter)
+          return
+        }
+        if (message === resolved.prompt) return
+        setLocalMessage(resolved.prompt)
+      })
+    }
+  )
 
   // Custom setter that updates local state immediately and persists the draft.
   // Debouncing + per-agent keying live in usePromptStorage.savePrompt, which
   // captures the active agent id synchronously — so we must NOT debounce here
   // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
+    flush()
     // Mark that user has typed - prevents draft from overwriting
     if (!userHasTyped() && msg !== "") {
       setUserHasTyped(true)
@@ -274,6 +292,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   // Function to append text to existing message
   const appendToMessage = (textToAppend: string) => {
+    flush()
     const newMessage = localMessage() + textToAppend
     // Mark that user has typed if appending non-empty content
     if (!userHasTyped() && textToAppend.trim() !== "") {
@@ -290,6 +309,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     originalText: string,
     kgID?: string
   ) => {
+    flush()
     if (editingMessage() || !pairID || !originalText.trim()) return
 
     composerBeforeEdit = {
@@ -402,7 +422,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   }
 
   return (
-    <ComposeContext.Provider
+    <ComposeContext
       value={{
         message: localMessage,
         setMessage,
@@ -420,6 +440,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        departingPrompt,
+        setDepartingPrompt,
         setThreadWaiting,
         isThreadWaiting,
         isAnyThreadWaiting,
@@ -435,13 +457,13 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       }}
     >
       {props.children}
-    </ComposeContext.Provider>
+    </ComposeContext>
   )
 }
 
 /** The composer, or undefined outside a ComposeProvider (tests, previews). */
 export const useOptionalComposeContext = (): ComposeContextType | undefined =>
-  useContext(ComposeContext)
+  useContext(ComposeContext) ?? undefined
 
 export const useComposeContext = (): ComposeContextType => {
   const context = useContext(ComposeContext)

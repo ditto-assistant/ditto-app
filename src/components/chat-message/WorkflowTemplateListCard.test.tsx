@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
@@ -60,6 +61,7 @@ describe("WorkflowTemplateListCard", () => {
       />
     ))
     fireEvent.click(screen.getAllByRole("button", { name: /Set up/ })[0])
+    flush()
     // Its own idempotency key under the tool call, and no chat-card row to
     // record on — it isn't a tool result itself.
     expect(screen.getByTestId("approval").textContent).toBe(

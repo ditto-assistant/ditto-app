@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -21,13 +22,12 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  deep,
   For,
-  on,
-  onMount,
+  onSettled,
   Show,
-  untrack,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   AI_DATA_CONSENT_PRIVACY_POLICY_URL,
@@ -112,10 +112,10 @@ const SettingsAccountAvatar: Component<{
 }> = (props) => {
   const [failed, setFailed] = createSignal(false)
   createEffect(
-    on(
-      () => props.src,
-      () => setFailed(false)
-    )
+    () => props.src,
+    () => {
+      setFailed(false)
+    }
   )
   return (
     <Show
@@ -157,10 +157,12 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
         description={
           <span
             data-profile-description
-            class="whitespace-pre-wrap break-words"
-            classList={{
-              italic: !props.user.profileDescription,
-            }}
+            class={[
+              "whitespace-pre-wrap break-words",
+              {
+                italic: !props.user.profileDescription,
+              },
+            ]}
           >
             {props.user.profileDescription || t(msg("No description"))}
           </span>
@@ -214,7 +216,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const firstNameId = createUniqueId()
   const lastNameId = createUniqueId()
   let firstNameInput: HTMLInputElement | undefined
-  onMount(() => {
+  onSettled(() => {
     if (props.autoFocus !== false)
       firstNameInput?.focus({ preventScroll: true })
   })
@@ -324,7 +326,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           updateCachedUser({ username: savedHandle, handle: savedHandle })
           // Preserve any text entered while the request was pending.
           if (profileForm.handle.trim() === handle)
-            setProfileForm("handle", savedHandle)
+            setProfileForm((form) => {
+              form.handle = savedHandle
+            })
         } catch (error) {
           toast.error(
             t(msg("Failed to update handle: {{error}}"), {
@@ -370,8 +374,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   return (
     <form
       onSubmit={saveProfile}
-      class="space-y-5"
-      classList={{ "v2-studio-profile-form": !!props.embedded }}
+      class={["space-y-5", { "v2-studio-profile-form": !!props.embedded }]}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-3">
         <span class="shrink-0" hidden={props.embedded}>
@@ -402,9 +405,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             value={profileForm.firstName}
             required
             class="h-9"
-            onInput={(event) =>
-              setProfileForm("firstName", event.currentTarget.value)
-            }
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.firstName = value
+              })
+            }}
           />
         </div>
         <div class="space-y-2">
@@ -419,9 +425,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             value={profileForm.lastName}
             required
             class="h-9"
-            onInput={(event) =>
-              setProfileForm("lastName", event.currentTarget.value)
-            }
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.lastName = value
+              })
+            }}
           />
         </div>
       </div>
@@ -444,9 +453,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             </span>
             <Input
               value={profileForm.handle}
-              onInput={(event) =>
-                setProfileForm("handle", event.currentTarget.value)
-              }
+              onInput={(event) => {
+                const value = event.currentTarget.value
+                setProfileForm((form) => {
+                  form.handle = value
+                })
+              }}
               class="h-10 pl-7 font-mono"
               autocapitalize="none"
               autocomplete="off"
@@ -469,11 +481,13 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               <T>Description</T>
             </Label>
             <span
-              class="text-xs text-muted-foreground"
-              classList={{
-                "text-destructive":
-                  descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH,
-              }}
+              class={[
+                "text-xs text-muted-foreground",
+                {
+                  "text-destructive":
+                    descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH,
+                },
+              ]}
             >
               {descriptionLength()}/{MAX_PROFILE_DESCRIPTION_LENGTH}
             </span>
@@ -481,11 +495,14 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <Textarea
             id="profile-description"
             value={profileForm.profileDescription}
-            maxLength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
+            maxlength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
             rows={3}
-            onInput={(event) =>
-              setProfileForm("profileDescription", event.currentTarget.value)
-            }
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setProfileForm((form) => {
+                form.profileDescription = value
+              })
+            }}
           />
         </div>
 
@@ -501,10 +518,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               size="sm"
               disabled={!canAddLink()}
               onClick={() =>
-                setProfileForm("profileLinks", [
-                  ...profileForm.profileLinks,
-                  emptyProfileLink(),
-                ])
+                setProfileForm((form) => {
+                  form.profileLinks.push(emptyProfileLink())
+                })
               }
             >
               <Plus class="h-4 w-4" />
@@ -519,29 +535,27 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     value={link.title}
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
-                    maxLength={80}
-                    onInput={(event) =>
-                      setProfileForm(
-                        "profileLinks",
-                        index(),
-                        "title",
-                        event.currentTarget.value
-                      )
-                    }
+                    maxlength={80}
+                    onInput={(event) => {
+                      const value = event.currentTarget.value
+                      const i = index()
+                      setProfileForm((form) => {
+                        form.profileLinks[i].title = value
+                      })
+                    }}
                   />
                   <Input
                     value={link.url}
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
-                    inputMode="url"
-                    onInput={(event) =>
-                      setProfileForm(
-                        "profileLinks",
-                        index(),
-                        "url",
-                        event.currentTarget.value
-                      )
-                    }
+                    inputmode="url"
+                    onInput={(event) => {
+                      const value = event.currentTarget.value
+                      const i = index()
+                      setProfileForm((form) => {
+                        form.profileLinks[i].url = value
+                      })
+                    }}
                   />
                   <Button
                     type="button"
@@ -552,9 +566,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                       n: index() + 1,
                     })}
                     onClick={() =>
-                      setProfileForm("profileLinks", (links) =>
-                        links.filter((_, linkIndex) => linkIndex !== index())
-                      )
+                      setProfileForm((form) => {
+                        form.profileLinks.splice(index(), 1)
+                      })
                     }
                   >
                     <X class="h-4 w-4" />
@@ -729,8 +743,8 @@ export const AccountProfileEditor: Component<{
   const [editingProfile, setEditingProfile] =
     createSignal<EditingProfile | null>(null)
   const currentProfile = createMemo(() => {
-    void userQuery.dataUpdatedAt
-    return userQuery.isPending ? undefined : untrack(() => userQuery.data)
+    const profile = queryData(userQuery)
+    return profile === undefined ? undefined : deep(profile)
   })
   const avatarSource = createMemo(() =>
     userAvatarSrc(currentProfile()?.avatarURL, authAvatar())
@@ -739,23 +753,30 @@ export const AccountProfileEditor: Component<{
 
   // Take one edit snapshot. Background profile refetches must not replace a
   // draft or unmount its focused input while the user is making changes.
-  createEffect(() => {
-    const profile = currentProfile()
-    const auth = authUser()
-    if (editingProfile() || !profile || !auth) return
-    setEditingProfile({
-      user: { ...profile, uid: auth.uid },
-      authDisplayName: auth.displayName,
-    })
-  })
+  createEffect(
+    () => ({
+      profile: currentProfile(),
+      auth: authUser(),
+      editing: editingProfile(),
+    }),
+    ({ profile, auth, editing }) => {
+      if (editing || !profile || !auth) return
+      setEditingProfile({
+        user: { ...profile, uid: auth.uid },
+        authDisplayName: auth.displayName,
+      })
+    }
+  )
 
   return (
     <div
-      class="v2-settings-panel-system"
-      classList={{
-        "h-full min-h-0": !props.embedded,
-        "v2-studio-profile-editor": !!props.embedded,
-      }}
+      class={[
+        "v2-settings-panel-system",
+        {
+          "h-full min-h-0": !props.embedded,
+          "v2-studio-profile-editor": !!props.embedded,
+        },
+      ]}
     >
       <div
         class={
@@ -844,7 +865,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const [accountActionError, setAccountActionError] = createSignal<
     string | null
   >(null)
-  const user = () => (userQuery.isPending ? undefined : userQuery.data)
+  const user = () => queryData(userQuery)
   const userAvatarSource = createMemo(() =>
     userAvatarSrc(user()?.avatarURL, authAvatar())
   )

@@ -1,5 +1,5 @@
 import "./V2Code.css"
-import { createEffect, type JSX, on, onCleanup, onMount, Show } from "solid-js"
+import { createEffect, onCleanup, onSettled, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { type AgentJob, createAgentJob } from "@/api/agentJobs"
@@ -41,6 +41,7 @@ import { repoRefFromUrl } from "./codeTasks"
 import { useCodeGate, V2CodeGateCard } from "./V2CodeGate"
 import { V2CodeSidebarPanel } from "./V2CodeSidebarPanel"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
+import type { JSX } from "@solidjs/web"
 
 /** The chat composer's textarea, which Code mode borrows for new tasks. */
 const focusComposer = () =>
@@ -90,18 +91,30 @@ export function V2CodeSurface(props: {
 
   // A Router task selected here (a notification, an approval card's "Open
   // task") is a chat thread: open it there.
-  createEffect(() => {
-    const current = job()
-    if (current?.threadId && selectedId() === current.id) {
-      clearCodeTask(uid(), graph().kgID)
-      openCodeTask(current, { uid: uid(), kgID: graph().kgID }, surfaces)
+  createEffect(
+    () => ({
+      current: job(),
+      id: selectedId(),
+      uid: uid(),
+      kgID: graph().kgID,
+    }),
+    ({ current, id, uid, kgID }) => {
+      if (current?.threadId && id === current.id) {
+        clearCodeTask(uid, kgID)
+        openCodeTask(current, { uid, kgID }, surfaces)
+      }
     }
-  })
+  )
 
   // Opening a task starts at its top.
-  createEffect(
-    on(selectedId, () => mainScroller?.scrollTo({ top: 0 }), { defer: true })
-  )
+  let firstSelection = true
+  createEffect(selectedId, () => {
+    if (firstSelection) {
+      firstSelection = false
+      return
+    }
+    mainScroller?.scrollTo({ top: 0 })
+  })
 
   const canMutate = (target: AgentJob | undefined) => {
     const current = graph()
@@ -150,19 +163,16 @@ export function V2CodeSurface(props: {
   }
 
   // The picker in the composer lists repositories only once GitHub can.
-  createEffect(() => {
-    const state = gate.state()
+  createEffect(gate.state, (state) => {
     setCodeGithubReady(state === "ready" || state === "unverified")
   })
   onCleanup(() => setCodeGithubReady(false))
 
   // "New task" from the panel (or the rail) focuses the composer.
-  createEffect(
-    on(codeComposerFocusRequest, (request) => {
-      if (request) queueMicrotask(focusComposer)
-    })
-  )
-  onMount(() => {
+  createEffect(codeComposerFocusRequest, (request) => {
+    if (request) queueMicrotask(focusComposer)
+  })
+  onSettled(() => {
     if (codeComposerFocusRequest() && isDesktop()) focusComposer()
   })
 
@@ -230,10 +240,12 @@ export function V2CodeSurface(props: {
 
   return (
     <section
-      class="v2-code-surface"
-      classList={{
-        "has-inline-panel": inlinePanel() && isDesktop(),
-      }}
+      class={[
+        "v2-code-surface",
+        {
+          "has-inline-panel": inlinePanel() && isDesktop(),
+        },
+      ]}
       aria-label={t(msg("Code"))}
       data-main-surface="code"
     >

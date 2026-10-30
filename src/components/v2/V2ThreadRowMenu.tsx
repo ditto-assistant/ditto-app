@@ -1,4 +1,4 @@
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
@@ -24,6 +24,7 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import type { JSX } from "@solidjs/web"
 
 /**
  * Per-chat overflow menu. Sibling of the row button rather than nested inside

@@ -17,8 +17,9 @@ import {
   X,
 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createStore, reconcile } from "solid-js"
+import { deepData, queryData } from "@/lib/queryData"
+import { createHotkey } from "@/lib/hotkeys"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
@@ -51,7 +52,6 @@ import { hasErrorStatus } from "@/types/errors"
 import {
   companyGraphDepth,
   companyGraphParentPath,
-  type GraphSwitcherGroup,
   groupGraphSwitcherGraphs,
 } from "@/components/graphSwitcherGraphs"
 
@@ -146,31 +146,36 @@ export default function GraphSwitcher(props: {
     graphs: AccessibleKnowledgeGraph[]
   }>({ graphs: [] })
   let retainedUserID: string | undefined
-  createEffect(() => {
-    const nextUserID = authUser()?.uid
-    if (retainedUserID !== nextUserID || !nextUserID) {
-      retainedUserID = nextUserID
-      setRetained("graphs", [])
+  createEffect(
+    () => ({
+      uid: authUser()?.uid,
+      error: accessible.error,
+      data: deepData(queryData(accessible)),
+    }),
+    ({ uid, error, data }) => {
+      const identityChanged =
+        retainedUserID !== undefined && retainedUserID !== uid
+      retainedUserID = uid
+      if (identityChanged || !uid) {
+        setRetained((draft) => {
+          draft.graphs = []
+        })
+        return
+      }
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetained((draft) => {
+          draft.graphs = []
+        })
+        return
+      }
+      if (data !== undefined) {
+        // Reconcile authoritative snapshots by alias without replacing focused rows.
+        setRetained((draft) => {
+          reconcile([...data.knowledgeGraphs], "alias")(draft.graphs)
+        })
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(accessible.error, 401) ||
-      hasErrorStatus(accessible.error, 403)
-    ) {
-      setRetained("graphs", [])
-      return
-    }
-    if (accessible.data !== undefined) {
-      // A background ACL refetch may momentarily be pending. Keep the same
-      // graph objects mounted until the next authoritative snapshot arrives,
-      // then reconcile by alias so existing rows retain focus and scroll.
-      setRetained(
-        "graphs",
-        reconcile([...accessible.data.knowledgeGraphs], { key: "alias" })
-      )
-    }
-  })
+  )
 
   const list = createMemo<readonly AccessibleKnowledgeGraph[]>(() => {
     return retained.graphs
@@ -181,11 +186,11 @@ export default function GraphSwitcher(props: {
   const hasCompanyTier = () =>
     !user.isLoading &&
     !user.isPending &&
-    effectivePlanTier(user.data) >= COMPANY_TIER
+    effectivePlanTier(queryData(user)) >= COMPANY_TIER
   const hasCompany = () =>
     !companies.isLoading &&
     !companies.isPending &&
-    (companies.data?.companies ?? []).some((c) => c.kind === "company")
+    (queryData(companies)?.companies ?? []).some((c) => c.kind === "company")
   const canCreateCompany = () =>
     (hasCompanyTier() || hasCompanyCreationWhitelist()) && !hasCompany()
 
@@ -198,33 +203,10 @@ export default function GraphSwitcher(props: {
     )
   }
 
-  // Product ownership drives the hierarchy. A transferred graph keeps its
-  // origin uid in storage, but belongs under its company in the switcher.
-  const [retainedGroups, setRetainedGroups] = createStore<GraphSwitcherGroup[]>(
-    []
+  // Stable group and row keys below preserve focused DOM through fresh snapshots.
+  const groups = createMemo(() =>
+    groupGraphSwitcherGraphs(list().filter(matches))
   )
-  createEffect(() => {
-    const next = groupGraphSwitcherGraphs(list().filter(matches))
-    // The outer For is keyed by group object identity and each group wraps its
-    // rows. Keep each existing items array when reconciling groups: an outer
-    // reconcile keyed by `key` would otherwise recursively reconcile those
-    // alias-only items by index before the alias-keyed update below.
-    const groupsWithRetainedItems = next.map((group) => ({
-      ...group,
-      items:
-        retainedGroups.find((retained) => retained.key === group.key)?.items ??
-        [],
-    }))
-    setRetainedGroups(reconcile(groupsWithRetainedItems, { key: "key" }))
-    next.forEach((group, index) =>
-      setRetainedGroups(
-        index,
-        "items",
-        reconcile(group.items, { key: "alias" })
-      )
-    )
-  })
-  const groups = () => retainedGroups
 
   // Flat, keyboard-navigable list: every visible graph, then the create actions.
   const flat = createMemo<PaletteItem[]>(() => {
@@ -244,10 +226,12 @@ export default function GraphSwitcher(props: {
   })
 
   // Keep activeIndex in range as the filtered list changes.
-  createEffect(() => {
-    const n = flat().length
-    if (activeIndex() >= n) setActiveIndex(Math.max(0, n - 1))
-  })
+  createEffect(
+    () => [flat().length, activeIndex()] as const,
+    ([n, index]) => {
+      if (index >= n) setActiveIndex(Math.max(0, n - 1))
+    }
+  )
 
   const flatIndexOfGraph = (alias: string) =>
     flat().findIndex((it) => it.kind === "graph" && it.graph.alias === alias)
@@ -298,13 +282,15 @@ export default function GraphSwitcher(props: {
     // aria-hidden, which the restore helper never focuses, so fall back to the
     // page's declared default focus target.
     const preferredTarget = previouslyFocused ?? triggerRef
-    restoreFocusAfterModalClose(
-      preferredTarget?.isConnected &&
-        !preferredTarget.closest("[inert], [aria-hidden='true']")
-        ? preferredTarget
-        : document.querySelector<HTMLElement>(
-            "[data-modal-return-focus-default='true']"
-          )
+    queueMicrotask(() =>
+      restoreFocusAfterModalClose(
+        preferredTarget?.isConnected &&
+          !preferredTarget.closest("[inert], [aria-hidden='true']")
+          ? preferredTarget
+          : document.querySelector<HTMLElement>(
+              "[data-modal-return-focus-default='true']"
+            )
+      )
     )
     previouslyFocused = null
   }
@@ -327,7 +313,7 @@ export default function GraphSwitcher(props: {
     const name = newName().trim()
     if (!name || createSpace.isPending) return
     try {
-      const res = await createSpace.mutateAsync(name)
+      const res = await createSpace.mutate(name)
       track("graph_switcher", { action: "create_graph" })
       // A dedicated graph's alias is its appID (same string the accessible list
       // reports), so we can switch into it immediately.
@@ -400,7 +386,7 @@ export default function GraphSwitcher(props: {
 
   createHotkey(
     () => registerableKeyboardShortcut("switch-workspace"),
-    (event) => {
+    (event: KeyboardEvent) => {
       event.preventDefault()
       if (open()) {
         close()
@@ -601,33 +587,33 @@ export default function GraphSwitcher(props: {
                     </div>
                   }
                 >
-                  <For each={groups()}>
+                  <For each={groups()} keyed={(group) => group.key}>
                     {(grp) => (
                       <div class="px-1.5">
-                        <Show when={grp.label}>
+                        <Show when={grp().label}>
                           <div class="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
-                            {grp.label}
+                            {grp().label}
                           </div>
                         </Show>
-                        <For each={grp.items}>
+                        <For each={grp().items} keyed={(graph) => graph.alias}>
                           {(g) => {
-                            const idx = () => flatIndexOfGraph(g.alias)
+                            const idx = () => flatIndexOfGraph(g().alias)
                             const isActiveRow = () => activeIndex() === idx()
                             const isCurrent = () =>
-                              (g.isMain ? "main" : g.alias) ===
+                              (g().isMain ? "main" : g().alias) ===
                               activeGraphAlias()
                             return (
                               <button
                                 type="button"
-                                onClick={() => chooseGraph(g)}
+                                onClick={() => chooseGraph(g())}
                                 onMouseEnter={() => setActiveIndex(idx())}
-                                style={{ "padding-left": graphRowPadding(g) }}
+                                style={{ "padding-left": graphRowPadding(g()) }}
                                 class={cn(
                                   "flex w-full items-center gap-2.5 rounded-md py-2 pr-2.5 text-left",
                                   isActiveRow() ? "bg-muted" : ""
                                 )}
                               >
-                                <Show when={companyGraphDepth(g) > 0}>
+                                <Show when={companyGraphDepth(g()) > 0}>
                                   <CornerDownRight
                                     class="h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
                                     aria-hidden="true"
@@ -636,20 +622,20 @@ export default function GraphSwitcher(props: {
                                 <span
                                   class={cn(
                                     "flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px]",
-                                    g.isMain
+                                    g().isMain
                                       ? "bg-primary/15 text-primary"
-                                      : !g.canWrite
+                                      : !g().canWrite
                                         ? "bg-amber-500/15 text-amber-500"
-                                        : g.owned
+                                        : g().owned
                                           ? "bg-primary/15 text-primary"
                                           : "bg-primary/15 text-primary"
                                   )}
                                 >
                                   <Show
-                                    when={g.isMain}
+                                    when={g().isMain}
                                     fallback={
                                       <Show
-                                        when={!g.canWrite}
+                                        when={!g().canWrite}
                                         fallback={
                                           <Network class="h-3.5 w-3.5" />
                                         }
@@ -663,15 +649,15 @@ export default function GraphSwitcher(props: {
                                 </span>
                                 <span class="min-w-0 flex-1">
                                   <span class="block truncate text-sm text-foreground">
-                                    {graphLabel(g, t)}
+                                    {graphLabel(g(), t)}
                                   </span>
-                                  <Show when={graphSubtitle(g, t)}>
+                                  <Show when={graphSubtitle(g(), t)}>
                                     <span class="block truncate text-xs text-muted-foreground">
-                                      {graphSubtitle(g, t)}
+                                      {graphSubtitle(g(), t)}
                                     </span>
                                   </Show>
                                 </span>
-                                <Show when={!g.canWrite && !g.isMain}>
+                                <Show when={!g().canWrite && !g().isMain}>
                                   <span class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
                                     <T>Read-only</T>
                                   </span>

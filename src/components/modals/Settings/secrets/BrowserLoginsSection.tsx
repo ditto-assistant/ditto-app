@@ -77,24 +77,22 @@ export default function BrowserLoginsSection() {
       return
     }
     track("secrets", { action: "create_browser_login" })
-    putLogin.mutate(
-      {
+    void putLogin
+      .mutate({
         passphrase: passphrase(),
         name: name().trim(),
         username: username(),
         password: password(),
         totpSeed: totpSeed() || undefined,
         domains: domainList,
-      },
-      {
-        onSuccess: () => {
-          setPassword("")
-          setTotpSeed("")
-          setPassphrase("")
-          setShowForm(false)
-        },
-      }
-    )
+      })
+      .then(() => {
+        setPassword("")
+        setTotpSeed("")
+        setPassphrase("")
+        setShowForm(false)
+      })
+      .catch(() => {})
   }
 
   return (

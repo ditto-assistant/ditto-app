@@ -84,11 +84,10 @@ export function useComposioApps(
       getNextPageParam: (lastPage) => lastPage.nextCursor,
       // A concrete first page prevents Solid Query's data getter from
       // suspending the composer when lazy mention discovery is enabled.
-      placeholderData: (previousData) =>
-        previousData ?? {
-          pages: [{ apps: [], total: 0, categories: [] }],
-          pageParams: [""],
-        },
+      placeholderData: () => ({
+        pages: [{ apps: [], total: 0, categories: [] }],
+        pageParams: [""],
+      }),
       enabled: !!userId && current.enabled !== false,
       staleTime: 5 * 60_000,
       refetchInterval: (catalogQuery) =>

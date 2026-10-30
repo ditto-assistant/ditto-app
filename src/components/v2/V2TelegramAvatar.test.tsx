@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -42,9 +43,11 @@ describe("V2TelegramAvatar", () => {
     Object.defineProperty(thumbnail, "naturalWidth", { value: 32 })
     Object.defineProperty(thumbnail, "naturalHeight", { value: 32 })
     await fireEvent.load(thumbnail)
+    flush()
     expect(container.querySelector("img")).toBeNull()
 
     setUrl("blob:full")
+    flush()
     expect(
       (container.querySelector("img") as HTMLImageElement).getAttribute("src")
     ).toBe("blob:full")

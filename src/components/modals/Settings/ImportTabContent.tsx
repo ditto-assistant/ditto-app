@@ -1,3 +1,5 @@
+import { useQuery } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   Check,
@@ -14,18 +16,17 @@ import {
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  deep,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
 import { toast } from "@/lib/toast"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import {
   commitPassportImport,
   getPassportJob,
@@ -152,8 +153,9 @@ export default function ImportTabContent() {
     }
     return null
   })
-  const [vendorsResource, { refetch: refetchVendors }] = createResource(
-    async (): Promise<{
+  const vendorsQuery = useQuery(() => ({
+    queryKey: ["passportVendors"],
+    queryFn: async (): Promise<{
       vendors: PassportVendor[]
       error: string | null
     }> => {
@@ -168,8 +170,10 @@ export default function ImportTabContent() {
         vendors: result.ok,
         error: null,
       }
-    }
-  )
+    },
+  }))
+  const vendorsResource = () => queryData(vendorsQuery)
+  const refetchVendors = () => vendorsQuery.refetch()
 
   // Import source (the vendor) is kept in the URL as `?source=` so it survives a
   // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
@@ -228,8 +232,7 @@ export default function ImportTabContent() {
   // has moved to another surface by the time polling sees it.
   let previewNotifiedJobId: string | null = null
   let completionNotifiedJobId: string | null = null
-  createEffect(() => {
-    const current = job()
+  createEffect(job, (current) => {
     if (!current) return
 
     if (
@@ -272,41 +275,39 @@ export default function ImportTabContent() {
    * surfaced as a toast so a flaky connection doesn't leave the UI silently
    * stuck on "Parsing…".
    */
-  createEffect(
-    on(activePollId, (id) => {
-      if (!id) return
-      let cancelled = false
-      let pollInFlight = false
-      let consecutiveFailures = 0
-      const handle = window.setInterval(async () => {
-        if (pollInFlight) return
-        pollInFlight = true
-        try {
-          const result = await getPassportJob(id)
-          if (result.err) {
-            consecutiveFailures++
-            if (consecutiveFailures === 3) {
-              // Surface only once per streak so we don't spam.
-              toast.error(
-                t(msg("Lost connection to passport job — still trying.")) +
-                  " " +
-                  result.err.message
-              )
-            }
-            return
+  createEffect(activePollId, (id) => {
+    if (!id) return
+    let cancelled = false
+    let pollInFlight = false
+    let consecutiveFailures = 0
+    const handle = window.setInterval(async () => {
+      if (pollInFlight) return
+      pollInFlight = true
+      try {
+        const result = await getPassportJob(id)
+        if (result.err) {
+          consecutiveFailures++
+          if (consecutiveFailures === 3) {
+            // Surface only once per streak so we don't spam.
+            toast.error(
+              t(msg("Lost connection to passport job — still trying.")) +
+                " " +
+                result.err.message
+            )
           }
-          consecutiveFailures = 0
-          if (!cancelled && activePollId() === id) setJob(result.ok)
-        } finally {
-          pollInFlight = false
+          return
         }
-      }, POLL_INTERVAL_MS)
-      onCleanup(() => {
-        cancelled = true
-        window.clearInterval(handle)
-      })
-    })
-  )
+        consecutiveFailures = 0
+        if (!cancelled && activePollId() === id) setJob(result.ok)
+      } finally {
+        pollInFlight = false
+      }
+    }, POLL_INTERVAL_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(handle)
+    }
+  })
 
   const vendorOptions = createMemo<PassportVendor[]>(() => {
     const fromServer = vendorsResource()?.vendors
@@ -572,7 +573,7 @@ export default function ImportTabContent() {
                 setSelectedVendor(e.currentTarget.value as PassportVendorID)
               }
               disabled={
-                vendorsResource.loading ||
+                vendorsQuery.isPending ||
                 uploading() ||
                 !!job() ||
                 !!importBlockedReason()
@@ -581,7 +582,7 @@ export default function ImportTabContent() {
               class="h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm text-foreground disabled:opacity-50"
             >
               <Show
-                when={!vendorsResource.loading}
+                when={!vendorsQuery.isPending}
                 fallback={<option>{t(msg("Loading…"))}</option>}
               >
                 <For each={vendorOptions()}>
@@ -1399,9 +1400,14 @@ export function SessionSampleList(props: { samples: PassportSample[] }) {
   const [sampleStore, setSampleStore] = createStore<{
     items: PassportSample[]
   }>({ items: [] })
-  createEffect(() => {
-    setSampleStore("items", reconcile(props.samples, { key: "session_id" }))
-  })
+  createEffect(
+    () => deep(props.samples),
+    (samples) => {
+      setSampleStore((state) => {
+        reconcile(samples, "session_id")(state.items)
+      })
+    }
+  )
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">

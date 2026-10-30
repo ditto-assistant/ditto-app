@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   MemoryFact,
@@ -15,6 +16,7 @@ import type {
   MemoryFactPast,
 } from "@/api/memoryFacts"
 import AboutYouView from "./AboutYouView"
+import type { ComponentProps } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
   save: vi.fn(),
@@ -41,9 +43,7 @@ vi.mock("@/lib/analytics", () => ({ track: state.track }))
 vi.mock("@/lib/errors", () => ({ notifyError: state.notifyError }))
 vi.mock("@/lib/toast", () => ({ toast: state.toast }))
 vi.mock("@/components/ui/button", () => ({
-  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
-    <button {...props} />
-  ),
+  Button: (props: ComponentProps<"button">) => <button {...props} />,
 }))
 
 const TOPICS = [
@@ -125,6 +125,7 @@ describe("AboutYouView", () => {
     fireEvent.click(
       within(home).getByRole("button", { name: "See the memory" })
     )
+    flush()
     // By the memory's own id, in the main memory: the id the facts list
     // returns is not the one the source-pair route takes.
     expect(state.viewSource).toHaveBeenCalledWith("pair-1", "")
@@ -139,10 +140,13 @@ describe("AboutYouView", () => {
   it("corrects a fact in place", async () => {
     mount([fact({})])
     fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+    flush()
     const input = screen.getByLabelText("Corrected value") as HTMLInputElement
     expect(input.value).toBe("Denver")
     fireEvent.input(input, { target: { value: " Boulder " } })
+    flush()
     fireEvent.submit(input.closest("form")!)
+    flush()
     await waitFor(() =>
       expect(state.save).toHaveBeenCalledWith({
         topic: "home",
@@ -156,9 +160,12 @@ describe("AboutYouView", () => {
   it("correcting one of several values saves the new one before removing the old", async () => {
     mount([fact({ id: "h1", topic: "health", value: "astma" })])
     fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    flush()
     const input = screen.getByLabelText("Corrected value")
     fireEvent.input(input, { target: { value: "asthma" } })
+    flush()
     fireEvent.submit(input.closest("form")!)
+    flush()
     await waitFor(() => expect(state.remove).toHaveBeenCalledWith("h1"))
     expect(state.save.mock.invocationCallOrder[0]).toBeLessThan(
       state.remove.mock.invocationCallOrder[0]
@@ -169,9 +176,12 @@ describe("AboutYouView", () => {
     state.remove.mockRejectedValue(new Error("boom"))
     mount([fact({ id: "h1", topic: "health", value: "astma" })])
     fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    flush()
     const input = screen.getByLabelText("Corrected value")
     fireEvent.input(input, { target: { value: "asthma" } })
+    flush()
     fireEvent.submit(input.closest("form")!)
+    flush()
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(state.save).toHaveBeenCalled()
     const [, , options] = state.notifyError.mock.calls[0] as [
@@ -188,9 +198,12 @@ describe("AboutYouView", () => {
     state.save.mockRejectedValue(new Error("boom"))
     mount([fact({ id: "h1", topic: "health", value: "astma" })])
     fireEvent.click(screen.getByRole("button", { name: "Correct: astma" }))
+    flush()
     const input = screen.getByLabelText("Corrected value")
     fireEvent.input(input, { target: { value: "asthma" } })
+    flush()
     fireEvent.submit(input.closest("form")!)
+    flush()
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(state.remove).not.toHaveBeenCalled()
   })
@@ -198,6 +211,7 @@ describe("AboutYouView", () => {
   it("removes a fact and offers to undo it", async () => {
     mount([fact({ id: "f2", topic: "name", entity: "baby", value: "Theo" })])
     fireEvent.click(screen.getByRole("button", { name: "Remove: Baby: Theo" }))
+    flush()
     await waitFor(() => expect(state.remove).toHaveBeenCalledWith("f2"))
     await waitFor(() => expect(state.toast).toHaveBeenCalled())
     const [, options] = state.toast.mock.calls[0] as [
@@ -217,14 +231,18 @@ describe("AboutYouView", () => {
     mount([])
     expect(screen.getByText(/Nothing here yet/)).toBeTruthy()
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
     const form = screen.getByRole("form", { name: "Add something about you" })
     fireEvent.change(within(form).getByLabelText("Topic"), {
       target: { value: "home" },
     })
+    flush()
     fireEvent.input(within(form).getByLabelText("What Ditto should know"), {
       target: { value: "Denver" },
     })
+    flush()
     fireEvent.submit(form)
+    flush()
     await waitFor(() =>
       expect(state.save).toHaveBeenCalledWith({
         topic: "home",
@@ -238,6 +256,7 @@ describe("AboutYouView", () => {
     state.remove.mockRejectedValue(new Error("boom"))
     mount([fact({})])
     fireEvent.click(screen.getByRole("button", { name: "Remove: Denver" }))
+    flush()
     await waitFor(() => expect(state.notifyError).toHaveBeenCalled())
     expect(state.toast).not.toHaveBeenCalled()
     expect(screen.getByText("Denver")).toBeTruthy()
@@ -250,6 +269,7 @@ describe("AboutYouView", () => {
 
     mount([], "failed")
     fireEvent.click(screen.getByRole("button", { name: /try again|retry/i }))
+    flush()
     expect(state.refetch).toHaveBeenCalled()
     cleanup()
 
@@ -399,6 +419,7 @@ describe("AboutYouView", () => {
     const scrollIntoView = vi.fn()
     health!.scrollIntoView = scrollIntoView
     fireEvent.click(within(nav).getByRole("button", { name: /Health/ }))
+    flush()
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
   })
 })

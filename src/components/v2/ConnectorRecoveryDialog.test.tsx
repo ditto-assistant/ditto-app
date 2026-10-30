@@ -5,7 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
 
@@ -53,6 +53,7 @@ describe("connection recovery dialog", () => {
     ))
     expect(screen.getByText("Loading connection settings…")).toBeInTheDocument()
     setLoading(false)
+    flush()
     expect(
       screen.getByText(/Connection settings couldn't be loaded/)
     ).toBeInTheDocument()

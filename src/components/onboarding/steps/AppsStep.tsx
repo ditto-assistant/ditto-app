@@ -5,8 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -43,6 +41,7 @@ import {
 import { setOnboardingReturn } from "@/lib/onboardingReturn"
 import { cn } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
+import type { JSX } from "@solidjs/web"
 
 const SINGLE_COMPOSIO_SLUGS = ["notion", "linear", "hubspot"]
 
@@ -92,13 +91,15 @@ export default function AppsStep(props: {
   // Read in an effect, never a memo: a memo read can register the step's
   // Suspense boundary and tear the whole screen down on a background refetch.
   const [singleApps, setSingleApps] = createSignal<ComposioApp[]>([])
-  createEffect(() => {
-    setSingleApps(
+  createEffect(
+    (): ComposioApp[] =>
       singles.isSuccess
         ? (singles.data?.pages.flatMap((page) => page.apps) ?? [])
-        : []
-    )
-  })
+        : [],
+    (apps) => {
+      setSingleApps(apps)
+    }
+  )
   const [connectingSlug, setConnectingSlug] = createSignal("")
   const popupTimers = new Set<number>()
   onCleanup(() => {
@@ -163,26 +164,23 @@ export default function AppsStep(props: {
       return
     }
     setConnectingSlug(slug)
-    connectComposio.mutate(
-      { slug },
-      {
-        onSuccess: ({ redirectUrl, connectedAccountId }) => {
-          popup.location.href = redirectUrl
-          const timer = window.setInterval(() => {
-            if (!popup.closed) return
-            window.clearInterval(timer)
-            popupTimers.delete(timer)
-            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-            setConnectingSlug("")
-            void singles.refetch()
-          }, 400)
-          popupTimers.add(timer)
-        },
-        onError: (error) => {
-          popup.close()
+    connectComposio.mutate({ slug }).then(
+      ({ redirectUrl, connectedAccountId }) => {
+        popup.location.href = redirectUrl
+        const timer = window.setInterval(() => {
+          if (!popup.closed) return
+          window.clearInterval(timer)
+          popupTimers.delete(timer)
+          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
           setConnectingSlug("")
-          toast.error(getErrorMessage(error))
-        },
+          void singles.refetch()
+        }, 400)
+        popupTimers.add(timer)
+      },
+      (error: unknown) => {
+        popup.close()
+        setConnectingSlug("")
+        toast.error(getErrorMessage(error))
       }
     )
   }
@@ -217,24 +215,20 @@ export default function AppsStep(props: {
 
   // A new connection may have earned credits server-side. Refresh the profile
   // so the meter tells the truth, and say so once when it moves.
+  createEffect(connectedCount, (count, previous) => {
+    if (previous === undefined || count <= previous) return
+    void queryClient.invalidateQueries({ queryKey: onboardingProfileBaseKey })
+  })
   createEffect(
-    on(connectedCount, (count, previous) => {
-      if (previous === undefined || count <= previous) return
-      void queryClient.invalidateQueries({ queryKey: onboardingProfileBaseKey })
-    })
-  )
-  createEffect(
-    on(
-      () => props.credits?.earned ?? 0,
-      (earned, previous) => {
-        if (previous === undefined || earned <= previous) return
-        toast.success(
-          t(msg("{{amount}} free credits added to your balance."), {
-            amount: formatTokens(earned - previous),
-          })
-        )
-      }
-    )
+    () => props.credits?.earned ?? 0,
+    (earned, previous) => {
+      if (previous === undefined || earned <= previous) return
+      toast.success(
+        t(msg("{{amount}} free credits added to your balance."), {
+          amount: formatTokens(earned - previous),
+        })
+      )
+    }
   )
 
   const roleLabel = () =>
@@ -407,7 +401,7 @@ export default function AppsStep(props: {
         <button
           type="button"
           class="mt-6 inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-expanded={showMore()}
+          aria-expanded={showMore() ? "true" : "false"}
           onClick={() => setShowMore((open) => !open)}
         >
           <Show

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import "./V2StudioDirectories.css"
 import "./V2StudioConnections.css"
 import {
@@ -5,9 +6,9 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -66,12 +67,14 @@ function V2PersonAvatar(props: {
   const avatarURL = createMemo(() =>
     userAvatarSrc(
       props.src,
-      profile.isSuccess ? profile.data?.avatarURL : undefined
+      profile.isSuccess ? queryData(profile)?.avatarURL : undefined
     )
   )
   const [avatarFailed, setAvatarFailed] = createSignal(false)
 
-  createEffect(on(avatarURL, () => setAvatarFailed(false)))
+  createEffect(avatarURL, () => {
+    setAvatarFailed(false)
+  })
 
   return (
     <span
@@ -121,7 +124,7 @@ export default function V2FriendsSurface() {
     ) {
       return undefined
     }
-    return (friendsQuery.data ?? []).find(
+    return (queryData(friendsQuery) ?? []).find(
       (friendship) => friendship.id === surfaces.selectedFriendshipId()
     )
   })
@@ -210,14 +213,14 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
   const friends = createMemo(() =>
     friendsQuery.isPending || friendsQuery.isLoading
       ? []
-      : [...(friendsQuery.data ?? [])].sort((left, right) =>
+      : [...(queryData(friendsQuery) ?? [])].sort((left, right) =>
           compareFriendships(left, right, sortDirection())
         )
   )
   const requests = createMemo(() =>
     requestsQuery.isPending || requestsQuery.isLoading
       ? []
-      : (requestsQuery.data ?? [])
+      : (queryData(requestsQuery) ?? [])
   )
   const groupedFriends = createMemo(() => {
     const groups = new Map<string, Friendship[]>()
@@ -242,13 +245,15 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
   const myAvatarURL = createMemo(() => {
     if (profile.isPending || profile.isLoading)
       return userAvatarSrc(user()?.photoURL) || ""
-    return userAvatarSrc(profile.data?.avatarURL, user()?.photoURL) || ""
+    return userAvatarSrc(queryData(profile)?.avatarURL, user()?.photoURL) || ""
   })
 
   return (
     <section
-      class="v2-depth-surface v2-friends-surface"
-      classList={{ "is-sidebar-directory": !!props.sidebar }}
+      class={[
+        "v2-depth-surface v2-friends-surface",
+        { "is-sidebar-directory": !!props.sidebar },
+      ]}
       data-main-surface={props.sidebar ? undefined : "friends"}
     >
       <Show when={props.sidebar}>
@@ -435,7 +440,7 @@ function ContactsView(props: {
           <button
             type="button"
             class="v2-friend-requests-toggle"
-            aria-expanded={requestsOpen()}
+            aria-expanded={requestsOpen() ? "true" : "false"}
             aria-controls={requestsContentId}
             aria-label={`Friend Requests, ${props.requests.length} pending`}
             onClick={() => setRequestsOpen((open) => !open)}
@@ -474,8 +479,10 @@ function ContactsView(props: {
                         <Show when={incoming()}>
                           <button
                             type="button"
-                            class="v2-request-action is-accept"
-                            classList={{ "is-pending": props.acceptPending }}
+                            class={[
+                              "v2-request-action is-accept",
+                              { "is-pending": props.acceptPending },
+                            ]}
                             disabled={
                               props.acceptPending || props.removePending
                             }
@@ -486,8 +493,10 @@ function ContactsView(props: {
                         </Show>
                         <button
                           type="button"
-                          class="v2-request-action is-dismiss"
-                          classList={{ "is-pending": props.removePending }}
+                          class={[
+                            "v2-request-action is-dismiss",
+                            { "is-pending": props.removePending },
+                          ]}
                           disabled={props.acceptPending || props.removePending}
                           onClick={() =>
                             props.onRemove(
@@ -647,7 +656,7 @@ function FriendSearch(props: {
   )
   const [sentProfileUIDs, setSentProfileUIDs] = createSignal<string[]>([])
   const results = createMemo<FriendUser[]>(() =>
-    search.isLoading || search.isPending ? [] : (search.data ?? [])
+    search.isPending ? [] : (queryData(search) ?? [])
   )
   const outgoingPendingUIDs = createMemo<string[]>(() => {
     if (props.requestsPending) return []
@@ -705,7 +714,7 @@ function FriendSearch(props: {
             {t(msg("Enter at least two characters to find someone on Ditto."))}
           </div>
         </Match>
-        <Match when={search.isLoading || search.isPending}>
+        <Match when={search.isPending}>
           <div class="v2-directory-state" role="status">
             Searching profiles…
           </div>
@@ -762,31 +771,37 @@ function FriendSearch(props: {
                   </span>
                   <button
                     type="button"
-                    class="v2-request-action v2-profile-connect-action is-accept"
+                    class={[
+                      "v2-request-action v2-profile-connect-action is-accept",
+                      {
+                        "is-pending": isSending(),
+                        "is-sent": isSent(),
+                      },
+                    ]}
                     aria-label={actionLabel()}
-                    classList={{
-                      "is-pending": isSending(),
-                      "is-sent": isSent(),
-                    }}
                     disabled={
                       sendRequest.isPending ||
                       props.requestsPending ||
                       isSent() ||
                       !requestTargetFor(profile)
                     }
-                    onClick={() => {
+                    onClick={async () => {
                       const target = requestTargetFor(profile)
                       if (!target || isSent()) return
                       setSendingProfileUID(profile.uid)
-                      sendRequest.mutate(target, {
-                        onSuccess: () =>
-                          setSentProfileUIDs((uids) =>
-                            uids.includes(profile.uid)
-                              ? uids
-                              : [...uids, profile.uid]
-                          ),
-                        onSettled: () => setSendingProfileUID(null),
-                      })
+                      flush()
+                      try {
+                        await sendRequest.mutate(target)
+                        setSentProfileUIDs((uids) =>
+                          uids.includes(profile.uid)
+                            ? uids
+                            : [...uids, profile.uid]
+                        )
+                      } catch {
+                        // The mutation hook reports the request failure.
+                      } finally {
+                        setSendingProfileUID(null)
+                      }
                     }}
                   >
                     <Switch fallback="Connect">
@@ -841,7 +856,7 @@ function V2FriendDetail(props: {
   const confirmDisconnect = async (): Promise<void> => {
     if (!props.friendship) return
     try {
-      await removeFriend.mutateAsync({
+      await removeFriend.mutate({
         friendshipId: props.friendship.id,
         successMessage: t(msg("Friend removed")),
       })

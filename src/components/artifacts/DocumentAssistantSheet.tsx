@@ -3,11 +3,10 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import {
   ArrowUp,
   Check,
@@ -125,40 +124,41 @@ export default function DocumentAssistantSheet(props: {
   const afterHTML = createMemo(() =>
     assistantPreviewHTML(selected()?.prepared.afterHTML ?? "")
   )
-  createEffect(() => {
-    beforeHTML()
-    afterHTML()
-    void props.imageHydrationToken
-    queueMicrotask(() => {
-      if (sheet?.isConnected) {
-        for (const control of sheet.querySelectorAll<HTMLElement>(
-          ".v2-document-assistant-preview :is(a, button, input, select, textarea, [tabindex])"
-        )) {
-          control.tabIndex = -1
-          if (
-            control instanceof HTMLInputElement ||
-            control instanceof HTMLButtonElement ||
-            control instanceof HTMLSelectElement ||
-            control instanceof HTMLTextAreaElement
+  createEffect(
+    () => [beforeHTML(), afterHTML(), props.imageHydrationToken] as const,
+    () => {
+      queueMicrotask(() => {
+        if (sheet?.isConnected) {
+          for (const control of sheet.querySelectorAll<HTMLElement>(
+            ".v2-document-assistant-preview :is(a, button, input, select, textarea, [tabindex])"
+          )) {
+            control.tabIndex = -1
+            if (
+              control instanceof HTMLInputElement ||
+              control instanceof HTMLButtonElement ||
+              control instanceof HTMLSelectElement ||
+              control instanceof HTMLTextAreaElement
+            )
+              control.disabled = true
+          }
+          hydrateDocumentEditorPreviewImages(
+            sheet,
+            props.resolveArtifactImageURL,
+            props.loadArtifactImageURL
           )
-            control.disabled = true
         }
-        hydrateDocumentEditorPreviewImages(
-          sheet,
-          props.resolveArtifactImageURL,
-          props.loadArtifactImageURL
-        )
-      }
-    })
-  })
-  createEffect(() => {
-    void props.messages.length
-    void props.busy
-    queueMicrotask(() => {
-      if (conversationPinned && conversation?.isConnected)
-        conversation.scrollTop = conversation.scrollHeight
-    })
-  })
+      })
+    }
+  )
+  createEffect(
+    () => [props.messages.length, props.busy] as const,
+    () => {
+      queueMicrotask(() => {
+        if (conversationPinned && conversation?.isConnected)
+          conversation.scrollTop = conversation.scrollHeight
+      })
+    }
+  )
   const send = async (value = instruction(), fromComposer = true) => {
     if (
       submitting ||
@@ -182,7 +182,7 @@ export default function DocumentAssistantSheet(props: {
       submitting = false
     }
   }
-  onMount(() => {
+  onSettled(() => {
     if (!sheet) return
     const release = activateModalFocusTrap({
       modalElement: sheet,
@@ -213,12 +213,12 @@ export default function DocumentAssistantSheet(props: {
     resize()
     viewport?.addEventListener("resize", resize)
     viewport?.addEventListener("scroll", resize)
-    onCleanup(() => {
+    return () => {
       release()
       sheet?.removeEventListener("animationend", focusInput)
       viewport?.removeEventListener("resize", resize)
       viewport?.removeEventListener("scroll", resize)
-    })
+    }
   })
   return (
     <Portal mount={document.getElementById("modal-root") ?? document.body}>
@@ -300,7 +300,7 @@ export default function DocumentAssistantSheet(props: {
                   )}
                 >
                   {(message) => (
-                    <p classList={{ "is-user": message.role === "user" }}>
+                    <p class={{ "is-user": message.role === "user" }}>
                       {message.content}
                     </p>
                   )}
@@ -357,14 +357,18 @@ export default function DocumentAssistantSheet(props: {
                     >
                       <button
                         type="button"
-                        aria-pressed={mobilePreview() === "before"}
+                        aria-pressed={
+                          mobilePreview() === "before" ? "true" : "false"
+                        }
                         onClick={() => setMobilePreview("before")}
                       >
                         {t(msg("Before"))}
                       </button>
                       <button
                         type="button"
-                        aria-pressed={mobilePreview() === "after"}
+                        aria-pressed={
+                          mobilePreview() === "after" ? "true" : "false"
+                        }
                         onClick={() => setMobilePreview("after")}
                       >
                         {t(msg("After"))}
@@ -381,7 +385,9 @@ export default function DocumentAssistantSheet(props: {
                         {(option) => (
                           <button
                             type="button"
-                            aria-pressed={variant().id === option.id}
+                            aria-pressed={
+                              variant().id === option.id ? "true" : "false"
+                            }
                             onClick={() => props.onSelectVariant(option.id)}
                           >
                             {option.title}

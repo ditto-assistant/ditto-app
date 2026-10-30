@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
@@ -75,6 +76,7 @@ describe("V2ThreadRowMenu", () => {
         pointerType: "mouse",
       }
     )
+    flush()
     return screen.findByRole("menuitem", { name: "Archive" })
   }
 
@@ -95,6 +97,7 @@ describe("V2ThreadRowMenu", () => {
     render(() => <V2ThreadRowMenu session={session} />)
     await openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+    flush()
 
     expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
     expect(mocks.openNewThreadModal).toHaveBeenCalled()
@@ -104,6 +107,7 @@ describe("V2ThreadRowMenu", () => {
     render(() => <V2ThreadRowMenu session={session} />)
     await openMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+    flush()
 
     expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
       pinned: false,
@@ -130,6 +134,7 @@ describe("V2ThreadRowMenu", () => {
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
     )
+    flush()
 
     expect(mocks.synthesize.mock.calls[0].slice(0, 2)).toEqual([
       "menu-user",
@@ -200,6 +205,7 @@ describe("V2ThreadRowMenu", () => {
     fireEvent.click(
       screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
     )
+    flush()
     await waitFor(() => expect(mocks.toastLoading).toHaveBeenCalled(), {
       timeout: 2000,
     })
@@ -219,6 +225,7 @@ describe("V2ThreadRowMenu", () => {
 
   it("has no Make a workflow item with workflow_from_chat off", async () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    flush()
     render(() => <V2ThreadRowMenu session={session} />)
     await openMenu()
     expect(
@@ -240,6 +247,7 @@ describe("V2ThreadRowMenu", () => {
   it("does not archive until the dialog is confirmed", async () => {
     render(() => <V2ThreadRowMenu session={session} />)
     fireEvent.click(await openMenu())
+    flush()
 
     await screen.findByText("Archive this chat?")
     expect(mocks.updateThread).not.toHaveBeenCalled()
@@ -248,6 +256,7 @@ describe("V2ThreadRowMenu", () => {
   it("names the chat it is about to archive", async () => {
     render(() => <V2ThreadRowMenu session={session} />)
     fireEvent.click(await openMenu())
+    flush()
 
     expect(await screen.findByText(/Quarterly plan/)).toBeInTheDocument()
   })
@@ -255,10 +264,12 @@ describe("V2ThreadRowMenu", () => {
   it("archives and clears pinning once confirmed", async () => {
     render(() => <V2ThreadRowMenu session={session} />)
     fireEvent.click(await openMenu())
+    flush()
     await screen.findByText("Archive this chat?")
 
     const buttons = screen.getAllByRole("button", { name: "Archive" })
     fireEvent.click(buttons[buttons.length - 1])
+    flush()
 
     await waitFor(() =>
       expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
@@ -274,9 +285,11 @@ describe("V2ThreadRowMenu", () => {
   it("cancels without touching the thread", async () => {
     render(() => <V2ThreadRowMenu session={session} />)
     fireEvent.click(await openMenu())
+    flush()
     await screen.findByText("Archive this chat?")
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
 
     await waitFor(() =>
       expect(screen.queryByText("Archive this chat?")).toBeNull()

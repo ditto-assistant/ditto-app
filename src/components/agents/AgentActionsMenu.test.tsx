@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { TranslationProvider } from "solid-translate"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import AgentActionsMenu from "./AgentActionsMenu"
 
@@ -13,7 +13,28 @@ const dictionaries = import.meta.glob<Record<string, string>>(
   { eager: true, import: "default" }
 )
 
-afterEach(cleanup)
+const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
+  HTMLElement.prototype,
+  "scrollIntoView"
+)
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  if (scrollIntoViewDescriptor)
+    Object.defineProperty(
+      HTMLElement.prototype,
+      "scrollIntoView",
+      scrollIntoViewDescriptor
+    )
+  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView")
+})
 
 describe("personal Ditto configuration terminology", () => {
   it.each(Object.entries(dictionaries))(

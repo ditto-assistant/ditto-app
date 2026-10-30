@@ -1,5 +1,6 @@
-import { type Accessor, createMemo, untrack } from "solid-js"
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
+import { type Accessor, createMemo } from "solid-js"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
   type AccessibleKnowledgeGraph,
@@ -34,6 +35,9 @@ export function accessibleGraphAccessRefetchInterval(query: {
 // authoritative for access, so do not replace failures with guessed owner data.
 // Consumers guard pending reads; TanStack retains the last successful data when
 // a background refetch fails.
+/** How long one access answer serves a burst of components mounting. */
+export const ACCESS_REMOUNT_FRESH_MS = 10_000
+
 export function useAccessibleKnowledgeGraphs() {
   return useDittoQuery({
     queryKey: "accessibleKnowledgeGraphs",
@@ -43,7 +47,12 @@ export function useAccessibleKnowledgeGraphs() {
     // after another account changes this user's role must not reuse a fresh
     // viewer/editor snapshot for up to a minute.
     staleTime: 0,
-    refetchOnMount: "always",
+    // Every chat message, markdown block and artifact link reads the active
+    // graph, so "always" refetched once per message mounted while a reply
+    // streamed. A burst of mounts shares an answer this fresh; navigating
+    // after an access change (seconds later) still refetches.
+    refetchOnMount: (query) =>
+      Date.now() - query.state.dataUpdatedAt > ACCESS_REMOUNT_FRESH_MS,
     refetchOnWindowFocus: true,
     // Access changes happen in another user's browser, so local query
     // invalidation cannot observe them. Poll while any external/company graph
@@ -111,8 +120,13 @@ export function useSelectedKgWritable() {
   return createMemo(() => {
     const alias = activeGraphAlias()
     if (kgQuery.isPending) return false
-    void kgQuery.dataUpdatedAt
-    return untrack(() => selectedKgWritable(kgQuery, alias))
+
+    return (
+      findKnowledgeGraphByAlias(
+        queryData(kgQuery)?.knowledgeGraphs ?? [],
+        alias
+      )?.canWrite ?? false
+    )
   })
 }
 
@@ -127,8 +141,10 @@ export function useSelectedKgID(): Accessor<string | undefined> {
     const alias = activeGraphAlias()
     if (!alias || alias === "main") return ""
     if (kgQuery.isPending) return undefined
-    return findKnowledgeGraphByAlias(kgQuery.data?.knowledgeGraphs ?? [], alias)
-      ?.kgID
+    return findKnowledgeGraphByAlias(
+      queryData(kgQuery)?.knowledgeGraphs ?? [],
+      alias
+    )?.kgID
   })
 }
 
@@ -138,7 +154,7 @@ export function useSelectedKgID(): Accessor<string | undefined> {
 export function useDeleteAccessibleKnowledgeGraph() {
   const t = useT()
   const queryClient = useQueryClient()
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (appID: string) => {
       const result = await deleteAccessibleKnowledgeGraph(appID)
       if (result instanceof Error) throw result

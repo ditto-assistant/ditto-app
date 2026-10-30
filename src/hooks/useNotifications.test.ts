@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import type { ChatSocketEvent } from "@/api/chatSocket"
@@ -38,10 +39,15 @@ beforeEach(() => {
   vi.clearAllMocks()
   notificationsApi.markNotificationRead.mockResolvedValue({})
   resetActivityIslandPresentationForTests(true)
+  flush()
   resetV2NotificationsForTest()
+  flush()
   resetForegroundNotificationsForTest()
+  flush()
   setNativeNotificationAppActive(true)
+  flush()
   setVisibleNotificationThread("", "")
+  flush()
 })
 
 afterEach(() => resetV2NotificationsForTest())
@@ -59,6 +65,7 @@ describe("PAYG refill lifecycle notifications", () => {
         createdAt: "2026-10-25T21:00:00Z",
       },
     } as ChatSocketEvent)
+    flush()
     expect(
       fileNotifications().find((n) => n.notificationId === "billing-read")?.read
     ).toBe(true)
@@ -111,6 +118,7 @@ describe("friend request notifications", () => {
         createdAt: "2026-08-15T20:00:00Z",
       },
     } as ChatSocketEvent)
+    flush()
 
     expect(getV2Notification("srv:friend-request-42")).toMatchObject({
       id: "srv:friend-request-42",
@@ -137,7 +145,9 @@ describe("workflow notifications", () => {
     } as ChatSocketEvent
 
     handleNotificationEvent(event)
+    flush()
     handleNotificationEvent(event)
+    flush()
 
     expect(getV2Notification("srv:workflow-alert-warning")).toMatchObject({
       title: "OpenRouter balance low",
@@ -159,6 +169,7 @@ describe("workflow notifications", () => {
         severity: "critical",
       },
     } as ChatSocketEvent)
+    flush()
 
     expect(getV2Notification("srv:workflow-alert-critical")).toMatchObject({
       title: "OpenRouter credits exhausted",
@@ -189,10 +200,12 @@ function stored(id: string) {
 describe("turn-completed notifications", () => {
   it("keeps a completion unread when its graph comes from the socket envelope", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent({
       ...turnCompleted("turn-other-envelope-graph", "session-a"),
       graphID: "company-graph",
     })
+    flush()
     expect(stored("turn-other-envelope-graph")?.kgId).toBe("company-graph")
     expect(stored("turn-other-envelope-graph")?.read).toBe(false)
     expect(notificationsApi.markNotificationRead).not.toHaveBeenCalled()
@@ -200,10 +213,12 @@ describe("turn-completed notifications", () => {
 
   it("does not surface a completion for the chat the user is watching", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent(
       turnCompleted("turn-active", "session-a"),
       "session-a"
     )
+    flush()
 
     expect(v2NotificationPeekQueue()).toEqual([])
     // Kept in the inbox for history, but already read.
@@ -216,10 +231,12 @@ describe("turn-completed notifications", () => {
 
   it("still notifies when the completion belongs to another chat", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent(
       turnCompleted("turn-other", "session-b"),
       "session-a"
     )
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("turn-other")?.read).toBe(false)
@@ -228,6 +245,7 @@ describe("turn-completed notifications", () => {
 
   it("still notifies for the active chat when the tab is hidden", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     const visibility = vi
       .spyOn(document, "visibilityState", "get")
       .mockReturnValue("hidden")
@@ -236,6 +254,7 @@ describe("turn-completed notifications", () => {
         turnCompleted("turn-hidden", "session-a"),
         "session-a"
       )
+      flush()
     } finally {
       visibility.mockRestore()
     }
@@ -246,6 +265,7 @@ describe("turn-completed notifications", () => {
 
   it("notifies when no active session is known", () => {
     handleNotificationEvent(turnCompleted("turn-no-session", "session-a"))
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("turn-no-session")?.read).toBe(false)
@@ -265,6 +285,7 @@ describe("turn-completed notifications", () => {
       } as ChatSocketEvent,
       "session-a"
     )
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("file-active")?.read).toBe(false)

@@ -1,6 +1,6 @@
 import { configurePassivePreview } from "./passivePreview"
 import "@/lib/firebase"
-import { render } from "solid-js/web"
+import { render } from "@solidjs/web"
 import "@/styles/global.css"
 
 configurePassivePreview()

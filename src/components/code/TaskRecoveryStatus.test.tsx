@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentJob } from "@/api/agentJobs"
@@ -151,6 +152,7 @@ describe("Code task recovery", () => {
       })
       fireEvent.click(button)
       fireEvent.click(button)
+      flush()
       expect(mocks.download).toHaveBeenCalledTimes(1)
       expect(button).toBeDisabled()
       resolve(new Blob(["archive"]))

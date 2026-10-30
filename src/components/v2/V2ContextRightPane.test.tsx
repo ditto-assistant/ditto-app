@@ -5,7 +5,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX, Show } from "solid-js"
+import { createSignal, flush, Show } from "solid-js"
 import type { V2ChatContact } from "./v2ChatContacts"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -15,6 +15,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import V2ContextRightPane from "./V2ContextRightPane"
+import type { JSX } from "@solidjs/web"
 
 type PreviewTarget = {
   artifactId: string
@@ -184,6 +185,7 @@ describe("V2ContextRightPane", () => {
       screen.queryByRole("button", { name: "Configure" })
     ).not.toBeInTheDocument()
     setContact(contactFixture())
+    flush()
     expect(
       screen.getByRole("button", { name: "Configure" })
     ).toBeInTheDocument()
@@ -209,7 +211,7 @@ describe("V2ContextRightPane", () => {
       await fireEvent.click(opener)
       expect(screen.getByLabelText("Unsaved file draft")).toBeInTheDocument()
       expect(overview).toHaveAttribute("hidden")
-      expect((overview as HTMLElement & { inert: boolean }).inert).toBe(true)
+      expect(overview).toHaveAttribute("inert")
       expect(context).toBeInTheDocument()
       overview.scrollTop = 0
       await fireEvent.click(
@@ -296,8 +298,9 @@ describe("V2ContextRightPane", () => {
     await fireEvent.click(
       await screen.findByRole("button", { name: "Configure" })
     )
-    expect(rightSidebarOpen()).toBe(false)
+    await waitFor(() => expect(rightSidebarOpen()).toBe(false))
     setRightSidebarOpen(true)
+    flush()
     await fireEvent.click(screen.getByText("Assistant files"))
     await fireEvent.click(
       screen.getByRole("button", { name: "Open contact file" })

@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
 import ConnectorDestinationToggle from "./ConnectorDestinationToggle"
@@ -75,7 +75,10 @@ describe("connected-chat destination toggle", () => {
     ))
 
     setActiveSession(session({ provider: "discord" }))
+
+    flush()
     setPrivateMode(true)
+    flush()
     expect(
       screen.queryByRole("button", { name: "Reply in Telegram" })
     ).not.toBeInTheDocument()
@@ -87,7 +90,10 @@ describe("connected-chat destination toggle", () => {
     ).toHaveAttribute("aria-pressed", "true")
 
     setActiveSession(session({ provider: "unknown" }))
+
+    flush()
     setPrivateMode(false)
+    flush()
     expect(
       screen.getByRole("button", { name: "Reply to chat" })
     ).toHaveAttribute("aria-pressed", "true")
@@ -144,6 +150,7 @@ describe("connected-chat destination toggle", () => {
     })
     expect(privateReply).toBeEnabled()
     privateReply.click()
+    flush()
     expect(onDitto).toHaveBeenCalledOnce()
     expect(privateReply).toHaveAttribute("aria-pressed", "true")
     expect(reply).toBeDisabled()

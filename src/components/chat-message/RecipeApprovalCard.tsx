@@ -12,8 +12,9 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
@@ -94,7 +95,7 @@ import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -316,10 +317,12 @@ export const RecipeApprovalCard: Component<{
   const isUpdate = () => targetRecipeId() !== ""
   // Register this card's supersede claim as soon as it renders, so the earlier
   // card it replaces drops its Apply button.
-  createEffect(() => {
-    const prior = props.proposal.supersedes?.trim()
-    if (prior) markSuperseded(prior)
-  })
+  createEffect(
+    () => props.proposal.supersedes?.trim(),
+    (prior) => {
+      if (prior) markSuperseded(prior)
+    }
+  )
   const isSuperseded = () => {
     const own = props.idempotencyKey
     return !!own && supersededIds().has(own)
@@ -376,8 +379,8 @@ export const RecipeApprovalCard: Component<{
       props.idempotencyKey ? `${props.idempotencyKey}:schedule` : undefined,
     () => healEnabled() && !!props.proposal.schedule
   )
-  const savedRecipe = () => untrackedQueryData(healed)
-  const savedSchedule = () => untrackedQueryData(healedSchedule)
+  const savedRecipe = () => queryData(healed)
+  const savedSchedule = () => queryData(healedSchedule)
 
   const state = createMemo<
     "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
@@ -456,14 +459,16 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
-    runNow.mutate(
-      {
+    runNow
+      .mutate({
         id: recipeId,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-      },
-      { onSuccess: (run) => setStartedRunId(run.id) }
-    )
+      })
+      .then((run) => {
+        setStartedRunId(run.id)
+      })
+      .catch(() => {})
   }
 
   // A template card re-resolves its template once the person connects what
@@ -474,8 +479,8 @@ export const RecipeApprovalCard: Component<{
   // a fixed choice per card, not a conditional hook.)
   const templatesQ = props.proposal.templateId ? useWorkflowTemplates() : null
   const liveOffer = () =>
-    templateId() && templatesQ?.isSuccess
-      ? templatesQ.data.templates.find((o) => o.id === templateId())
+    templateId() && templatesQ
+      ? queryData(templatesQ)?.templates.find((o) => o.id === templateId())
       : undefined
   const missing = () => liveOffer()?.missing ?? props.proposal.missing ?? []
   const enhancements = () =>
@@ -511,7 +516,13 @@ export const RecipeApprovalCard: Component<{
   const draftFor = (p: InputParam): TypedDraft =>
     liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? typedDraftFrom(p, p.default)),
+        ...patch,
+      },
+    }))
   const typedError = (p: InputParam): string | undefined => {
     switch (typedProblem(p, draftFor(p), p.required)) {
       case "otherEmpty":
@@ -709,6 +720,7 @@ export const RecipeApprovalCard: Component<{
     // and the chat refetches: keep it where the person clicked it.
     if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
     setState("applying")
+    flush()
     try {
       const key = props.idempotencyKey
       const body = specToApply(edited)
@@ -716,10 +728,8 @@ export const RecipeApprovalCard: Component<{
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
       const created = isUpdate()
-        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
-        : await mutation.mutateAsync(
-            key ? { ...body, idempotencyKey: key } : body
-          )
+        ? await updateMutation.mutate({ id: targetRecipeId(), spec: body })
+        : await mutation.mutate(key ? { ...body, idempotencyKey: key } : body)
       // The schedule is one property of the workflow, but it is stored as a
       // separate row, so Apply reconciles it here. The steps are already saved,
       // so a failure now would leave the workflow running on the wrong
@@ -834,7 +844,7 @@ export const RecipeApprovalCard: Component<{
     switch (plan.automation) {
       case "create":
         if (s) {
-          const created = await createAutomation.mutateAsync(
+          const created = await createAutomation.mutate(
             scheduleSpec(recipeId, s)
           )
           return created.id
@@ -842,14 +852,14 @@ export const RecipeApprovalCard: Component<{
         return ""
       case "update":
         if (s) {
-          await updateAutomation.mutateAsync({
+          await updateAutomation.mutate({
             id: automationId,
             spec: scheduleSpec(recipeId, s),
           })
         }
         return automationId
       case "delete":
-        await deleteAutomation.mutateAsync(automationId)
+        await deleteAutomation.mutate(automationId)
         return ""
     }
     return automationId
@@ -870,7 +880,7 @@ export const RecipeApprovalCard: Component<{
   // An edit the backend already saved (see `previous`). The lists this card
   // reads were fetched before it, so they are read again.
   const previous = () => props.proposal.previous ?? null
-  onMount(() => {
+  onSettled(() => {
     if (!previous()) return
     void queryClient.invalidateQueries({ queryKey: ["recipes"] })
     void queryClient.invalidateQueries({
@@ -911,15 +921,14 @@ export const RecipeApprovalCard: Component<{
             props.idempotencyKey ??
             `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
           restored.idempotencyKey = `${undoOf}:undo`
-          if (row)
-            await updateAutomation.mutateAsync({ id: row, spec: restored })
-          else await createAutomation.mutateAsync(restored)
+          if (row) await updateAutomation.mutate({ id: row, spec: restored })
+          else await createAutomation.mutate(restored)
         } else if (row) {
-          await deleteAutomation.mutateAsync(row)
+          await deleteAutomation.mutate(row)
         }
         scheduleRestored = true
       }
-      await updateMutation.mutateAsync({
+      await updateMutation.mutate({
         id: recipeId,
         spec: prev.plan
           ? { ...earlier, plan: prev.plan as WorkflowPlan }
@@ -1197,11 +1206,13 @@ export const RecipeApprovalCard: Component<{
                 <label class="flex cursor-pointer items-start gap-2">
                   <input
                     type="checkbox"
-                    class="mt-0.5 size-4 shrink-0"
-                    classList={{
-                      "accent-amber-600": autoApproveReachesOut(),
-                      "accent-primary": !autoApproveReachesOut(),
-                    }}
+                    class={[
+                      "mt-0.5 size-4 shrink-0",
+                      {
+                        "accent-amber-600": autoApproveReachesOut(),
+                        "accent-primary": !autoApproveReachesOut(),
+                      },
+                    ]}
                     checked={preauthorize()}
                     disabled={state() !== "pending"}
                     onChange={(e) => setPreauthorize(e.currentTarget.checked)}

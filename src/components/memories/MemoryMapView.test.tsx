@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -82,6 +83,7 @@ const openMap = async (data: KGGraph = graph) => {
     name: "Find a memory subject",
   })
   fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+  flush()
   await waitFor(() => expect(mocks.handlers.has("clickStage")).toBe(true))
   return search as HTMLInputElement
 }
@@ -111,6 +113,7 @@ describe("MemoryMapView background click", () => {
   it("closes the open subject but keeps the user's subject search", async () => {
     const search = await openMap()
     fireEvent.input(search, { target: { value: "trav" } })
+    flush()
     mocks.handlers.get("clickNode")!({ node: "travel" })
     expect(
       await screen.findByRole("complementary", { name: "Subject details" })
@@ -133,4 +136,27 @@ describe("MemoryMapView counts", () => {
     expect(await findCount("1 subject · 0 links")).toBeVisible()
     expect(screen.queryByText(/1 subjects/)).toBeNull()
   })
+})
+
+it("keeps the subject search mounted across an empty-map background refresh", async () => {
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
+  mocks.graph.mockResolvedValueOnce({ ok: { nodes: [], edges: [] } })
+  mocks.graph.mockResolvedValueOnce({ ok: graph })
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <MemoryMapView />
+    </TranslationProvider>
+  ))
+  const search = await screen.findByRole("searchbox", {
+    name: "Find a memory subject",
+  })
+  await screen.findByText(/Their topics will appear here/)
+  fireEvent.input(search, { target: { value: "travel" } })
+  flush()
+  fireEvent(document, new Event("visibilitychange"))
+  flush()
+  await waitFor(() => expect(mocks.graph).toHaveBeenCalledTimes(2))
+  await findCount("2 subjects · 0 links")
+  expect(screen.getByRole("searchbox")).toBe(search)
+  expect(search).toHaveValue("travel")
 })

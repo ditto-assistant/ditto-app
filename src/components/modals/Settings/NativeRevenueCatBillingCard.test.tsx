@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -79,6 +80,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   customerInfoQuery: {
     data: {
@@ -95,6 +97,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
   creditPacksQuery: {
@@ -112,6 +115,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   creditProductsQuery: {
     data: [
@@ -127,6 +131,7 @@ const mocks = vi.hoisted(() => ({
     isError: false,
     isLoading: false,
     isPending: false,
+    isSuccess: true,
   },
   userQuery: {
     data: {
@@ -147,6 +152,7 @@ const mocks = vi.hoisted(() => ({
     },
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     refetch: vi.fn(),
   },
   toast: {
@@ -409,6 +415,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -433,6 +440,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -458,6 +466,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -492,6 +501,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(
@@ -504,7 +514,7 @@ describe("NativeRevenueCatBillingCard", () => {
     resolvePreflight?.()
 
     await waitFor(() =>
-      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+      expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(2)
     )
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledOnce()
@@ -531,6 +541,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -564,6 +575,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getAllByText("Current plan").length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -586,6 +598,7 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -665,6 +678,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$12.99 CAD")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     expect(screen.getByText("$129.99 CAD")).toBeInTheDocument()
     expect(screen.getByText("$10.83 CAD / month")).toBeInTheDocument()
@@ -709,11 +723,13 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
 
     expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
     expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
@@ -827,12 +843,14 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     const primaryAction = screen.getByRole("button", {
       name: /Schedule change/i,
     })
     expect(primaryAction).not.toBeDisabled()
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(
@@ -853,6 +871,7 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
 
     expect(screen.getByText("Flex")).toBeInTheDocument()
     expect(screen.getByText("$99.99")).toBeInTheDocument()
@@ -902,12 +921,14 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
 
     expect(mocks.showNativeSubscriptionManagement).not.toHaveBeenCalled()
     expect(screen.getByText("Cancel subscription?")).toBeInTheDocument()
     expect(screen.getByText("Keep subscription")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.showNativeSubscriptionManagement).toHaveBeenCalledOnce()
@@ -967,7 +988,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1027,7 +1050,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1051,6 +1076,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBe(true)
 
     fireEvent.click(screen.getByRole("button", { name: "Monthly" }))
+    flush()
 
     expect(screen.getByText("Ending")).toBeInTheDocument()
     expect(screen.queryByText("Current")).toBeNull()
@@ -1102,7 +1128,9 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Schedule change/i }))
+    flush()
 
     await waitFor(
       () =>
@@ -1221,16 +1249,19 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     fireEvent.click(screen.getByRole("button", { name: "Yearly" }))
+    flush()
     fireEvent.click(
       screen.getByRole("button", {
         name: /Tier 1 Flex/i,
       })
     )
+    flush()
     const primaryAction = screen.getByRole("button", {
       name: /Schedule downgrade/i,
     })
     expect(primaryAction).not.toBeDisabled()
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(
       () =>
@@ -1289,6 +1320,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(
       () =>
@@ -1353,6 +1385,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -1366,6 +1399,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Purchase with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
@@ -1408,6 +1442,7 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toast.success).toHaveBeenCalledWith(
@@ -1462,7 +1497,9 @@ describe("NativeRevenueCatBillingCard", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Cancel subscription/i })
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /Continue to Apple/i }))
+    flush()
 
     await waitFor(() =>
       expect(mocks.syncRevenueCatCustomerInfo).toHaveBeenCalledWith(
@@ -1546,6 +1583,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(primaryAction).not.toBeDisabled()
 
     fireEvent.click(primaryAction)
+    flush()
 
     await waitFor(() =>
       expect(mocks.purchaseRevenueCatPlan).toHaveBeenCalledWith(

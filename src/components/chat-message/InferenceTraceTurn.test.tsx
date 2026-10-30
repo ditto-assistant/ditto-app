@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import InferenceTraceTurn from "./InferenceTraceTurn"
@@ -77,6 +78,7 @@ describe("InferenceTraceTurn", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "System prompt & trace" })
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Original instructions")).toBeTruthy()
     )
@@ -107,6 +109,7 @@ describe("InferenceTraceTurn", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Show harness request" })
     )
+    flush()
     expect(screen.getByText("Harness input")).toBeTruthy()
     expect(screen.queryByText("Your prompt")).toBeNull()
   })
@@ -120,6 +123,7 @@ describe("InferenceTraceTurn", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "System prompt & trace" })
     )
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("The saved system prompt is unavailable.")

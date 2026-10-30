@@ -96,7 +96,7 @@ export default function InferenceActivity(props: {
               <button
                 type="button"
                 data-testid="trace-activity-row"
-                aria-pressed={selected() === entry.index}
+                aria-pressed={selected() === entry.index ? "true" : "false"}
                 onClick={() => setSelected(entry.index)}
                 class="flex min-h-11 w-full items-center gap-2 border-b border-border/50 px-2 text-left text-xs hover:bg-muted aria-pressed:bg-muted focus-visible:outline focus-visible:outline-2"
               >

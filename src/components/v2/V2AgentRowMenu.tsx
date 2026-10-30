@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import { SessionSchema } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
@@ -26,6 +26,10 @@ export default function V2AgentRowMenu(props: {
   agentName: string
   mainThreadId?: string
   onNavigate?: () => void
+  /** Offer "All chats": the agent's history in the pane. */
+  onShowHistory?: () => void
+  /** Offer "Archive agent" (never for Ditto, the main agent). */
+  onArchive?: () => void
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -44,7 +48,12 @@ export default function V2AgentRowMenu(props: {
     request = undefined
     setLoading(false)
   }
-  createEffect(on([() => user()?.uid, kg], cancel, { defer: true }))
+  createEffect(
+    () => [user()?.uid, kg()],
+    (_, previous) => {
+      if (previous !== undefined) cancel()
+    }
+  )
   onCleanup(cancel)
 
   const configure = async (): Promise<void> => {
@@ -127,9 +136,22 @@ export default function V2AgentRowMenu(props: {
           <V2Icon name="chat-plus" aria-hidden="true" />
           <T>New Thread</T>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={loading()} onClick={() => void configure()}>
-          <V2Icon name="sliders" aria-hidden="true" />
-          <Show when={loading()} fallback={<T>Configure</T>}>
+        <Show when={props.onShowHistory}>
+          {(show) => (
+            <DropdownMenuItem onSelect={() => show()()}>
+              <V2Icon name="clock" aria-hidden="true" />
+              <T>All chats</T>
+            </DropdownMenuItem>
+          )}
+        </Show>
+        {/* onSelect, not onClick: the menu selects on pointer up and closes,
+            so a click event never reaches the item with a real mouse. */}
+        <DropdownMenuItem
+          disabled={loading()}
+          onSelect={() => void configure()}
+        >
+          <V2Icon name="edit" aria-hidden="true" />
+          <Show when={loading()} fallback={<T>Edit agent</T>}>
             <T>Opening…</T>
           </Show>
         </DropdownMenuItem>
@@ -147,6 +169,17 @@ export default function V2AgentRowMenu(props: {
           <V2Icon name="sliders" aria-hidden="true" />
           <T>Skills…</T>
         </DropdownMenuItem>
+        <Show when={props.onArchive}>
+          {(archive) => (
+            <DropdownMenuItem
+              class="v2-agent-row-menu__danger"
+              onSelect={() => archive()()}
+            >
+              <V2Icon name="trash" aria-hidden="true" />
+              <T>Archive agent</T>
+            </DropdownMenuItem>
+          )}
+        </Show>
       </DropdownMenuContent>
       <Show when={projectsOpen()}>
         <AgentProjectsDialog

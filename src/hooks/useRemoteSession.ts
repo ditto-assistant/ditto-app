@@ -1,6 +1,12 @@
 import type { User } from "firebase/auth"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+} from "solid-js"
 import {
   answerRemoteSessionPrompt,
   getRemoteSessionCommands,
@@ -68,7 +74,6 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
           }
         : null
     },
-    null,
     {
       equals: (a, b) =>
         a === b ||
@@ -85,8 +90,7 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     null
   )
   let denialRevision = 0
-  createEffect(() => {
-    scope()
+  createEffect(scope, () => {
     setAccessOpen(false)
   })
 
@@ -223,39 +227,53 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
       setDeniedScope(captured)
     }
   }
-  const submitMutation = useMutation(() => ({
-    mutationFn: async (input: {
-      scope: RemoteSessionScope
-      params: SubmitTurnParams
-    }) => {
+  // Remote writes are plain fenced async calls, not `useMutation`. A Solid 2
+  // mutation runs as a transition action, and while it is in flight a scope
+  // change (account, graph, thread) is entangled with it: the previous
+  // session's scope and permissions would stay committed on screen until the
+  // old send settled. Every write instead owns the scope it began in, and the
+  // current scope switches immediately.
+  type Flight = { scope: RemoteSessionScope }
+  const [flights, setFlights] = createSignal<readonly Flight[]>([])
+  const runWrite = async <T>(
+    captured: RemoteSessionScope,
+    write: () => Promise<T>
+  ): Promise<T> => {
+    const flight: Flight = { scope: captured }
+    setFlights((list) => [...list, flight])
+    try {
+      return await write()
+    } catch (error) {
+      onDenied(error, captured)
+      throw error
+    } finally {
+      setFlights((list) => list.filter((entry) => entry !== flight))
+      // Callers re-check scope and permission right after this settles; make
+      // a denial latch and the cleared flight visible to those reads.
+      flush()
+      invalidate(captured)
+    }
+  }
+  const submitTurn = (captured: RemoteSessionScope, params: SubmitTurnParams) =>
+    runWrite(captured, async () => {
       const capability = control()?.capabilities
-      if (!isCurrent(input.scope) || !capability?.canPrompt)
+      if (!isCurrent(captured) || !capability?.canPrompt)
         throw new Error("You do not have permission to prompt this session")
-      if (!capability.canRunCommands && input.params.kind === "command")
+      if (!capability.canRunCommands && params.kind === "command")
         throw new Error("Commands are available only to the session owner")
       const delegated = control()?.permissionReason === "granted"
-      if (delegated && !validTrustedSessionText(input.params.text))
+      if (delegated && !validTrustedSessionText(params.text))
         throw new Error("This session does not support that terminal input")
       return submitRemoteSessionTurn(
-        input.scope,
+        captured,
         delegated
-          ? {
-              ...input.params,
-              text: normalizeTrustedSessionText(input.params.text),
-            }
-          : input.params,
-        input.scope.user
+          ? { ...params, text: normalizeTrustedSessionText(params.text) }
+          : params,
+        captured.user
       )
-    },
-    onError: (error, input) => onDenied(error, input.scope),
-    onSettled: (_data, _error, input) => invalidate(input.scope),
-  }))
-  const ownerMutation = useMutation(() => ({
-    mutationFn: async (input: {
-      scope: RemoteSessionScope
-      action: OwnerAction
-    }) => {
-      const { scope: captured, action } = input
+    })
+  const ownerAction = (captured: RemoteSessionScope, action: OwnerAction) =>
+    runWrite(captured, async (): Promise<void> => {
       const c = control()?.capabilities
       const allowed =
         action.kind === "interrupt"
@@ -288,10 +306,7 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
             captured.user
           )
       }
-    },
-    onError: (error, input) => onDenied(error, input.scope),
-    onSettled: (_data, _error, input) => invalidate(input.scope),
-  }))
+    })
   return {
     scope,
     isCurrent,
@@ -302,33 +317,18 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     grants,
     accessOpen,
     setAccessOpen,
-    pending: () =>
-      (submitMutation.isPending &&
-        submitMutation.variables?.scope.generation === scope()?.generation) ||
-      (ownerMutation.isPending &&
-        ownerMutation.variables?.scope.generation === scope()?.generation),
-    submit: (params: SubmitTurnParams) =>
-      submitMutation.mutateAsync({ scope: requireScope(), params }),
-    interrupt: () =>
-      ownerMutation.mutateAsync({
-        scope: requireScope(),
-        action: { kind: "interrupt" },
-      }),
+    pending: () => {
+      const generation = scope()?.generation
+      return flights().some((entry) => entry.scope.generation === generation)
+    },
+    submit: (params: SubmitTurnParams) => submitTurn(requireScope(), params),
+    interrupt: () => ownerAction(requireScope(), { kind: "interrupt" }),
     answer: (promptId: string, value: string) =>
-      ownerMutation.mutateAsync({
-        scope: requireScope(),
-        action: { kind: "answer", promptId, value },
-      }),
+      ownerAction(requireScope(), { kind: "answer", promptId, value }),
     grant: (granteeUid: string) =>
-      ownerMutation.mutateAsync({
-        scope: requireScope(),
-        action: { kind: "grant", granteeUid },
-      }),
+      ownerAction(requireScope(), { kind: "grant", granteeUid }),
     revoke: (granteeUid: string) =>
-      ownerMutation.mutateAsync({
-        scope: requireScope(),
-        action: { kind: "revoke", granteeUid },
-      }),
+      ownerAction(requireScope(), { kind: "revoke", granteeUid }),
     refetch: () => query.refetch(),
   }
 }

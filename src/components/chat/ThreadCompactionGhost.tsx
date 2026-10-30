@@ -11,12 +11,13 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   Match,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import {
   compactionEntryKey,
   hasCompactedContent,
@@ -212,14 +213,14 @@ export const CompactionSummaryDialog: Component<
     const current = entry()
     return current ? compactionEntryKey(current) : null
   })
-  createEffect(() => {
-    // A reopened dialog or externally selected pass cannot finish an old drag.
-    void props.open
-    void selectedKey()
-    void reducedMotion()
-    cancelSwipe()
-    if (summaryBody) summaryBody.scrollTop = 0
-  })
+  createEffect(
+    () => [props.open, selectedKey(), reducedMotion()],
+    () => {
+      // A reopened dialog or externally selected pass cannot finish an old drag.
+      cancelSwipe()
+      if (summaryBody) summaryBody.scrollTop = 0
+    }
+  )
   const step = (delta: number) => {
     cancelSwipe()
     const next = props.entries[index() + delta]
@@ -246,7 +247,11 @@ export const CompactionSummaryDialog: Component<
   }
   const startSwipe = (event: PointerEvent) => {
     // A fresh gesture completes the prior release, never rewinds a committed page.
-    finishSettle?.()
+    if (finishSettle) {
+      finishSettle()
+      // Commit the prior page before its selection effect can cancel this gesture.
+      flush()
+    }
     cancelSwipe()
     if (
       !props.open ||
@@ -576,9 +581,9 @@ export const CompactionDrawerEntry: Component<CompactionDrawerEntryProps> = (
           )}
           data-testid="compaction-drawer-trigger"
           aria-label={t(msg("Conversation summary"))}
-          aria-expanded={props.active ?? false}
+          aria-expanded={(props.active ?? false) ? "true" : "false"}
           aria-controls="v2-composer-summary-drawer"
-          tabIndex={props.enabled === false ? -1 : 0}
+          tabindex={props.enabled === false ? -1 : 0}
           disabled={props.enabled === false}
           title={label()}
           onClick={(event) => {

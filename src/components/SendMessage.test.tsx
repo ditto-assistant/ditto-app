@@ -20,14 +20,14 @@
  */
 import {
   cleanup,
-  fireEvent,
+  fireEvent as dispatchEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX, splitProps, Suspense } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { createSignal, flush, Loading, omit } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient } from "@tanstack/solid-query"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
@@ -108,6 +108,27 @@ vi.mock("@/components/chat-message/useTaskCards", () => ({
   useTaskCards: () => ({}),
 }))
 
+// Each simulated browser event is a separate turn. The testing library exports
+// DOM dispatch directly, so settle Solid 2's deferred writes around that turn.
+const fireEvent = new Proxy(dispatchEvent, {
+  apply(target, thisArg, args) {
+    flush()
+    const result = Reflect.apply(target, thisArg, args)
+    flush()
+    return result
+  },
+  get(target, key, receiver) {
+    const value = Reflect.get(target, key, receiver)
+    if (typeof value !== "function") return value
+    return (...args: unknown[]) => {
+      flush()
+      const result = Reflect.apply(value, target, args)
+      flush()
+      return result
+    }
+  },
+})
+
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
@@ -175,6 +196,7 @@ const mockAddOptimisticMessage = vi.fn()
 const mockAddCommandMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
+const mockInterruptOptimisticMessage = vi.fn(() => true)
 const mockRollbackOptimisticMessage = vi.fn(
   (): {
     messageText: string
@@ -397,7 +419,9 @@ const mockSocketClient = {
   subscribe: (...args: unknown[]) => mockSocketSubscribe(...args),
 }
 function emitSocketEvent(event: Record<string, unknown>) {
+  flush()
   for (const listener of [...socketEventListeners]) listener(event)
+  flush()
 }
 
 const mockQueueRestEvent = (
@@ -630,6 +654,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
+    interruptOptimisticMessage: mockInterruptOptimisticMessage,
     setImagePartial: mockSetImagePartial,
     setImageCompleted: mockSetImageCompleted,
     addToolCalls: mockAddToolCalls,
@@ -690,6 +715,7 @@ vi.mock("@/hooks/useUser", () => ({
       },
       isLoading: false,
       isPending: false,
+      isSuccess: true,
       refetch: mockUserRefetch,
     },
   useUserPreferences: () => ({ mutate: vi.fn(), isPending: false }),
@@ -718,6 +744,7 @@ vi.mock("@/hooks/useModelDetails", () => ({
       isLoading: mockModelDetailsIsLoading,
       isError: mockModelDetailsIsError,
       isPending: mockModelDetailsIsLoading,
+      isSuccess: !mockModelDetailsIsLoading && !mockModelDetailsIsError,
       isFetching: false,
       errorUpdatedAt: 0,
       refetch: mockModelDetailsRefetch,
@@ -880,7 +907,7 @@ vi.mock("@capacitor/app", () => ({
   },
 }))
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkey: mockCreateHotkey,
 }))
 
@@ -973,6 +1000,7 @@ type MockUseGitHubReposOptions = {
   enabled?: () => boolean
 }
 type MockUseGitHubReposResult = {
+  isSuccess?: boolean
   data: GitHubRepo[] | undefined
   isLoading: boolean
   isPending: boolean
@@ -998,6 +1026,7 @@ const mockUseGitHubRepos = vi.hoisted(() =>
       isLoading: false,
       isPending: false,
       status: "success",
+      isSuccess: true,
     })
   )
 )
@@ -1007,6 +1036,7 @@ const mockUseGitHubStatus = vi.hoisted(() =>
     isLoading: false,
     isPending: false,
     status: "success" as const,
+    isSuccess: true,
   }))
 )
 type MockUseGoogleStatusOptions = {
@@ -1018,6 +1048,7 @@ const mockUseGoogleStatus = vi.hoisted(() =>
     isLoading: false,
     isPending: false,
     status: "success" as const,
+    isSuccess: true,
   }))
 )
 const mockUseMCPServersList = vi.hoisted(() =>
@@ -1026,12 +1057,14 @@ const mockUseMCPServersList = vi.hoisted(() =>
     dataUpdatedAt: 0,
     isPending: false,
     status: "success" as const,
+    isSuccess: true,
   }))
 )
 // `data` may be absent while `status` still reads "success": they are separate
 // properties of Solid Query's result store, which is the state #2713 is about.
 // The mock's type has to be able to express it, or the regression is untestable.
 type MockComposioAppsResult = {
+  isSuccess?: boolean
   data?: {
     pages: Array<{
       apps: Array<Record<string, unknown>>
@@ -1056,6 +1089,7 @@ const mockUseComposioApps = vi.hoisted(() =>
       fetchStatus: "idle",
       isPending: false,
       status: "success",
+      isSuccess: true,
     })
   )
 )
@@ -1092,7 +1126,7 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
   ModelSwitchModal: (props: { isOpen: boolean; onClose: () => void }) => (
     <div
       data-testid="model-switch-modal"
-      data-open={props.isOpen}
+      data-open={props.isOpen ? "true" : "false"}
       onClick={props.onClose}
     />
   ),
@@ -1142,6 +1176,7 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
   keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
+    isSuccess: true,
     isPending: false,
     isFetching: false,
     data: { pages: [{ items: mockMentionFileItems }] },
@@ -1153,12 +1188,22 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
     const key = options().queryKey
     const realQuery = realComposerQueries.get(String(key[0]))
     if (realQuery) return realQuery()
+    if (key.at(-1) === "mention-preview") {
+      return {
+        data: undefined,
+        isPending: true,
+        isSuccess: false,
+        isError: false,
+        status: "pending",
+      }
+    }
     if (Array.isArray(key) && key[0] === "chatQueue") {
       return {
         data: mockChatQueueState,
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
         refetch: mockChatQueueRefetch,
       }
     }
@@ -1177,6 +1222,7 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
         isFetching: false,
         isError: false,
         status: "success",
+        isSuccess: true,
         dataUpdatedAt: 0,
         fetchStatus: "idle",
         refetch: vi.fn(),
@@ -1187,6 +1233,7 @@ vi.mock("@tanstack/solid-query", async (importOriginal) => ({
       isLoading: false,
       isPending: false,
       status: "success",
+      isSuccess: true,
       isPlaceholderData: true,
       refetch: vi.fn(),
     }
@@ -1210,7 +1257,7 @@ vi.mock("@/components/ui/button", () => ({
     onClick?: (e: MouseEvent) => void
     disabled?: boolean
     "aria-label"?: string
-    "aria-pressed"?: boolean
+    "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
     "aria-describedby"?: string
     "aria-grabbed"?: boolean
     class?: string
@@ -1236,9 +1283,21 @@ vi.mock("@/components/ui/button", () => ({
       onKeyDown={props.onKeyDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
-      aria-pressed={props["aria-pressed"]}
+      aria-pressed={
+        props["aria-pressed"] === undefined
+          ? undefined
+          : props["aria-pressed"]
+            ? "true"
+            : "false"
+      }
       aria-describedby={props["aria-describedby"]}
-      aria-grabbed={props["aria-grabbed"]}
+      aria-grabbed={
+        props["aria-grabbed"] === undefined
+          ? undefined
+          : props["aria-grabbed"]
+            ? "true"
+            : "false"
+      }
       title={props.title}
       class={props.class}
       style={props.style}
@@ -1291,7 +1350,13 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   }) => (
     <button
       role="menuitemcheckbox"
-      aria-checked={props.checked}
+      aria-checked={
+        props.checked === undefined
+          ? undefined
+          : props.checked
+            ? "true"
+            : "false"
+      }
       onClick={() => props.onChange?.(!props.checked)}
     >
       {props.children}
@@ -1329,47 +1394,26 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
-    ref?: HTMLButtonElement | ((element: HTMLButtonElement) => void)
+    ref?: JSX.Ref<HTMLButtonElement>
     disabled?: boolean
     "aria-label"?: string
-    "aria-pressed"?: boolean
+    "aria-pressed"?: JSX.ButtonHTMLAttributes<HTMLButtonElement>["aria-pressed"]
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
-    "oncapture:pointerdown"?: (event: PointerEvent) => void
-    "oncapture:pointerup"?: (event: PointerEvent) => void
-    "oncapture:pointercancel"?: (event: PointerEvent) => void
-    "oncapture:click"?: (event: MouseEvent) => void
   }) => {
-    const setRef = (element: HTMLButtonElement) => {
-      if (typeof props.ref === "function") props.ref(element)
-      element.addEventListener(
-        "pointerdown",
-        (event) => props["oncapture:pointerdown"]?.(event),
-        { capture: true }
-      )
-      element.addEventListener(
-        "pointerup",
-        (event) => props["oncapture:pointerup"]?.(event),
-        { capture: true }
-      )
-      element.addEventListener(
-        "pointercancel",
-        (event) => props["oncapture:pointercancel"]?.(event),
-        { capture: true }
-      )
-      element.addEventListener(
-        "click",
-        (event) => props["oncapture:click"]?.(event),
-        { capture: true }
-      )
-    }
     return (
       <button
-        ref={setRef}
+        ref={props.ref}
         disabled={props.disabled}
         aria-label={props["aria-label"]}
-        aria-pressed={props["aria-pressed"]}
+        aria-pressed={
+          props["aria-pressed"] === undefined
+            ? undefined
+            : String(props["aria-pressed"]) === "true"
+              ? "true"
+              : "false"
+        }
         class={props.class}
         onClick={props.onClick}
         onPointerDown={props.onPointerDown}
@@ -1392,15 +1436,11 @@ vi.mock("@/components/ui/textarea", () => ({
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
     onBlur?: (e: FocusEvent) => void
-    "on:pointerdown"?: JSX.EventHandlerWithOptionsUnion<
-      HTMLTextAreaElement,
-      PointerEvent
-    >
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
     "aria-keyshortcuts"?: string
-    "data-has-composer-mentions"?: boolean
+    "data-has-composer-mentions"?: string
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -1423,7 +1463,6 @@ vi.mock("@/components/ui/textarea", () => ({
         onInput={props.onInput}
         onFocus={props.onFocus}
         onBlur={props.onBlur}
-        on:pointerdown={props["on:pointerdown"]}
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
@@ -1453,11 +1492,11 @@ vi.mock("@/components/ui/tooltip", () => ({
     onClick?: () => void
     onPointerDown?: () => void
   }) => {
-    const [local, rest] = splitProps(props, ["as", "asChild"])
-    if (local.asChild) return <>{props.children}</>
-    if (typeof local.as === "function")
-      return <Dynamic component={local.as} {...rest} />
-    if (local.as === "div")
+    const rest = omit(props, "as", "asChild")
+    if (props.asChild) return <>{props.children}</>
+    if (typeof props.as === "function")
+      return <Dynamic component={props.as} {...rest} />
+    if (props.as === "div")
       return <div class={props.class}>{props.children}</div>
     return (
       <button
@@ -1548,6 +1587,7 @@ import {
 } from "@/components/code/codeComposer"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { requestCode } from "@/hooks/useHomeScreen"
+import type { JSX } from "@solidjs/web"
 
 // ============================================================================
 // Test Utilities
@@ -1607,6 +1647,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
+  flush()
   const result = render(() => (
     <SendMessage
       onCameraOpen={onCameraOpen}
@@ -1615,6 +1656,7 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
     />
   ))
 
+  flush()
   return { ...result, onCameraOpen, onImageCapture }
 }
 
@@ -1768,24 +1810,28 @@ beforeEach(() => {
     isLoading: false,
     isPending: false,
     status: "success",
+    isSuccess: true,
   })
   mockUseGitHubStatus.mockReturnValue({
     data: { connected: false },
     isLoading: false,
     isPending: false,
     status: "success",
+    isSuccess: true,
   })
   mockUseGoogleStatus.mockReturnValue({
     data: { isConnected: false },
     isLoading: false,
     isPending: false,
     status: "success",
+    isSuccess: true,
   })
   mockUseMCPServersList.mockReturnValue({
     data: { servers: [] },
     dataUpdatedAt: 0,
     isPending: false,
     status: "success",
+    isSuccess: true,
   })
   mockUseComposioApps.mockReturnValue({
     data: { pages: [] },
@@ -1798,6 +1844,7 @@ beforeEach(() => {
     fetchStatus: "idle",
     isPending: false,
     status: "success",
+    isSuccess: true,
   })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -2016,6 +2063,7 @@ describe("prompt autocomplete in the real composer", () => {
     fireEvent.keyDown(h.textarea, { key: "Tab", shiftKey: true })
     expect(h.textarea.value).toBe("Make a")
     fireEvent.compositionStart(h.textarea)
+    flush()
     fireEvent.keyDown(h.textarea, { key: "Tab", isComposing: true })
     expect(h.textarea.value).toBe("Make a")
     expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
@@ -2024,6 +2072,7 @@ describe("prompt autocomplete in the real composer", () => {
   it("turning the preference off removes the ghost and aborts its request", async () => {
     const h = await begin()
     mockPromptAutocomplete[1](false)
+    flush()
     expect(mockPromptSuggestionStream.mock.calls[0][2].aborted).toBe(true)
     h.delta(" stale data")
     h.finished.resolve(true)
@@ -2140,6 +2189,7 @@ describe("SendMessage", () => {
     }))
     realComposerQueries.set("threadSkills", () => ({
       status: "success",
+      isSuccess: true,
       isPending: false,
       dataUpdatedAt: 1,
       data: {
@@ -2203,6 +2253,7 @@ describe("SendMessage", () => {
       }))
       realComposerQueries.set("agentSkills", () => ({
         status: "success",
+        isSuccess: true,
         isPending: false,
         dataUpdatedAt: 1,
         data: {
@@ -2236,6 +2287,7 @@ describe("SendMessage", () => {
   it("Escape dismisses an empty skill picker before cancelling message editing", () => {
     realComposerQueries.set("threadSkills", () => ({
       status: "success",
+      isSuccess: true,
       isPending: false,
       data: { scope: { kgId: "" }, skills: [] },
     }))
@@ -2259,16 +2311,19 @@ describe("SendMessage", () => {
     async (allowed) => {
       realComposerQueries.set("artifact-owner-agents", () => ({
         status: "success",
+        isSuccess: true,
         dataUpdatedAt: 1,
         data: [{ id: "pending-agent", mainThreadId: "pending-main" }],
       }))
       realComposerQueries.set("thread-tool-policy", () => ({
         status: "success",
+        isSuccess: true,
         dataUpdatedAt: 1,
         data: allowed ? ["get_skill"] : ["search_memory"],
       }))
       realComposerQueries.set("agentSkills", () => ({
         status: "success",
+        isSuccess: true,
         isPending: false,
         dataUpdatedAt: 1,
         data: {
@@ -2365,11 +2420,11 @@ describe("SendMessage", () => {
         // chrome boundaries. Keep the real Solid Query resource in this test.
         const view = render(() => (
           <main>
-            <Suspense fallback={<div data-testid="composer-fallback" />}>
+            <Loading fallback={<div data-testid="composer-fallback" />}>
               <div>
                 <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
               </div>
-            </Suspense>
+            </Loading>
           </main>
         ))
         try {
@@ -2378,6 +2433,7 @@ describe("SendMessage", () => {
           )
           const textarea = screen.getByTestId("chat-composer-textarea")
           textarea.focus()
+          flush()
           const removals: Node[] = []
           const observer = new MutationObserver((records) => {
             for (const record of records) {
@@ -2432,6 +2488,7 @@ describe("SendMessage", () => {
       const label = "Fusion mode: 2 models. Switch model"
       await waitFor(() => expect(screen.getByLabelText(label)).toBeVisible())
       setBilling(undefined)
+      flush()
       expect(screen.getByLabelText(label)).toBeVisible()
       setBilling(
         resourcesFixture({
@@ -2446,9 +2503,11 @@ describe("SendMessage", () => {
           },
         })
       )
+      flush()
       expect(screen.queryByLabelText(label)).toBeNull()
       expect(client.getQueryData(key)).toEqual(selection)
       setBilling(resourcesFixture({ status: "legacy" }))
+      flush()
       expect(screen.getByLabelText(label)).toBeVisible()
     })
 
@@ -2486,11 +2545,11 @@ describe("SendMessage", () => {
           )
         )
         const view = render(() => (
-          <Suspense fallback={<div data-testid="composer-fallback" />}>
+          <Loading fallback={<div data-testid="composer-fallback" />}>
             <div>
               <SendMessage onCameraOpen={vi.fn()} onImageCapture={vi.fn()} />
             </div>
-          </Suspense>
+          </Loading>
         ))
         let observer: MutationObserver | undefined
         try {
@@ -2499,6 +2558,7 @@ describe("SendMessage", () => {
           )
           const textarea = screen.getByTestId("chat-composer-textarea")
           textarea.focus()
+          flush()
           const removals: Node[] = []
           observer = new MutationObserver((records) => {
             for (const record of records) {
@@ -2694,6 +2754,7 @@ describe("SendMessage", () => {
         },
         isPending: false,
         status: "success" as const,
+        isSuccess: true,
       })
       mockQueryClient.getQueryData.mockImplementation(() => cached)
 
@@ -2712,6 +2773,7 @@ describe("SendMessage", () => {
         servers: [{ ...cached.servers[0], description: "Project context v2" }],
       }
       setRevision(2)
+      flush()
       expect(
         mockRepoMentionPopover.mock.calls
           .at(-1)?.[0]
@@ -2749,6 +2811,7 @@ describe("SendMessage", () => {
         },
         dataUpdatedAt: 1,
         status: "success" as const,
+        isSuccess: true,
         fetchStatus: "idle" as const,
         isPending: false,
       })
@@ -2767,6 +2830,7 @@ describe("SendMessage", () => {
         "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.focus()
+      flush()
       fireEvent.input(textarea, { target: { value: "Draft survives @lin" } })
 
       // The popup is still mounted and still lists the catalog's other
@@ -2833,6 +2897,7 @@ describe("SendMessage", () => {
         },
         dataUpdatedAt: 1,
         status: "success" as const,
+        isSuccess: true,
         fetchStatus: "idle" as const,
         isPending: false,
       })
@@ -2851,6 +2916,7 @@ describe("SendMessage", () => {
 
       // An emission of the data resource must not re-enter the memo.
       setDataResourceRevision(1)
+      flush()
       expect(dataReads).toBe(readsAfterOpen)
     })
 
@@ -2868,6 +2934,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       mockUseGoogleStatus.mockReturnValue({
         get data() {
@@ -2878,6 +2945,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
 
       renderSendMessage()
@@ -2892,6 +2960,7 @@ describe("SendMessage", () => {
 
       setGitHubRevision(1)
       setGoogleRevision(1)
+      flush()
       expect(githubDataReads).toBe(githubReadsAfterOpen)
       expect(googleDataReads).toBe(googleReadsAfterOpen)
     })
@@ -2935,6 +3004,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
 
@@ -2956,12 +3026,14 @@ describe("SendMessage", () => {
       expect(mockUseGitHubRepos.mock.calls[0]?.[0]?.enabled?.()).toBe(true)
 
       props?.onQueryChange?.("git")
+      flush()
       const filteredProps = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(filteredProps?.query).toBe("git")
       const github = filteredProps?.items.find(
         (item) => item.key === "app:github"
       )
       filteredProps?.onSelect(github!)
+      flush()
 
       await waitFor(() => expect(textarea.value).toBe("Check @GitHub "))
       expect(textarea.selectionStart).toBe("Check @GitHub ".length)
@@ -2990,6 +3062,7 @@ describe("SendMessage", () => {
 
       const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
+      flush()
       expect(document.activeElement).toBe(textarea)
 
       fireEvent.input(textarea, {
@@ -3010,6 +3083,7 @@ describe("SendMessage", () => {
       const firstRender = renderSendMessage()
       const firstTextarea = screen.getByTestId("chat-composer-textarea")
       firstTextarea.focus()
+      flush()
       fireEvent.input(firstTextarea, {
         target: { value: "still typing" },
       })
@@ -3031,11 +3105,13 @@ describe("SendMessage", () => {
 
       try {
         textarea.focus()
+        flush()
         fireEvent.input(textarea, {
           target: { value: "@" },
         })
         fireEvent.pointerDown(otherButton)
         otherButton.focus()
+        flush()
 
         await new Promise((resolve) => setTimeout(resolve, 50))
         expect(document.activeElement).toBe(otherButton)
@@ -3062,6 +3138,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
 
@@ -3069,6 +3146,7 @@ describe("SendMessage", () => {
         "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.focus()
+      flush()
       fireEvent.input(textarea, {
         target: { value: "@back" },
       })
@@ -3077,6 +3155,7 @@ describe("SendMessage", () => {
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
       expect(props?.visible).toBe(true)
       props?.onSelect(props.items[0]!)
+      flush()
 
       await waitFor(() => {
         expect(document.activeElement).toBe(textarea)
@@ -3105,9 +3184,11 @@ describe("SendMessage", () => {
           isLoading: false,
           isPending: false,
           status: "success",
+          isSuccess: true,
         })
         realComposerQueries.set("recipes", () => ({
           status: "success",
+          isSuccess: true,
           dataUpdatedAt: 1,
           data: {
             recipes: [
@@ -3152,6 +3233,7 @@ describe("SendMessage", () => {
           },
           isPending: false,
           status: "success",
+          isSuccess: true,
         })
         renderSendMessage()
         const textarea = screen.getByTestId("chat-composer-textarea")
@@ -3191,6 +3273,7 @@ describe("SendMessage", () => {
           },
           isPending: false,
           status: "success",
+          isSuccess: true,
         })
         mockMentionFileItems = [
           {
@@ -3229,6 +3312,7 @@ describe("SendMessage", () => {
         })
 
         picker().onSelect(picker().items[8])
+        flush()
         expect(apps()).toHaveLength(limit)
         fireEvent.input(textarea, { target: { value: "Keep my draft @7" } })
         expect(apps()).toHaveLength(1)
@@ -3237,6 +3321,7 @@ describe("SendMessage", () => {
           target: { value: `Keep my draft @${query}` },
         })
         picker().onSelect(picker().items[limit])
+        flush()
         // Apps beyond the compact preview remain keyboard-selectable.
         for (let i = 0; i < 7; i++)
           fireEvent.keyDown(textarea, { key: "ArrowDown" })
@@ -3263,11 +3348,13 @@ describe("SendMessage", () => {
         mockActiveThreadId[1]("restricted-thread")
         realComposerQueries.set("thread-tool-policy", () => ({
           status: "success",
+          isSuccess: true,
           dataUpdatedAt: 1,
           data: ["allowed_tool"],
         }))
         realComposerQueries.set("agent-tools", () => ({
           status: "success",
+          isSuccess: true,
           dataUpdatedAt: 1,
           data: {
             tools: [{ name: "allowed_tool", group, connectionId: "later_app" }],
@@ -3281,6 +3368,7 @@ describe("SendMessage", () => {
           fetchNextPage,
           isPending: false,
           status: "success",
+          isSuccess: true,
         })
         renderSendMessage()
         const textarea = screen.getByTestId("chat-composer-textarea")
@@ -3292,11 +3380,13 @@ describe("SendMessage", () => {
         expect(!!expand).toBe(eligible)
         if (expand) {
           picker().onSelect(expand)
+          flush()
           const more = picker().items.find(
             (item) => item.action === "more_apps"
           )!
           expect(more).toBeDefined()
           picker().onSelect(more)
+          flush()
           expect(fetchNextPage).toHaveBeenCalledTimes(1)
         } else {
           expect(picker().items.some((item) => item.action)).toBe(false)
@@ -3323,6 +3413,7 @@ describe("SendMessage", () => {
         fetchNextPage,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
@@ -3330,19 +3421,25 @@ describe("SendMessage", () => {
       fireEvent.input(textarea, { target: { value: "Find @app" } })
       expect(fetchNextPage).not.toHaveBeenCalled()
       picker().onSelect(picker().items[0])
+      flush()
       const more = () =>
         picker().items.find((item) => item.action === "more_apps")!
       expect(more().label).toBe("Load more apps")
       picker().onSelect(more())
+      flush()
       expect(fetchNextPage).toHaveBeenCalledTimes(1)
       setFetching(true)
+      flush()
       expect(more()).toMatchObject({ disabled: true, label: "Loading apps…" })
       picker().onSelect(more())
+      flush()
       expect(fetchNextPage).toHaveBeenCalledTimes(1)
       setFetching(false)
       setFailed(true)
+      flush()
       expect(more().label).toBe("Retry loading apps")
       picker().onSelect(more())
+      flush()
       expect(fetchNextPage).toHaveBeenCalledTimes(2)
       expect(textarea).toHaveValue("Find @app")
       fireEvent.keyDown(textarea, { key: "Escape" })
@@ -3356,9 +3453,11 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       realComposerQueries.set("native-apps", () => ({
         status: "success",
+        isSuccess: true,
         dataUpdatedAt: 1,
         data: {
           apps: [
@@ -3395,6 +3494,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
 
@@ -3416,6 +3516,7 @@ describe("SendMessage", () => {
         },
       })
       props?.onSelect(github!)
+      flush()
 
       await waitFor(() => expect(textarea.value).toBe("Use @GitHub "))
       textarea.setSelectionRange(textarea.value.length, textarea.value.length)
@@ -3429,6 +3530,7 @@ describe("SendMessage", () => {
         isLoading: false,
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
 
@@ -3468,6 +3570,7 @@ describe("SendMessage", () => {
       const file = props?.items.find((item) => item.kind === "artifact")
       expect(file?.label).toBe("Omni Report")
       props?.onSelect(file!)
+      flush()
       await waitFor(() => expect(textarea.value).toBe("Read @reports/Omni.md "))
       fireEvent.click(screen.getByLabelText("Send message"))
       await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
@@ -3547,6 +3650,7 @@ describe("SendMessage", () => {
         },
         isPending: false,
         status: "success",
+        isSuccess: true,
       })
       renderSendMessage()
 
@@ -3559,6 +3663,7 @@ describe("SendMessage", () => {
       expect(app).toBeDefined()
       expect(app?.detail).toBe("Workspace docs")
       props?.onSelect(app!)
+      flush()
 
       await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
       const prettyMention = document.querySelector("[data-composer-mention]")
@@ -3579,6 +3684,7 @@ describe("SendMessage", () => {
       refreshedProps?.onSelect(
         refreshedProps.items.find((item) => item.kind === "app")!
       )
+      flush()
       await waitFor(() => expect(textarea.value).toBe("Use @Notion "))
 
       fireEvent.click(screen.getByLabelText("Send message"))
@@ -3640,6 +3746,7 @@ describe("SendMessage", () => {
           "chat-composer-textarea"
         ) as HTMLTextAreaElement
         textarea.focus()
+        flush()
         document.body.classList.remove("ios-keyboard-open")
         const focus = vi.spyOn(textarea, "focus")
         try {
@@ -3767,6 +3874,7 @@ describe("SendMessage", () => {
         renderSendMessage()
 
         fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
+        flush()
         await new Promise((resolve) => requestAnimationFrame(resolve))
 
         expect(scrollSpy).not.toHaveBeenCalled()
@@ -3824,6 +3932,7 @@ describe("SendMessage", () => {
 
       try {
         renderSendMessage()
+        flush()
         vi.advanceTimersByTime(320)
         expect(focusSpy).toHaveBeenCalled()
         expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
@@ -3831,6 +3940,7 @@ describe("SendMessage", () => {
         focusSpy.mockClear()
         window.dispatchEvent(new Event("focus"))
         window.dispatchEvent(new Event("pageshow"))
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).not.toHaveBeenCalled()
       } finally {
@@ -3846,6 +3956,7 @@ describe("SendMessage", () => {
         const textarea = screen.getByTestId("chat-composer-textarea")
         const focusSpy = vi.spyOn(textarea, "focus")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        flush()
         vi.advanceTimersByTime(1000)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
@@ -3864,11 +3975,13 @@ describe("SendMessage", () => {
         const parent = textarea.parentElement!
         const focusSpy = vi.spyOn(textarea, "focus")
         textarea.remove()
+        flush()
         vi.advanceTimersByTime(100)
         expect(focusSpy).not.toHaveBeenCalled()
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         parent.appendChild(textarea)
         mockIsAuthLoading[1](false)
+        flush()
         vi.advanceTimersByTime(1000)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
@@ -3887,6 +4000,7 @@ describe("SendMessage", () => {
         renderSendMessage()
         const textarea = screen.getByTestId("chat-composer-textarea")
         const focusSpy = vi.spyOn(textarea, "focus")
+        flush()
         vi.advanceTimersByTime(1000)
         expect(document.activeElement === textarea).toBe(true)
         expect(focusSpy).toHaveBeenCalledOnce()
@@ -3906,16 +4020,19 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(100)
         expect(focusSpy).not.toHaveBeenCalled()
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
+        flush()
         vi.advanceTimersByTime(1000)
         expect(document.activeElement).toBe(replacement)
         expect(focusSpy).toHaveBeenCalledOnce()
         replacement.blur()
         window.dispatchEvent(new Event("pageshow"))
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).toHaveBeenCalledOnce()
       } finally {
@@ -3961,13 +4078,17 @@ describe("SendMessage", () => {
         vi.spyOn(textarea, "getBoundingClientRect").mockImplementation(
           () => new DOMRect(70, top, 240, 48)
         )
+        flush()
         vi.advanceTimersByTime(2000)
         expect(focusSpy).not.toHaveBeenCalled()
         mockIsAuthLoading[1](false)
+        flush()
         vi.advanceTimersByTime(200)
         top = 680
+        flush()
         vi.advanceTimersByTime(200)
         expect(focusSpy).not.toHaveBeenCalled()
+        flush()
         vi.advanceTimersByTime(100)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
@@ -3996,11 +4117,13 @@ describe("SendMessage", () => {
           if (state === "detached") textarea.remove()
           for (let i = 0; i < 20; i++) {
             if (state === "moving") top -= 2
+            flush()
             vi.advanceTimersByTime(100)
           }
           expect(focusSpy).not.toHaveBeenCalled()
           parent.removeAttribute("aria-hidden")
           if (state === "detached") parent.appendChild(textarea)
+          flush()
           vi.advanceTimersByTime(350)
           expect(document.activeElement).toBe(textarea)
           expect(focusSpy).toHaveBeenCalledOnce()
@@ -4020,9 +4143,11 @@ describe("SendMessage", () => {
           Object.assign(mockPlatformInfo, { isMobile: true, isIOS: true })
           mockIsNativePlatform = true
           renderSendMessage()
+          flush()
           vi.advanceTimersByTime(100)
           const target = event === "blur" ? window : document
           target.dispatchEvent(new Event(event))
+          flush()
           vi.advanceTimersByTime(2000)
           expect(focusSpy).not.toHaveBeenCalled()
         } finally {
@@ -4041,12 +4166,16 @@ describe("SendMessage", () => {
         renderSendMessage()
         const textarea = screen.getByTestId("chat-composer-textarea")
         const parent = textarea.parentElement!
+        flush()
         vi.advanceTimersByTime(200)
         parent.setAttribute("aria-hidden", "true")
+        flush()
         vi.advanceTimersByTime(500)
         parent.removeAttribute("aria-hidden")
+        flush()
         vi.advanceTimersByTime(200)
         expect(focusSpy).not.toHaveBeenCalled()
+        flush()
         vi.advanceTimersByTime(100)
         expect(document.activeElement).toBe(textarea)
         expect(focusSpy).toHaveBeenCalledOnce()
@@ -4066,10 +4195,12 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(350)
         expect(focusSpy).toHaveBeenCalledOnce()
         first.unmount()
         renderSendMessage()
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).toHaveBeenCalledOnce()
         expect(document.activeElement).not.toBe(
@@ -4129,6 +4260,7 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(100)
         expect(document.activeElement).toBe(
           screen.getByTestId("chat-composer-textarea")
@@ -4136,6 +4268,7 @@ describe("SendMessage", () => {
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
+        flush()
         vi.advanceTimersByTime(200)
         expect(document.activeElement).toBe(replacement)
       } finally {
@@ -4151,6 +4284,7 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(100)
         fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
           key: "a",
@@ -4158,6 +4292,7 @@ describe("SendMessage", () => {
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
+        flush()
         vi.advanceTimersByTime(200)
         expect(document.activeElement).not.toBe(replacement)
       } finally {
@@ -4173,6 +4308,7 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         renderSendMessage()
+        flush()
         vi.advanceTimersByTime(100)
         const textarea = screen.getByTestId("chat-composer-textarea")
         expect(document.activeElement).toBe(textarea)
@@ -4195,11 +4331,13 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(100)
         window.dispatchEvent(new Event("blur"))
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
+        flush()
         vi.advanceTimersByTime(200)
         expect(document.activeElement).not.toBe(replacement)
       } finally {
@@ -4215,10 +4353,12 @@ describe("SendMessage", () => {
         setMainSurface("new-chat")
         startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
         const first = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(2000)
         first.unmount()
         renderSendMessage()
         const replacement = screen.getByTestId("chat-composer-textarea")
+        flush()
         vi.advanceTimersByTime(200)
         expect(document.activeElement).not.toBe(replacement)
       } finally {
@@ -4245,6 +4385,7 @@ describe("SendMessage", () => {
           const textarea = screen.getByTestId("chat-composer-textarea")
           const focusSpy = vi.spyOn(textarea, "focus")
           startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+          flush()
           vi.advanceTimersByTime(1000)
           expect(document.activeElement === textarea).toBe(true)
           expect(focusSpy).toHaveBeenCalledOnce()
@@ -4253,6 +4394,7 @@ describe("SendMessage", () => {
           window.dispatchEvent(new Event("focus"))
           window.dispatchEvent(new Event("pageshow"))
           document.dispatchEvent(new Event("visibilitychange"))
+          flush()
           vi.advanceTimersByTime(1000)
           expect(focusSpy).toHaveBeenCalledOnce()
           focusSpy.mockRestore()
@@ -4273,6 +4415,7 @@ describe("SendMessage", () => {
         const focusSpy = vi.spyOn(textarea, "focus")
         fireEvent.pointerDown(button)
         button.remove()
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).not.toHaveBeenCalled()
         focusSpy.mockRestore()
@@ -4289,6 +4432,7 @@ describe("SendMessage", () => {
         const textarea = screen.getByTestId("chat-composer-textarea")
         const focusSpy = vi.spyOn(textarea, "focus")
         mockActiveThreadId[1]("elsewhere")
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).not.toHaveBeenCalled()
         focusSpy.mockRestore()
@@ -4305,12 +4449,14 @@ describe("SendMessage", () => {
 
       try {
         const firstRender = renderSendMessage()
+        flush()
         vi.advanceTimersByTime(320)
         expect(focusSpy).toHaveBeenCalled()
 
         focusSpy.mockClear()
         firstRender.unmount()
         renderSendMessage()
+        flush()
         vi.advanceTimersByTime(1000)
         expect(focusSpy).not.toHaveBeenCalled()
       } finally {
@@ -4332,6 +4478,7 @@ describe("SendMessage", () => {
 
         focusSpy.mockClear()
         callback?.()
+        flush()
         vi.advanceTimersByTime(320)
         expect(focusSpy).toHaveBeenCalled()
         expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
@@ -4355,6 +4502,7 @@ describe("SendMessage", () => {
         focusSpy.mockClear()
         unmount()
         callback?.()
+        flush()
         vi.advanceTimersByTime(1000)
 
         expect(focusSpy).not.toHaveBeenCalled()
@@ -4380,6 +4528,7 @@ describe("SendMessage", () => {
 
         focusSpy.mockClear()
         callback?.()
+        flush()
         vi.advanceTimersByTime(1000)
 
         expect(focusSpy).not.toHaveBeenCalled()
@@ -4399,9 +4548,11 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
         otherInput.focus()
+        flush()
 
         expect(document.activeElement).toBe(otherInput)
 
+        flush()
         vi.advanceTimersByTime(1000)
 
         expect(document.activeElement).toBe(otherInput)
@@ -4515,6 +4666,7 @@ describe("SendMessage", () => {
       expect(deck).toHaveAttribute("data-layout", "idle")
 
       fireEvent.focus(textarea)
+      flush()
 
       expect(deck).toHaveAttribute("data-layout", "context")
       const contextDeck = within(deck as HTMLElement)
@@ -4538,6 +4690,7 @@ describe("SendMessage", () => {
         ".v2-composer-context-deck"
       ) as HTMLElement
       fireEvent.focus(textarea)
+      flush()
       const model = within(deck).getByRole("button", {
         name: "Claude Sonnet 4, reasoning Auto",
       })
@@ -4554,6 +4707,7 @@ describe("SendMessage", () => {
       const deck = document.querySelector(".v2-composer-context-deck")
 
       fireEvent.focus(textarea)
+      flush()
       fireEvent.click(
         within(deck as HTMLElement).getByRole("button", {
           name: "Claude Sonnet 4, reasoning Auto",
@@ -4583,6 +4737,7 @@ describe("SendMessage", () => {
       ) as HTMLElement
 
       fireEvent.focus(textarea)
+      flush()
       const recall = within(deck).getByRole("button", {
         name: "Memory recall on",
       })
@@ -4645,6 +4800,7 @@ describe("SendMessage", () => {
             ".v2-composer-context-deck"
           ) as HTMLElement
           textarea.focus()
+          flush()
           const trigger = within(deck).getByRole("button", {
             name: "GPT 5.2, reasoning Med",
           })
@@ -4653,7 +4809,8 @@ describe("SendMessage", () => {
 
         it("opens inline options and returns focus after changing reasoning", async () => {
           const { textarea, deck, trigger } = renderModelDrawer()
-          expect(within(trigger).getByText("Reasoning: Med")).toBeVisible()
+          // Reasoning is named in the label, not repeated on the chip.
+          expect(within(trigger).queryByText(/Reasoning:/)).toBeNull()
           fireEvent.pointerDown(trigger, {
             button: 0,
             pointerId: 7,
@@ -4702,6 +4859,7 @@ describe("SendMessage", () => {
             name: "High",
           })
           high.focus()
+          flush()
           fireEvent.click(high)
 
           expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
@@ -4751,11 +4909,13 @@ describe("SendMessage", () => {
           mockMessage[1]("Keep this draft")
           const { textarea, deck, trigger } = renderModelDrawer()
           trigger.focus()
+          flush()
           fireEvent.click(trigger)
           const choice = within(deck).getByRole("menuitem", {
             name: /Choose model/,
           })
           choice.focus()
+          flush()
           fireEvent.keyDown(choice, { key: "Escape" })
 
           expect(deck).toHaveAttribute("data-layout", "context")
@@ -4819,6 +4979,7 @@ describe("SendMessage", () => {
         ).toBeEnabled()
         mockMessage[1]("Keep this draft")
         textarea.focus()
+        flush()
         expect(deck).toHaveAttribute("data-layout", "context")
         const trigger = within(deck).getByRole("button", {
           name: "Conversation summary",
@@ -4857,9 +5018,11 @@ describe("SendMessage", () => {
         expect(textarea).toHaveValue("Keep this draft")
         desktopMedia.matches = true
         desktopMedia.dispatchEvent(new Event("change"))
+        flush()
         expect(deck).not.toHaveAttribute("data-layout", "summary")
         desktopMedia.matches = false
         desktopMedia.dispatchEvent(new Event("change"))
+        flush()
         expect(
           within(deck).getByRole("button", { name: "Conversation summary" })
         ).toHaveAttribute("aria-expanded", "false")
@@ -4879,6 +5042,7 @@ describe("SendMessage", () => {
         ).toBe("600px")
         const close = within(deck).getByRole("button", { name: "Close" })
         close.focus()
+        flush()
         expect(close).toHaveFocus()
         fireEvent.keyDown(close, { key: "Escape" })
         await waitFor(() =>
@@ -4914,6 +5078,7 @@ describe("SendMessage", () => {
       expect(deck).toHaveAttribute("data-layout", "scroll")
 
       fireEvent.focus(textarea)
+      flush()
 
       expect(deck).toHaveAttribute("data-layout", "scroll")
       expect(
@@ -4939,6 +5104,7 @@ describe("SendMessage", () => {
       Object.assign(mockPlatformInfo, { isMobile: true })
       renderSendMessage()
       screen.getByTestId("chat-composer-textarea").focus()
+      flush()
       const deck = document.querySelector(
         ".v2-composer-context-deck"
       ) as HTMLElement
@@ -5449,6 +5615,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
+      flush()
 
       const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
         matchesMockHotkey(call, { key: "M", alt: true })
@@ -5995,6 +6162,7 @@ describe("SendMessage", () => {
 
         const textarea = screen.getByTestId("chat-composer-textarea")
         textarea.focus()
+        flush()
         const sendBtn = screen.getByLabelText("Send message")
         fireEvent.click(sendBtn)
 
@@ -6465,6 +6633,30 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps a reply that fails after the server accepted it, without a toast", async () => {
+      mockMessage[1]("hello")
+      mockInterruptOptimisticMessage.mockClear()
+      mockRollbackOptimisticMessage.mockClear()
+      mockPrompt.mockImplementation(
+        async (opts: {
+          onOpen?: () => void
+          textCallback?: (t: string) => void
+        }) => {
+          opts.onOpen?.()
+          opts.textCallback?.("Half an ans")
+          throw new Error("upstream connection reset")
+        }
+      )
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() =>
+        expect(mockInterruptOptimisticMessage).toHaveBeenCalledOnce()
+      )
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
+      expect(filedErrors()).toEqual([])
+      expect(mockMessage[0]()).toBe("")
+    })
+
     it("restores message text when rollback data is unavailable", async () => {
       mockMessage[1]("retry me")
       mockRollbackOptimisticMessage.mockReturnValue(null)
@@ -6625,6 +6817,7 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
       mockMessage[1]("Later edit")
+      flush()
       mockMessage[1]("")
       response.reject(new Error("Failed to fetch"))
       await waitFor(() =>
@@ -6668,11 +6861,10 @@ describe("SendMessage", () => {
           screen.queryByText("Message kept for recovery")
         ).not.toBeInTheDocument()
         if (change === "thread") {
-          mockActiveThreadId[1](null)
-          await waitFor(() =>
-            expect(
-              screen.getByText("Message kept for recovery")
-            ).toBeInTheDocument()
+          // The failed prompt stays in its own conversation with a Retry,
+          // never in another thread's composer.
+          expect(mockInterruptOptimisticMessage).toHaveBeenCalledWith(
+            expect.objectContaining({ sessionId: "main" })
           )
         }
       }
@@ -6729,8 +6921,10 @@ describe("SendMessage", () => {
       mockSocketStatus[1]("open")
       renderSendMessage()
       mockSocketStatus[1]("degraded")
+      flush()
       expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
       mockSocketStatus[1]("connecting")
+      flush()
       expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
     })
 
@@ -8684,6 +8878,7 @@ describe("SendMessage", () => {
           mockDocuments[1]([followUpDocument])
           mockAudios[1]([])
         }
+        flush()
         fireEvent.click(screen.getByLabelText("Stop generation"))
 
         await waitFor(() => {
@@ -9359,6 +9554,7 @@ describe("SendMessage", () => {
 
       try {
         otherButton.focus()
+        flush()
         expect(document.activeElement).toBe(otherButton)
 
         const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
@@ -9388,6 +9584,7 @@ describe("SendMessage", () => {
 
       try {
         otherInput.focus()
+        flush()
 
         const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
           matchesMockHotkey(call, { key: "C", alt: true })
@@ -9409,6 +9606,7 @@ describe("SendMessage", () => {
 
       try {
         modalRoot.focus()
+        flush()
         const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
           matchesMockHotkey(call, { key: "C", alt: true })
         ) as [string, () => void] | undefined
@@ -9690,7 +9888,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const file = createTestFile("photo.png", "image/png")
-      window.dispatchEvent(createMockDragEvent("drop", [file]))
+      fireEvent(window, createMockDragEvent("drop", [file]))
 
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
@@ -9702,9 +9900,9 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const file = createTestFile("ditto-logo.png", "image/png")
-      window.dispatchEvent(new Event("dragstart", { bubbles: true }))
-      window.dispatchEvent(createMockDragEvent("dragenter", [file]))
-      window.dispatchEvent(createMockDragEvent("drop", [file]))
+      fireEvent(window, new Event("dragstart", { bubbles: true }))
+      fireEvent(window, createMockDragEvent("dragenter", [file]))
+      fireEvent(window, createMockDragEvent("drop", [file]))
 
       expect(screen.queryByText("Drop files to upload")).not.toBeInTheDocument()
       expect(mockTrack).not.toHaveBeenCalledWith("compose", {
@@ -11419,6 +11617,7 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(textarea.value).toBe("private chat draft")
 
     surfaces.openTemporaryChats()
+    flush()
     expect(textarea.value).toBe("")
     fireEvent.input(textarea, { target: { value: "ux-leak-test" } })
 
@@ -11426,9 +11625,11 @@ describe("Temporary Chats composer text lifecycle", () => {
     expect(mockMessage[0]()).toBe("private chat draft")
 
     surfaces.openNewChat()
+    flush()
     expect(textarea.value).toBe("private chat draft")
 
     surfaces.openTemporaryChats()
+    flush()
     expect(textarea.value).toBe("ux-leak-test")
   })
 
@@ -11498,6 +11699,7 @@ describe("Code mode new-task composer", () => {
     expect(textarea.value).toBe("private chat draft")
 
     requestCode()
+    flush()
     expect(textarea.value).toBe("")
     expect(textarea).toHaveAttribute(
       "placeholder",
@@ -11524,6 +11726,7 @@ describe("Code mode new-task composer", () => {
     expect(mockMessage[0]()).toBe("private chat draft")
 
     surfaces.openNewChat()
+    flush()
     expect(textarea.value).toBe("private chat draft")
     unregister()
   })
@@ -11629,7 +11832,7 @@ describe("local card submission", () => {
   it("creates a chat under the deliberately selected agent before sending", async () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()
-    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
       target: { value: "hello research" },
     })
     fireEvent.click(screen.getByLabelText("Send message"))
@@ -11997,6 +12200,7 @@ describe("local card submission", () => {
       expect(notice[0]).toBe("Added to Lisbon trip in May")
 
       notice[1]!.action!.onClick!(new MouseEvent("click"))
+      flush()
       expect(toast.dismiss).toHaveBeenCalledWith("placement-notice")
 
       // The request is held for the chat the message went to; the feed carries
@@ -12057,6 +12261,7 @@ describe("local card submission", () => {
       it("takes back the move asked for from it when moderation blocks it", async () => {
         const { fail, moveFromNotice } = await placeIntoLisbon()
         moveFromNotice()
+        flush()
         expect(queuedConversationMove()?.scope).toBe(
           "test-user-123::thread-lisbon"
         )
@@ -12177,6 +12382,7 @@ describe("local card submission", () => {
       homePlacement.enabled = true
 
       typeOnHome("how do I get from the airport to Alfama")
+      flush()
       vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
 
       expect(homePlacement.resolve).toHaveBeenCalledExactlyOnceWith(
@@ -12194,6 +12400,7 @@ describe("local card submission", () => {
       mockAIDataConsentAccepted.mockReturnValue(false)
 
       typeOnHome("how do I get from the airport to Alfama")
+      flush()
       vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
 
       expect(homePlacement.resolve).not.toHaveBeenCalled()
@@ -12245,6 +12452,7 @@ describe("local card submission", () => {
       vi.useFakeTimers()
       typeOnHome("how do I get from the airport to Alfama")
       // Past the typing pause, so a prefetch would have been asked by now.
+      flush()
       vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
       expect(homePlacement.resolve).not.toHaveBeenCalled()
       vi.useRealTimers()
@@ -12286,7 +12494,7 @@ describe("local card submission", () => {
     agentThreads.create.mockReturnValueOnce(deferred.promise)
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()
-    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+    fireEvent.input(screen.getByPlaceholderText("Message Research"), {
       target: { value: "stay private" },
     })
     fireEvent.click(screen.getByLabelText("Send message"))
@@ -12322,6 +12530,7 @@ describe("local provider context races", () => {
       const unregister = registerCardProvider(lookup)
       mockAddOptimisticMessage.mockReturnValueOnce("local-lookup-pair")
       mockMessage[1]("show my tasks")
+      flush()
       const version = mockAccountStateVersion[0]()
       const file = createTestFile("next-draft.pdf", "application/pdf")
       try {
@@ -12333,6 +12542,7 @@ describe("local provider context races", () => {
           mockMessage[1]("A newer follow-up")
           mockDocuments[1]([file])
         }
+        flush()
         fireEvent.click(screen.getByLabelText("Stop generation"))
         expect(mockRollbackOptimisticMessage).toHaveBeenCalledWith({
           uid: "test-user-123",
@@ -12437,6 +12647,7 @@ describe("SendMessage type-during-send", () => {
       },
       isPending: false,
       status: "success",
+      isSuccess: true,
     })
   }
 
@@ -12446,6 +12657,7 @@ describe("SendMessage type-during-send", () => {
     const item = picker?.items.find((item) => item.label === name)
     expect(item).toBeDefined()
     picker?.onSelect(item!)
+    flush()
   }
 
   it("keeps the submitted mention context when a newer draft changes its selected source during consent", async () => {

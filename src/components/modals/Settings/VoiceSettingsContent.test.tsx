@@ -1,3 +1,4 @@
+import { createStore, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -12,29 +13,44 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
 }))
 
+let reconciledVoices:
+  | (() => {
+      voices: Array<{
+        name: string
+        ssmlGender: string
+        languageCodes: string[]
+        naturalSampleRateHertz: number
+      }>
+    })
+  | undefined
+
 vi.mock("@/hooks/useVoices", () => ({
   useVoices: () => ({
     isSuccess: true,
     isLoading: false,
     isPending: false,
     isError: false,
-    data: {
-      voices: mocks.supported
-        ? [
-            {
-              name: "en-US-Chirp3-HD-Charon",
-              ssmlGender: "MALE",
-              languageCodes: ["en-US"],
-              naturalSampleRateHertz: 24000,
-            },
-            {
-              name: "en-US-Chirp3-HD-Leda",
-              ssmlGender: "FEMALE",
-              languageCodes: ["en-US"],
-              naturalSampleRateHertz: 24000,
-            },
-          ]
-        : [],
+    get data() {
+      return (
+        reconciledVoices?.() ?? {
+          voices: mocks.supported
+            ? [
+                {
+                  name: "en-US-Chirp3-HD-Charon",
+                  ssmlGender: "MALE",
+                  languageCodes: ["en-US"],
+                  naturalSampleRateHertz: 24000,
+                },
+                {
+                  name: "en-US-Chirp3-HD-Leda",
+                  ssmlGender: "FEMALE",
+                  languageCodes: ["en-US"],
+                  naturalSampleRateHertz: 24000,
+                },
+              ]
+            : [],
+        }
+      )
     },
     refetch: mocks.refetch,
   }),
@@ -72,6 +88,7 @@ vi.mock("@/api/voicePreview", () => ({
 describe("VoiceSettingsContent", () => {
   beforeEach(() => {
     mocks.supported = true
+    reconciledVoices = undefined
   })
   it("keeps the current voice visible and filters the grouped voice list", () => {
     render(() => <VoiceSettingsContent />)
@@ -82,10 +99,35 @@ describe("VoiceSettingsContent", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
       target: { value: "Leda" },
     })
+    flush()
 
     expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
     expect(screen.getByText(/Current voice: Charon/)).toBeInTheDocument()
+  })
+
+  it("reconciles a refreshed voice list without replacing the query proxy", () => {
+    const [data, setData] = createStore({
+      voices: [
+        {
+          name: "en-US-Chirp3-HD-Charon",
+          ssmlGender: "MALE",
+          languageCodes: ["en-US"],
+          naturalSampleRateHertz: 24000,
+        },
+      ],
+    })
+    reconciledVoices = () => data
+    render(() => <VoiceSettingsContent />)
+    expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
+
+    setData((draft) => {
+      draft.voices[0]!.name = "en-US-Chirp3-HD-Leda"
+      draft.voices[0]!.ssmlGender = "FEMALE"
+    })
+    flush()
+    expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
   })
 
   it("finds a voice by its full provider ID", () => {
@@ -93,6 +135,7 @@ describe("VoiceSettingsContent", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
       target: { value: "en-US-Chirp3-HD-Leda" },
     })
+    flush()
     expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
   })
@@ -103,10 +146,12 @@ describe("VoiceSettingsContent", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
       target: { value: "anything" },
     })
+    flush()
     expect(
       screen.getByText("No supported voices are available")
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Reload voices" }))
+    flush()
     expect(mocks.refetch).toHaveBeenCalledOnce()
     expect(screen.queryByText("No matching voices")).toBeNull()
   })
@@ -117,6 +162,7 @@ describe("VoiceSettingsContent", () => {
     fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
       target: { value: "not-a-voice" },
     })
+    flush()
 
     expect(screen.getByText("No matching voices")).toBeInTheDocument()
     expect(
@@ -136,11 +182,13 @@ describe("VoiceSettingsContent", () => {
     const view = render(() => <VoiceSettingsContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Preview Leda voice" }))
+    flush()
     expect(mocks.requestVoicePreview).toHaveBeenCalledOnce()
 
     fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
       target: { value: "Charon" },
     })
+    flush()
     resolvePreview?.({ audioUrl: "blob:preview" })
     await Promise.resolve()
 
@@ -157,6 +205,7 @@ it("matches a male gender search without including female voices", () => {
   fireEvent.input(screen.getByRole("searchbox", { name: "Search voices" }), {
     target: { value: "male" },
   })
+  flush()
   expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /^Leda/ })).toBeNull()
 })
@@ -167,10 +216,12 @@ it("matches partial gender searches without matching the other gender", () => {
   const search = screen.getByRole("searchbox", { name: "Search voices" })
 
   fireEvent.input(search, { target: { value: "fem" } })
+  flush()
   expect(screen.getByRole("button", { name: /^Leda/ })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /^Charon/ })).toBeNull()
 
   fireEvent.input(search, { target: { value: "mal" } })
+  flush()
   expect(screen.getByRole("button", { name: /^Charon/ })).toBeInTheDocument()
   expect(screen.queryByRole("button", { name: /^Leda/ })).toBeNull()
 })

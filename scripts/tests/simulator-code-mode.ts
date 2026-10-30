@@ -519,7 +519,7 @@ try {
 
   // Router code tasks (?simCodeRouter=1): a started task IS a chat thread. It
   // opens on the chat surface — ChatFeed with the recorded run, the chat
-  // composer — framed as Code: the rail's Code panel and the task bar.
+  // composer — framed as Code: the pane's Code panel and the task bar.
   const routed = await openCode(
     "simGitHub=ready&simCodeTasks=1&simCodeRouter=1"
   )
@@ -538,21 +538,20 @@ try {
   assert.equal(
     (await routed.locator('nav[aria-label="Code tasks"]').count()) > 0,
     true,
-    "the rail keeps the Code panel while the task's thread is open"
+    "the pane keeps the Code panel while the task's thread is open"
   )
   // Follow-ups are held until the backend runs them on the task's VM.
   await routed
     .getByText("Follow-ups to code tasks are not available yet.")
     .waitFor()
-  // Chats in the rail leaves the task for the chat directory (the task's
-  // thread belongs to Code: before, the rail stayed on Code). Whether the
-  // thread is listed among chats is covered by v2ChatContacts.test.ts — here
-  // it would sit inside a collapsed Router contact, so a row-text check could
-  // not tell.
+  // The pane's "Back to agents" leaves the task for the agents directory (the
+  // task's thread belongs to Code: before, the pane stayed on Code). There
+  // is no rail (DITTO-1753). Whether the thread is listed among chats is
+  // covered by v2ChatContacts.test.ts — here it would sit inside a collapsed
+  // Router contact, so a row-text check could not tell.
   await routed
-    .locator('nav[aria-label="Primary navigation"]')
-    .getByRole("link", { name: "Chats", exact: true })
-    .first()
+    .locator(".v2-studio-panel")
+    .getByRole("button", { name: "Back to agents", exact: true })
     .click()
   await routed
     .locator('nav[aria-label="Code tasks"]')
