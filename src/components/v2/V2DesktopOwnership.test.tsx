@@ -125,6 +125,12 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => mocks.isDesktop,
 }))
 
+// Remote coding sessions own their query lifecycle and are covered by
+// V2RemoteSessions.test.tsx; they are outside these shell ownership contracts.
+vi.mock("@/components/v2/V2RemoteSessions", () => ({
+  default: () => null,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({
