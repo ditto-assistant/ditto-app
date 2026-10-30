@@ -2,9 +2,9 @@
   flex: none;
   margin: 0;
   border-radius: 0;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   padding: 6px 12px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   min-height: 52px;
 }
 .workbook-preview .workbook-tool-label {
@@ -17,20 +17,20 @@
   align-items: center;
   min-height: 42px;
   flex: none;
-  border-bottom: 1px solid var(--v2-line);
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  border-bottom: 1px solid var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
   font-size: 13px;
 }
 .workbook-formula > span:first-child {
   width: 68px;
   flex: none;
   text-align: center;
-  border-right: 1px solid var(--v2-line);
+  border-right: 1px solid var(--app-line);
 }
 .workbook-formula > span:nth-child(2) {
   padding: 0 16px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .workbook-formula input {
   flex: 1;
@@ -132,9 +132,9 @@
   min-height: 48px;
   padding: 4px 12px;
   flex: none;
-  background: var(--v2-surface);
-  border-top: 1px solid var(--v2-line);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  border-top: 1px solid var(--app-line);
+  color: var(--app-ink);
   overflow-x: auto;
 }
 .workbook-tabs button,
@@ -151,22 +151,22 @@
 }
 .workbook-tabs button[aria-pressed="true"],
 .workbook-sidebar > button[aria-pressed="true"] {
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font-weight: 600;
 }
 .workbook-tabs > span {
   margin-left: auto;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   white-space: nowrap;
 }
 .workbook-sidebar {
   width: 220px;
   flex: none;
-  border-left: 1px solid var(--v2-line);
+  border-left: 1px solid var(--app-line);
   padding: 12px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
 }
 .workbook-sidebar > div {
   display: flex;
@@ -208,8 +208,8 @@
   gap: 12px;
   justify-content: space-between;
   padding: 10px 16px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
   font-size: 13px;
 }
 .workbook-error button {
@@ -219,7 +219,7 @@
 }
 .workbook-loading {
   padding: 24px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .workbook-tabs .workbook-row-range {
   margin: 0;
@@ -279,9 +279,9 @@
 }
 .workbook-extra-tools select {
   padding: 8px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-  border: 1px solid var(--v2-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
 }
 .workbook-extra-tools label {
@@ -303,15 +303,15 @@
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-  border-bottom: 1px solid var(--v2-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  border-bottom: 1px solid var(--app-line);
   font-size: 13px;
 }
 .workbook-filter :is(select, input, button) {
   background: transparent;
   color: inherit;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
   padding: 6px 8px;
   min-width: 0;
@@ -339,8 +339,8 @@
   margin: 8px 0;
   padding: 8px;
   color: inherit;
-  background: var(--v2-raised);
-  border: 1px solid var(--v2-line);
+  background: var(--app-raised);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
 }
 @media (max-width: 600px) {
@@ -375,7 +375,7 @@
   margin: 0;
   padding: 0 8px;
   gap: 4px;
-  border-right: 1px solid var(--v2-line);
+  border-right: 1px solid var(--app-line);
 }
 .workbook-preview .workbook-toolbar .doc-group:last-child {
   border-right: 0;
@@ -390,14 +390,14 @@
   padding: 8px 12px;
   border: 0;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font: inherit;
   font-size: 13px;
   border-radius: 6px;
 }
 .workbook-tool-tabs button[aria-pressed="true"] {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
   font-weight: 600;
 }
 .workbook-extra-tools select {
@@ -412,9 +412,9 @@
 }
 .workbook-extra-tools label input:not([type="color"]) {
   width: 130px;
-  border: 1px solid var(--v2-line);
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  border: 1px solid var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-ink);
   padding: 6px;
   border-radius: 4px;
 }
@@ -425,12 +425,12 @@
   flex: none;
   width: 100px;
   padding: 10px 8px;
-  border-right: 1px solid var(--v2-line);
+  border-right: 1px solid var(--app-line);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
 .workbook-name-box::placeholder {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   opacity: 1;
 }
 .workbook-find,
@@ -440,17 +440,17 @@
   gap: 8px;
   padding: 6px 12px;
   align-items: center;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-  border-bottom: 1px solid var(--v2-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  border-bottom: 1px solid var(--app-line);
 }
 .workbook-find input {
   flex: 1;
   min-width: 0;
   padding: 8px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
   color: inherit;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 4px;
 }
 .workbook-find button,
@@ -458,7 +458,7 @@
   padding: 8px;
   background: transparent;
   color: inherit;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 4px;
 }
 .workbook-grid {
@@ -485,7 +485,7 @@
 .workbook-preview button:focus-visible,
 .workbook-preview select:focus-visible,
 .workbook-preview input:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
 .has-frozen-row tbody tr:first-child {
@@ -520,7 +520,7 @@
   align-items: center;
   gap: 2px;
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .workbook-row-navigation button {
   display: grid;
@@ -534,7 +534,7 @@
   margin-left: auto;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   white-space: nowrap;
 }
 @media (max-width: 600px) {

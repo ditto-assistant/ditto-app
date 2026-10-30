@@ -723,16 +723,16 @@ function folderOrbitStyle(distance: number): string {
   const orbit = smoothCircularOrbitPosition(distance)
 
   return [
-    `--v2-folder-loop-x: calc(${orbit.xPercent}% + ${orbit.xPixels}px)`,
-    `--v2-folder-loop-y: ${orbit.y}px`,
-    `--v2-folder-loop-z: ${orbit.z}px`,
-    `--v2-folder-loop-rotation: ${orbit.rotationY}deg`,
-    `--v2-folder-loop-scale: ${orbit.scale}`,
-    `--v2-folder-loop-opacity: ${orbit.opacity}`,
-    `--v2-folder-loop-label-opacity: ${orbit.labelOpacity}`,
-    `--v2-folder-loop-label-shift: ${orbit.labelShift}px`,
-    `--v2-folder-loop-label-scale: ${orbit.labelScale}`,
-    `--v2-folder-loop-stack: ${orbit.stackOrder}`,
+    `--app-folder-loop-x: calc(${orbit.xPercent}% + ${orbit.xPixels}px)`,
+    `--app-folder-loop-y: ${orbit.y}px`,
+    `--app-folder-loop-z: ${orbit.z}px`,
+    `--app-folder-loop-rotation: ${orbit.rotationY}deg`,
+    `--app-folder-loop-scale: ${orbit.scale}`,
+    `--app-folder-loop-opacity: ${orbit.opacity}`,
+    `--app-folder-loop-label-opacity: ${orbit.labelOpacity}`,
+    `--app-folder-loop-label-shift: ${orbit.labelShift}px`,
+    `--app-folder-loop-label-scale: ${orbit.labelScale}`,
+    `--app-folder-loop-stack: ${orbit.stackOrder}`,
   ].join(";")
 }
 

@@ -649,8 +649,8 @@ describe("Login", () => {
       /\.product-shell,\s*\.portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
     expect(portalColors(standalone)).toBeDefined()
     expect(portalColors(standalone)).toBe(portalColors(application))
-    expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
-    expect(standalone).toContain("--v2-line:")
+    expect(portalColors(standalone)).toContain("--input: var(--app-line)")
+    expect(standalone).toContain("--app-line:")
     render(() => <Login />)
     expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
       "portal-scope"

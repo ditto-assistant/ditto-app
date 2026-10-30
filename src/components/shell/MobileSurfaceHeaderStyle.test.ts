@@ -11,12 +11,12 @@ describe("V2 mobile surface header rhythm", () => {
       /\/\* Mobile destinations share one content-header rhythm[\s\S]*?html\.dark\s+\.product-shell/
     )?.[0]
 
-    expect(tokens).toContain("--v2-mobile-surface-header: 56px")
+    expect(tokens).toContain("--app-mobile-surface-header: 56px")
     expect(mobileHeaderContract).toContain(".thread-directory > header")
     expect(mobileHeaderContract).toContain(".storage-folders > header")
     expect(mobileHeaderContract).toContain(".friends-header")
     expect(mobileHeaderContract).toContain(
-      "min-height: var(--v2-mobile-surface-header)"
+      "min-height: var(--app-mobile-surface-header)"
     )
   })
 
@@ -26,7 +26,7 @@ describe("V2 mobile surface header rhythm", () => {
       /\.files-surface \.depth-scroll\s*\{[\s\S]*?padding-block-start: 0;/
     )
     expect(styles).toMatch(
-      /\.friends-surface > \.depth-scroll\s*\{[\s\S]*?padding-block-start: var\(--v2-space-2\);/
+      /\.friends-surface > \.depth-scroll\s*\{[\s\S]*?padding-block-start: var\(--app-space-2\);/
     )
     expect(styles).toMatch(
       /\.friends-surface \.segmented\s*\{[\s\S]*?margin-block-start: 0;/
@@ -35,7 +35,7 @@ describe("V2 mobile surface header rhythm", () => {
 
   it("adds an iOS buffer above the aligned Friends controls", () => {
     expect(styles).toMatch(
-      /body\.platform-ios\s+\.product-shell\s+\.friends-header \{[\s\S]*?min-height: calc\(var\(--v2-mobile-surface-header\) \+ var\(--v2-space-2\)\);[\s\S]*?padding-block: calc\(1px \+ var\(--v2-space-2\)\) 1px;/
+      /body\.platform-ios\s+\.product-shell\s+\.friends-header \{[\s\S]*?min-height: calc\(var\(--app-mobile-surface-header\) \+ var\(--app-space-2\)\);[\s\S]*?padding-block: calc\(1px \+ var\(--app-space-2\)\) 1px;/
     )
   })
 

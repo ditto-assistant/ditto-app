@@ -328,7 +328,7 @@ export default function Shell(props: ShellProps) {
   }
 
   // Panel resizing. The handle is a `role="separator"` on the panel's trailing
-  // edge; dragging it writes `--v2-desktop-sidebar-width`, which the desktop
+  // edge; dragging it writes `--app-desktop-sidebar-width`, which the desktop
   // grid reads for its first track. Arrow keys move it too, so the split is
   // reachable without a pointer.
   let sidebarResizeStartX = 0
@@ -731,11 +731,11 @@ export default function Shell(props: ShellProps) {
           },
         ]}
         style={{
-          "--v2-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
+          "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           ...(desktopSidebarTrackWidth() === null
             ? {}
             : {
-                "--v2-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
+                "--app-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
               }),
         }}
         data-app-shell="v2"

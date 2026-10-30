@@ -533,14 +533,14 @@ describe("FriendsSurface", () => {
     )?.[0]
 
     expect(phoneTargetRule).toBeDefined()
-    expect(phoneTargetRule).toContain("width: max(100%, var(--v2-target-min))")
-    expect(phoneTargetRule).toContain("height: var(--v2-target-min)")
-    expect(tokens).toContain("--v2-target-min: 44px")
+    expect(phoneTargetRule).toContain("width: max(100%, var(--app-target-min))")
+    expect(phoneTargetRule).toContain("height: var(--app-target-min)")
+    expect(tokens).toContain("--app-target-min: 44px")
   })
 
   it("styles the Sent state with a positive semantic color", () => {
     expect(styles).toMatch(
-      /\.profile-connect-action\.is-sent\s*\{[^}]*color: var\(--v2-positive\)/s
+      /\.profile-connect-action\.is-sent\s*\{[^}]*color: var\(--app-positive\)/s
     )
   })
 })

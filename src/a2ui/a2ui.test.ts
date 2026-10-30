@@ -382,7 +382,7 @@ describe("monochrome token bridge", () => {
 
   it("derives the palette from the V2 token system, not local values", () => {
     // The V2 shell owns the palette (src/components/shell/tokens.css). Every
-    // material token must reference --v2-*, so a shell retheme carries into
+    // material token must reference --app-*, so a shell retheme carries into
     // generated UI automatically instead of drifting.
     for (const token of [
       "--ditto-canvas",
@@ -396,7 +396,9 @@ describe("monochrome token bridge", () => {
     ]) {
       const declaration = css.match(new RegExp(`\\${token}:\\s*([^;]+);`))?.[1]
       expect(declaration, `${token} must be declared`).toBeTruthy()
-      expect(declaration, `${token} must derive from --v2-*`).toContain("--v2-")
+      expect(declaration, `${token} must derive from --app-*`).toContain(
+        "--app-"
+      )
     }
     // No raw hex may define material; only OKLCH fallbacks mirroring V2.
     const hexes = [...css.matchAll(/#[0-9a-fA-F]{6}\b/g)].map((m) => m[0])
@@ -407,7 +409,7 @@ describe("monochrome token bridge", () => {
     // V2 renders rich objects in chat on the light onboarding card material in
     // BOTH shell themes; the renderer opts in via [data-chat-inline-card].
     expect(css).toContain("[data-chat-inline-card]")
-    expect(css).toContain("--v2-chat-card-surface")
+    expect(css).toContain("--app-chat-card-surface")
   })
 
   it("keeps the surface theme scoped so the app shell is untouched", () => {

@@ -1271,7 +1271,7 @@ const WorkflowsSurface: Component = () => {
                                           >
                                             <span
                                               role="alert"
-                                              class="text-[var(--v2-danger,var(--destructive))]"
+                                              class="text-[var(--app-danger,var(--destructive))]"
                                             >
                                               <T>
                                                 Couldn't open this workflow.

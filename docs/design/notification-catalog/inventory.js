@@ -2811,7 +2811,7 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       messageKind: "none",
       literals: [],
       source:
-        '\u003cDialogContent\n        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"\n        hideCloseButton\n        style={{\n          background: "var(--v2-surface, var(--background))",\n          "border-color": "var(--v2-line, var(--border))",\n        }}\n      >',
+        '\u003cDialogContent\n        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"\n        hideCloseButton\n        style={{\n          background: "var(--app-surface, var(--background))",\n          "border-color": "var(--app-line, var(--border))",\n        }}\n      >',
       disposition:
         "Shared DialogContent top drawer, with accessible modal interaction.",
       simulationOnly: false,
@@ -4393,7 +4393,7 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       messageKind: "none",
       literals: [],
       source:
-        '\u003cDialogContent\n        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"\n        hideCloseButton\n        style={{\n          background: "var(--v2-surface, var(--background))",\n          "border-color": "var(--v2-line, var(--border))",\n        }}\n      >',
+        '\u003cDialogContent\n        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"\n        hideCloseButton\n        style={{\n          background: "var(--app-surface, var(--background))",\n          "border-color": "var(--app-line, var(--border))",\n        }}\n      >',
       disposition:
         "Shared DialogContent top drawer, with accessible modal interaction.",
       simulationOnly: false,
@@ -4509,17 +4509,17 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       category: "confirmation",
       symbol: "showConfirmationDialog",
       message:
-        '{\n      title: t(msg("Delete task?")),\n      content: (\n        \u003cdiv>\n          \u003cdiv>\n            \u003cT>\n              This permanently removes the task and its run history. This action\n              cannot be undone.\n            \u003c/T>\n          \u003c/div>\n          \u003cShow when={prompt}>\n            \u003cp class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]">\n              {prompt}\n            \u003c/p>\n          \u003c/Show>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Delete")),\n      variant: "destructive",\n      onConfirm: () => {\n        void (async () => {\n          // Authorization may have changed while the confirmation dialog was\n          // open. Recheck the immutable job scope against fresh graph access.\n          if (!canMutateJob(findJob(jobId))) return\n          try {\n            await deleteJob(jobId)\n            // Close the detail view if the deleted job was open in it.\n            if (selectedJobId() === jobId) deselectJob()\n          } catch (err) {\n            toast.error(\n              err instanceof Error\n                ? err.message\n                : t(msg("Failed to delete task"))\n            )\n          }\n        })()\n      },\n    }',
+        '{\n      title: t(msg("Delete task?")),\n      content: (\n        \u003cdiv>\n          \u003cdiv>\n            \u003cT>\n              This permanently removes the task and its run history. This action\n              cannot be undone.\n            \u003c/T>\n          \u003c/div>\n          \u003cShow when={prompt}>\n            \u003cp class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--app-muted)]">\n              {prompt}\n            \u003c/p>\n          \u003c/Show>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Delete")),\n      variant: "destructive",\n      onConfirm: () => {\n        void (async () => {\n          // Authorization may have changed while the confirmation dialog was\n          // open. Recheck the immutable job scope against fresh graph access.\n          if (!canMutateJob(findJob(jobId))) return\n          try {\n            await deleteJob(jobId)\n            // Close the detail view if the deleted job was open in it.\n            if (selectedJobId() === jobId) deselectJob()\n          } catch (err) {\n            toast.error(\n              err instanceof Error\n                ? err.message\n                : t(msg("Failed to delete task"))\n            )\n          }\n        })()\n      },\n    }',
       messageKind: "dynamic",
       literals: [
         "Delete task?",
-        "mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]",
+        "mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--app-muted)]",
         "Delete",
         "destructive",
         "Failed to delete task",
       ],
       source:
-        'showConfirmationDialog({\n      title: t(msg("Delete task?")),\n      content: (\n        \u003cdiv>\n          \u003cdiv>\n            \u003cT>\n              This permanently removes the task and its run history. This action\n              cannot be undone.\n            \u003c/T>\n          \u003c/div>\n          \u003cShow when={prompt}>\n            \u003cp class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]">\n              {prompt}\n            \u003c/p>\n          \u003c/Show>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Delete")),\n      variant: "destructive",\n      onConfirm: () => {\n        void (async () => {\n          // Authorization may have changed while the confirmation dialog was\n          // open. Recheck the immutable job scope against fresh graph access.\n          if (!canMutateJob(findJob(jobId))) return\n          try {\n            await deleteJob(jobId)\n            // Close the detail view if the deleted job was open in it.\n            if (selectedJobId() === jobId) deselectJob()\n          } catch (err) {\n            toast.error(\n              err instanceof Error\n                ? err.message\n                : t(msg("Failed to delete task"))\n            )\n          }\n        })()\n      },\n    })',
+        'showConfirmationDialog({\n      title: t(msg("Delete task?")),\n      content: (\n        \u003cdiv>\n          \u003cdiv>\n            \u003cT>\n              This permanently removes the task and its run history. This action\n              cannot be undone.\n            \u003c/T>\n          \u003c/div>\n          \u003cShow when={prompt}>\n            \u003cp class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--app-muted)]">\n              {prompt}\n            \u003c/p>\n          \u003c/Show>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Delete")),\n      variant: "destructive",\n      onConfirm: () => {\n        void (async () => {\n          // Authorization may have changed while the confirmation dialog was\n          // open. Recheck the immutable job scope against fresh graph access.\n          if (!canMutateJob(findJob(jobId))) return\n          try {\n            await deleteJob(jobId)\n            // Close the detail view if the deleted job was open in it.\n            if (selectedJobId() === jobId) deselectJob()\n          } catch (err) {\n            toast.error(\n              err instanceof Error\n                ? err.message\n                : t(msg("Failed to delete task"))\n            )\n          }\n        })()\n      },\n    })',
       disposition:
         "Shared confirmation provider in the top drawer; original confirm/cancel callbacks preserved.",
       simulationOnly: false,
@@ -6909,24 +6909,24 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       category: "confirmation",
       symbol: "showConfirmationDialog",
       message:
-        '{\n      drawerPriority: true,\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="text-sm text-[var(--v2-muted)] space-y-1">\n            \u003cdiv>\n              \u003cT>Input:\u003c/T> \u003cspan class="font-mono">${inputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>Output:\u003c/T> \u003cspan class="font-mono">${outputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n          \u003c/div>\n          \u003cp class="text-sm text-[var(--v2-muted)]">\n            \u003cT>\n              Each message with this model will cost significantly more than\n              standard options.\n            \u003c/T>\n          \u003c/p>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    }',
+        '{\n      drawerPriority: true,\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="w-5 h-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="text-sm text-[var(--app-muted)] space-y-1">\n            \u003cdiv>\n              \u003cT>Input:\u003c/T> \u003cspan class="font-mono">${inputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>Output:\u003c/T> \u003cspan class="font-mono">${outputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n          \u003c/div>\n          \u003cp class="text-sm text-[var(--app-muted)]">\n            \u003cT>\n              Each message with this model will cost significantly more than\n              standard options.\n            \u003c/T>\n          \u003c/p>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    }',
       messageKind: "dynamic",
       literals: [
         "Expensive Model",
         "space-y-3",
-        "flex items-center gap-2 text-[var(--v2-ink)]",
-        "w-5 h-5 shrink-0 text-[var(--v2-muted)]",
+        "flex items-center gap-2 text-[var(--app-ink)]",
+        "w-5 h-5 shrink-0 text-[var(--app-muted)]",
         "font-semibold",
-        "text-sm text-[var(--v2-muted)] space-y-1",
+        "text-sm text-[var(--app-muted)] space-y-1",
         "font-mono",
         " ",
-        "text-sm text-[var(--v2-muted)]",
+        "text-sm text-[var(--app-muted)]",
         "Switch Anyway",
         "Cancel",
         "destructive",
       ],
       source:
-        'showConfirmationDialog({\n      drawerPriority: true,\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="text-sm text-[var(--v2-muted)] space-y-1">\n            \u003cdiv>\n              \u003cT>Input:\u003c/T> \u003cspan class="font-mono">${inputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>Output:\u003c/T> \u003cspan class="font-mono">${outputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n          \u003c/div>\n          \u003cp class="text-sm text-[var(--v2-muted)]">\n            \u003cT>\n              Each message with this model will cost significantly more than\n              standard options.\n            \u003c/T>\n          \u003c/p>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    })',
+        'showConfirmationDialog({\n      drawerPriority: true,\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="w-5 h-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="text-sm text-[var(--app-muted)] space-y-1">\n            \u003cdiv>\n              \u003cT>Input:\u003c/T> \u003cspan class="font-mono">${inputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>Output:\u003c/T> \u003cspan class="font-mono">${outputCost}\u003c/span>{" "}\n              \u003cT>/ million tokens\u003c/T>\n            \u003c/div>\n          \u003c/div>\n          \u003cp class="text-sm text-[var(--app-muted)]">\n            \u003cT>\n              Each message with this model will cost significantly more than\n              standard options.\n            \u003c/T>\n          \u003c/p>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    })',
       disposition:
         "Shared confirmation provider in the top drawer; original confirm/cancel callbacks preserved.",
       simulationOnly: false,
@@ -8334,7 +8334,7 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       messageKind: "none",
       literals: [],
       source:
-        '\u003cp\n              class="flex items-start gap-1.5 text-xs"\n              style={{ color: "var(--v2-danger, var(--destructive))" }}\n              role="alert"\n            >',
+        '\u003cp\n              class="flex items-start gap-1.5 text-xs"\n              style={{ color: "var(--app-danger, var(--destructive))" }}\n              role="alert"\n            >',
       disposition:
         "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       simulationOnly: false,
@@ -11664,22 +11664,22 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       category: "confirmation",
       symbol: "showConfirmationDialog",
       message:
-        '{\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="space-y-1 text-sm text-[var(--v2-muted)]">\n            \u003cdiv>\n              \u003cT>\n                Input: $\u003cVar>{model.costPerMillionInputTokens.toFixed(2)}\u003c/Var>{" "}\n                / million tokens\n              \u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>\n                Output: $\n                \u003cVar>{model.costPerMillionOutputTokens.toFixed(2)}\u003c/Var> /\n                million tokens\n              \u003c/T>\n            \u003c/div>\n          \u003c/div>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    }',
+        '{\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="h-5 w-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="space-y-1 text-sm text-[var(--app-muted)]">\n            \u003cdiv>\n              \u003cT>\n                Input: $\u003cVar>{model.costPerMillionInputTokens.toFixed(2)}\u003c/Var>{" "}\n                / million tokens\n              \u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>\n                Output: $\n                \u003cVar>{model.costPerMillionOutputTokens.toFixed(2)}\u003c/Var> /\n                million tokens\n              \u003c/T>\n            \u003c/div>\n          \u003c/div>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    }',
       messageKind: "dynamic",
       literals: [
         "Expensive Model",
         "space-y-3",
-        "flex items-center gap-2 text-[var(--v2-ink)]",
-        "h-5 w-5 shrink-0 text-[var(--v2-muted)]",
+        "flex items-center gap-2 text-[var(--app-ink)]",
+        "h-5 w-5 shrink-0 text-[var(--app-muted)]",
         "font-semibold",
-        "space-y-1 text-sm text-[var(--v2-muted)]",
+        "space-y-1 text-sm text-[var(--app-muted)]",
         " ",
         "Switch Anyway",
         "Cancel",
         "destructive",
       ],
       source:
-        'showConfirmationDialog({\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="space-y-1 text-sm text-[var(--v2-muted)]">\n            \u003cdiv>\n              \u003cT>\n                Input: $\u003cVar>{model.costPerMillionInputTokens.toFixed(2)}\u003c/Var>{" "}\n                / million tokens\n              \u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>\n                Output: $\n                \u003cVar>{model.costPerMillionOutputTokens.toFixed(2)}\u003c/Var> /\n                million tokens\n              \u003c/T>\n            \u003c/div>\n          \u003c/div>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    })',
+        'showConfirmationDialog({\n      title: t(msg("Expensive Model")),\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-center gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="h-5 w-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cspan class="font-semibold">\n              \u003cT>\n                \u003cVar>{model.displayName}\u003c/Var> is extremely expensive\n              \u003c/T>\n            \u003c/span>\n          \u003c/div>\n          \u003cdiv class="space-y-1 text-sm text-[var(--app-muted)]">\n            \u003cdiv>\n              \u003cT>\n                Input: $\u003cVar>{model.costPerMillionInputTokens.toFixed(2)}\u003c/Var>{" "}\n                / million tokens\n              \u003c/T>\n            \u003c/div>\n            \u003cdiv>\n              \u003cT>\n                Output: $\n                \u003cVar>{model.costPerMillionOutputTokens.toFixed(2)}\u003c/Var> /\n                million tokens\n              \u003c/T>\n            \u003c/div>\n          \u003c/div>\n        \u003c/div>\n      ),\n      confirmLabel: t(msg("Switch Anyway")),\n      cancelLabel: t(msg("Cancel")),\n      variant: "destructive",\n      onConfirm,\n    })',
       disposition:
         "Shared confirmation provider in the top drawer; original confirm/cancel callbacks preserved.",
       simulationOnly: false,
@@ -13845,7 +13845,7 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       messageKind: "none",
       literals: [],
       source:
-        '\u003cdiv\n            role="alert"\n            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--v2-danger,var(--destructive))]"\n          >',
+        '\u003cdiv\n            role="alert"\n            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--app-danger,var(--destructive))]"\n          >',
       disposition:
         "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       simulationOnly: false,
@@ -14050,7 +14050,7 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       messageKind: "none",
       literals: [],
       source:
-        '\u003cspan\n                                              role="alert"\n                                              class="text-[var(--v2-danger,var(--destructive))]"\n                                            >',
+        '\u003cspan\n                                              role="alert"\n                                              class="text-[var(--app-danger,var(--destructive))]"\n                                            >',
       disposition:
         "Contextual error, validation or live status remains associated with its field/content; notification host role=alert is also recorded here.",
       simulationOnly: false,
@@ -18062,24 +18062,24 @@ window.DITTO_NOTIFICATION_INVENTORY = {
       category: "confirmation",
       symbol: "showConfirmationDialog",
       message:
-        '{\n      drawerPriority: true,\n      title: "Model Data Policy",\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-start gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cdiv class="space-y-1">\n              \u003cp class="text-sm font-medium text-[var(--v2-ink)]">\n                {model.displayName} is not marked Zero Data Retention.\n              \u003c/p>\n              \u003cp class="text-sm text-[var(--v2-muted)]">\n                Its provider may retain prompts, review them, or use them for\n                model training according to its own data policy. Use it only for\n                content you are comfortable sharing with that provider.\n              \u003c/p>\n            \u003c/div>\n          \u003c/div>\n          \u003clabel class="flex items-center gap-2 text-sm text-[var(--v2-muted)]">\n            \u003cinput\n              type="checkbox"\n              class="h-4 w-4 rounded border-[var(--v2-line)]"\n              onChange={(event) => {\n                dontShowAgain = event.currentTarget.checked\n              }}\n            />\n            Do not show this again for this model\n          \u003c/label>\n        \u003c/div>\n      ),\n      confirmLabel: "Use Model",\n      cancelLabel: "Cancel",\n      onConfirm: () => {\n        if (dontShowAgain) {\n          saveAcknowledgement.mutate({\n            acknowledgementKey,\n            metadata: {\n              modelId: model.name,\n              openrouterName: model.openrouterName,\n              provider: model.provider,\n            },\n          })\n        }\n        onConfirm()\n      },\n    }',
+        '{\n      drawerPriority: true,\n      title: "Model Data Policy",\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-start gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cdiv class="space-y-1">\n              \u003cp class="text-sm font-medium text-[var(--app-ink)]">\n                {model.displayName} is not marked Zero Data Retention.\n              \u003c/p>\n              \u003cp class="text-sm text-[var(--app-muted)]">\n                Its provider may retain prompts, review them, or use them for\n                model training according to its own data policy. Use it only for\n                content you are comfortable sharing with that provider.\n              \u003c/p>\n            \u003c/div>\n          \u003c/div>\n          \u003clabel class="flex items-center gap-2 text-sm text-[var(--app-muted)]">\n            \u003cinput\n              type="checkbox"\n              class="h-4 w-4 rounded border-[var(--app-line)]"\n              onChange={(event) => {\n                dontShowAgain = event.currentTarget.checked\n              }}\n            />\n            Do not show this again for this model\n          \u003c/label>\n        \u003c/div>\n      ),\n      confirmLabel: "Use Model",\n      cancelLabel: "Cancel",\n      onConfirm: () => {\n        if (dontShowAgain) {\n          saveAcknowledgement.mutate({\n            acknowledgementKey,\n            metadata: {\n              modelId: model.name,\n              openrouterName: model.openrouterName,\n              provider: model.provider,\n            },\n          })\n        }\n        onConfirm()\n      },\n    }',
       messageKind: "dynamic",
       literals: [
         "Model Data Policy",
         "space-y-3",
-        "flex items-start gap-2 text-[var(--v2-ink)]",
-        "mt-0.5 h-5 w-5 shrink-0 text-[var(--v2-muted)]",
+        "flex items-start gap-2 text-[var(--app-ink)]",
+        "mt-0.5 h-5 w-5 shrink-0 text-[var(--app-muted)]",
         "space-y-1",
-        "text-sm font-medium text-[var(--v2-ink)]",
-        "text-sm text-[var(--v2-muted)]",
-        "flex items-center gap-2 text-sm text-[var(--v2-muted)]",
+        "text-sm font-medium text-[var(--app-ink)]",
+        "text-sm text-[var(--app-muted)]",
+        "flex items-center gap-2 text-sm text-[var(--app-muted)]",
         "checkbox",
-        "h-4 w-4 rounded border-[var(--v2-line)]",
+        "h-4 w-4 rounded border-[var(--app-line)]",
         "Use Model",
         "Cancel",
       ],
       source:
-        'showConfirmationDialog({\n      drawerPriority: true,\n      title: "Model Data Policy",\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-start gap-2 text-[var(--v2-ink)]">\n            \u003cCircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--v2-muted)]" />\n            \u003cdiv class="space-y-1">\n              \u003cp class="text-sm font-medium text-[var(--v2-ink)]">\n                {model.displayName} is not marked Zero Data Retention.\n              \u003c/p>\n              \u003cp class="text-sm text-[var(--v2-muted)]">\n                Its provider may retain prompts, review them, or use them for\n                model training according to its own data policy. Use it only for\n                content you are comfortable sharing with that provider.\n              \u003c/p>\n            \u003c/div>\n          \u003c/div>\n          \u003clabel class="flex items-center gap-2 text-sm text-[var(--v2-muted)]">\n            \u003cinput\n              type="checkbox"\n              class="h-4 w-4 rounded border-[var(--v2-line)]"\n              onChange={(event) => {\n                dontShowAgain = event.currentTarget.checked\n              }}\n            />\n            Do not show this again for this model\n          \u003c/label>\n        \u003c/div>\n      ),\n      confirmLabel: "Use Model",\n      cancelLabel: "Cancel",\n      onConfirm: () => {\n        if (dontShowAgain) {\n          saveAcknowledgement.mutate({\n            acknowledgementKey,\n            metadata: {\n              modelId: model.name,\n              openrouterName: model.openrouterName,\n              provider: model.provider,\n            },\n          })\n        }\n        onConfirm()\n      },\n    })',
+        'showConfirmationDialog({\n      drawerPriority: true,\n      title: "Model Data Policy",\n      content: (\n        \u003cdiv class="space-y-3">\n          \u003cdiv class="flex items-start gap-2 text-[var(--app-ink)]">\n            \u003cCircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-muted)]" />\n            \u003cdiv class="space-y-1">\n              \u003cp class="text-sm font-medium text-[var(--app-ink)]">\n                {model.displayName} is not marked Zero Data Retention.\n              \u003c/p>\n              \u003cp class="text-sm text-[var(--app-muted)]">\n                Its provider may retain prompts, review them, or use them for\n                model training according to its own data policy. Use it only for\n                content you are comfortable sharing with that provider.\n              \u003c/p>\n            \u003c/div>\n          \u003c/div>\n          \u003clabel class="flex items-center gap-2 text-sm text-[var(--app-muted)]">\n            \u003cinput\n              type="checkbox"\n              class="h-4 w-4 rounded border-[var(--app-line)]"\n              onChange={(event) => {\n                dontShowAgain = event.currentTarget.checked\n              }}\n            />\n            Do not show this again for this model\n          \u003c/label>\n        \u003c/div>\n      ),\n      confirmLabel: "Use Model",\n      cancelLabel: "Cancel",\n      onConfirm: () => {\n        if (dontShowAgain) {\n          saveAcknowledgement.mutate({\n            acknowledgementKey,\n            metadata: {\n              modelId: model.name,\n              openrouterName: model.openrouterName,\n              provider: model.provider,\n            },\n          })\n        }\n        onConfirm()\n      },\n    })',
       disposition:
         "Shared confirmation provider in the top drawer; original confirm/cancel callbacks preserved.",
       simulationOnly: false,

@@ -117,7 +117,7 @@ const ProviderRow: Component<{
         class={cn(
           "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
           props.status?.enabled
-            ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+            ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
             : "border-border bg-muted text-muted-foreground"
         )}
       >
@@ -688,7 +688,7 @@ const APIKeysTabContent: Component<{
                           class={cn(
                             "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                             selectedStatus()?.enabled
-                              ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+                              ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >

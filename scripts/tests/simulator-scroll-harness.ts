@@ -3324,7 +3324,7 @@ async function main() {
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
                 outerCorner: {
                   radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--v2-shell-corner-radius")
+                    shellStyle.getPropertyValue("--app-shell-corner-radius")
                   ),
                   sidebarRadius: Number.parseFloat(
                     getComputedStyle(sidebar).borderBottomRightRadius

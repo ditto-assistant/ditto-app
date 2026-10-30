@@ -39,11 +39,11 @@ export const SettingsAppStatusPill: Component<{
   const foreground = (): string => {
     switch (props.status) {
       case "attention":
-        return "var(--v2-danger, var(--status-danger))"
+        return "var(--app-danger, var(--status-danger))"
       case "connected":
-        return "var(--v2-positive, var(--status-positive))"
+        return "var(--app-positive, var(--status-positive))"
       default:
-        return "var(--v2-muted, var(--muted-foreground))"
+        return "var(--app-muted, var(--muted-foreground))"
     }
   }
   return (
@@ -58,7 +58,7 @@ export const SettingsAppStatusPill: Component<{
         "border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`,
         "background-color": props.compact
           ? "transparent"
-          : `color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`,
+          : `color-mix(in oklch, ${foreground()} 8%, var(--app-surface, var(--card)))`,
       }}
     >
       <Show when={props.status === "connected"}>

@@ -211,15 +211,15 @@ export const ModelList = (props: ModelListProps) => {
       title: t(msg("Expensive Model")),
       content: (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
-            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="space-y-1 text-sm text-[var(--v2-muted)]">
+          <div class="space-y-1 text-sm text-[var(--app-muted)]">
             <div>
               <T>
                 Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}

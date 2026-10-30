@@ -187,7 +187,7 @@
   pointer-events: none;
   min-width: 0;
   overflow: hidden;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   text-align: center;
   text-overflow: ellipsis;
@@ -226,18 +226,18 @@
     .has-inline-connector
     > .mobile-command-region:not(.is-composer-hidden) {
     margin-top: calc(
-      8px + var(--v2-command-inset) - var(--connector-dock-overlap)
+      8px + var(--app-command-inset) - var(--connector-dock-overlap)
     );
   }
 
   .product-shell .has-inline-connector .composer-form-body,
   html:not(.dark) .product-shell .has-inline-connector .composer-form-body {
-    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+    width: min(calc(100% - 24px), var(--app-command-rail-max)) !important;
   }
 
   .has-inline-connector .connector-destination-shelf {
-    left: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
-    right: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
+    left: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
+    right: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
   }
 
   .product-shell .has-inline-connector .connector-composer {
@@ -248,15 +248,15 @@
   }
 
   .product-shell .has-inline-connector .composer-frame {
-    border: 1px solid var(--v2-line) !important;
+    border: 1px solid var(--app-line) !important;
     border-radius: 28px;
     padding: 5px 7px !important;
-    background: var(--v2-surface) !important;
+    background: var(--app-surface) !important;
     box-shadow: none !important;
   }
 
   .product-shell .has-inline-connector .composer-frame:focus-within {
-    border-color: var(--v2-line) !important;
+    border-color: var(--app-line) !important;
   }
 
   /* Private Ditto controls share the card's upper edge with the context or

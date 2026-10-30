@@ -18,16 +18,16 @@
   display: flex;
   max-height: min(calc(var(--assistant-viewport-height, 100dvh) - 24px), 840px);
   flex-direction: column;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-bottom: 0;
   border-radius: 24px 24px 0 0;
   padding: 16px max(20px, calc((100% - 1040px) / 2))
     calc(16px + env(safe-area-inset-bottom));
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   box-shadow: 0 -18px 48px rgb(0 0 0 / 0.24);
-  animation: sheet-in var(--v2-motion-surface, 250ms)
-    var(--v2-ease-out-expo, ease-out) both;
+  animation: sheet-in var(--app-motion-surface, 250ms)
+    var(--app-ease-out-expo, ease-out) both;
 }
 .document-assistant-header {
   display: flex;
@@ -48,7 +48,7 @@
 .document-assistant-header p {
   margin: 2px 0 0;
   overflow: hidden;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -63,7 +63,7 @@
   border-radius: 10px;
   padding: 8px 14px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font: inherit;
   font-size: 13px;
   cursor: pointer;
@@ -73,10 +73,10 @@
   cursor: default;
 }
 .document-assistant-sheet button:not(:disabled):hover {
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .document-assistant-sheet :is(button, textarea):focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 3px;
 }
 .document-assistant-sheet .document-assistant-icon {
@@ -96,9 +96,9 @@
   display: -webkit-box;
   margin: 4px 0 16px;
   overflow: hidden;
-  border-inline-start: 2px solid var(--v2-line);
+  border-inline-start: 2px solid var(--app-line);
   padding: 4px 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 14px;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -124,14 +124,14 @@
   max-width: 85%;
   border-radius: 12px;
   padding: 8px 12px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .document-assistant-working {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 4px 0 16px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
 }
 .document-assistant-working svg {
@@ -155,7 +155,7 @@
   gap: 8px;
 }
 .document-assistant-question button {
-  border-color: var(--v2-line);
+  border-color: var(--app-line);
 }
 .document-assistant-review-heading {
   display: flex;
@@ -176,15 +176,15 @@
   margin-block-end: 10px;
 }
 .document-assistant-variants button {
-  border-color: var(--v2-line);
+  border-color: var(--app-line);
 }
 .document-assistant-variants button[aria-pressed="true"] {
-  border-color: var(--v2-ink);
-  background: var(--v2-raised);
+  border-color: var(--app-ink);
+  background: var(--app-raised);
 }
 .document-assistant-summary {
   margin: 0 0 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
   line-height: 1.5;
 }
@@ -198,7 +198,7 @@
 }
 .document-assistant-version h4 {
   margin: 0 0 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -207,7 +207,7 @@
   height: min(38dvh, 350px);
   min-height: 120px;
   overflow: auto;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 8px;
   background: #fff;
   overscroll-behavior: contain;
@@ -240,12 +240,12 @@ html .document-assistant-preview.file-preview .doc-page {
   padding-block: 12px;
 }
 .document-assistant-sheet button.is-primary {
-  background: var(--v2-ink);
-  color: var(--v2-surface);
+  background: var(--app-ink);
+  color: var(--app-surface);
 }
 .document-assistant-sheet button.is-primary:not(:disabled):hover {
   opacity: 0.85;
-  background: var(--v2-ink);
+  background: var(--app-ink);
 }
 .document-assistant-sheet .document-assistant-compare-switch {
   display: none;
@@ -267,7 +267,7 @@ html .document-assistant-preview.file-preview .doc-page {
 .document-assistant-error {
   margin: 0;
   padding-block: 8px 12px;
-  color: var(--v2-danger, var(--v2-ink));
+  color: var(--app-danger, var(--app-ink));
   font-size: 13px;
 }
 .document-assistant-composer {
@@ -276,10 +276,10 @@ html .document-assistant-preview.file-preview .doc-page {
   align-items: flex-end;
   gap: 12px;
   margin-block-start: 4px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 16px;
   padding: 10px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .document-assistant-composer textarea {
   width: 100%;
@@ -290,13 +290,13 @@ html .document-assistant-preview.file-preview .doc-page {
   border: 0;
   padding: 4px 6px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font: inherit;
   font-size: 15px;
   line-height: 1.5;
 }
 .document-assistant-composer textarea::placeholder {
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .document-assistant-sheet .document-assistant-send {
   width: 40px;
@@ -304,11 +304,11 @@ html .document-assistant-preview.file-preview .doc-page {
   flex: none;
   border-radius: 50%;
   padding: 0;
-  background: var(--v2-ink);
-  color: var(--v2-surface);
+  background: var(--app-ink);
+  color: var(--app-surface);
 }
 .document-assistant-sheet .document-assistant-send:not(:disabled):hover {
-  background: var(--v2-ink);
+  background: var(--app-ink);
   opacity: 0.85;
 }
 @media (max-width: 640px) {
@@ -339,13 +339,13 @@ html .document-assistant-preview.file-preview .doc-page {
     gap: 2px;
     border-radius: 10px;
     padding: 2px;
-    background: var(--v2-raised);
+    background: var(--app-raised);
   }
   .document-assistant-compare-switch button {
     padding: 6px 12px;
   }
   .document-assistant-compare-switch button[aria-pressed="true"] {
-    background: var(--v2-surface);
+    background: var(--app-surface);
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
   }
   html .document-assistant-preview.file-preview .doc-page {
@@ -366,7 +366,7 @@ html .document-assistant-preview.file-preview .doc-page {
   }
 }
 .document-assistant-composer:focus-within {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 2px;
 }
 .portal-scope .document-assistant-composer textarea:focus-visible {

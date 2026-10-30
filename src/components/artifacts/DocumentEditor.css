@@ -8,11 +8,11 @@ html
     .doc-shortcuts-popover,
     .document-outline-popover
   ) {
-  --v2-surface: var(--background);
-  --v2-ink: var(--foreground);
-  --v2-muted: var(--muted-foreground);
-  --v2-line: var(--border);
-  --v2-raised: var(--muted);
+  --app-surface: var(--background);
+  --app-ink: var(--foreground);
+  --app-muted: var(--muted-foreground);
+  --app-line: var(--border);
+  --app-raised: var(--muted);
   z-index: 140;
 }
 .file-preview.is-document .preview-bar {
@@ -23,8 +23,8 @@ html
   box-sizing: content-box;
   padding: 7px;
   border-radius: 8px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 html .file-preview.is-document .preview-title {
   font-family: var(--font-brand, Arial, sans-serif);
@@ -60,17 +60,17 @@ html .preview-mobile-document-action {
   height: 100%;
   min-height: 0;
   flex-direction: column;
-  background: var(--v2-surface);
+  background: var(--app-surface);
 }
 .doc-editor.doc-dark-page {
-  --doc-paper: var(--v2-surface);
-  --doc-text: var(--v2-ink);
-  --doc-rule: var(--v2-line);
-  --doc-selection: var(--v2-raised);
+  --doc-paper: var(--app-surface);
+  --doc-text: var(--app-ink);
+  --doc-rule: var(--app-line);
+  --doc-selection: var(--app-raised);
 }
 .document-workspace:has(.doc-canvas) {
   grid-template-rows: auto minmax(0, 1fr);
-  background: var(--v2-surface);
+  background: var(--app-surface);
 }
 .document-workspace-content:has(.doc-canvas),
 .preview-wysiwyg:has(.doc-canvas),
@@ -81,7 +81,7 @@ html .preview-mobile-document-action {
   grid-column: 2;
   grid-row: 1 / -1;
   border-right: 0;
-  border-left: 1px solid var(--v2-line);
+  border-left: 1px solid var(--app-line);
   background: transparent;
 }
 .document-workspace.is-outline-open:not(.is-outline-narrow):has(.doc-canvas) {
@@ -105,8 +105,8 @@ html .preview-mobile-document-action {
   border-radius: 24px;
   padding: 5px 10px;
   overflow-x: auto;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
   cursor: default;
   scrollbar-width: thin;
 }
@@ -118,7 +118,7 @@ html .preview-mobile-document-action {
   padding-inline: 4px;
 }
 .doc-group + .doc-group {
-  border-left: 1px solid var(--v2-line);
+  border-left: 1px solid var(--app-line);
 }
 html .doc-toolbar :is(button, input),
 html .doc-menu [role="menuitem"],
@@ -142,7 +142,7 @@ html .doc-status button {
   border-radius: 5px;
   padding: 0 7px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -154,7 +154,7 @@ html .doc-status button {
 .doc-menu-trigger:hover,
 .doc-tool[aria-pressed="true"],
 .doc-menu-trigger[aria-expanded="true"] {
-  background: color-mix(in srgb, var(--v2-ink) 10%, transparent);
+  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
 }
 .doc-tool:disabled,
 .doc-menu-trigger:disabled {
@@ -192,11 +192,11 @@ html .doc-status button {
 .doc-size input {
   width: 36px;
   height: 26px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 3px;
   padding: 0 2px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   text-align: center;
   appearance: textfield;
 }
@@ -224,7 +224,7 @@ html .doc-status button {
   grid-row: 2;
   padding: 28px clamp(20px, 4vw, 56px) 64px;
   overflow: auto;
-  background: var(--v2-raised);
+  background: var(--app-raised);
   scrollbar-gutter: stable both-edges;
 }
 .document-workspace.is-outline-collapsed .doc-canvas {
@@ -243,14 +243,14 @@ html .file-preview .artifact-markdown-preview.doc-page {
   border: 1px solid var(--doc-rule);
   border-radius: 0;
   padding: 76px var(--doc-page-pad-x) 88px;
-  background-color: var(--v2-raised);
+  background-color: var(--app-raised);
   background-image: repeating-linear-gradient(
     to bottom,
     var(--doc-paper) 0,
     var(--doc-paper) calc(var(--doc-page-height, 1056px) - 1px),
     var(--doc-rule) calc(var(--doc-page-height, 1056px) - 1px),
     var(--doc-rule) var(--doc-page-height, 1056px),
-    var(--v2-raised) var(--doc-page-height, 1056px)
+    var(--app-raised) var(--doc-page-height, 1056px)
       calc(var(--doc-page-height, 1056px) + var(--doc-page-gap, 28px))
   );
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
@@ -431,8 +431,8 @@ html .file-preview .doc-page th {
   align-items: center;
   justify-content: space-between;
   padding: 0 20px;
-  background: var(--v2-surface);
-  color: var(--v2-muted);
+  background: var(--app-surface);
+  color: var(--app-muted);
   font-family: var(--font-brand, Arial, sans-serif);
   font-size: 12px;
 }
@@ -448,16 +448,16 @@ html .file-preview .doc-page th {
 }
 .doc-compatibility {
   padding: 12px 20px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
 }
 .doc-link-popover {
   width: min(340px, calc(100vw - 32px));
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
   padding: 16px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
   z-index: 60;
 }
@@ -465,11 +465,11 @@ html .file-preview .doc-page th {
   width: min(360px, calc(100vw - 24px));
   max-height: min(520px, calc(100dvh - 32px));
   overflow: auto;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
   padding: 16px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
 .doc-shortcuts-popover h2 {
@@ -490,7 +490,7 @@ html .file-preview .doc-page th {
   gap: 12px;
 }
 .doc-shortcuts-popover dt {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 13px;
 }
 .doc-shortcuts-popover dd {
@@ -498,14 +498,14 @@ html .file-preview .doc-page th {
   flex: none;
   gap: 4px;
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .doc-shortcuts-popover kbd {
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 5px;
   padding: 2px 5px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font: inherit;
   white-space: nowrap;
 }
@@ -524,7 +524,7 @@ html .file-preview .doc-page th {
   min-width: 0;
   width: 100%;
   min-height: 40px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
   padding: 8px 10px;
   background: transparent;
@@ -539,12 +539,12 @@ html .file-preview .doc-page th {
   min-height: 36px;
   border-radius: 6px;
   padding: 0 12px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 .doc-link-actions button[type="submit"] {
-  background: var(--v2-ink);
-  color: var(--v2-surface);
+  background: var(--app-ink);
+  color: var(--app-surface);
 }
 .doc-menu[data-compact="true"] .doc-overflow-item {
   display: flex;
@@ -632,7 +632,7 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   border-radius: 6px;
   padding: 0 8px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font: inherit;
 }
 .doc-view-menu {
@@ -645,7 +645,7 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   font-size: 13px;
 }
 .doc-view-info span {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .doc-search-panel {
@@ -655,10 +655,10 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   right: 16px;
   width: min(420px, calc(100% - 32px));
   padding: 12px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
 }
 .doc-find-row,
@@ -673,10 +673,10 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   min-width: 0;
   height: 40px;
   padding: 8px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 6px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 14px;
 }
 .doc-search-panel button {
@@ -688,32 +688,32 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   padding: 8px;
 }
 .doc-search-panel button:hover {
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .doc-search-panel button:disabled {
   opacity: 0.4;
 }
 .doc-search-panel :is(button, input):focus-visible,
 .doc-reading-zoom select:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
 .doc-find-meta {
   min-height: 36px;
   justify-content: space-between;
   font-size: 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .doc-find-actions {
   justify-content: flex-end;
   margin-top: 8px;
 }
 .doc-find-actions button {
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font-size: 13px;
 }
 .file-preview.is-document .preview-edit-mode span {

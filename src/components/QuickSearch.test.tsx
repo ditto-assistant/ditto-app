@@ -890,7 +890,7 @@ describe("QuickSearch keyboard navigation", () => {
     const input = searchInput()
     const results = search.querySelector(".quick-search-results")
     const availableHeight = () =>
-      search.style.getPropertyValue("--v2-search-available-height")
+      search.style.getPropertyValue("--app-search-available-height")
     fireEvent.input(input, { target: { value: "ditto" } })
     flush()
     expect(availableHeight()).toBe("768px")
@@ -940,13 +940,13 @@ describe("QuickSearch keyboard navigation", () => {
       <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
     ))
     const search = screen.getByRole("search", { name: "Search Ditto" })
-    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
       "724px"
     )
 
     vi.stubGlobal("innerHeight", 500)
     window.dispatchEvent(new Event("resize"))
-    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+    expect(search.style.getPropertyValue("--app-search-available-height")).toBe(
       "424px"
     )
   })
@@ -1014,7 +1014,7 @@ describe("QuickSearch keyboard navigation", () => {
     ]
     const [open, setOpen] = createSignal(true)
     const view = render(() => (
-      <header class="shell-header" style={{ "--v2-motion-state": "190ms" }}>
+      <header class="shell-header" style={{ "--app-motion-state": "190ms" }}>
         <QuickSearch
           isOpen={open()}
           presentation="header"

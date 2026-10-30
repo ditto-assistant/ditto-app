@@ -17,34 +17,34 @@
   flex: 0 0 auto;
   min-height: 36px;
   padding: 6px 12px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 999px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   transition:
     background-color 150ms ease,
     color 150ms ease;
 }
 .connection-category-chips button[aria-pressed="true"] {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
-  border-color: var(--v2-muted);
+  background: var(--app-raised);
+  color: var(--app-ink);
+  border-color: var(--app-muted);
 }
 .connection-category-chips button:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 2px;
 }
 .connection-capability-preview {
   padding: 20px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
 }
 .connection-capability-preview:focus {
   outline: none;
 }
 .connection-capability-preview:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 3px;
 }
 .connection-preview-heading {
@@ -63,7 +63,7 @@
 }
 .connection-preview-heading p {
   margin: 3px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .connection-preview-description {
@@ -76,7 +76,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .connection-preview-access {
@@ -84,12 +84,12 @@
   max-width: 65ch;
   font-size: 13px;
   line-height: 1.5;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-shell .my-card-section {
   margin-block-end: 20px;
   padding-block-end: 15px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .studio-shell .my-card-section .person-row {
   padding-block: 10px;
@@ -250,21 +250,21 @@
   border: 0;
   border-radius: 999px;
   padding: 8px 14px;
-  background: var(--v2-raised) !important;
-  color: var(--v2-ink);
+  background: var(--app-raised) !important;
+  color: var(--app-ink);
 }
 .studio-shell
   .studio-catalog[data-directory]
   .connector-status-pills
   > button:not([aria-pressed="true"]):hover {
-  background: var(--v2-control-hover) !important;
+  background: var(--app-control-hover) !important;
 }
 .studio-shell
   .studio-catalog[data-directory]
   .connector-status-pills
   > button[aria-pressed="true"] {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
+  background: var(--app-ink) !important;
+  color: var(--app-surface) !important;
 }
 /* Keep the action visible on phones; the shared Settings skin hides it there. */
 .studio-shell

@@ -1,9 +1,9 @@
 /* The touch action row cancels exactly its layout's column gap. */
 .connector-chat {
-  --v2-connector-column-gap: 2px;
+  --app-connector-column-gap: 2px;
 }
 .connector-chat[data-conversation-layout="channel"] {
-  --v2-connector-column-gap: 0px;
+  --app-connector-column-gap: 0px;
 }
 
 /* Native connector chat view (ConnectorChatSurface).
@@ -54,7 +54,7 @@
   list-style: none;
   margin: 0 auto;
   padding: 0;
-  max-width: var(--v2-command-rail-max, 720px);
+  max-width: var(--app-command-rail-max, 720px);
 }
 
 .connector-chat-stream > li {
@@ -116,9 +116,9 @@
   .connector-bubble-column {
   flex: 0 1 min(78%, 44rem);
   align-items: flex-end;
-  --v2-connector-own-actions-align: flex-end;
-  --v2-connector-own-picker-left: auto;
-  --v2-connector-own-picker-right: 0;
+  --app-connector-own-actions-align: flex-end;
+  --app-connector-own-picker-left: auto;
+  --app-connector-own-picker-right: 0;
 }
 
 .connector-chat[data-conversation-layout="channel"]
@@ -135,11 +135,11 @@
   flex: 1;
   max-width: min(78%, 44rem);
   align-items: flex-start;
-  --v2-connector-own-actions-align: flex-start;
-  --v2-connector-own-picker-left: 0;
-  --v2-connector-own-picker-right: auto;
-  --v2-connector-column-gap: 3px;
-  gap: var(--v2-connector-column-gap);
+  --app-connector-own-actions-align: flex-start;
+  --app-connector-own-picker-left: 0;
+  --app-connector-own-picker-right: auto;
+  --app-connector-column-gap: 3px;
+  gap: var(--app-connector-column-gap);
 }
 
 .connector-chat[data-conversation-layout="channel"]
@@ -188,7 +188,7 @@
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .connector-chat[data-conversation-layout="channel"] .connector-bubble a {
@@ -819,8 +819,8 @@ button.connector-attachment-state {
 }
 
 .connector-message.is-own .connector-reaction-picker {
-  left: var(--v2-connector-own-picker-left, auto);
-  right: var(--v2-connector-own-picker-right, 0);
+  left: var(--app-connector-own-picker-left, auto);
+  right: var(--app-connector-own-picker-right, 0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -892,7 +892,7 @@ button.connector-attachment-state {
     box-shadow: none;
     /* Cancel the bubble column's gap, which is reserved even for a
        0-high item. */
-    margin: calc(-1 * var(--v2-connector-column-gap, 2px)) 0 0;
+    margin: calc(-1 * var(--app-connector-column-gap, 2px)) 0 0;
     align-self: flex-end;
     pointer-events: auto;
   }
@@ -1236,7 +1236,7 @@ button.connector-attachment-state {
 /* -------------------------------------------------------------- composer */
 
 .connector-composer {
-  --v2-composer-control: 48px;
+  --app-composer-control: 48px;
   /* The mention picker floats above the WHOLE composer, so it clears the
      reply/edit chip instead of covering it. */
   position: relative;
@@ -1246,8 +1246,8 @@ button.connector-attachment-state {
   gap: 6px;
   padding: 8px 14px 4px;
   border: 0;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
 }
 
 .connector-composer-row {
@@ -1280,7 +1280,7 @@ button.connector-attachment-state {
   gap: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 
 .connector-mode-option {
@@ -1289,13 +1289,13 @@ button.connector-attachment-state {
   justify-content: center;
   gap: 6px;
   flex: 1 1 auto;
-  min-height: max(44px, var(--v2-composer-control));
+  min-height: max(44px, var(--app-composer-control));
   min-width: 44px;
   padding: 6px 10px;
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -1315,8 +1315,8 @@ button.connector-attachment-state {
 .connector-mode-option[aria-pressed="true"] {
   /* Keep the selected icon under the pointer as the other choice appears. */
   order: -1;
-  background: var(--v2-control-selected);
-  color: var(--v2-control-selected-ink);
+  background: var(--app-control-selected);
+  color: var(--app-control-selected-ink);
   box-shadow: none;
 }
 
@@ -1326,7 +1326,7 @@ button.connector-attachment-state {
 }
 
 .connector-mode-option:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 2px;
 }
 
@@ -1337,7 +1337,7 @@ button.connector-attachment-state {
   margin: 0;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   overflow-wrap: anywhere;
 }
 
@@ -1410,9 +1410,9 @@ button.connector-attachment-state {
   min-width: 0;
   display: flex;
   align-items: flex-end;
-  min-height: var(--v2-composer-control);
-  border: 1px solid var(--v2-line);
-  border-radius: calc(var(--v2-composer-control) / 2);
+  min-height: var(--app-composer-control);
+  border: 1px solid var(--app-line);
+  border-radius: calc(var(--app-composer-control) / 2);
 }
 
 .connector-field-glyph {
@@ -1423,21 +1423,21 @@ button.connector-attachment-state {
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .connector-composer-field {
   flex: 1;
   min-width: 0;
   width: 100%;
-  min-height: var(--v2-composer-control);
+  min-height: var(--app-composer-control);
   max-height: 200px;
   resize: none;
   padding: 14px 15px 14px 10px;
   border-radius: 0;
   border: 0;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 /* Outrank the shell's inherited form font, as the Ditto textarea does. */
@@ -1445,7 +1445,7 @@ button.connector-attachment-state {
   font-size: 16px;
   line-height: 20px;
   font-family: "Ditto Brand Composer", var(--font-brand);
-  caret-color: var(--primary, var(--v2-ink));
+  caret-color: var(--primary, var(--app-ink));
 }
 
 .connector-composer-field:is(:focus, :focus-visible) {
@@ -1530,16 +1530,16 @@ button.connector-attachment-state {
 .connector-composer-attach,
 .connector-composer-send {
   flex: 0 0 auto;
-  width: var(--v2-composer-control);
-  height: var(--v2-composer-control);
-  min-height: var(--v2-composer-control);
+  width: var(--app-composer-control);
+  height: var(--app-composer-control);
+  min-height: var(--app-composer-control);
   display: grid;
   place-items: center;
   padding: 0;
   border-radius: 50%;
-  border: 1px solid var(--v2-line);
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  border: 1px solid var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-ink);
   cursor: pointer;
 }
 
@@ -1555,12 +1555,12 @@ button.connector-attachment-state {
 
 .connector-composer-attach:hover:not(:disabled),
 .connector-composer-send:hover:not(:disabled) {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .connector-composer-attach:disabled,
 .product-shell .connector-composer-send:disabled {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   opacity: 1;
   cursor: default;
 }
@@ -1568,23 +1568,23 @@ button.connector-attachment-state {
 .connector-composer-attach:focus-visible,
 .connector-composer-send:focus-visible {
   outline: 0;
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
 }
 
 /* Drop target feedback while dragging files over the composer. */
 .connector-composer.is-dropping {
-  background: var(--v2-raised);
-  box-shadow: inset 0 0 0 2px var(--v2-ink);
+  background: var(--app-raised);
+  box-shadow: inset 0 0 0 2px var(--app-ink);
 }
 
 /* The same command-rail card as Ditto on desktop. Both layouts keep the
    destination controls beside the text and reserve the top line for status. */
 @media (min-width: 1024px) {
   .connector-composer {
-    width: min(calc(100% - 24px), var(--v2-command-rail-max));
-    margin: 8px auto var(--v2-command-inset);
+    width: min(calc(100% - 24px), var(--app-command-rail-max));
+    margin: 8px auto var(--app-command-inset);
     padding: 5px 7px;
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--app-line);
     border-radius: 28px;
   }
 
@@ -1597,7 +1597,7 @@ button.connector-attachment-state {
   }
 
   .connector-composer-field {
-    min-height: var(--v2-composer-control);
+    min-height: var(--app-composer-control);
     border: 0;
     border-radius: 0;
     padding: 13px 4px;
@@ -1619,7 +1619,7 @@ button.connector-attachment-state {
   }
 
   .connector-composer:has(.connector-composer-field:focus) {
-    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+    border-color: color-mix(in srgb, var(--app-ink) 42%, var(--app-line));
   }
 
   /* The inline desktop shell draws its border on the shared frame. Keep the
@@ -1718,7 +1718,7 @@ button.connector-attachment-state {
 /* A one-row composer cannot show a wrapped placeholder — it clips it. Keep the
    hint on one line and let it end in an ellipsis instead. */
 .connector-composer-field::placeholder {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   opacity: 1;
   white-space: nowrap;
   overflow: hidden;
@@ -1753,8 +1753,8 @@ button.connector-attachment-state {
   padding: 6px 10px;
   margin: 0 0 6px;
   border-radius: 10px;
-  background: var(--v2-surface-raised, rgb(255 255 255 / 6%));
-  color: var(--v2-text-muted, inherit);
+  background: var(--app-surface-raised, rgb(255 255 255 / 6%));
+  color: var(--app-text-muted, inherit);
   font-size: 12px;
   line-height: 1.35;
 }
@@ -1775,10 +1775,10 @@ button.connector-attachment-state {
    and the home indicator. Declared here rather than inline so the value is one
    computed custom property instead of an env() the JS would have to parse. */
 :root {
-  --v2-connector-safe-top: env(safe-area-inset-top, 0px);
-  --v2-connector-safe-right: env(safe-area-inset-right, 0px);
-  --v2-connector-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --v2-connector-safe-left: env(safe-area-inset-left, 0px);
+  --app-connector-safe-top: env(safe-area-inset-top, 0px);
+  --app-connector-safe-right: env(safe-area-inset-right, 0px);
+  --app-connector-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-connector-safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* The message menu. Wider, softer and more elevated than the old list: on a
@@ -1909,20 +1909,20 @@ button.connector-attachment-state {
   .connector-reaction-picker,
   .connector-message.is-own .connector-reaction-picker {
     position: fixed;
-    left: var(--v2-connector-picker-left, 50%);
+    left: var(--app-connector-picker-left, 50%);
     right: auto;
     bottom: var(
-      --v2-connector-picker-bottom,
+      --app-connector-picker-bottom,
       calc(12px + env(safe-area-inset-bottom, 0px))
     );
     transform: translateX(-50%);
-    max-width: var(--v2-connector-picker-width, calc(100vw - 24px));
+    max-width: var(--app-connector-picker-width, calc(100vw - 24px));
     z-index: 60;
   }
 
   .connector-reaction-picker.is-expanded {
-    width: min(360px, var(--v2-connector-picker-width, calc(100vw - 24px)));
-    max-height: var(--v2-connector-picker-max-height, min(50dvh, 420px));
+    width: min(360px, var(--app-connector-picker-width, calc(100vw - 24px)));
+    max-height: var(--app-connector-picker-max-height, min(50dvh, 420px));
   }
 }
 
@@ -1989,7 +1989,7 @@ button.connector-attachment-state {
 .connector-message.is-swiping,
 .connector-message.is-swipe-settling {
   position: relative;
-  transform: translateX(var(--v2-connector-swipe-x, 0px));
+  transform: translateX(var(--app-connector-swipe-x, 0px));
 }
 
 .connector-message.is-swiping .connector-swipe-reply,
@@ -2006,9 +2006,9 @@ button.connector-attachment-state {
   border-radius: 9999px;
   background: color-mix(in srgb, var(--foreground) 12%, transparent);
   color: var(--foreground);
-  opacity: var(--v2-connector-swipe-progress, 0);
-  transform: translate(calc(-1 * var(--v2-connector-swipe-x, 0px)), -50%)
-    scale(calc(0.6 + 0.4 * var(--v2-connector-swipe-progress, 0)));
+  opacity: var(--app-connector-swipe-progress, 0);
+  transform: translate(calc(-1 * var(--app-connector-swipe-x, 0px)), -50%)
+    scale(calc(0.6 + 0.4 * var(--app-connector-swipe-progress, 0)));
   pointer-events: none;
 }
 
@@ -2044,9 +2044,9 @@ button.connector-attachment-state {
 @media (max-width: 1023px) {
   .connector-composer {
     padding: 6px 14px 0;
-    border-top: 1px solid var(--v2-line);
+    border-top: 1px solid var(--app-line);
     border-radius: 20px 20px 0 0;
-    background: var(--v2-surface);
+    background: var(--app-surface);
     gap: 6px;
   }
 
@@ -2062,12 +2062,12 @@ button.connector-attachment-state {
 
   .connector-composer-fieldwrap {
     min-height: 50px;
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--app-line);
     border-radius: 25px;
   }
 
   .connector-composer-fieldwrap:has(.connector-composer-field:focus-visible) {
-    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+    border-color: color-mix(in srgb, var(--app-ink) 42%, var(--app-line));
   }
 
   .connector-mode-toggle {
@@ -2076,19 +2076,19 @@ button.connector-attachment-state {
   }
 
   .connector-mode-option[aria-pressed="true"] {
-    background-color: var(--v2-raised);
-    color: var(--v2-ink);
+    background-color: var(--app-raised);
+    color: var(--app-ink);
   }
 
   .connector-mode-toggle:focus-within {
-    background: var(--v2-raised);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
+    background: var(--app-raised);
+    box-shadow: inset 0 0 0 1px var(--app-line);
   }
 
   .connector-mode-toggle:focus-within
     > .connector-mode-option[aria-pressed="true"] {
-    background-color: var(--v2-surface);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
+    background-color: var(--app-surface);
+    box-shadow: inset 0 0 0 1px var(--app-line);
   }
 
   .connector-composer-field {
@@ -2104,12 +2104,12 @@ button.connector-attachment-state {
 
 @media (max-width: 1023px) and (hover: hover) {
   .connector-mode-toggle:hover {
-    background: var(--v2-raised);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
+    background: var(--app-raised);
+    box-shadow: inset 0 0 0 1px var(--app-line);
   }
 
   .connector-mode-toggle:hover > .connector-mode-option[aria-pressed="true"] {
-    background-color: var(--v2-surface);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
+    background-color: var(--app-surface);
+    box-shadow: inset 0 0 0 1px var(--app-line);
   }
 }

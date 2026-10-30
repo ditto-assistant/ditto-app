@@ -16,7 +16,7 @@ try {
   for (const hasTouch of [true, false]) {
     const page = await browser.newPage({ hasTouch })
     await page.setContent(`
-      <style>:root { --v2-control-hover: rgb(200, 190, 170); --v2-raised: rgb(200, 190, 170); }</style>
+      <style>:root { --app-control-hover: rgb(200, 190, 170); --app-raised: rgb(200, 190, 170); }</style>
       <button id="current" class="chat-contact-row is-active" aria-current="page">Main Ditto</button>
       <button id="other" class="chat-contact-row">Instruction keeper</button>
       <div class="chat-contact-group__list"><div class="chat-conversation-row">

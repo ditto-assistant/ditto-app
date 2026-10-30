@@ -21,10 +21,10 @@ describe("V2 desktop sidebar edge contract", () => {
       /\.product-shell \{[\s\S]*?padding: 8px 8px 8px 0;/
     )
     expect(desktopCanvasStyles).toMatch(
-      /\.desktop-sidebar \{\s*margin-block: -8px;\s*border-radius: 0 var\(--v2-radius-panel\) var\(--v2-radius-panel\) 0;/
+      /\.desktop-sidebar \{\s*margin-block: -8px;\s*border-radius: 0 var\(--app-radius-panel\) var\(--app-radius-panel\) 0;/
     )
     expect(desktopNavigationStyles).toMatch(
-      /\.desktop-sidebar \{\s*position: relative;\s*border-radius: 0 var\(--v2-radius-panel\) var\(--v2-radius-panel\) 0;/
+      /\.desktop-sidebar \{\s*position: relative;\s*border-radius: 0 var\(--app-radius-panel\) var\(--app-radius-panel\) 0;/
     )
   })
 })

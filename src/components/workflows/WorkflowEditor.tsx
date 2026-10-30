@@ -2445,7 +2445,7 @@ export const WorkflowEditor: Component<{
                     </p>
                   </Show>
                   <Show when={missingInputsFor(step).length}>
-                    <p class="text-[var(--v2-warning,var(--foreground))]">
+                    <p class="text-[var(--app-warning,var(--foreground))]">
                       {t(
                         msg(
                           "Mentions an input that no longer exists: {{names}}"
@@ -2510,7 +2510,7 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
         <Show when={!stepEditing(step) && missingInputsFor(step).length}>
-          <p class="mt-2 text-xs text-[var(--v2-warning,var(--foreground))]">
+          <p class="mt-2 text-xs text-[var(--app-warning,var(--foreground))]">
             {t(msg("Mentions an input that no longer exists: {{names}}"), {
               names: missingInputsFor(step).join(", "),
             })}
@@ -2605,7 +2605,7 @@ export const WorkflowEditor: Component<{
         >
           <p
             role="status"
-            class="mt-2 text-sm text-[var(--v2-warning,var(--foreground))]"
+            class="mt-2 text-sm text-[var(--app-warning,var(--foreground))]"
           >
             {step.type === "script"
               ? cantAskSentence(step, n(), true)
@@ -2841,7 +2841,7 @@ export const WorkflowEditor: Component<{
         <Show when={!isEdit() && draft.lastError()}>
           <div
             role="alert"
-            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--v2-danger,var(--destructive))]"
+            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--app-danger,var(--destructive))]"
           >
             <p>
               <T>

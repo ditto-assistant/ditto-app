@@ -117,19 +117,19 @@ describe("V2 shared settings panel styles", () => {
     expect(primitives).toContain('cn("settings-row"')
     expect(primitives).toContain('cn("settings-empty"')
     expect(styles).toMatch(
-      /\.settings-page \{[\s\S]*?gap: 24px;[\s\S]*?padding: 28px var\(--v2-settings-panel-gutter\) 40px;/
+      /\.settings-page \{[\s\S]*?gap: 24px;[\s\S]*?padding: 28px var\(--app-settings-panel-gutter\) 40px;/
     )
     expect(styles).toMatch(
-      /\.settings-group-body \{[\s\S]*?border-block: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow/s
+      /\.settings-group-body \{[\s\S]*?border-block: 1px solid var\(--app-line\);[\s\S]*?border-radius: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow/s
     )
     expect(styles).toMatch(
-      /\.settings-row \{[\s\S]*?border-top: 1px solid var\(--v2-line\);/
+      /\.settings-row \{[\s\S]*?border-top: 1px solid var\(--app-line\);/
     )
   })
 
   it("keeps the legacy card bridge scoped while surfaces migrate", () => {
     expect(styles).toMatch(
-      /\.settings-panel-system[\s\S]*?\.settings-surface-scroll:not\(\[data-settings-tab="models"\]\)[\s\S]*?\[data-slot="card"\][\s\S]*?border: 1px solid var\(--v2-line\) !important;[\s\S]*?border-radius: 14px !important;[\s\S]*?box-shadow: none !important;/
+      /\.settings-panel-system[\s\S]*?\.settings-surface-scroll:not\(\[data-settings-tab="models"\]\)[\s\S]*?\[data-slot="card"\][\s\S]*?border: 1px solid var\(--app-line\) !important;[\s\S]*?border-radius: 14px !important;[\s\S]*?box-shadow: none !important;/
     )
     expect(styles).toMatch(
       /\[data-slot="card-header"\][\s\S]*?padding: 15px 16px 11px !important;/
@@ -153,7 +153,7 @@ describe("V2 shared settings panel styles", () => {
       /\.settings-action-row > \.settings-row-meta \{[\s\S]*?pointer-events: none;/
     )
     expect(styles).toMatch(
-      /\.settings-row-open:focus-visible \{[\s\S]*?outline: 2px solid var\(--v2-ink\);/
+      /\.settings-row-open:focus-visible \{[\s\S]*?outline: 2px solid var\(--app-ink\);/
     )
     expect(styles).toContain(".settings-disclosure + .settings-disclosure")
     expect(styles).toContain(":not(.settings-row-open)")
@@ -182,7 +182,7 @@ describe("V2 shared settings panel styles", () => {
     )
     expect(styles).toContain(".personalization-primary-themes")
     expect(styles).toMatch(
-      /\.personalization-settings \.interface-settings-group-body \{[\s\S]*?border-block: 1px solid var\(--v2-line\);[\s\S]*?border-inline: 0;[\s\S]*?border-radius: 0;/
+      /\.personalization-settings \.interface-settings-group-body \{[\s\S]*?border-block: 1px solid var\(--app-line\);[\s\S]*?border-inline: 0;[\s\S]*?border-radius: 0;/
     )
   })
 
@@ -203,13 +203,13 @@ describe("V2 shared settings panel styles", () => {
 
   it("keeps mobile Settings controls and dock clearance reachable", () => {
     expect(styles).toMatch(
-      /@media \(max-width: 1023px\) \{[\s\S]*?\.settings-panel-system[\s\S]*?min-height: var\(--v2-target-min\) !important;/
+      /@media \(max-width: 1023px\) \{[\s\S]*?\.settings-panel-system[\s\S]*?min-height: var\(--app-target-min\) !important;/
     )
     expect(styles).toMatch(
       /\.settings-surface \.settings-surface-scroll \{[\s\S]*?padding-bottom: calc\(96px \+ env\(safe-area-inset-bottom\)\) !important;/
     )
     expect(styles).toMatch(
-      /\.settings-panel-system \.settings-surface-scroll button \{[\s\S]*?min-width: var\(--v2-target-min\) !important;/
+      /\.settings-panel-system \.settings-surface-scroll button \{[\s\S]*?min-width: var\(--app-target-min\) !important;/
     )
   })
 })

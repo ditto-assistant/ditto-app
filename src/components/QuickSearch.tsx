@@ -487,7 +487,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         const owner = panel.closest(".shell-header") ?? panel
         const duration =
           parseFloat(
-            getComputedStyle(owner).getPropertyValue("--v2-motion-state")
+            getComputedStyle(owner).getPropertyValue("--app-motion-state")
           ) || 190
         headerExitTimer = setTimeout(finishHeaderExit, duration)
       } else {
@@ -548,7 +548,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           ? viewport.offsetTop + viewport.height
           : window.innerHeight
         panel.style.setProperty(
-          "--v2-search-available-height",
+          "--app-search-available-height",
           `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
         )
       }

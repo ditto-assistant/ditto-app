@@ -96,7 +96,7 @@ describe("Settings → Apps rows", () => {
 
   it("keeps connected status pills visibly green", () => {
     expect(shell).toMatch(
-      /case "connected":\s*return "var\(--v2-positive, var\(--status-positive\)\)"/
+      /case "connected":\s*return "var\(--app-positive, var\(--status-positive\)\)"/
     )
     expect(shell).toContain("color: foreground()")
     expect(shell).toContain(
@@ -104,7 +104,7 @@ describe("Settings → Apps rows", () => {
     )
     expect(shell).toContain('props.compact\n          ? "transparent"')
     expect(shell).toContain(
-      "`color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`"
+      "`color-mix(in oklch, ${foreground()} 8%, var(--app-surface, var(--card)))`"
     )
     expect(shell).toContain(
       '<CheckCircle2 class="h-3 w-3" aria-hidden="true" />'
@@ -241,7 +241,7 @@ describe("Header temporary-chat toggle", () => {
     // Toggled on = a filled pill, so "you are here; press to leave" reads at
     // a glance rather than as a slightly darker glyph.
     expect(styles).toMatch(
-      /\.header-temporary-toggle\[data-active="true"\] \{\s*background: var\(--v2-ink\) !important;\s*color: var\(--v2-surface, var\(--v2-bg\)\) !important;/
+      /\.header-temporary-toggle\[data-active="true"\] \{\s*background: var\(--app-ink\) !important;\s*color: var\(--app-surface, var\(--app-bg\)\) !important;/
     )
   })
 })

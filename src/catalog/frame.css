@@ -13,8 +13,8 @@ body {
   min-height: 100dvh;
   height: auto;
   padding: 72px 48px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   overflow: visible;
 }
 .catalog-element-root > div {

@@ -241,7 +241,7 @@ const CapsuleCard: Component<{
           </For>
         </Show>
         <Show when={offloadReady()}>
-          <span class="text-xs text-[var(--v2-positive,var(--status-positive))]">
+          <span class="text-xs text-[var(--app-positive,var(--status-positive))]">
             <T>Safe to offload</T>
           </span>
         </Show>
@@ -386,11 +386,11 @@ const TeleportTabContent: Component = () => {
             <span
               class="flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
               style={{
-                color: "var(--v2-warning, var(--status-warning))",
+                color: "var(--app-warning, var(--status-warning))",
                 "border-color":
-                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 30%, transparent)",
+                  "color-mix(in oklch, var(--app-warning, var(--status-warning)) 30%, transparent)",
                 "background-color":
-                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 8%, var(--v2-surface, var(--card)))",
+                  "color-mix(in oklch, var(--app-warning, var(--status-warning)) 8%, var(--app-surface, var(--card)))",
               }}
             >
               <Lock class="h-3 w-3" /> {tierName()}

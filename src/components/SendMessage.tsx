@@ -8370,7 +8370,7 @@ export default function SendMessage(props: SendMessageProps) {
           data-v2-composer-layout={composerLayout()}
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
-            "--v2-picker-viewport-height": composerDrawerViewportHeight()
+            "--app-picker-viewport-height": composerDrawerViewportHeight()
               ? `${composerDrawerViewportHeight()}px`
               : undefined,
           }}
@@ -9291,7 +9291,7 @@ export default function SendMessage(props: SendMessageProps) {
                     class="composer-context-deck"
                     data-layout={composerLayout()}
                     style={{
-                      "--v2-model-drawer-rows": Math.ceil(
+                      "--app-model-drawer-rows": Math.ceil(
                         (availableReasoningLevels().length + 1) / 3
                       ),
                     }}

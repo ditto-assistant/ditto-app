@@ -16,7 +16,7 @@
   /* Keep the navigation gutter on the left; content surfaces should reach the
      right edge of the available workspace. */
   padding: 30px 0 0 36px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   background: transparent;
 }
 .studio-shell .studio-settings-heading {
@@ -59,7 +59,7 @@
 }
 .studio-shell .studio-settings-nav-label {
   margin: 0 10px 6px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.4;
@@ -76,7 +76,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font: inherit;
   font-size: 12px;
   font-weight: 400;
@@ -88,22 +88,22 @@
     background-color 140ms ease;
 }
 .studio-shell .studio-settings-link:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
+  background: var(--app-control-hover);
+  color: var(--app-ink);
 }
 .studio-shell .studio-settings-link[aria-selected="true"] {
   background: var(
-    --v2-accent-soft,
-    color-mix(in srgb, var(--v2-studio-accent) 12%, transparent)
+    --app-accent-soft,
+    color-mix(in srgb, var(--app-studio-accent) 12%, transparent)
   );
-  color: var(--v2-accent-ink, var(--v2-studio-accent));
+  color: var(--app-accent-ink, var(--app-studio-accent));
   font-weight: 600;
 }
 .studio-shell .studio-settings-link.is-danger:not([aria-selected="true"]) {
-  color: var(--v2-danger);
+  color: var(--app-danger);
 }
 .studio-shell .studio-settings-link:focus-visible {
-  outline: 2px solid var(--v2-studio-accent);
+  outline: 2px solid var(--app-studio-accent);
   outline-offset: 2px;
 }
 @media (pointer: coarse) {
@@ -146,7 +146,7 @@
   z-index: -1;
   inset: 0;
   inset-inline-start: 32px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   content: "";
 }
 /* Native settings panels use --background. Carry that same canvas through
@@ -200,7 +200,7 @@ body.platform-native
   padding: 13px 30px;
   overflow-x: auto;
   overflow-y: hidden;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   scrollbar-width: thin;
 }
 .studio-shell
@@ -220,10 +220,10 @@ body.platform-native
   min-height: 46px;
   justify-content: space-between;
   padding: 11px 14px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   font-size: 14px;
   line-height: 1.4;
   font-weight: 600;
@@ -250,7 +250,7 @@ body.platform-native
 .studio-shell .studio-settings-layout[data-space="settings"] .settings-intro {
   padding-bottom: 16px;
   gap: 12px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   background: transparent;
 }
 .studio-shell
@@ -312,7 +312,7 @@ body.platform-native
   padding: 16px 0;
   gap: 16px;
   border-top: 0;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   border-radius: 0;
 }
 .studio-shell
@@ -380,7 +380,7 @@ body.platform-native
   align-items: center;
   gap: 8px 18px;
   padding: 0 0 26px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .studio-shell .studio-settings-content .profile-heading-row {
   display: flex;
@@ -398,7 +398,7 @@ body.platform-native
   margin: 0;
   min-height: 38px;
   border-radius: 8px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   font-size: 12px;
   font-weight: 500;
 }
@@ -422,7 +422,7 @@ body.platform-native
   border: 0;
   border-radius: 4px;
   padding: 0 8px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -436,8 +436,8 @@ body.platform-native
   border: 0;
   font-size: 20px;
   font-weight: 600;
-  background: var(--v2-accent-soft, var(--v2-raised));
-  color: var(--v2-accent-ink, var(--v2-ink));
+  background: var(--app-accent-soft, var(--app-raised));
+  color: var(--app-accent-ink, var(--app-ink));
 }
 .studio-shell .studio-settings-content .profile-card h1 {
   margin: 0;
@@ -470,7 +470,7 @@ body.platform-native
 .studio-shell .studio-settings-content .account-plan {
   padding: 18px 0;
   min-height: 76px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .studio-shell .studio-settings-content .account-links > button,
 .studio-shell .studio-settings-content .account-language {
@@ -487,7 +487,7 @@ body.platform-native
 }
 .studio-shell .studio-settings-content .profile-service-row {
   border-radius: 0;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   padding-inline: 0;
 }
 .studio-shell .studio-settings-content .settings-nav-trigger {
@@ -718,13 +718,13 @@ body.platform-native
   font-size: 13px;
   line-height: 20px;
   font-weight: 600;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .studio-shell .dev-backends legend {
   margin-bottom: 8px;
 }
 .studio-shell .dev-options {
-  border-block: 1px solid var(--v2-line);
+  border-block: 1px solid var(--app-line);
 }
 .studio-shell .dev-option {
   display: grid;
@@ -736,13 +736,13 @@ body.platform-native
   cursor: pointer;
 }
 .studio-shell .dev-option + .dev-option {
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 .studio-shell .dev-option:hover {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 .studio-shell .dev-option:focus-within {
-  outline: 2px solid var(--v2-studio-accent);
+  outline: 2px solid var(--app-studio-accent);
   outline-offset: -2px;
 }
 .studio-shell .dev-option input[type="radio"] {
@@ -751,7 +751,7 @@ body.platform-native
   min-height: 16px;
   margin: 0;
   padding: 0;
-  accent-color: var(--v2-studio-accent);
+  accent-color: var(--app-studio-accent);
 }
 .studio-shell .dev-option-copy {
   display: grid;
@@ -770,14 +770,14 @@ body.platform-native
   min-width: 0;
   font-size: 12px;
   line-height: 18px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   overflow-wrap: anywhere;
 }
 .studio-shell .dev-active {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -794,7 +794,7 @@ body.platform-native
 }
 .studio-shell .dev-actions > p {
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   line-height: 18px;
 }
@@ -832,16 +832,16 @@ body.platform-native
 }
 .studio-shell .dev-details {
   min-width: 0;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 .studio-shell .dev-details summary {
   padding: 12px 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   cursor: pointer;
 }
 .studio-shell .dev-details summary:focus-visible {
-  outline: 2px solid var(--v2-studio-accent);
+  outline: 2px solid var(--app-studio-accent);
   outline-offset: 2px;
 }
 .studio-shell .dev-details dl {
@@ -853,7 +853,7 @@ body.platform-native
 }
 .studio-shell .dev-details dt {
   margin-bottom: 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .studio-shell .dev-details dd {
@@ -867,7 +867,7 @@ body.platform-native
   font-size: 13px;
 }
 .studio-shell .dev-pinned > :last-child {
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 @container (max-width: 560px) {
   .studio-shell .dev-option-copy,
@@ -902,7 +902,7 @@ body.platform-native
   margin: 0 12px 22px 0;
   padding: 0 0 22px;
   border: 0;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   background: transparent;
 }
 .studio-shell
@@ -940,7 +940,7 @@ body.platform-native
 }
 .studio-shell .studio-configuration-heading h1 {
   margin: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 28px;
   font-weight: 600;
   line-height: 1.25;
@@ -1008,7 +1008,7 @@ body.platform-native
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 22px 0;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   animation: studio-settings-chooser-in 140ms ease-out;
 }
 .studio-shell .studio-settings-section-groups[hidden] {
@@ -1027,22 +1027,22 @@ body.platform-native
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   text-align: left;
   font: inherit;
   font-size: 13px;
 }
 .studio-shell .studio-settings-section-option[aria-checked="true"] {
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-accent-soft, var(--app-raised));
+  color: var(--app-ink);
   font-weight: 600;
 }
 .studio-shell .studio-settings-section-option:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
+  background: var(--app-control-hover);
+  color: var(--app-ink);
 }
 .studio-shell .studio-settings-section-option:focus-visible {
-  outline: 2px solid var(--v2-studio-accent, var(--v2-ink));
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
   outline-offset: -2px;
 }
 .studio-shell .settings-section-trigger svg {
@@ -1068,9 +1068,9 @@ body.platform-native
   content: "";
   position: absolute;
   inset: 6px 0;
-  border: 1px solid var(--v2-muted);
+  border: 1px solid var(--app-muted);
   border-radius: 999px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .studio-shell .studio-motion-switch span {
   position: relative;
@@ -1078,16 +1078,16 @@ body.platform-native
   height: 24px;
   flex: none;
   border-radius: 50%;
-  background: var(--v2-muted);
+  background: var(--app-muted);
   transform: translateX(0);
   transition: transform 140ms ease-out;
 }
 .studio-shell .studio-motion-switch[aria-checked="true"]::before {
-  background: var(--v2-ink);
+  background: var(--app-ink);
   border-color: transparent;
 }
 .studio-shell .studio-motion-switch[aria-checked="true"] span {
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
   transform: translateX(20px);
 }
 .studio-shell .studio-motion-switch:disabled {
@@ -1146,7 +1146,7 @@ body.platform-native
   padding-top: 8px;
 }
 .studio-shell .settings-companies-page .studio-company-row {
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .studio-shell .studio-company-trigger {
   display: flex;
@@ -1165,7 +1165,7 @@ body.platform-native
   width: 38px;
   height: 38px;
   border-radius: 9px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font-size: 14px;
   font-weight: 600;
 }
@@ -1176,7 +1176,7 @@ body.platform-native
   width: 16px;
   height: 16px;
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   transform: rotate(-90deg);
   transition: transform 160ms ease-out;
 }
@@ -1198,8 +1198,8 @@ body.platform-native
 }
 
 .studio-shell .studio-profile-form :is(input, textarea) {
-  background: var(--v2-surface);
-  border: 1px solid var(--v2-line);
+  background: var(--app-surface);
+  border: 1px solid var(--app-line);
   box-shadow: none;
   padding: 10px 12px;
 }
@@ -1207,7 +1207,7 @@ body.platform-native
   padding-left: 28px;
 }
 .studio-shell .studio-profile-form :is(input, textarea):focus-visible {
-  outline: 2px solid var(--v2-studio-accent, var(--v2-ink));
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
   outline-offset: 2px;
 }
 html[data-interface-input="keyboard"]
@@ -1320,7 +1320,7 @@ html[data-interface-input="keyboard"]
     .studio-settings-content
     .settings-row-action
     > [role="group"]:has([role="switch"]:focus-visible) {
-    outline: 2px solid var(--v2-ink);
+    outline: 2px solid var(--app-ink);
     outline-offset: 2px;
     border-radius: 8px;
   }
@@ -1348,9 +1348,9 @@ html[data-interface-input="keyboard"]
 html
   .product-shell.studio-shell
   .studio-settings-layout[data-space="settings"] {
-  --v2-settings-panel-gutter: 0px;
-  --v2-radius-control: 8px;
-  --v2-radius-panel: 12px;
+  --app-settings-panel-gutter: 0px;
+  --app-radius-control: 8px;
+  --app-radius-panel: 12px;
   font-family: var(--font-brand);
   font-size: 1rem;
   font-weight: 400;
@@ -1359,7 +1359,7 @@ html
   letter-spacing: normal;
 
   & .settings-panel-system {
-    --v2-settings-panel-gutter: 0px;
+    --app-settings-panel-gutter: 0px;
   }
 
   & .studio-settings-content {
@@ -1793,29 +1793,29 @@ html
   border-radius: 999px;
   background: linear-gradient(
     to right,
-    var(--v2-ink) 0 var(--text-scale-progress),
-    var(--v2-muted) var(--text-scale-progress) 100%
+    var(--app-ink) 0 var(--text-scale-progress),
+    var(--app-muted) var(--text-scale-progress) 100%
   );
 }
 
 .personalization-text-scale-range::-moz-range-track {
   height: 4px;
   border-radius: 999px;
-  background: var(--v2-muted);
+  background: var(--app-muted);
 }
 
 .personalization-text-scale-range::-moz-range-progress {
   height: 4px;
   border-radius: 999px;
-  background: var(--v2-ink);
+  background: var(--app-ink);
 }
 
 .personalization-text-scale-range::-webkit-slider-thumb {
   margin-top: -10px;
   width: 24px;
   height: 24px;
-  border: 2px solid var(--v2-ink);
-  background: var(--v2-surface);
+  border: 2px solid var(--app-ink);
+  background: var(--app-surface);
   box-shadow: none;
   transition: none;
 }
@@ -1823,14 +1823,14 @@ html
 .personalization-text-scale-range::-moz-range-thumb {
   width: 20px;
   height: 20px;
-  border: 2px solid var(--v2-ink);
-  background: var(--v2-surface);
+  border: 2px solid var(--app-ink);
+  background: var(--app-surface);
   box-shadow: none;
   transition: none;
 }
 
 .personalization-text-scale-range:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -1890,7 +1890,7 @@ html
     )
   )
   .settings-row-title {
-  font-size: var(--v2-font-control, 0.875rem);
+  font-size: var(--app-font-control, 0.875rem);
   line-height: 1.5;
   font-weight: 500;
 }
@@ -1948,7 +1948,7 @@ html
 .instructions-editor input:focus-visible,
 .instructions-editor select:focus-visible,
 .instructions-editor summary:focus-visible {
-  outline: 2px solid var(--v2-studio-accent);
+  outline: 2px solid var(--app-studio-accent);
   outline-offset: 3px;
 }
 .instructions-scope {
@@ -1961,8 +1961,8 @@ html
   z-index: 2;
   min-height: 64px;
   padding-block: 10px;
-  border-top: 1px solid var(--v2-line);
-  background: var(--v2-surface);
+  border-top: 1px solid var(--app-line);
+  background: var(--app-surface);
 }
 .notification-category + .notification-category {
   margin-top: 24px;
@@ -1976,7 +1976,7 @@ html
   padding-block: 8px;
   font-size: 0.8125rem;
   font-weight: 600;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .personalization-current-theme {
   display: flex;
@@ -2018,8 +2018,8 @@ html
   flex-direction: row-reverse;
 }
 .personalization-current-theme .personalization-advanced-theme-swatch {
-  --v2-theme-chip-ground: var(--v2-surface);
-  --v2-theme-chip-ink: var(--v2-ink);
+  --app-theme-chip-ground: var(--app-surface);
+  --app-theme-chip-ink: var(--app-ink);
 }
 
 /* AI and connection forms center a 760px page inside the wider workspace.
@@ -2061,7 +2061,7 @@ html
 }
 
 .studio-shell .instructions-page {
-  font-size: var(--v2-font-control, 0.875rem);
+  font-size: var(--app-font-control, 0.875rem);
 }
 .studio-shell .instructions-page :is(h2, h3) {
   font-size: 1.125rem;

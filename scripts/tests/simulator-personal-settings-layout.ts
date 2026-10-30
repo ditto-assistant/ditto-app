@@ -126,7 +126,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             .map((el) => el.textContent?.trim())
           const probe = document.createElement("span")
           probe.style.cssText =
-            "position:absolute;visibility:hidden;color:var(--v2-ink);background:var(--v2-surface)"
+            "position:absolute;visibility:hidden;color:var(--app-ink);background:var(--app-surface)"
           surface.append(probe)
           const canonical = {
             ink: getComputedStyle(probe).color,

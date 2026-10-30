@@ -64,20 +64,20 @@ describe("shared top notification drawer", () => {
     "keeps %s %s theme paint out of header geometry",
     (theme, mode, headerPaint) => {
       const root = getTopDrawerPortalRoot()
-      root.style.setProperty("--v2-surface", "stale-header-color")
+      root.style.setProperty("--app-surface", "stale-header-color")
       root.style.setProperty("--ditto-action", "stale-action-color")
       const header = document.createElement("header")
       header.className = "shell-header"
       header.dataset.dittoTheme = theme
       header.dataset.dittoMode = mode
-      header.style.setProperty("--v2-surface", headerPaint)
+      header.style.setProperty("--app-surface", headerPaint)
       header.getBoundingClientRect = () =>
         ({ left: 16, bottom: 76, width: 358 }) as DOMRect
       document.body.append(header)
       const stop = observeTopDrawerGeometry()
       try {
         expect(root).toHaveClass("portal-scope")
-        expect(root.style.getPropertyValue("--v2-surface")).toBe("")
+        expect(root.style.getPropertyValue("--app-surface")).toBe("")
         expect(root.style.getPropertyValue("--ditto-action")).toBe("")
         expect(root.style.getPropertyValue("--drawer-left")).toBe("16px")
         expect(root.style.getPropertyValue("--drawer-top")).toBe("75px")
