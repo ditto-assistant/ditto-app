@@ -949,8 +949,8 @@ describe("Shell desktop sidebar", () => {
       document.getElementById("desktop-context-pane")
     ).toHaveAccessibleName("Agents")
     expect(
-      within(sidebar).getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: /^Connect apps/ })
     ).toBeVisible()

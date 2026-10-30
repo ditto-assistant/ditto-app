@@ -2177,31 +2177,6 @@ html[data-interface-input="keyboard"]
   .studio-panel-home[hidden] {
     display: none;
   }
-  /* New chat and the chats organize menu share one row (Code's New task row
-     does the same). The menu arrives through a portal wrapper. */
-  .studio-panel-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    flex: none;
-  }
-  .studio-panel-toolbar > .studio-create {
-    flex: 1;
-    min-width: 0;
-  }
-  .studio-panel-toolbar > div {
-    display: contents;
-  }
-  .studio-panel-toolbar .studio-section-action {
-    flex: none;
-    width: 28px;
-    height: 28px;
-    min-height: 28px;
-  }
-  .studio-panel-toolbar .studio-section-action > .brand-icon {
-    width: 16px;
-    height: 16px;
-  }
   .studio-panel .studio-sidebar-scroll {
     margin-top: 8px;
   }

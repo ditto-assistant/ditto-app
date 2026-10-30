@@ -7798,7 +7798,7 @@ async function main() {
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
           if (viewport.id === "desktop") {
-            await page.getByRole("button", { name: "New chat" }).click()
+            await page.keyboard.press("Alt+n")
           } else {
             await openMobileAppMenu(page)
             await page

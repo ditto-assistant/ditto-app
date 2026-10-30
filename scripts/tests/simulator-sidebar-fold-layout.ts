@@ -94,7 +94,7 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
     {
       name: "Agents",
       open: backToAgents,
-      ready: ".studio-panel-home:not([hidden]) .studio-create",
+      ready: ".studio-panel-home:not([hidden]) .studio-sidebar-scroll",
     },
     {
       name: "Code",

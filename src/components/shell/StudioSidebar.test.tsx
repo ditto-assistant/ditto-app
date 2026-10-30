@@ -326,12 +326,7 @@ describe("Studio sidebar: the agents pane", () => {
       expect(within(pane).queryByRole("link", { name: label })).toBeNull()
     expect(within(pane).getByRole("navigation", { name: "Bots" })).toBeVisible()
 
-    await fireEvent.click(
-      within(pane).getByRole("button", { name: "New chat" })
-    )
-    flush()
-    // New chat always starts in Ditto: no agent is passed.
-    expect(mocks.openNewChat).toHaveBeenCalledWith()
+    expect(within(pane).queryByRole("button", { name: "New chat" })).toBeNull()
 
     const head = pane.querySelector(".studio-panel-head")!
     await fireEvent.click(
