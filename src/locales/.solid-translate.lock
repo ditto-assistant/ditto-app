@@ -40013,6 +40013,50 @@
     "You can't change your handle yet": {
       "hash": "89f531534dbfd7c8",
       "source": "You can't change your handle yet"
+    },
+    "Accurate terms update message": {
+      "hash": "f3fdf811fbd25e04",
+      "source": "Accurate terms update message"
+    },
+    "Add {{field}}": {
+      "hash": "9f36a06b0ea916eb",
+      "source": "Add {{field}}"
+    },
+    "Choose {{field}}": {
+      "hash": "58b2b8851b038a2c",
+      "source": "Choose {{field}}"
+    },
+    "Clearer terms acceptance": {
+      "hash": "7a04dc6cdaad49b0",
+      "source": "Clearer terms acceptance"
+    },
+    "Clearer workflow setup": {
+      "hash": "fba09d3cb1c13302",
+      "source": "Clearer workflow setup"
+    },
+    "Find what’s missing before saving": {
+      "hash": "17c5e5afe17e2005",
+      "source": "Find what’s missing before saving"
+    },
+    "Fix {{field}}": {
+      "hash": "495780241ffde51a",
+      "source": "Fix {{field}}"
+    },
+    "Setup complete. You can save this workflow.": {
+      "hash": "5724ead800394043",
+      "source": "Setup complete. You can save this workflow."
+    },
+    "Setup incomplete. To save this workflow:": {
+      "hash": "290501d79c5a0da5",
+      "source": "Setup incomplete. To save this workflow:"
+    },
+    "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": {
+      "hash": "50df870e98b10012",
+      "source": "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again."
+    },
+    "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available.": {
+      "hash": "a8ead58405a08119",
+      "source": "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available."
     }
   }
 }
