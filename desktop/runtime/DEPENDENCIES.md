@@ -60,6 +60,14 @@ Local capabilities (DITTO-1606 activation):
   (d734e95d), MIT with the rest of that fork. OmniSynth itself is a separate
   app (omniaura/omnisynth); nothing from it is bundled.
 
+- Computer Use: `native-src/computer-use` holds Ditto's own Swift launcher and
+  accessibility helper from ditto-desktop d30f753. The engine is the separate
+  cmux-cua 0.8.12 universal binary (Cua AI, Inc., MIT; `ENGINE-LICENSE`),
+  fetched only by `build-computer-sidecar.mjs --with-engine` and verified
+  against a pinned SHA-256. It is launched as its own app for its own TCC
+  identity, not linked. Builds are unsigned or ad-hoc signed only; signing,
+  notarization and entitlements are owner-gated release steps.
+
 Native helpers communicate over versioned stdio; the app does not import their
 Go code into the renderer or Electron modules. Packaging retains helper and
 dependency notices alongside the local executables. These architecture facts

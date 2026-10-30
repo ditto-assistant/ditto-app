@@ -61,6 +61,11 @@ for (const service of ["discord", "telegram"]) {
       ),
   })
 }
+// Computer Use: the cmux-cua engine's MIT notice also ships inside its app.
+copy(
+  "desktop/runtime/native-src/computer-use/ENGINE-LICENSE",
+  join(resources, "licenses", "computer-use", "ENGINE-LICENSE")
+)
 const packageData = JSON.parse(readFileSync("package.json", "utf8"))
 const metadata = Object.fromEntries(
   ["name", "version", "type", "main"].map((key) => [key, packageData[key]])

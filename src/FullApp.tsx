@@ -10,6 +10,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
+import DesktopComputerController from "@/desktop/DesktopComputerController"
 import WebPushNotificationsController, {
   WebPushLaunchTap,
 } from "@/components/WebPushNotificationsController"
@@ -624,6 +625,7 @@ const FullApp = () => {
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
                               <DesktopCommandController />
+                              <DesktopComputerController />
                               <NativeNotificationsController />
                               <WebPushNotificationsController />
                               <TimezoneSync />

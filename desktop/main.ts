@@ -14,6 +14,7 @@ import { readDeviceNetworkStatus } from "./transport/status"
 import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
+import { registerComputerLive } from "./computerLive"
 import {
   appendFileSync,
   existsSync,
@@ -271,6 +272,14 @@ const legacyImport = installLegacyImport({
 })
 
 registerDesktopCapabilities({
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerComputerLive({
+  desktopMainDir,
+  nativeRequire,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   logError: logDesktopError,
