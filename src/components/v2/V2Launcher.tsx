@@ -71,7 +71,10 @@ export default function V2Launcher(props: {
   // hide the very chat list the user just asked for. Picking a chat row
   // closes the drawer.
   const drillInto = (next: V2SidebarDrill) => {
-    if (!shouldShowV2ChatHistory(mainSurface()) || mainSurface() === "temporary")
+    if (
+      !shouldShowV2ChatHistory(mainSurface()) ||
+      mainSurface() === "temporary"
+    )
       surfaces.openPrimary("chats")
     setSidebarDrill(next)
   }
