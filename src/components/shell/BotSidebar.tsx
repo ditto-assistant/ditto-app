@@ -192,14 +192,17 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
 
   const recent = createMemo(() =>
-    recentThreadsByAgent(threads.sessions(), agents(), Date.now(), (agent) =>
-      agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
+    recentThreadsByAgent(
+      threads
+        .sessions()
+        .filter((session) => session.pinned || !sections.sectionOf(session.id)),
+      agents(),
+      Date.now(),
+      (agent) =>
+        agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
     )
   )
-  const recentOf = (agent: ChatAgent): Session[] =>
-    (recent().get(agent.id) ?? []).filter(
-      (session) => session.pinned || !sections.sectionOf(session.id)
-    )
+  const recentOf = (agent: ChatAgent): Session[] => recent().get(agent.id) ?? []
 
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
@@ -513,7 +516,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               const heading = event.currentTarget.parentElement
                               setEditingSection("")
                               queueMicrotask(() =>
-                                heading?.querySelector("button")?.focus()
+                                heading
+                                  ?.querySelector<HTMLButtonElement>(
+                                    "button:not(.bot-section-remove)"
+                                  )
+                                  ?.focus()
                               )
                             }
                           }}

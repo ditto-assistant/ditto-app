@@ -315,6 +315,32 @@ describe("BotSidebar", () => {
     expect(screen.getAllByText("pinned")).toHaveLength(2)
   })
 
+  it("fills recent slots after excluding filed chats", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["filed-1", "filed-2", "filed-3"],
+      },
+    ]
+    const now = Date.now()
+    mocks.sessions = [
+      ...["filed-1", "filed-2", "filed-3", "unfiled"].map((id, index) =>
+        thread(id, {
+          agentId: "ops",
+          lastActivityAt: new Date(now - index * 1000).toISOString(),
+        })
+      ),
+    ]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" }).textContent
+    ).toContain("unfiled")
+  })
+
   it("restores rename focus on Escape and saves only changed names", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [
