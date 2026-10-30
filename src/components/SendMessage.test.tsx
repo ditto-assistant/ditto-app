@@ -12508,6 +12508,33 @@ describe("local card submission", () => {
       }
     })
 
+    it("sends from Ditto's row into Main before Main's identity settles", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        // A Main identity the coordinator does not recognise yet, so
+        // mainDraftMainThread() has no answer for this draft.
+        startNewAgentThread({
+          agentId: "unsettled-main",
+          agentName: "Main Ditto",
+          main: true,
+          continueMain: true,
+        })
+        renderSendMessage()
+        fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+          target: { value: "still Main, not a new thread" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
     it("still creates a thread from an explicit New Thread on Ditto", async () => {
       homePlacement.enabled = true
       startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })

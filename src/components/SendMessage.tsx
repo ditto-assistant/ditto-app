@@ -5788,10 +5788,17 @@ export default function SendMessage(props: SendMessageProps) {
         !draftWritesMain
       ) {
         const mainThread = composerSurfaces.mainDraftMainThread()
-        if (mainThread !== undefined) {
+        // Picked from Ditto's row, the send is Main's even before Main's
+        // identity has settled: the `main` alias resolves below.
+        if (mainThread !== undefined || pendingAgent.continueMain) {
           continuesMain = true
-          targetThreadId = mainThread
+          targetThreadId = mainThread ?? null
           clearPendingAgentThread()
+          // Through the alias the send may create Main's directory row.
+          if (!mainThread) {
+            queryClient.invalidateQueries({ queryKey: ["sessions"] })
+            queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+          }
         }
       }
       // Home and old /chat/main links can address a Space's Main before its
