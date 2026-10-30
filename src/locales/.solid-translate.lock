@@ -40093,6 +40093,18 @@
     "You're offline. Your attachments will finish uploading when you reconnect; send again then.": {
       "hash": "0e1483a4842d076c",
       "source": "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+    },
+    "Clearer partner tools": {
+      "hash": "3b8673a22430b2b3",
+      "source": "Clearer partner tools"
+    },
+    "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available.": {
+      "hash": "f5956023b5daf338",
+      "source": "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available."
+    },
+    "Unavailable tools are easier to identify": {
+      "hash": "ecf8aa497055d628",
+      "source": "Unavailable tools are easier to identify"
     }
   }
 }
