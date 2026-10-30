@@ -719,6 +719,15 @@ async function assertSimulatorAppSmoke(page) {
         exact: true,
       })
       .first()
+    // Local chats open from the launcher's desktop-only "On this Mac" group.
+    await page
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .first()
+      .click()
+    await page
+      .getByRole("menuitem", { name: `${label} on this Mac`, exact: true })
+      .first()
+      .click()
     const expand = page.getByRole("button", {
       name: `Expand ${label} chats`,
       exact: true,
