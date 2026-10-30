@@ -84,6 +84,19 @@ describe("useHomeScreen settings navigation", () => {
     expect(pendingAgentThread()).toBeNull()
   })
 
+  it("opens the tab set just before requestSettings(), not the previous one", () => {
+    // Connector OAuth return, Quick Search and upgrade links all set a tab
+    // and then call requestSettings() in the same tick, before any flush.
+    setSettingsSurfaceTab("general")
+    flush()
+    for (const tab of ["apps", "usage", "preferences"] as const) {
+      setSettingsSurfaceTab(tab)
+      requestSettings()
+      flush()
+      expect(settingsSurfaceTab()).toBe(tab)
+    }
+  })
+
   it("returns from settings to the surface that opened it", () => {
     requestFiles()
     flush()
