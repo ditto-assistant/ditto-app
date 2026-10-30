@@ -68,9 +68,9 @@ import {
 import { Dynamic } from "@solidjs/web"
 import { toast, type ToastId } from "@/lib/toast"
 import {
-  getV2NotificationScopeRevision,
-  onV2NotificationScopeReset,
-} from "@/components/v2/v2Notifications"
+  getNotificationScopeRevision,
+  onNotificationScopeReset,
+} from "@/components/notifications/notificationList"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
@@ -2019,7 +2019,7 @@ export const ArtifactFloatingAssistant: Component<{
     if (receiptId !== undefined) toast.dismiss(receiptId)
     receiptId = undefined
   }
-  const stopScopeReset = onV2NotificationScopeReset(() => {
+  const stopScopeReset = onNotificationScopeReset(() => {
     clearReceipt()
     // A parent can rerender before its old account data is cleared. Keep the
     // delivered key suppressed until a new reply or cleared unread state.
@@ -2048,10 +2048,10 @@ export const ArtifactFloatingAssistant: Component<{
       if (key === deliveredKey) return
       clearReceipt()
       deliveredKey = key
-      const accountRevision = getV2NotificationScopeRevision()
+      const accountRevision = getNotificationScopeRevision()
       const stillCurrent = () =>
         !disposed &&
-        accountRevision === getV2NotificationScopeRevision() &&
+        accountRevision === getNotificationScopeRevision() &&
         props.writeScopeKey === scope &&
         props.lastAssistantMessage === message &&
         props.hasUnread &&

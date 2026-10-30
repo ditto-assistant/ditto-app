@@ -1,0 +1,144 @@
+.document-header-control {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+.document-outline-entry {
+  position: static;
+  width: 44px;
+  height: 44px;
+  color: var(--v2-ink);
+}
+.document-workspace.is-outline-open:not(.is-outline-narrow) {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.document-workspace.is-outline-narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+.document-workspace.is-outline-narrow.is-outline-open .document-outline {
+  position: relative;
+  inset: auto;
+  z-index: 1;
+  display: flex;
+  width: auto;
+  height: auto;
+  grid-column: 2;
+  grid-row: 2;
+  border-left: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+.document-workspace.is-outline-narrow.is-outline-open {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.document-workspace.is-outline-narrow.is-outline-open:has(.doc-canvas)
+  .doc-canvas {
+  grid-column: 1;
+}
+@container v2-document-pane (max-width: 759px) {
+  .document-workspace.is-outline-narrow,
+  .document-workspace.is-outline-narrow.is-outline-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-workspace.is-outline-narrow.is-outline-open .document-outline {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    display: flex;
+    width: min(320px, calc(100% - 16px));
+    height: 100%;
+    min-height: 0;
+    grid-column: auto;
+    grid-row: auto;
+    border-left: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
+  }
+}
+.document-workspace:has(.doc-canvas) .document-outline {
+  grid-column: 2;
+  grid-row: 2 / -1;
+  padding-top: 0;
+  border-right: 0;
+  border-left: 1px solid var(--v2-line);
+  background: var(--v2-surface);
+}
+.document-outline-heading {
+  display: flex;
+  min-height: 48px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 16px;
+  color: var(--v2-ink);
+}
+.document-workspace .document-outline[hidden] {
+  display: none;
+}
+.document-workspace.is-outline-collapsed .doc-toolbar {
+  padding-left: 10px;
+}
+@media (max-width: 767px) {
+  .document-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-workspace.is-outline-narrow.is-outline-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .document-workspace .document-outline {
+    display: none;
+  }
+  .document-workspace.is-outline-open .document-outline {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    display: flex;
+    width: min(320px, calc(100% - 16px));
+    height: 100%;
+    grid-column: auto;
+    grid-row: auto;
+    border-inline-start: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
+  }
+  .document-workspace.is-outline-narrow.is-outline-open .document-outline {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 20;
+    width: min(320px, calc(100% - 16px));
+    height: 100%;
+    grid-column: auto;
+    grid-row: auto;
+    border-left: 1px solid var(--v2-line);
+    background: var(--v2-surface);
+    color: var(--v2-ink);
+    box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
+  }
+}
+@media (pointer: coarse) {
+  .document-outline li button {
+    min-height: 44px;
+  }
+}
+
+/* Compatibility fallback has one content row, unlike display: contents canvas
+   wrappers whose toolbar and canvas occupy separate grid rows. */
+@media (min-width: 768px) {
+  @container v2-document-pane (min-width: 760px) {
+    .document-workspace.is-outline-open:not(:has(.doc-canvas))
+      > .document-outline {
+      grid-column: 2;
+      grid-row: 1;
+    }
+    .document-workspace.is-outline-open:not(:has(.doc-canvas))
+      > .document-workspace-content {
+      grid-column: 1;
+      grid-row: 1;
+    }
+    /* Reading has no formatting-toolbar shell to place the canvas. */
+    .document-workspace.is-outline-open:has(.doc-canvas) .doc-canvas {
+      grid-column: 1;
+    }
+  }
+}

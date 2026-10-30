@@ -160,7 +160,7 @@ function mayMovePeek(record: MutationRecord): boolean {
     record.target instanceof Element
       ? record.target
       : record.target.parentElement
-  return !!target?.closest("#v2-top-drawer-root, .v2-top-drawer-peek")
+  return !!target?.closest("#v2-top-drawer-root, .top-drawer-peek")
 }
 
 /**
@@ -171,7 +171,7 @@ export function useTopPeekClearance(): Accessor<number> {
   const [bottom, setBottom] = createSignal(0)
   const measure = () => {
     let max = 0
-    for (const peek of document.querySelectorAll(".v2-top-drawer-peek")) {
+    for (const peek of document.querySelectorAll(".top-drawer-peek")) {
       const rect = peek.getBoundingClientRect()
       if (rect.height > 0 && rect.top < window.innerHeight / 2) {
         max = Math.max(max, rect.bottom)

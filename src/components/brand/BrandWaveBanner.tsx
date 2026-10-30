@@ -1,6 +1,6 @@
 import { createSignal, merge, onCleanup, onSettled, Show } from "solid-js"
-import { V2AppMark } from "@/components/v2/V2Brand"
-import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
+import { AppMark } from "@/components/shell/Brand"
+import MobileSidebarWave from "@/components/shell/MobileSidebarWave"
 import DittoLogo from "./DittoLogo"
 import "./brand-wave-banner.css"
 
@@ -72,7 +72,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
           <Show when={replay()} keyed>
             {(playId) => (
               <div data-wave-play={playId}>
-                <V2MobileSidebarWave />
+                <MobileSidebarWave />
               </div>
             )}
           </Show>
@@ -84,7 +84,7 @@ const BrandWaveBanner = (props: BrandWaveBannerProps) => {
             when={merged.variant === "square"}
             fallback={<DittoLogo size="lg" class="ditto-wave-banner__logo" />}
           >
-            <V2AppMark
+            <AppMark
               size={192}
               label="Ditto"
               class="ditto-wave-banner__app-icon"

@@ -50,8 +50,8 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Wordmark } from "@/components/v2/V2Brand"
-import "@/components/v2/v2-auth.css"
+import { Wordmark } from "@/components/shell/Brand"
+import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
@@ -1183,17 +1183,17 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="v2-auth-shell v2-portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+      class="auth-shell portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
-      <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
-        <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+      <div class="auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+        <div class="auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
           {/* Settings is unreachable before sign-in, so the language switcher
               has to live on this screen for anyone who lands in the wrong one. */}
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
           <div class="mb-5 flex justify-center text-foreground">
-            <V2Wordmark label="Ditto" />
+            <Wordmark label="Ditto" />
           </div>
           <Loading
             fallback={

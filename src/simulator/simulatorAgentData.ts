@@ -439,7 +439,7 @@ const SIMULATOR_CODE_TASK_EVENTS: Record<string, AgentJobEvent[]> = {
       eventType: "agent_action",
       payload: {
         label: "Read",
-        content: "src/lib/v2Shell.ts: primary destinations and surface map.",
+        content: "src/lib/shell.ts: primary destinations and surface map.",
       },
       createdAt: ago(6),
     },

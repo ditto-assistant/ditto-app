@@ -21,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Loader2, MoreHorizontal } from "@/components/v2/V2AppIcons"
+import { Loader2, MoreHorizontal } from "@/components/shell/AppIcons"
 import {
   FLAG_WORKFLOW_FROM_CHAT,
   FLAG_WORKFLOW_INLINE_SUGGESTIONS,

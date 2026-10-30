@@ -6,7 +6,7 @@ import {
   UserPlus,
   Users,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
@@ -28,10 +28,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -254,7 +254,7 @@ function RequestRow(props: { request: Friendship }) {
   const busy = () => accept.isPending || remove.isPending
 
   return (
-    <li class="v2-settings-row">
+    <li class="settings-row">
       <FriendName user={counterpart()} email={props.request.friendEmail} />
       <Show
         when={isIncoming()}
@@ -406,15 +406,15 @@ export default function FriendsTabContent() {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup
+    <SettingsPage>
+      <SettingsGroup
         title={<T>Add a friend</T>}
         description={<T>Friends can see memories you share with them.</T>}
         labelledBy="friends-add-heading"
-        bodyClass="v2-settings-form-body"
+        bodyClass="settings-form-body"
       >
         <AddFriendCombobox />
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Show when={requestsQuery.isError && requests().length === 0}>
         <p class="text-sm text-destructive">
@@ -423,7 +423,7 @@ export default function FriendsTabContent() {
       </Show>
 
       <Show when={requests().length > 0}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<T>Requests</T>}
           labelledBy="friends-requests-heading"
         >
@@ -441,19 +441,19 @@ export default function FriendsTabContent() {
               </For>
             </ul>
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
 
-      <V2SettingsGroup title={<T>Friends</T>} labelledBy="friends-list-heading">
+      <SettingsGroup title={<T>Friends</T>} labelledBy="friends-list-heading">
         <Switch>
           <Match when={friendsQuery.isError && friends().length === 0}>
-            <p class="v2-settings-state text-sm text-destructive">
+            <p class="settings-state text-sm text-destructive">
               <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
           <Match when={friendsQuery.isPending && friends().length === 0}>
             <div
-              class="v2-settings-state flex items-center gap-2 text-sm text-muted-foreground"
+              class="settings-state flex items-center gap-2 text-sm text-muted-foreground"
               role="status"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -461,7 +461,7 @@ export default function FriendsTabContent() {
             </div>
           </Match>
           <Match when={friends().length === 0}>
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<Users class="h-5 w-5" />}
               title={<T>No friends yet</T>}
               description={<T>Search for someone above to send a request.</T>}
@@ -471,7 +471,7 @@ export default function FriendsTabContent() {
             <ul aria-label={t(msg("Friends"))}>
               <For each={friends()}>
                 {(friendship) => (
-                  <li class="v2-settings-row">
+                  <li class="settings-row">
                     <FriendName
                       user={friendshipCounterpart(friendship)}
                       email={friendship.friendEmail}
@@ -490,7 +490,7 @@ export default function FriendsTabContent() {
             </ul>
           </Match>
         </Switch>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

@@ -687,7 +687,7 @@ describe("MessagePartsRenderer activity grouping", () => {
           '[data-generative-card-kind="billing_control"]'
         )
       ).toBe(trusted)
-      expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
+      expect(container.querySelector(".gen-ui-minimized")).toBeNull()
     }
   )
 
@@ -857,7 +857,7 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     // Compact cards render fully interactive inside the bubble — the user
     // answers right in the transcript, no detour through a receipt.
-    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-inline")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
     expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
   })

@@ -8,9 +8,9 @@ import { markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
-  ingestV2SocketNotification,
-  markV2NotificationSeen,
-} from "@/components/v2/v2Notifications"
+  ingestSocketNotification,
+  markNotificationSeen,
+} from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
@@ -236,7 +236,7 @@ export function useNotificationTapRouter() {
       tap.id ||
       ""
     if (parsed.success) {
-      ingestV2SocketNotification(
+      ingestSocketNotification(
         {
           type: "notification",
           data: parsed.data,
@@ -247,7 +247,7 @@ export function useNotificationTapRouter() {
     }
     if (notificationID) {
       suppressForegroundNotification(notificationID)
-      markV2NotificationSeen(`srv:${notificationID}`)
+      markNotificationSeen(`srv:${notificationID}`)
       // A tap made offline still refreshes the inbox; the next sync marks it.
       void markNotificationRead(notificationID)
         .catch(() => undefined)

@@ -12,9 +12,9 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useBrowserLogins, usePutBrowserLogin } from "@/hooks/useSecrets"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -97,7 +97,7 @@ export default function BrowserLoginsSection() {
 
   return (
     <>
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Website logins</T>}
         description={
           <T>
@@ -114,7 +114,7 @@ export default function BrowserLoginsSection() {
         <Show
           when={logins().length > 0}
           fallback={
-            <V2SettingsEmpty
+            <SettingsEmpty
               title={<T>No website logins</T>}
               description={
                 <T>
@@ -125,12 +125,12 @@ export default function BrowserLoginsSection() {
             />
           }
         >
-          <ul class="v2-settings-composed-body">
+          <ul class="settings-composed-body">
             <For each={logins()}>
               {(login) => (
-                <li class="v2-settings-row">
-                  <span class="v2-settings-row-copy min-w-0">
-                    <span class="v2-settings-row-title flex flex-wrap items-center gap-2">
+                <li class="settings-row">
+                  <span class="settings-row-copy min-w-0">
+                    <span class="settings-row-title flex flex-wrap items-center gap-2">
                       <span class="font-mono">{login.name}</span>
                       <Show when={login.hasTotp}>
                         <Badge variant="outline">
@@ -138,7 +138,7 @@ export default function BrowserLoginsSection() {
                         </Badge>
                       </Show>
                     </span>
-                    <span class="v2-settings-row-description">
+                    <span class="settings-row-description">
                       {login.usernameHint}
                       {" · "}
                       {login.domains.join(", ")}
@@ -149,7 +149,7 @@ export default function BrowserLoginsSection() {
             </For>
           </ul>
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Dialog open={showForm()} onOpenChange={(o) => !o && setShowForm(false)}>
         <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">

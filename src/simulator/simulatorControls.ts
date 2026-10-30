@@ -26,7 +26,7 @@ import { setSimulatorFlags } from "./simulatorFlags"
 import { chatSidebarListUrl } from "@/api/chatSidebar"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
-import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
+import { forgetConnectorScrollAnchors } from "@/components/shell/connectorScrollMemory"
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
   loadSimulatorGroupMePage,
@@ -53,7 +53,7 @@ import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
-import { requestV2FilePreview } from "@/lib/v2FilePreview"
+import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import {
   emitSimulatorChatFrame,
@@ -545,7 +545,7 @@ export function installSimulatorControls(
       // markdown ditto:// link, agent-task output and share notification
       // takes: publish the request and let the Folders surface open it.
       if (artifactId) {
-        requestV2FilePreview(artifactId, agentId ?? null)
+        requestFilePreview(artifactId, agentId ?? null)
         return
       }
       requestArtifactWorkspaceMode("artifacts")

@@ -16,7 +16,7 @@ and follow code tasks.
 | -------------- | ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | Surface        | `MainSurface = "agent-tasks"` (`src/hooks/useHomeScreen.ts`)                                | Rendered by `ChatFeed`'s `<Match when={showAgentTasks()}>` inside its own `<Suspense fallback={<AgentTasksSkeleton/>}>`.                                                                                                                             |
 | Routes         | `/files/tasks`, legacy `/agents` (`src/lib/viewRoutes.ts`)                                  | `buildViewPath` writes `/files/tasks`.                                                                                                                                                                                                               |
-| Shell          | `v2DestinationForSurface("agent-tasks") === "files"` (`src/lib/v2Shell.ts`)                 | Tasks is a **folder inside Folders** (`V2FilesSurface` `V2_STORAGE_FOLDERS`), header title "Tasks" (`V2Shell.tsx`). Not a primary destination.                                                                                                       |
+| Shell          | `v2DestinationForSurface("agent-tasks") === "files"` (`src/lib/shell.ts`)                   | Tasks is a **folder inside Folders** (`V2FilesSurface` `V2_STORAGE_FOLDERS`), header title "Tasks" (`V2Shell.tsx`). Not a primary destination.                                                                                                       |
 | List + detail  | `AgentTasksSurface` → `AgentJobsList` (637 lines) → `AgentJobCard` / `AgentJobDetail` (626) | Flat list, no repo grouping. Auto-selects running jobs.                                                                                                                                                                                              |
 | Transcript     | `AgentEventLog` (929), `JobQAPanel` (107)                                                   | Polls `GET …/agent/jobs/{id}/events?since=` every 3 s while running. Classifies `agent_action`/`agent_observation` heuristically into its own step cards; does **not** reuse `MessagePartsRenderer`.                                                 |
 | Follow-ups     | bare `<input>` + Steer/Ask toggle in `AgentJobDetail`                                       | `POST …/agent/jobs/{id}/message {message, kind}` (kind = steer or ask); enabled only when `status==="running" && firstEventAt`. Fire-and-forget, no queue, no draft.                                                                                 |
@@ -185,7 +185,7 @@ confirmed start. ⌘/Ctrl+Enter starts. The Workflow (fan-out) tab of
 
 Minimal diff, owned by this work:
 
-1. `src/lib/v2Shell.ts`: add `{ id: "code", label: msg("Code"), path: "/code" }`
+1. `src/lib/shell.ts`: add `{ id: "code", label: msg("Code"), path: "/code" }`
    to `V2_PRIMARY_DESTINATIONS` after Chats; widen the `path` union;
    make the `agent-tasks` surface resolve to `"code"` while
    `agentTasksView() === "code"` (and to `"files"` for the folder view); add

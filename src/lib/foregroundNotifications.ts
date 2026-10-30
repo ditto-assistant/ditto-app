@@ -1,12 +1,12 @@
 import {
-  enqueueV2NotificationPeek,
-  getV2Notification,
-  onV2NotificationScopeReset,
-  setV2NotificationRuntime,
-  suppressV2NotificationPeek,
-  upsertV2Notification,
-  v2KindFromServerKind,
-} from "@/components/v2/v2Notifications"
+  enqueueNotificationPeek,
+  getNotification,
+  kindFromServerKind,
+  onNotificationScopeReset,
+  setNotificationRuntime,
+  suppressNotificationPeek,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import { plainText } from "@/lib/plainText"
 import {
   isViewedTurnCompletion,
@@ -80,7 +80,7 @@ export function setNativeNotificationAppActive(isActive: boolean): void {
 
 export function suppressForegroundNotification(id: string): void {
   remember(id)
-  suppressV2NotificationPeek(`srv:${id}`)
+  suppressNotificationPeek(`srv:${id}`)
 }
 
 export function presentForegroundNotification(
@@ -100,21 +100,21 @@ export function presentForegroundNotification(
     return false
 
   const id = `srv:${notification.id}`
-  const existing = getV2Notification(id)
+  const existing = getNotification(id)
   const body = notification.body
     ? plainText(notification.body, TOAST_BODY_MAX) ||
       notification.body.trim().slice(0, TOAST_BODY_MAX)
     : ""
   const hasAction = !!notification.actionLabel && !!notification.onAction
   if (hasAction) {
-    setV2NotificationRuntime(id, {
+    setNotificationRuntime(id, {
       actions: { open: () => notification.onAction?.() },
     })
   }
-  upsertV2Notification({
+  upsertNotification({
     ...existing,
     id,
-    kind: existing?.kind ?? v2KindFromServerKind(notification.kind),
+    kind: existing?.kind ?? kindFromServerKind(notification.kind),
     serverKind: notification.kind,
     title: existing?.title ?? notification.title,
     body: existing?.body ?? body,
@@ -135,7 +135,7 @@ export function presentForegroundNotification(
         : existing?.feedback?.actions,
     },
   })
-  enqueueV2NotificationPeek(id)
+  enqueueNotificationPeek(id)
   return true
 }
 
@@ -146,4 +146,4 @@ export function resetForegroundNotificationsForTest(): void {
   setNotificationAppActive(true)
 }
 
-onV2NotificationScopeReset(resetForegroundNotificationsForTest)
+onNotificationScopeReset(resetForegroundNotificationsForTest)

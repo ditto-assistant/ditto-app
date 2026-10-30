@@ -21,14 +21,14 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsNavItem,
   visibleNavigationSpaceItems,
 } from "./settingsNav"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
-import "./V2SettingsMobileCraft.css"
+import "./SettingsMobileCraft.css"
 
 /** A surrounding Account surface keeps the picker mounted across section routes. */
 export const MobileSettingsSectionOwnerContext = createContext(false)
@@ -191,7 +191,7 @@ export function SettingsSectionSelector(props: {
         root = element
       }}
       class={[
-        "v2-settings-mobile-section v2-studio-settings-disclosure",
+        "settings-mobile-section v2-studio-settings-disclosure",
         { "is-page-title": props.asPageTitle },
       ]}
       onKeyDown={onKeyDown}
@@ -202,7 +202,7 @@ export function SettingsSectionSelector(props: {
         }}
         type="button"
         id="settings-mobile-section"
-        class="v2-settings-section-trigger"
+        class="settings-section-trigger"
         aria-label={sectionLabel()}
         aria-describedby={currentLabelId}
         aria-expanded={open() ? "true" : "false"}
@@ -237,7 +237,7 @@ export function SettingsSectionSelector(props: {
         id={menuId}
         role="menu"
         aria-label={sectionLabel()}
-        class="v2-studio-settings-section-groups"
+        class="studio-settings-section-groups"
         hidden={!present()}
         inert={!open()}
         aria-hidden={open() ? undefined : "true"}
@@ -245,12 +245,12 @@ export function SettingsSectionSelector(props: {
         <For each={groups()}>
           {(section) => (
             <div
-              class="v2-studio-settings-section-group"
+              class="studio-settings-section-group"
               role="group"
               aria-label={section ? t(section) : undefined}
             >
               <Show when={section}>
-                <p class="v2-studio-settings-nav-label">{t(section)}</p>
+                <p class="studio-settings-nav-label">{t(section)}</p>
               </Show>
               <For
                 each={props.items
@@ -263,7 +263,7 @@ export function SettingsSectionSelector(props: {
                     <button
                       type="button"
                       role="menuitemradio"
-                      class="v2-studio-settings-section-option"
+                      class="studio-settings-section-option"
                       aria-checked={props.activeTab === id ? "true" : "false"}
                       tabindex={-1}
                       onKeyDown={(event) => {
@@ -278,7 +278,7 @@ export function SettingsSectionSelector(props: {
                       }}
                     >
                       <span
-                        class="v2-studio-settings-link-icon"
+                        class="studio-settings-link-icon"
                         aria-hidden="true"
                       >
                         {item()?.icon}
@@ -302,7 +302,7 @@ export function SettingsSectionSelector(props: {
 /** The Account landing bypasses Settings.tsx, but needs the same section access. */
 export default function MobileSettingsSections() {
   const t = useT()
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const features = useFeatures()
   const { user } = useAuth()
   const client = useQueryClient()

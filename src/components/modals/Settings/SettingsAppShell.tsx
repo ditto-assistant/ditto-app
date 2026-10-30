@@ -10,9 +10,9 @@ import {
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsActionRow,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import type { JSX } from "@solidjs/web"
 
 /**
@@ -116,8 +116,8 @@ export const SettingsAppRow: Component<{
     <Show
       when={props.onOpen}
       fallback={
-        <V2SettingsRow
-          class="v2-connection-row"
+        <SettingsRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
@@ -132,14 +132,14 @@ export const SettingsAppRow: Component<{
       }
     >
       {(onOpen) => (
-        <V2SettingsActionRow
-          class="v2-connection-row"
+        <SettingsActionRow
+          class="connection-row"
           icon={props.icon}
           iconStyle="bare"
           title={props.name}
           description={
             props.statusInSummary ? (
-              <span class="v2-connection-summary">
+              <span class="connection-summary">
                 <Show
                   when={props.availableLabel || props.status !== "available"}
                 >
@@ -150,7 +150,7 @@ export const SettingsAppRow: Component<{
                     class="v2-connection-summary-status"
                   />
                 </Show>
-                <span class="v2-connection-summary-copy">{props.summary}</span>
+                <span class="connection-summary-copy">{props.summary}</span>
               </span>
             ) : (
               props.summary

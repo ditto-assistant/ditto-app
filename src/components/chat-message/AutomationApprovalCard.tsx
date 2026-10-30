@@ -5,7 +5,7 @@ import {
   Loader2,
   Pencil,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,

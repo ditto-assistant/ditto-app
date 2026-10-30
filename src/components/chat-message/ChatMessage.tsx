@@ -1,5 +1,5 @@
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
-import { Bot, Pencil } from "@/components/v2/V2AppIcons"
+import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createMemo,
@@ -12,9 +12,9 @@ import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
-import { conversationModel } from "@/components/v2/conversationContextData"
-import { V2AppMark } from "@/components/v2/V2Brand"
-import V2ActivitySummary from "@/components/v2/V2ActivitySummary"
+import { conversationModel } from "@/components/shell/conversationContextData"
+import { AppMark } from "@/components/shell/Brand"
+import ActivitySummary from "@/components/shell/ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -47,8 +47,8 @@ import "./ChatResponsePresentation.css"
 import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
 import {
   genUICardTitleForUI,
-  reviveV2GenUICard,
-} from "@/components/v2/genUIDeckIndex"
+  reviveGenUICard,
+} from "@/components/shell/genUIDeckIndex"
 import {
   type InferenceContext,
   isStructuredKind,
@@ -487,8 +487,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               </Avatar>
             }
           >
-            <span class="v2-message-glyph-avatar" aria-hidden="true">
-              <V2AppMark size={20} />
+            <span class="message-glyph-avatar" aria-hidden="true">
+              <AppMark size={20} />
             </span>
           </Show>
         </div>
@@ -710,9 +710,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             <button
                               type="button"
                               class="v2-gen-ui-provenance"
-                              onClick={() =>
-                                reviveV2GenUICard(provenance().uiId)
-                              }
+                              onClick={() => reviveGenUICard(provenance().uiId)}
                             >
                               <span aria-hidden="true">▣</span>
                               <span class="v2-gen-ui-provenance-title">
@@ -921,7 +919,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               </Show>
             }
           >
-            <V2ActivitySummary
+            <ActivitySummary
               open={summaryOpen()}
               onOpenChange={setSummaryOpen}
               title={t(msg("Voice session summary"))}
@@ -958,7 +956,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                 </Show>
               </div>
-            </V2ActivitySummary>
+            </ActivitySummary>
           </Show>
         </div>
       </Show>

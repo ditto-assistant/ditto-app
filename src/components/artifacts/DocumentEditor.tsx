@@ -68,8 +68,8 @@ export default function DocumentEditor(props: {
     setFindOpen(true)
     queueMicrotask(() =>
       canvas
-        ?.closest(".v2-document-editor")
-        ?.querySelector<HTMLInputElement>(".v2-doc-search-panel input")
+        ?.closest(".document-editor")
+        ?.querySelector<HTMLInputElement>(".doc-search-panel input")
         ?.focus({ preventScroll: true })
     )
   }
@@ -195,8 +195,8 @@ export default function DocumentEditor(props: {
   return (
     <div
       class={[
-        "v2-document-editor v2-doc-editor",
-        { "v2-doc-dark-page": darkPage(), "v2-doc-wide": wide() },
+        "document-editor doc-editor",
+        { "doc-dark-page": darkPage(), "doc-wide": wide() },
       ]}
       style={{ "--doc-zoom": `${zoom()}%` }}
     >
@@ -204,7 +204,7 @@ export default function DocumentEditor(props: {
         when={!incompatible()}
         fallback={
           <>
-            <p class="v2-doc-compatibility" role="status">
+            <p class="doc-compatibility" role="status">
               {t(
                 msg(
                   "This document includes formatting that needs source editing. Open Source to edit it without losing content."
@@ -225,19 +225,15 @@ export default function DocumentEditor(props: {
           when={props.showToolbar}
           fallback={
             <div
-              class="v2-doc-toolbar v2-doc-reading-toolbar"
+              class="doc-toolbar doc-reading-toolbar"
               role="toolbar"
               aria-label={t(msg("Document tools"))}
             >
-              <button
-                type="button"
-                class="v2-doc-menu-trigger"
-                onClick={openFind}
-              >
+              <button type="button" class="doc-menu-trigger" onClick={openFind}>
                 <Search size={18} aria-hidden="true" />
                 {t(msg("Find"))}
               </button>
-              <label class="v2-doc-reading-zoom">
+              <label class="doc-reading-zoom">
                 <span class="sr-only">{t(msg("Document zoom"))}</span>
                 <select
                   value={zoom()}
@@ -297,7 +293,7 @@ export default function DocumentEditor(props: {
           ref={(element) => {
             canvas = element
           }}
-          class="v2-document-content-scroll v2-doc-canvas"
+          class="document-content-scroll doc-canvas"
           onClick={(event) => {
             const target =
               event.target instanceof Element

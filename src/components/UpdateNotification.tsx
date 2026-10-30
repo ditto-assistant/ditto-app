@@ -1,9 +1,9 @@
 import { createEffect, createSignal, onCleanup, untrack } from "solid-js"
 import {
-  removeV2Notification,
-  setV2NotificationScope,
-  upsertV2Notification,
-} from "@/components/v2/v2Notifications"
+  removeNotification,
+  setNotificationScope,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import {
   decideReleaseNotesOffer,
   hasReleaseNotes,
@@ -129,9 +129,9 @@ export default function UpdateNotification() {
       untrack(() => {
         // The controller can mount before the chat shell; bind the same account
         // now so the shell does not subsequently clear an early update event.
-        setV2NotificationScope(scope)
+        setNotificationScope(scope)
         if (state.needsRefresh || outdated) {
-          upsertV2Notification({
+          upsertNotification({
             id: "app-update:pending",
             kind: "system",
             title: pendingTitle,
@@ -155,10 +155,10 @@ export default function UpdateNotification() {
         } else {
           // A reload can finish an update without changing its release number.
           // Only this page's update service can say an update is still pending.
-          removeV2Notification("app-update:pending")
+          removeNotification("app-update:pending")
         }
         if (state.justUpdated) {
-          upsertV2Notification({
+          upsertNotification({
             id: `app-updated:${state.currentVersion}`,
             kind: "system",
             title: completedTitle,
@@ -177,7 +177,7 @@ export default function UpdateNotification() {
           })
         } else if (notesOffer.offer) {
           // The notes for an earlier "updated" notification arrived since.
-          upsertV2Notification({
+          upsertNotification({
             id: `release-notes-ready:${state.currentVersion}`,
             kind: "system",
             title: readyTitle,

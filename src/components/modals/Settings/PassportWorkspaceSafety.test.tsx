@@ -138,12 +138,12 @@ describe("passport workspace safety", () => {
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(2)
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
     const metricRows = ["Memories", "Subjects", "Links", "Approx. size"].map(
-      (label) => screen.getByText(label).closest(".v2-settings-row")
+      (label) => screen.getByText(label).closest(".settings-row")
     )
     expect(metricRows[0]).not.toBeNull()
     expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
@@ -151,7 +151,7 @@ describe("passport workspace safety", () => {
     const download = screen.getByRole("button", {
       name: "Download passport.zip",
     })
-    expect(download.closest(".v2-settings-row")).toBe(metricRows[0])
+    expect(download.closest(".settings-row")).toBe(metricRows[0])
 
     const disclosure = screen.getByText("Show technical details")
     expect(disclosure.closest("details")).not.toHaveAttribute("open")
@@ -198,7 +198,7 @@ describe("passport workspace safety", () => {
     })
     await waitFor(() => expect(download).toBeEnabled())
     download.focus()
-    const stats = screen.getByText("Memories").closest(".v2-settings-row")
+    const stats = screen.getByText("Memories").closest(".settings-row")
     const graph = activeGraph()
 
     setActiveGraph({ ...graph, label: "Main memory refreshed" })
@@ -208,7 +208,7 @@ describe("passport workspace safety", () => {
     expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
       download
     )
-    expect(screen.getByText("Memories").closest(".v2-settings-row")).toBe(stats)
+    expect(screen.getByText("Memories").closest(".settings-row")).toBe(stats)
     expect(stats).toHaveTextContent("2")
     expect(document.activeElement).toBe(download)
   })

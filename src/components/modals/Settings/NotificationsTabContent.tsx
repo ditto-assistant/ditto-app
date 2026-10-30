@@ -9,14 +9,14 @@ import {
 } from "@/components/NativeNotificationsController"
 import { Button } from "@/components/ui/button"
 import { Switch as SettingsSwitch } from "@/components/ui/switch"
-import { Bell, Info, Settings2 } from "@/components/v2/V2AppIcons"
+import { Bell, Info, Settings2 } from "@/components/shell/AppIcons"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useFeature } from "@/hooks/useFeatures"
 import {
   NOTIFICATION_KINDS,
@@ -203,8 +203,8 @@ const NotificationsTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={t(msg("Notifications"))}
         description={t(
           msg(
@@ -212,8 +212,8 @@ const NotificationsTabContent: Component = () => {
           )
         )}
       />
-      <V2SettingsGroup title={t(msg("In-app notifications"))}>
-        <V2SettingsRow
+      <SettingsGroup title={t(msg("In-app notifications"))}>
+        <SettingsRow
           icon={<Info aria-hidden="true" />}
           title={t(msg("Top drawer"))}
           description={t(
@@ -231,11 +231,11 @@ const NotificationsTabContent: Component = () => {
             </Button>
           }
         />
-      </V2SettingsGroup>
+      </SettingsGroup>
       <Show
         when={enabled()}
         fallback={
-          <V2SettingsEmpty
+          <SettingsEmpty
             title={t(msg("Notifications aren't enabled for your account yet"))}
             description={t(
               msg(
@@ -245,7 +245,7 @@ const NotificationsTabContent: Component = () => {
           />
         }
       >
-        <V2SettingsGroup
+        <SettingsGroup
           title={t(msg("Native delivery"))}
           description={
             nativeApp || !deviceNotifications
@@ -260,7 +260,7 @@ const NotificationsTabContent: Component = () => {
           <Show
             when={deviceNotifications}
             fallback={
-              <V2SettingsRow
+              <SettingsRow
                 icon={<Bell aria-hidden="true" />}
                 title={t(msg("Push notifications"))}
                 description={t(
@@ -271,7 +271,7 @@ const NotificationsTabContent: Component = () => {
               />
             }
           >
-            <V2SettingsRow
+            <SettingsRow
               icon={<Bell aria-hidden="true" />}
               title={t(msg("Device notifications"))}
               description={statusLabel(t)}
@@ -304,7 +304,7 @@ const NotificationsTabContent: Component = () => {
             />
           </Show>
           <Show when={nativeIOS}>
-            <V2SettingsRow
+            <SettingsRow
               icon={<Settings2 aria-hidden="true" />}
               title={t(msg("Live Activities"))}
               description={
@@ -336,12 +336,12 @@ const NotificationsTabContent: Component = () => {
               }
             />
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
 
-        <V2SettingsGroup title={t(msg("What to notify me about"))}>
+        <SettingsGroup title={t(msg("What to notify me about"))}>
           <Switch>
             <Match when={query.isError}>
-              <V2SettingsRow
+              <SettingsRow
                 tone="warning"
                 role="alert"
                 title={t(msg("Notification preferences unavailable"))}
@@ -364,15 +364,13 @@ const NotificationsTabContent: Component = () => {
               />
             </Match>
             <Match when={query.isPending}>
-              <V2SettingsRow
-                description={t(msg("Loading your preferences…"))}
-              />
+              <SettingsRow description={t(msg("Loading your preferences…"))} />
             </Match>
             <Match when={true}>
               <For each={notificationGroups}>
                 {(group) => (
                   <section
-                    class="v2-notification-category"
+                    class="notification-category"
                     aria-label={t(group.title)}
                   >
                     <h3>{t(group.title)}</h3>
@@ -382,7 +380,7 @@ const NotificationsTabContent: Component = () => {
                       )}
                     >
                       {(item) => (
-                        <V2SettingsRow
+                        <SettingsRow
                           title={t(notificationCopy[item.kind].label)}
                           description={t(notificationCopy[item.kind].hint)}
                           action={
@@ -402,7 +400,7 @@ const NotificationsTabContent: Component = () => {
             </Match>
           </Switch>
           <Show when={update.isError}>
-            <V2SettingsRow
+            <SettingsRow
               tone="warning"
               role="alert"
               title={t(msg("Couldn't save that notification choice"))}
@@ -413,9 +411,9 @@ const NotificationsTabContent: Component = () => {
               )}
             />
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

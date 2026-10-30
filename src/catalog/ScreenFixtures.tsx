@@ -5,7 +5,7 @@ import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import ArtifactsModal from "@/components/ArtifactsModal"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import RegionBlocked from "@/screens/RegionBlocked"
-import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
+import FileSuggestionsReviewDialog from "@/components/files/FileSuggestionsReviewDialog"
 import {
   clearFileSuggestionReviewRequest,
   requestFileSuggestionReview,
@@ -22,9 +22,9 @@ import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import { AgentWorkflowDetail } from "@/components/agent-tasks/AgentWorkflowDetail"
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
-import { V2CodeProjectEditor } from "@/components/code/V2CodeProjectEditor"
+import { CodeProjectEditor } from "@/components/code/CodeProjectEditor"
 import { SubjectBrowser } from "@/components/SubjectSurface"
-import V2FilePreview from "@/components/v2/V2FilePreview"
+import FilePreview from "@/components/files/FilePreview"
 import DocxArtifactViewer from "@/components/DocxArtifactViewer"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -94,7 +94,7 @@ import NotificationsStep from "@/components/onboarding/steps/NotificationsStep"
 import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import ConnectorRecoveryDialog from "@/components/v2/ConnectorRecoveryDialog"
+import ConnectorRecoveryDialog from "@/components/shell/ConnectorRecoveryDialog"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import type { JSX } from "@solidjs/web"
 
@@ -251,14 +251,14 @@ function AssistantFixture(props: { variations?: boolean }) {
 
 function Step(props: { children: JSX.Element }) {
   return (
-    <div class="onboarding-root v2-portal-scope min-h-screen bg-background text-foreground">
+    <div class="onboarding-root portal-scope min-h-screen bg-background text-foreground">
       <div class="mx-auto w-full max-w-4xl p-4 sm:p-8">{props.children}</div>
     </div>
   )
 }
 function Panel(props: { children: JSX.Element }) {
   return (
-    <div class="v2-portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
+    <div class="portal-scope mx-auto min-h-screen w-full max-w-5xl bg-background p-4 text-foreground sm:p-6">
       {props.children}
     </div>
   )
@@ -407,7 +407,7 @@ function ProjectFixture() {
     ],
   })
   return (
-    <V2CodeProjectEditor
+    <CodeProjectEditor
       projectId={project.id}
       projects={{
         projects: () => [project],
@@ -634,13 +634,13 @@ function ArtifactFixture(props: {
   })
   return (
     <ThreadProvider directoryOnly>
-      <div class="v2-files-surface h-screen min-h-0 w-full">
+      <div class="files-surface h-screen min-h-0 w-full">
         {kind === "docx" ? (
           <Panel>
             <DocxArtifactViewer artifact={artifact} />
           </Panel>
         ) : (
-          <V2FilePreview
+          <FilePreview
             target={{ artifactId: artifact.id, agentId: "main", artifact }}
             onBack={noop}
           />
@@ -709,7 +709,7 @@ function OrganizationReviewFixture() {
     })
   })
   onCleanup(clearFileSuggestionReviewRequest)
-  return <V2FileSuggestionsReviewDialog />
+  return <FileSuggestionsReviewDialog />
 }
 export const fixtureIds: string[] = [
   "workflow-run",

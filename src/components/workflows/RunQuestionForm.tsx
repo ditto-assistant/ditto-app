@@ -117,7 +117,7 @@ export const RunQuestionForm: Component<{
       data-run-question
       class={
         props.notification
-          ? "v2-notification-question mt-2 min-w-0 w-full text-[var(--v2-ink)]"
+          ? "notification-question mt-2 min-w-0 w-full text-[var(--v2-ink)]"
           : props.embedded
             ? "mt-2"
             : "rounded-xl border border-[color-mix(in_oklch,var(--status-warning)_45%,transparent)] bg-[color-mix(in_oklch,var(--status-warning)_10%,transparent)] p-4"
@@ -210,12 +210,12 @@ export const RunQuestionForm: Component<{
         <div class="mt-3 flex flex-wrap justify-center gap-2">
           <button
             type="button"
-            class="v2-notification-action is-primary"
+            class="notification-action is-primary"
             onClick={send}
             disabled={props.pending || blocked()}
             aria-busy={props.pending ? "true" : "false"}
           >
-            <span class="v2-notification-action-label">
+            <span class="notification-action-label">
               <span class="is-reserved" aria-hidden="true">
                 <T>Send answer</T>
               </span>

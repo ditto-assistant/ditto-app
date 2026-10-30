@@ -1,9 +1,6 @@
 import { activeCodeThreadId } from "@/lib/codeThreads"
 import { type Accessor, createSignal } from "solid-js"
-import {
-  showV2Chat,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+import { cardSurfaceView, showChat } from "@/components/files/cardSurfaceState"
 import {
   getLastNavigationSpaceTab,
   mainSurface,
@@ -147,8 +144,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const leaveCardSurface = (): void => {
     closeFriendSearch()
     clearPendingAgentThread()
-    if (v2CardSurfaceView() !== "cards") return
-    const target = showV2Chat()
+    if (cardSurfaceView() !== "cards") return
+    const target = showChat()
     if (target && target.threadId !== activeThreadId()) {
       setActiveThreadId(target.threadId)
     }
@@ -161,7 +158,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     const main = agent ? undefined : mainIdentity()
     {
       closeFriendSearch()
-      showV2Chat()
+      showChat()
       setActiveThreadId(null)
       startNewAgentThread(
         agent ?? { agentId: main!.agentId, agentName: main!.name, main: true }
@@ -203,7 +200,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const openChatDirectory = (): void => {
     {
       closeFriendSearch()
-      showV2Chat()
+      showChat()
       setActiveThreadId(null)
       clearPendingAgentThread()
       requestNewChat()
@@ -219,7 +216,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       return
     }
     clearPendingAgentThread()
-    showV2Chat()
+    showChat()
     setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
     requestMainAgent()
   }
@@ -228,7 +225,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // Historical Search-card sessions open as ordinary conversations now —
     // the Cards surface hosts notifications, not threads (Aug 28 redesign).
     closeFriendSearch()
-    showV2Chat()
+    showChat()
     setActiveThreadId(threadId)
     requestMainAgent()
   }

@@ -245,7 +245,7 @@ public class KeyboardMotionRenderingTest {
                     return true;
                 });
             });
-            evaluate(scenario, "(() => { const footer=document.querySelector('.v2-mobile-command-region');" +
+            evaluate(scenario, "(() => { const footer=document.querySelector('.mobile-command-region');" +
                 "footer.style.setProperty('background','#ff00ff','important');" +
                 "window.keyboardProbeInput=document.querySelector('.composer-message-box-row textarea');" +
                 "window.keyboardProbeInput.value='Keyboard motion draft';" +
@@ -331,7 +331,7 @@ public class KeyboardMotionRenderingTest {
                             + " ime=" + ViewCompat.getRootWindowInsets(decor).getInsets(WindowInsetsCompat.Type.ime()).bottom);
                     });
                     android.util.Log.i("KeyboardMotionTest", "failedEndpointDOM=" + evaluate(scenario,
-                        "JSON.stringify({footer:document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().toJSON(),"
+                        "JSON.stringify({footer:document.querySelector('.mobile-command-region')?.getBoundingClientRect().toJSON(),"
                         + "viewport:{width:visualViewport.width,height:visualViewport.height},innerWidth,innerHeight})"));
                     Bitmap failedScreen = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
                         .getUiAutomation().takeScreenshot();
@@ -388,8 +388,8 @@ public class KeyboardMotionRenderingTest {
                 }
             }
             android.util.Log.i("KeyboardMotionTest", "settledDOM=" + evaluate(scenario,
-                "JSON.stringify({footer:document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().toJSON()," +
-                "background:getComputedStyle(document.querySelector('.v2-mobile-command-region')).backgroundColor," +
+                "JSON.stringify({footer:document.querySelector('.mobile-command-region')?.getBoundingClientRect().toJSON()," +
+                "background:getComputedStyle(document.querySelector('.mobile-command-region')).backgroundColor," +
                 "viewport:visualViewport.height,innerHeight})"));
             for (int direction = 0; direction < 4; direction++) {
                 List<int[]> samples = frames.get(direction);

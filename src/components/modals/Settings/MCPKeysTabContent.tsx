@@ -5,7 +5,7 @@ import {
   Key,
   Plus,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -31,11 +31,11 @@ import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsDisclosure,
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -92,7 +92,7 @@ const KeyRow: Component<{
   const isRevoked = () => !!props.keyItem.revokedAt
 
   return (
-    <V2SettingsRow
+    <SettingsRow
       class={cn(isRevoked() && "opacity-50")}
       icon={<Key class="h-4 w-4" />}
       title={
@@ -279,7 +279,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   return (
     <div class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="v2-settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span class="settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
         <Show when={copyable()}>
@@ -1066,7 +1066,7 @@ opencode mcp list`
   )
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Setup Instructions</T>}
       bodyClass="min-w-0 max-w-full space-y-4 p-4"
     >
@@ -1143,7 +1143,7 @@ opencode mcp list`
                       activeIntegration().id === surface.id ? "true" : "false"
                     }
                     class={cn(
-                      "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      "mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                       activeIntegration().id === surface.id
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -1280,7 +1280,7 @@ opencode mcp list`
           )}
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 
@@ -1456,22 +1456,22 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   return (
     <Switch>
       <Match when={auth.isLoading()}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<Skeleton class="h-6 w-32" />}
           bodyClass="space-y-4 p-4"
         >
           <Skeleton class="h-12 w-full" />
           <Skeleton class="h-12 w-full" />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <V2SettingsGroup title={<T>API keys</T>}>
-          <V2SettingsEmpty
+        <SettingsGroup title={<T>API keys</T>}>
+          <SettingsEmpty
             icon={<Key class="h-5 w-5" />}
             title={<T>Sign in required</T>}
             description={<T>Please log in to manage your MCP API keys.</T>}
           />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
         <div class="min-w-0 max-w-full space-y-6">
@@ -1488,7 +1488,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           />
 
           {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
-          <V2SettingsDisclosure
+          <SettingsDisclosure
             open={keysExpanded()}
             onOpenChange={setKeysExpanded}
             label={t(msg("Toggle API key management"))}
@@ -1583,7 +1583,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             <Switch
               fallback={
                 <Show when={!showCreateForm()}>
-                  <V2SettingsEmpty
+                  <SettingsEmpty
                     icon={<Key class="h-5 w-5" />}
                     title={<T>No API keys yet</T>}
                     description={
@@ -1620,7 +1620,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 </div>
               </Match>
             </Switch>
-          </V2SettingsDisclosure>
+          </SettingsDisclosure>
         </div>
       </Match>
     </Switch>

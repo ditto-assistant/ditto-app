@@ -57,7 +57,7 @@ function dockAboveComposer(): () => void {
       }
       const shell = composer?.getBoundingClientRect()
       const frame = composer
-        ?.querySelector(".v2-composer-frame")
+        ?.querySelector(".composer-frame")
         ?.getBoundingClientRect()
       const rect = shell && {
         top: shell.top,

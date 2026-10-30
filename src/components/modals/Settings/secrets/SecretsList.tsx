@@ -2,8 +2,8 @@ import { createMemo, For, Show } from "solid-js"
 import type { SecretMetadata } from "@/api/secrets"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Lock, Pencil, Trash2 } from "@/components/v2/V2AppIcons"
-import { V2SettingsEmpty } from "@/components/v2/V2SettingsPrimitives"
+import { Lock, Pencil, Trash2 } from "@/components/shell/AppIcons"
+import { SettingsEmpty } from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import {
   accessModeLabel,
@@ -53,7 +53,7 @@ export default function SecretsList(props: SecretsListProps) {
     <Show
       when={grouped().length > 0}
       fallback={
-        <V2SettingsEmpty
+        <SettingsEmpty
           icon={<Lock class="h-5 w-5" />}
           title={<T>No secrets yet</T>}
           description={
@@ -75,9 +75,9 @@ export default function SecretsList(props: SecretsListProps) {
           <>
             {/*
               One <ul> per scope inside the PARENT group's body, rather than a
-              nested V2SettingsGroup. A group body is a bordered, rounded card,
+              nested SettingsGroup. A group body is a bordered, rounded card,
               so nesting one draws a card inside a card. The primitives already
-              support this shape: `.v2-settings-group-body > ul + ul` puts a
+              support this shape: `.settings-group-body > ul + ul` puts a
               divider between consecutive lists.
             */}
             <Show when={grouped().length > 1}>
@@ -85,12 +85,12 @@ export default function SecretsList(props: SecretsListProps) {
                 {scopeLabel(group.scope)}
               </p>
             </Show>
-            <ul class="v2-settings-composed-body">
+            <ul class="settings-composed-body">
               <For each={group.items}>
                 {(secret) => (
-                  <li class="v2-settings-row">
-                    <span class="v2-settings-row-copy min-w-0">
-                      <span class="v2-settings-row-title flex flex-wrap items-center gap-2">
+                  <li class="settings-row">
+                    <span class="settings-row-copy min-w-0">
+                      <span class="settings-row-title flex flex-wrap items-center gap-2">
                         <span class="font-mono">{secret.name}</span>
                         <Show when={secret.tier === "sealed"}>
                           <Badge variant="secondary">
@@ -103,7 +103,7 @@ export default function SecretsList(props: SecretsListProps) {
                           </Badge>
                         </Show>
                       </span>
-                      <span class="v2-settings-row-description">
+                      <span class="settings-row-description">
                         <Show when={secret.description}>
                           <span>{secret.description} · </span>
                         </Show>
@@ -142,7 +142,7 @@ export default function SecretsList(props: SecretsListProps) {
                         </Show>
                       </span>
                     </span>
-                    <span class="v2-settings-row-action flex gap-1">
+                    <span class="settings-row-action flex gap-1">
                       <Button
                         variant="ghost"
                         size="sm"

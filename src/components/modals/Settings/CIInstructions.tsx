@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { Check, Copy, Search } from "@/components/v2/V2AppIcons"
+import { Check, Copy, Search } from "@/components/shell/AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { Button } from "@/components/ui/button"

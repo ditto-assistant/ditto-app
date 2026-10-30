@@ -3,9 +3,9 @@ import { Component, createMemo, Show } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import {
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
@@ -44,13 +44,13 @@ const UsageTabContent: Component = () => {
   })
 
   return (
-    <V2SettingsPage class="v2-usage-settings-page">
+    <SettingsPage class="v2-usage-settings-page">
       <Show when={!isNativePlatform()}>
-        <V2SettingsIntro
-          class="v2-usage-balance-intro"
+        <SettingsIntro
+          class="usage-balance-intro"
           title={<T>Balance</T>}
           action={
-            <span class="v2-usage-balance">
+            <span class="usage-balance">
               <Show
                 when={balance() !== null}
                 fallback={<Skeleton class="h-6 w-20 rounded" />}
@@ -66,7 +66,7 @@ const UsageTabContent: Component = () => {
       <BillingTabContent embedded showBalance={false} />
       <ReceiptsSection />
       <details class="v2-usage-provider-disclosure" open={!!setup()}>
-        <summary class="v2-billing-disclosure">
+        <summary class="billing-disclosure">
           <T>Your provider keys</T>
         </summary>
         <Show when={!setup()}>
@@ -108,7 +108,7 @@ const UsageTabContent: Component = () => {
           }}
         />
       </details>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

@@ -26,7 +26,7 @@ import {
   transferBrowserClipboard,
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
-import { getV2NotificationScopeRevision } from "@/components/v2/v2Notifications"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import { closeBrowser } from "@/hooks/useHomeScreen"
 import { toast } from "@/lib/toast"
 import { registerComposerOccluder } from "@/lib/liveDockObstacles"
@@ -151,7 +151,7 @@ export default function BrowserSurface() {
       description?: string
     } = {}
   ): void => {
-    if (disposed || scope !== getV2NotificationScopeRevision()) return
+    if (disposed || scope !== getNotificationScopeRevision()) return
     const receipt = {
       id: "remote-browser-clipboard",
       description: options.description,
@@ -164,7 +164,7 @@ export default function BrowserSurface() {
   }
 
   const pasteClipboard = async () => {
-    const scope = getV2NotificationScopeRevision()
+    const scope = getNotificationScopeRevision()
     try {
       if (!navigator.clipboard?.readText)
         throw new Error("Clipboard access unavailable")
@@ -191,7 +191,7 @@ export default function BrowserSurface() {
   }
 
   const copySelection = async () => {
-    const scope = getV2NotificationScopeRevision()
+    const scope = getNotificationScopeRevision()
     try {
       if (!navigator.clipboard?.writeText)
         throw new Error("Clipboard access unavailable")

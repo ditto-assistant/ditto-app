@@ -225,7 +225,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
           <Show
             when={!props.bundle.isError()}
             fallback={
-              <div class="v2-feedback-callout" role="alert">
+              <div class="feedback-callout" role="alert">
                 <p class="text-sm font-medium text-foreground">
                   <T>We couldn't load your Google apps.</T>
                 </p>
