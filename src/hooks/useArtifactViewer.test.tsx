@@ -36,10 +36,7 @@ import {
   setRightPaneTab,
   useArtifactViewer,
 } from "./useArtifactViewer"
-import {
-  resetV2FilePreviewRequests,
-  v2FilePreviewRequest,
-} from "@/lib/v2FilePreview"
+import { resetFilePreviewRequests, filePreviewRequest } from "@/lib/filePreview"
 
 describe("useArtifactViewer", () => {
   beforeEach(() => {
@@ -50,7 +47,7 @@ describe("useArtifactViewer", () => {
     openFiles.mockClear()
     setRightSidebarOpen(false)
     setRightPaneTab("agent-tasks")
-    resetV2FilePreviewRequests()
+    resetFilePreviewRequests()
   })
 
   // Every entry point (chat feed, composer, markdown link, agent task, subject
@@ -66,7 +63,7 @@ describe("useArtifactViewer", () => {
     result.viewArtifact("artifact-1", "agent-1")
 
     flush()
-    expect(v2FilePreviewRequest()).toMatchObject({
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "artifact-1",
       agentId: "agent-1",
     })
@@ -92,7 +89,7 @@ describe("useArtifactViewer", () => {
     flush()
     expect(selectedArtifactViewerAgentId()).toBe("agent-2")
     flush()
-    expect(v2FilePreviewRequest()).toMatchObject({
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "nested/artifact-2",
       agentId: "agent-2",
     })
@@ -104,7 +101,7 @@ describe("useArtifactViewer", () => {
     result.viewArtifact("artifact-3")
 
     flush()
-    expect(v2FilePreviewRequest()).toMatchObject({
+    expect(filePreviewRequest()).toMatchObject({
       artifactId: "artifact-3",
       agentId: null,
     })
@@ -115,11 +112,11 @@ describe("useArtifactViewer", () => {
 
     result.viewArtifact("artifact-1", "agent-1")
     flush()
-    const first = v2FilePreviewRequest()?.requestId
+    const first = filePreviewRequest()?.requestId
     result.viewArtifact("artifact-1", "agent-1")
 
     flush()
-    expect(v2FilePreviewRequest()?.requestId).not.toBe(first)
+    expect(filePreviewRequest()?.requestId).not.toBe(first)
   })
 
   it("opens the Folders surface, not a file, when no artifact id is given", () => {
@@ -130,7 +127,7 @@ describe("useArtifactViewer", () => {
     flush()
     expect(openFiles).toHaveBeenCalledWith({ workspaceId: null })
     flush()
-    expect(v2FilePreviewRequest()).toBeNull()
+    expect(filePreviewRequest()).toBeNull()
     flush()
     expect(openModal).not.toHaveBeenCalled()
   })
@@ -179,11 +176,11 @@ describe("useArtifactViewer", () => {
       flush()
       expect(rightPaneTab()).toBe("agent-tasks")
       flush()
-      expect(v2FilePreviewRequest()).toBeNull()
+      expect(filePreviewRequest()).toBeNull()
       resolve(true)
       await waitFor(() => {
         flush()
-        expect(v2FilePreviewRequest()?.artifactId).toBe("deferred-file")
+        expect(filePreviewRequest()?.artifactId).toBe("deferred-file")
       })
       flush()
       expect(rightSidebarOpen()).toBe(true)

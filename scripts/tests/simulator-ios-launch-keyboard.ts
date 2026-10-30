@@ -108,7 +108,7 @@ async function assertStartupStable(page: Page, phase: string) {
   }
 }
 
-const css = (await readFile("src/components/v2/v2.css", "utf8"))
+const css = (await readFile("src/components/shell/app.css", "utf8"))
   .replace(/@import\s+[^;]+;/g, "")
   // Desktop WebKit has no home indicator. Retain a real phone's inset even
   // with the keyboard up, to catch accidental reliance on env() becoming zero.
@@ -248,7 +248,7 @@ try {
       )
       await assertStartupStable(page, `${width}px ${theme} cached`)
       await page.addStyleTag({ content: css })
-      const footer = page.locator(".v2-mobile-command-region")
+      const footer = page.locator(".mobile-command-region")
       const mobileFooter = width < 1024
       const insetOwner = mobileFooter
         ? footer

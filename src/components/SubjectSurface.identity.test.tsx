@@ -3,7 +3,7 @@ import { flush, Show } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Subject } from "@/types/common"
-import { SubjectBrowser, V2SubjectDirectory } from "./SubjectSurface"
+import { SubjectBrowser, SubjectDirectory } from "./SubjectSurface"
 import {
   activeSubjectData,
   mainSurface,
@@ -56,7 +56,7 @@ describe("Library subject navigation", () => {
     flush()
     setActiveSubject(null)
     flush()
-    render(() => <V2SubjectDirectory fileTray />)
+    render(() => <SubjectDirectory fileTray />)
     await fireEvent.click(
       screen.getByRole("button", {
         name: "View memory subject: Library subject",
@@ -79,7 +79,7 @@ describe("Library subject navigation", () => {
       ingestion.pendingId = pendingId
       setSubjectsFilter("ingesting")
       flush()
-      render(() => <V2SubjectDirectory fileTray />)
+      render(() => <SubjectDirectory fileTray />)
       await fireEvent.click(
         screen.getByRole("button", {
           name:
@@ -104,7 +104,7 @@ describe("Library subject navigation", () => {
     ingestion.pendingId = "pending-subject"
     setSubjectsFilter("ingesting")
     flush()
-    render(() => <V2SubjectDirectory />)
+    render(() => <SubjectDirectory />)
     expect(
       screen.getByRole("button", {
         name: "View memory subject: Pending subject",
@@ -138,7 +138,7 @@ describe("Library subject navigation", () => {
     flush()
     setActiveSubject(null)
     flush()
-    render(() => <V2SubjectDirectory />)
+    render(() => <SubjectDirectory />)
     await fireEvent.click(
       screen.getByRole("button", {
         name: "View memory subject: Library subject",

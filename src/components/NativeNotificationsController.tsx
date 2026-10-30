@@ -16,7 +16,7 @@ import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
-import { ingestV2SocketNotification } from "@/components/v2/v2Notifications"
+import { ingestSocketNotification } from "@/components/notifications/notificationList"
 import { useAuth } from "@/hooks/useAuth"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
@@ -243,7 +243,7 @@ export default function NativeNotificationsController() {
           )
           const data = notificationData(event.notification.data)
           if (parsed.success) {
-            ingestV2SocketNotification(
+            ingestSocketNotification(
               {
                 type: "notification",
                 data: parsed.data,

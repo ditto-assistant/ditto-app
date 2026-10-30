@@ -9,7 +9,7 @@ import { flush } from "solid-js"
  * send mutation (optimistic append, 422 toast) and the one-shot auto-sync that
  * keeps a freshly-opened thread from showing stale history.
  *
- * ChatFeed and V2ConnectorChatSurface both call useConnectorMessages for the
+ * ChatFeed and ConnectorChatSurface both call useConnectorMessages for the
  * same session — the shared query key dedupes them into one cache entry, so
  * the branch decision and the surface render from the same data.
  */

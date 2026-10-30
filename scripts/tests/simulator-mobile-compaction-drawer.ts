@@ -86,9 +86,7 @@ export async function runMobileCompactionDrawer(
   if (await page.locator('[data-slot="dialog-overlay"]').count())
     throw new Error("Mobile summary opened a modal over the chat")
   if (
-    !(await drawer.evaluate(
-      (node) => !!node.closest(".v2-mobile-command-region")
-    ))
+    !(await drawer.evaluate((node) => !!node.closest(".mobile-command-region")))
   )
     throw new Error("Summary is not in the attached composer drawer")
   await drawer.getByRole("button", { name: "Older compaction" }).tap()
@@ -102,7 +100,7 @@ export async function runMobileCompactionDrawer(
   await drawer.getByRole("button", { name: "Newer compaction" }).tap()
   const layout = await drawer.evaluate((node) => {
     const footer = node
-      .closest(".v2-mobile-command-region")!
+      .closest(".mobile-command-region")!
       .getBoundingClientRect()
     const body = node.querySelector<HTMLElement>(
       '[data-testid="compaction-summary-body"]'
@@ -154,10 +152,10 @@ export async function runMobileCompactionDrawer(
   const keyboardLayout = await drawer.evaluate((node) => {
     const vv = window.visualViewport!
     const footer = node
-      .closest(".v2-mobile-command-region")!
+      .closest(".mobile-command-region")!
       .getBoundingClientRect()
     const header = document
-      .querySelector(".v2-shell-header")!
+      .querySelector(".shell-header")!
       .getBoundingClientRect()
     const input = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="chat-composer-textarea"]'
@@ -193,7 +191,7 @@ export async function runMobileCompactionDrawer(
     const active = document.activeElement as HTMLElement | null
     return (
       !!active?.isConnected &&
-      !!active.closest(".v2-mobile-command-region") &&
+      !!active.closest(".mobile-command-region") &&
       (active.matches('[data-testid="chat-composer-textarea"]') ||
         active.matches('[data-testid="compaction-drawer-trigger"]'))
     )
@@ -227,7 +225,7 @@ export async function runMobileCompactionDrawer(
   await page.waitForFunction(
     () =>
       !!document.querySelector(
-        '.v2-mobile-command-region button[title="Compacting conversation…"]'
+        '.mobile-command-region button[title="Compacting conversation…"]'
       )
   )
   if (

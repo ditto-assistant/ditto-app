@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import "./V2UsageSettings.css"
+import "./UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -7,7 +7,7 @@ import {
   ExternalLink,
   Loader2,
   Sparkles,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -31,9 +31,9 @@ import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
@@ -388,8 +388,8 @@ const WebBillingTabContent: Component<{
     <div
       class={
         props.embedded
-          ? "v2-billing-settings flex min-w-0 w-full flex-col"
-          : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
+          ? "billing-settings flex min-w-0 w-full flex-col"
+          : "billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
       <NewsletterOfferCard />
@@ -398,7 +398,7 @@ const WebBillingTabContent: Component<{
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
       <details class="border-t">
-        <summary class="v2-billing-disclosure">
+        <summary class="billing-disclosure">
           <T>Buy credits instead</T>
         </summary>
         <CreditTopUpCard showBalance={props.showBalance} />
@@ -409,7 +409,7 @@ const WebBillingTabContent: Component<{
         <AutoTopUpCard />
       </div>
       <details class="border-t">
-        <summary class="v2-billing-disclosure">
+        <summary class="billing-disclosure">
           <T>Usage details and spending controls</T>
         </summary>
         <ResourceUsageCard />
@@ -427,7 +427,7 @@ const WebBillingTabContent: Component<{
           userQuery.isError
         }
       >
-        <V2SettingsGroup
+        <SettingsGroup
           title={
             <span class="flex items-center gap-2">
               <CreditCard class="h-4 w-4 text-muted-foreground" />
@@ -444,7 +444,7 @@ const WebBillingTabContent: Component<{
           }
         >
           <Show when={userQuery.isError}>
-            <V2SettingsRow
+            <SettingsRow
               tone="warning"
               role="alert"
               title={<T>Billing profile unavailable</T>}
@@ -467,7 +467,7 @@ const WebBillingTabContent: Component<{
               }
             />
           </Show>
-          <V2SettingsRow
+          <SettingsRow
             title={<T>Status</T>}
             action={
               <Show
@@ -481,7 +481,7 @@ const WebBillingTabContent: Component<{
             }
           />
           <Show when={props.showBalance !== false}>
-            <V2SettingsRow
+            <SettingsRow
               title={<T>Balance</T>}
               action={
                 <Show
@@ -498,7 +498,7 @@ const WebBillingTabContent: Component<{
             />
           </Show>
           <Show when={showTestFlightFields()}>
-            <V2SettingsRow
+            <SettingsRow
               title={<T>Status - TestFlight</T>}
               tone="warning"
               action={
@@ -509,7 +509,7 @@ const WebBillingTabContent: Component<{
             />
           </Show>
           <Show when={showTestFlightBalance()}>
-            <V2SettingsRow
+            <SettingsRow
               title={<T>Test Balance</T>}
               tone="warning"
               action={
@@ -531,7 +531,7 @@ const WebBillingTabContent: Component<{
                       <div class="border-t">
                         <For each={[0, 1, 2]}>
                           {() => (
-                            <V2SettingsRow
+                            <SettingsRow
                               title={<Skeleton class="h-4 w-24 rounded" />}
                               description={
                                 <Skeleton class="h-3 w-44 rounded" />
@@ -546,7 +546,7 @@ const WebBillingTabContent: Component<{
                     <Show
                       when={paidTiers().length > 0}
                       fallback={
-                        <V2SettingsRow
+                        <SettingsRow
                           class="border-t"
                           title={
                             <T>
@@ -576,10 +576,10 @@ const WebBillingTabContent: Component<{
                             const planPriceID = `billing-plan-${tier.planTier}-price`
                             const planStateID = `billing-plan-${tier.planTier}-state`
                             return (
-                              <V2SettingsRow
+                              <SettingsRow
                                 as="li"
                                 class={cn(
-                                  "v2-billing-plan-row relative transition-colors",
+                                  "billing-plan-row relative transition-colors",
                                   !isSelected() && "hover:bg-muted/45"
                                 )}
                                 tone={isSelected() ? "positive" : "neutral"}
@@ -587,7 +587,7 @@ const WebBillingTabContent: Component<{
                                   <>
                                     <button
                                       type="button"
-                                      class="v2-settings-row-open cursor-pointer bg-transparent"
+                                      class="settings-row-open cursor-pointer bg-transparent"
                                       aria-labelledby={`${planLabelID} ${planPriceID}`}
                                       aria-describedby={
                                         isSelected() ||
@@ -688,8 +688,8 @@ const WebBillingTabContent: Component<{
                   when={canManageStripeSubscription()}
                   fallback={
                     <Show when={legacyAcquisition() && !hasUnmanagedPaidPlan()}>
-                      <V2SettingsRow
-                        class="[&>.v2-settings-row-action]:w-full"
+                      <SettingsRow
+                        class="[&>.settings-row-action]:w-full"
                         action={
                           <Button
                             class="w-full"
@@ -726,8 +726,8 @@ const WebBillingTabContent: Component<{
                   }
                 >
                   <>
-                    <V2SettingsRow
-                      class="[&>.v2-settings-row-action]:w-full"
+                    <SettingsRow
+                      class="[&>.settings-row-action]:w-full"
                       description={
                         <span id={portalDescriptionID}>
                           <T>
@@ -769,7 +769,7 @@ const WebBillingTabContent: Component<{
                       }
                     />
                     <Show when={portalURL()}>
-                      <V2SettingsRow
+                      <SettingsRow
                         role="status"
                         title={<T>Continue on Stripe in your browser</T>}
                       />
@@ -779,7 +779,7 @@ const WebBillingTabContent: Component<{
               </>
             }
           >
-            <V2SettingsRow
+            <SettingsRow
               title={<T>Managed through Apple</T>}
               description={
                 <T>
@@ -790,7 +790,7 @@ const WebBillingTabContent: Component<{
               role="status"
             />
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
     </div>
   )

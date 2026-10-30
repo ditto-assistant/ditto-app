@@ -15,7 +15,7 @@ import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { patchSubject } from "@/api/kg"
 import {
   fetchSubjectWithMemories,
@@ -40,7 +40,7 @@ import {
 import { Subject } from "@/types/common"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -105,7 +105,7 @@ export const SubjectBrowser: Component<{
   onBack?: () => void
 }> = (props) => {
   const subject = activeSubjectData
-  const isV2Desktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const hasSelectedSubject = createMemo(() => {
     const s = subject()
     return s != null && s.id !== ""
@@ -113,9 +113,9 @@ export const SubjectBrowser: Component<{
 
   return (
     <Show
-      when={isV2Desktop()}
+      when={isDesktop()}
       fallback={
-        <div class="v2-subject-browser is-mobile">
+        <div class="subject-browser is-mobile">
           <Show
             when={hasSelectedSubject()}
             fallback={<SubjectList chrome={props.listChrome} />}
@@ -124,9 +124,9 @@ export const SubjectBrowser: Component<{
               <button
                 type="button"
                 onClick={props.onBack}
-                class="v2-memory-detail-back"
+                class="memory-detail-back"
               >
-                <V2Icon name="back" />
+                <BrandIcon name="back" />
                 <T>All memories</T>
               </button>
             </Show>
@@ -135,20 +135,20 @@ export const SubjectBrowser: Component<{
         </div>
       }
     >
-      <div class="v2-subject-browser is-desktop">
+      <div class="subject-browser is-desktop">
         <Show when={!props.directoryOutsideDesktop}>
-          <aside class="v2-subject-inline-directory">
+          <aside class="subject-inline-directory">
             <SubjectList sidebar />
           </aside>
         </Show>
-        <div class="v2-subject-detail-pane">
+        <div class="subject-detail-pane">
           <Show when={hasSelectedSubject() && props.onBack}>
             <button
               type="button"
               onClick={props.onBack}
-              class="v2-memory-detail-back"
+              class="memory-detail-back"
             >
-              <V2Icon name="back" />
+              <BrandIcon name="back" />
               <T>All memories</T>
             </button>
           </Show>
@@ -157,11 +157,11 @@ export const SubjectBrowser: Component<{
             fallback={
               props.desktopFallback?.() ?? (
                 <section
-                  class="v2-desktop-owner-empty"
+                  class="desktop-owner-empty"
                   aria-label="Memories workspace"
                 >
                   <span aria-hidden="true">
-                    <V2Icon name="graph" />
+                    <BrandIcon name="graph" />
                   </span>
                   <h2>Select a memory</h2>
                   <p>
@@ -184,9 +184,9 @@ export const SubjectBrowser: Component<{
 // Subject List — shared between desktop sidebar and mobile view
 // ---------------------------------------------------------------------------
 
-export const V2SubjectDirectory: Component<{ fileTray?: boolean }> = (
-  props
-) => <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} />
+export const SubjectDirectory: Component<{ fileTray?: boolean }> = (props) => (
+  <SubjectList fileTray={props.fileTray} sidebar={!props.fileTray} />
+)
 
 const SubjectList: Component<{
   chrome?: JSX.Element
@@ -221,10 +221,10 @@ const SubjectList: Component<{
   )
 
   // Keyed by durable subject id so a refetch reconciles rows in place.
-  const v2SubjectKeys = createMemo(() =>
+  const surfaceSubjectKeys = createMemo(() =>
     baseSubjects().map((subject) => subject.id)
   )
-  const v2SubjectsByKey = createMemo(
+  const surfaceSubjectsByKey = createMemo(
     () => new Map(baseSubjects().map((subject) => [subject.id, subject]))
   )
 
@@ -247,13 +247,13 @@ const SubjectList: Component<{
   return (
     <div
       class={cn(
-        "v2-memory-directory flex h-full flex-col",
+        "memory-directory flex h-full flex-col",
         props.fileTray && "is-file-tray",
         props.sidebar && "is-sidebar"
       )}
     >
       <Show when={props.chrome}>
-        <div class="v2-memory-directory-controls">{props.chrome}</div>
+        <div class="memory-directory-controls">{props.chrome}</div>
       </Show>
       {/* The atlas pill narrows this list to ingesting subjects; this is the
           way back to the full directory. */}
@@ -274,7 +274,7 @@ const SubjectList: Component<{
 
       <div
         class={cn(
-          "v2-memory-directory-scroll native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3"
+          "memory-directory-scroll native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3"
         )}
       >
         <Switch>
@@ -289,12 +289,12 @@ const SubjectList: Component<{
             )}
           </Match>
           <Match when={isListLoading()}>
-            <div class="v2-directory-state" role="status">
+            <div class="directory-state" role="status">
               <T>Loading memories…</T>
             </div>
           </Match>
           <Match when={baseSubjects().length === 0}>
-            <div class="v2-directory-state py-12 text-center text-sm text-muted-foreground">
+            <div class="directory-state py-12 text-center text-sm text-muted-foreground">
               {isIngesting()
                 ? t(
                     msg(
@@ -311,16 +311,16 @@ const SubjectList: Component<{
           <Match when={true}>
             <ul
               class={cn(
-                "v2-file-list v2-memory-subject-list",
+                "file-list memory-subject-list",
                 props.sidebar && "is-sidebar"
               )}
               role="list"
             >
               {/* Keyed by durable subject id so a refetch reconciles rows in
                   place instead of remounting them (#2623). */}
-              <For each={v2SubjectKeys()}>
+              <For each={surfaceSubjectKeys()}>
                 {(subjectId) => {
-                  const subject = () => v2SubjectsByKey().get(subjectId)!
+                  const subject = () => surfaceSubjectsByKey().get(subjectId)!
                   const isSelected = () => selected()?.id === subjectId
                   const detail = () => {
                     const count = subject().pairCount
@@ -343,7 +343,7 @@ const SubjectList: Component<{
                         type="button"
                         class={[
                           cn(
-                            "v2-file-row v2-memory-subject-row",
+                            "file-row memory-subject-row",
                             props.sidebar && "is-sidebar"
                           ),
                           {
@@ -365,14 +365,14 @@ const SubjectList: Component<{
                         aria-current={isSelected() ? "page" : undefined}
                         aria-label={`View memory subject: ${subject().subjectText}`}
                       >
-                        <span class="v2-subject-kind">
-                          <V2Icon name="subject" size={32} />
+                        <span class="subject-kind">
+                          <BrandIcon name="subject" size={32} />
                         </span>
-                        <span class="v2-person-copy">
+                        <span class="person-copy">
                           <strong>{subject().subjectText}</strong>
                           <small>{detail()}</small>
                         </span>
-                        <V2Icon name="forward" />
+                        <BrandIcon name="forward" />
                       </button>
                     </li>
                   )
@@ -383,7 +383,7 @@ const SubjectList: Component<{
             <Show when={!isIngesting() && topSubjects.hasNextPage()}>
               <button
                 type="button"
-                class="v2-memory-load-more"
+                class="memory-load-more"
                 onClick={() => topSubjects.fetchNextPage()}
                 disabled={topSubjects.isFetchingNextPage()}
               >
@@ -553,10 +553,10 @@ const SubjectDetail: Component<{
   )
 
   return (
-    <div class="v2-memory-detail px-6 py-5">
+    <div class="memory-detail px-6 py-5">
       {/* Editable subject name */}
       <div class="flex items-start gap-2 mb-1 group">
-        <V2Icon name="bookmark" />
+        <BrandIcon name="bookmark" />
         <Show
           when={editingName()}
           fallback={
@@ -766,7 +766,7 @@ const SubjectDetail: Component<{
                         "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
                         "text-left transition-all hover:border-primary/30 hover:bg-muted",
                         "disabled:cursor-wait disabled:opacity-60",
-                        "v2-memory-detail-row"
+                        "memory-detail-row"
                       )}
                       aria-label={t(msg("View memory: {{headline}}"), {
                         headline: memory().headline,
@@ -775,7 +775,7 @@ const SubjectDetail: Component<{
                       <div class="flex items-start gap-2">
                         <Show
                           when={isMemoryLoading(memory().pairId)}
-                          fallback={<V2Icon name="chat" />}
+                          fallback={<BrandIcon name="chat" />}
                         >
                           <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
                         </Show>

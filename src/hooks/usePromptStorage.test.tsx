@@ -8,7 +8,7 @@ import { usePromptStorage } from "./usePromptStorage"
 import {
   closeConnectorDittoChat,
   openConnectorDittoChat,
-} from "@/components/v2/v2ConnectorDittoChatState"
+} from "@/components/shell/connectorDittoChatState"
 
 const api = vi.hoisted(() => ({
   save: vi.fn(async (..._args: unknown[]) => ({ ok: {} })),

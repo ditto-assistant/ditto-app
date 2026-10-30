@@ -95,7 +95,7 @@ try {
   await page.screenshot({ path: "/tmp/whatsapp-qa-empty.png" })
 
   await group.click()
-  await page.getByTestId("v2-connector-chat").waitFor()
+  await page.getByTestId("connector-chat").waitFor()
   await page
     .getByText(/ok launch checklist time/)
     .first()

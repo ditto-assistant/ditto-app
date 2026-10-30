@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import {
-  dismissV2NotificationPeek,
-  resetV2NotificationsForTest,
-  runV2NotificationAction,
-  setV2NotificationScope,
-  v2NotificationPeek,
-  v2Notifications,
-  v2UnreadNotificationCount,
-} from "@/components/v2/v2Notifications"
+  dismissNotificationPeek,
+  notificationList,
+  notificationPeek,
+  resetNotificationsForTest,
+  runNotificationAction,
+  setNotificationScope,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import type { InboxRow } from "@/api/notifications"
 import { DittoHTTPError } from "@/types/errors"
 import {
@@ -99,7 +99,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetErrorInboxForTest()
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   vi.clearAllMocks()
   vi.restoreAllMocks()
 })
@@ -135,7 +135,7 @@ describe("fileErrorNotification", () => {
   it("puts the error in the drawer at once, unread, with its facts", () => {
     fileErrorNotification(serverError(), { where: "Workflows › approvals" })
 
-    const [entry] = v2Notifications()
+    const [entry] = notificationList()
     expect(entry).toMatchObject({
       kind: "error",
       title: "Couldn't approve the action",
@@ -147,7 +147,7 @@ describe("fileErrorNotification", () => {
         reportable: true,
       },
     })
-    expect(v2UnreadNotificationCount()).toBe(1)
+    expect(unreadNotificationCount()).toBe(1)
     const shown = JSON.stringify(entry)
     expect(shown).not.toContain("billing_ledger")
     expect(shown).not.toContain("openrouter")
@@ -157,7 +157,7 @@ describe("fileErrorNotification", () => {
     fileErrorNotification(serverError())
     await flush()
     expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
   })
 
   it("replaces the local entry with the server's row when filed", async () => {
@@ -172,7 +172,7 @@ describe("fileErrorNotification", () => {
     await flush()
 
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
-    expect(v2Notifications().map((entry) => entry.id)).toEqual(["srv:row-1"])
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
     expect(refresh).toHaveBeenCalled()
   })
 
@@ -189,16 +189,16 @@ describe("fileErrorNotification", () => {
       actions: [{ id: "retry", label: "Retry", role: "primary" }],
       runtime: { actions: { retry } },
     })
-    dismissV2NotificationPeek()
+    dismissNotificationPeek()
     settle({ notification: serverRow(), ref: "ref", recorded: true })
     await flush()
-    expect(v2NotificationPeek()).toBeUndefined()
-    await runV2NotificationAction("srv:row-1", "retry")
+    expect(notificationPeek()).toBeUndefined()
+    await runNotificationAction("srv:row-1", "retry")
     expect(retry).toHaveBeenCalledOnce()
   })
 
   it("ignores an old account's delayed persistence response", async () => {
-    setV2NotificationScope("alice")
+    setNotificationScope("alice")
     installSink()
     let settle!: (response: unknown) => void
     mocks.reportErrorNotification.mockReturnValue(
@@ -207,10 +207,10 @@ describe("fileErrorNotification", () => {
       })
     )
     fileErrorNotification(serverError())
-    setV2NotificationScope("bob")
+    setNotificationScope("bob")
     settle({ notification: serverRow(), ref: "ref", recorded: true })
     await flush()
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
     localStorage.clear()
   })
 
@@ -224,7 +224,7 @@ describe("fileErrorNotification", () => {
     fileErrorNotification(serverError())
     await flush()
 
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("keeps the local entry and never toasts when filing fails", async () => {
@@ -234,7 +234,7 @@ describe("fileErrorNotification", () => {
     fileErrorNotification(clientError())
     await flush()
 
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
     // Reporting a failed report would loop: a filing failure is logged only.
     expect(toast.error).not.toHaveBeenCalled()
   })
@@ -267,9 +267,9 @@ describe("notifyError", () => {
       { operation: "Couldn't rename the chat", where: "Chats › rename" }
     )
 
-    expect(v2Notifications()).toHaveLength(1)
-    expect(v2NotificationPeek()?.title).toBe("Couldn't rename the chat")
-    const [entry] = v2Notifications()
+    expect(notificationList()).toHaveLength(1)
+    expect(notificationPeek()?.title).toBe("Couldn't rename the chat")
+    const [entry] = notificationList()
     expect(entry?.title).toBe("Couldn't rename the chat")
     expect(entry?.error?.ref).toBe("abc123")
     expect(entry?.error?.where).toBe("Chats › rename")

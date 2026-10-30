@@ -220,7 +220,7 @@ html[data-ditto-theme][data-ditto-mode]:not(
       [data-theme="custom"]
     )
   )
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
   --background: var(--ditto-canvas);
   --foreground: var(--ditto-ink);
   --card: var(--ditto-surface);
@@ -258,7 +258,7 @@ html[data-ditto-theme][data-ditto-mode]:not(
       [data-theme="custom"]
     )
   )
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
   color-scheme: inherit;
   --v2-canvas: var(--ditto-canvas);
   --v2-surface: var(--ditto-surface);
@@ -327,7 +327,7 @@ html:is([data-theme="high-contrast"], [data-theme="midnight"]) {
 }
 
 html:is([data-theme="high-contrast"], [data-theme="midnight"])
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
   --v2-canvas: var(--appearance-preset-canvas);
   --v2-surface: var(--appearance-preset-surface);
   --v2-raised: var(--appearance-preset-raised);
@@ -369,7 +369,7 @@ html:is([data-theme="high-contrast"], [data-theme="midnight"])
   --accent: var(--v2-selection);
 }
 
-html[data-theme="high-contrast"] :is(.v2-product-shell, .v2-portal-scope) {
+html[data-theme="high-contrast"] :is(.product-shell, .portal-scope) {
   --v2-focus-ring: 0 0 0 2px var(--v2-ink);
   --v2-island: var(--v2-action);
   --v2-island-ink: var(--v2-action-ink);
@@ -415,7 +415,7 @@ html[data-theme="custom"] {
 
 /* Root aliases survive the V2 scope's generic-token declarations. Keeping the
    background and card independent is essential to saved custom palettes. */
-html[data-theme="custom"] :is(.v2-product-shell, .v2-portal-scope) {
+html[data-theme="custom"] :is(.product-shell, .portal-scope) {
   --v2-canvas: var(--appearance-custom-background, var(--ditto-canvas));
   --v2-surface: var(--appearance-custom-card, var(--ditto-surface));
   --v2-raised: var(--appearance-custom-secondary, var(--ditto-raised));
@@ -461,8 +461,7 @@ html[data-theme="custom"] :is(.v2-product-shell, .v2-portal-scope) {
 
 /* Semantic colors follow mode, not palette hue. Use both members whenever
    a status token is painted as a filled control. */
-html[data-ditto-theme][data-ditto-mode]
-  :is(.v2-product-shell, .v2-portal-scope) {
+html[data-ditto-theme][data-ditto-mode] :is(.product-shell, .portal-scope) {
   --v2-positive: var(--status-positive);
   --v2-positive-ink: var(--status-positive-foreground);
   --v2-danger: var(--status-danger);
@@ -491,7 +490,7 @@ html[data-ditto-theme][data-ditto-mode]
 }
 
 html[data-ditto-theme][data-ditto-mode="dark"]
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
   /* The shared dark danger ramp needs a little more luminance on the lightest
      raised brand surface. Keep one semantic red across all dark palettes. */
   --v2-danger: color-mix(
@@ -505,7 +504,7 @@ html[data-ditto-theme][data-ditto-mode="dark"]
    base mode is light. Preserve status hue while deriving readable emphasis
    from the user's chosen text color; paired fill labels use their card color. */
 html[data-ditto-theme][data-ditto-mode][data-theme="custom"]
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
   --v2-positive: color-mix(in oklch, var(--v2-ink) 76%, var(--status-positive));
   --v2-positive-ink: var(--v2-surface);
   --v2-danger: color-mix(in oklch, var(--v2-ink) 76%, var(--status-danger));
@@ -536,7 +535,7 @@ html[data-ditto-theme][data-ditto-mode][data-theme="custom"]
   }
 }
 
-html[data-ditto-theme] .v2-personalization-theme-mini[data-ditto-theme] {
+html[data-ditto-theme] .personalization-theme-mini[data-ditto-theme] {
   --v2-theme-preview-ground: var(--ditto-canvas);
   --v2-theme-preview-surface: var(--ditto-surface);
   --v2-theme-preview-raised: var(--ditto-raised);
@@ -545,7 +544,7 @@ html[data-ditto-theme] .v2-personalization-theme-mini[data-ditto-theme] {
 }
 
 html[data-ditto-theme][data-ditto-mode]
-  .v2-personalization-advanced-theme-swatch[data-ditto-theme] {
+  .personalization-advanced-theme-swatch[data-ditto-theme] {
   --v2-theme-chip-ground: var(--ditto-canvas);
   --v2-theme-chip-ink: var(--ditto-action);
   background: var(--ditto-canvas);
@@ -553,7 +552,7 @@ html[data-ditto-theme][data-ditto-mode]
 }
 
 html[data-ditto-theme][data-ditto-mode]
-  .v2-personalization-advanced-theme-swatch[data-preview-tone="custom"] {
+  .personalization-advanced-theme-swatch[data-preview-tone="custom"] {
   --v2-theme-chip-ground: var(
     --appearance-preview-custom-background,
     var(--ditto-canvas)
@@ -608,7 +607,7 @@ html[data-ditto-theme="tide"][data-ditto-mode="dark"] {
 
 /* These are the existing wave slots. Preserve geometry and paint the original
    kit palette directly; grayscale/inversion would erase the theme. */
-html[data-ditto-theme][data-ditto-mode] .v2-sidebar-overlay::before {
+html[data-ditto-theme][data-ditto-mode] .sidebar-overlay::before {
   background-image: var(--ditto-wavegrid-poster);
   background-position: center;
   background-size: cover;
@@ -616,7 +615,7 @@ html[data-ditto-theme][data-ditto-mode] .v2-sidebar-overlay::before {
   mix-blend-mode: normal;
 }
 
-html[data-ditto-theme][data-ditto-mode] .v2-mobile-sidebar-wave {
+html[data-ditto-theme][data-ditto-mode] .mobile-sidebar-wave {
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -629,7 +628,7 @@ html[data-ditto-theme][data-ditto-mode] .v2-mobile-sidebar-wave {
   pointer-events: none;
 }
 
-html[data-ditto-theme][data-ditto-mode] .v2-mobile-sidebar-wave-canvas {
+html[data-ditto-theme][data-ditto-mode] .mobile-sidebar-wave-canvas {
   position: absolute;
   inset: auto;
   top: 50%;
@@ -642,7 +641,7 @@ html[data-ditto-theme][data-ditto-mode] .v2-mobile-sidebar-wave-canvas {
 /* Vermilion dark follows the supplied product reference: coral chrome and
    actions above a blue-black wave field. Keep the kit's source roles intact;
    these are material assignments for this one palette. */
-.v2-shell-brand-wave {
+.shell-brand-wave {
   display: none;
 }
 
@@ -650,13 +649,13 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
   /* Selected controls use the canvas's cool slate hue, per the product
      correction, while coral remains the action and header color. */
   &,
-  :is(.v2-product-shell, .v2-portal-scope) {
+  :is(.product-shell, .portal-scope) {
     --accent: var(--ditto-rule);
     --v2-selection: var(--ditto-rule);
     --v2-control-selected: var(--ditto-rule);
   }
 
-  .v2-shell-brand-wave {
+  .shell-brand-wave {
     position: absolute;
     inset: 0;
     z-index: 0;
@@ -666,25 +665,25 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     pointer-events: none;
   }
 
-  .v2-shell-brand-wave > .v2-mobile-sidebar-wave {
+  .shell-brand-wave > .mobile-sidebar-wave {
     opacity: 0.64;
   }
 
-  .v2-product-shell.is-mobile-sidebar-open > .v2-shell-brand-wave {
+  .product-shell.is-mobile-sidebar-open > .shell-brand-wave {
     display: none;
   }
 
-  .v2-shell-stage {
+  .shell-stage {
     background: color-mix(in oklch, var(--ditto-canvas) 48%, transparent);
   }
 
-  :is(.v2-main-content, .v2-depth-surface, .v2-home-surface) {
+  :is(.main-content, .depth-surface, .home-surface) {
     background: transparent;
   }
 
   /* The transcript reset declares these backgrounds important. Keep bubbles
      and content cards opaque while allowing the shared canvas beneath them. */
-  .v2-product-shell
+  .product-shell
     :is(
       .chat-feed-container,
       .messages-container,
@@ -694,34 +693,34 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     background: transparent !important;
   }
 
-  .v2-desktop-sidebar {
+  .desktop-sidebar {
     background: color-mix(in oklch, var(--ditto-surface) 66%, transparent);
   }
 
-  .v2-desktop-sidebar
+  .desktop-sidebar
     :is(
-      .v2-desktop-sidebar-layout,
-      .v2-desktop-global-rail,
-      .v2-desktop-context-pane,
-      .v2-sidebar-content
+      .desktop-sidebar-layout,
+      .desktop-global-rail,
+      .desktop-context-pane,
+      .sidebar-content
     ) {
     background: transparent;
   }
 
-  .v2-sidebar-overlay::after {
+  .sidebar-overlay::after {
     background: color-mix(in oklch, var(--ditto-canvas) 44%, transparent);
   }
 
-  .v2-app-mark {
+  .app-mark {
     --ditto-paper: var(--ditto-action);
     --ditto-paper-ink: var(--ditto-action-ink);
   }
 
   :is(
-    .v2-shell-header,
-    .v2-desktop-context-header,
-    .v2-mobile-utility-header,
-    .v2-mobile-settings-header
+    .shell-header,
+    .desktop-context-header,
+    .mobile-utility-header,
+    .mobile-settings-header
   ) {
     --v2-surface: var(--ditto-action);
     --v2-header-surface: var(--ditto-action);
@@ -760,18 +759,18 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     backdrop-filter: none;
   }
 
-  :is(.v2-mobile-utility-header, .v2-mobile-settings-header) .v2-app-mark {
+  :is(.mobile-utility-header, .mobile-settings-header) .app-mark {
     --ditto-paper: var(--ditto-action-ink);
     --ditto-paper-ink: var(--ditto-action);
   }
 
   /* Attached drawers restore dark roles after inheriting the coral chrome
-     palette. Menus portaled into their own v2-portal-scope already do so. */
-  .v2-shell-header
+     palette. Menus portaled into their own portal-scope already do so. */
+  .shell-header
     :is(
-      .v2-header-memory-drawer,
-      .v2-header-notifications-drawer,
-      .v2-header-context-drawer
+      .header-memory-drawer,
+      .header-notifications-drawer,
+      .header-context-drawer
     ) {
     --v2-header-surface: var(--ditto-surface);
     --v2-studio-accent: var(--ditto-action);
@@ -824,22 +823,22 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
     border-color: var(--ditto-rule);
   }
 
-  .v2-desktop-context-header small {
+  .desktop-context-header small {
     color: var(--v2-muted);
   }
 
-  .v2-desktop-context-header .v2-desktop-context-action:not(.is-quiet) {
+  .desktop-context-header .desktop-context-action:not(.is-quiet) {
     background: var(--ditto-action-ink);
     color: var(--ditto-action);
   }
 
   @media (max-width: 1023px) {
-    :is(.v2-mobile-utility-header, .v2-mobile-settings-header) {
+    :is(.mobile-utility-header, .mobile-settings-header) {
       position: relative;
       isolation: isolate;
     }
 
-    :is(.v2-mobile-utility-header, .v2-mobile-settings-header)::after {
+    :is(.mobile-utility-header, .mobile-settings-header)::after {
       top: 0;
       bottom: auto;
       z-index: -1;
@@ -850,8 +849,8 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
 
   /* Selected navigation is a dark surface with a coral marker; solid coral
      stays reserved for the header, primary actions, and app identity. */
-  :is(.v2-sidebar-nav-button, .v2-desktop-rail-button).is-active,
-  .v2-desktop-rail-button[aria-current="page"] {
+  :is(.sidebar-nav-button, .desktop-rail-button).is-active,
+  .desktop-rail-button[aria-current="page"] {
     color: var(--ditto-action);
   }
 }

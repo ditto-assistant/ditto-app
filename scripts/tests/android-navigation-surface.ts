@@ -117,7 +117,7 @@ try {
       .getByRole("button", { name: "Open app menu", exact: true })
       .click()
     await check(`${mode}-${theme}-sidebar`, gesture)
-    await page.getByTestId("v2-sidebar-stage-dismiss").click({ force: true })
+    await page.getByTestId("sidebar-stage-dismiss").click({ force: true })
     await page.evaluate(() =>
       window.__dittoSimulator!.openSettingsTab("general")
     )

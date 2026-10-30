@@ -1,5 +1,5 @@
 import { type Component, Show } from "solid-js"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { showIngestingSubjects } from "@/hooks/useHomeScreen"
 import { msg, T, useT, Var } from "@/i18n"
@@ -23,7 +23,7 @@ const AtlasPipeline: Component = () => {
   return (
     <Show when={hasSignal()}>
       <div
-        class="v2-atlas-pipeline flex items-center gap-1.5 border-b border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground"
+        class="atlas-pipeline flex items-center gap-1.5 border-b border-border/60 px-3 py-1.5 text-[11px] text-muted-foreground"
         role="status"
         aria-live="polite"
         aria-label={t(msg("Atlas ingestion status"))}
@@ -37,11 +37,11 @@ const AtlasPipeline: Component = () => {
           when={atlas.isPending()}
           fallback={
             <span
-              class="v2-atlas-state is-synced flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
+              class="atlas-state is-synced flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-600 dark:text-emerald-400"
               title={t(msg("Atlas is up to date with your latest memories"))}
             >
-              <V2Icon name="graph" />
-              <V2Icon name="check" />
+              <BrandIcon name="graph" />
+              <BrandIcon name="check" />
               <span>
                 <T>Atlas synced</T>
               </span>
@@ -66,9 +66,9 @@ const AtlasPipeline: Component = () => {
                     { n: atlas.pendingCount() }
                   )
             }
-            class="v2-atlas-state is-pending flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 transition-colors hover:bg-amber-500/20 focus:outline-none focus:ring-2 focus:ring-amber-500/40 dark:text-amber-400"
+            class="atlas-state is-pending flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 transition-colors hover:bg-amber-500/20 focus:outline-none focus:ring-2 focus:ring-amber-500/40 dark:text-amber-400"
           >
-            <V2Icon name="graph" />
+            <BrandIcon name="graph" />
             <span
               class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
               aria-hidden="true"
@@ -78,7 +78,7 @@ const AtlasPipeline: Component = () => {
                 <Var>{atlas.pendingCount()}</Var> waiting to connect
               </T>
             </span>
-            <V2Icon name="forward" />
+            <BrandIcon name="forward" />
           </button>
         </Show>
       </div>

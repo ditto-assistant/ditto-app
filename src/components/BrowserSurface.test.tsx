@@ -28,8 +28,8 @@ vi.mock("@/lib/toast", () => ({
     error: feedback.error,
   },
 }))
-vi.mock("@/components/v2/v2Notifications", () => ({
-  getV2NotificationScopeRevision: () => feedback.scope,
+vi.mock("@/components/notifications/notificationList", () => ({
+  getNotificationScopeRevision: () => feedback.scope,
 }))
 
 vi.mock("@/api/browserSessions", () => ({

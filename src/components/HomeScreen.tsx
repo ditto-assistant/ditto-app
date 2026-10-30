@@ -19,9 +19,9 @@ import NativeNotificationPermissionPrompt from "@/components/NativeNotificationP
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
-import { Eye } from "@/components/v2/V2AppIcons"
-import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
-import V2Shell from "@/components/v2/V2Shell"
+import { Eye } from "@/components/shell/AppIcons"
+import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
+import Shell from "@/components/shell/Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -246,8 +246,8 @@ export default function HomeScreen() {
 
   return (
     <>
-      <V2FilesDirectoryProvider>
-        <V2Shell
+      <FilesDirectoryProvider>
+        <Shell
           loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
@@ -332,7 +332,7 @@ export default function HomeScreen() {
             </div>
           }
         />
-      </V2FilesDirectoryProvider>
+      </FilesDirectoryProvider>
 
       <CameraModal
         isOpen={isCameraOpen()}

@@ -1,4 +1,4 @@
-import { Check } from "@/components/v2/V2AppIcons"
+import { Check } from "@/components/shell/AppIcons"
 import { Component, createSignal, flush, For, Show } from "solid-js"
 import {
   helperText,

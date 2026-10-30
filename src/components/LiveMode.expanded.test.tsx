@@ -277,7 +277,7 @@ describe("toast clearance", () => {
     const root = document.createElement("div")
     root.id = "v2-top-drawer-root"
     const peek = document.createElement("section")
-    peek.className = "v2-top-drawer-peek"
+    peek.className = "top-drawer-peek"
     peek.getBoundingClientRect = () =>
       ({
         top: 8,
@@ -299,7 +299,7 @@ describe("toast clearance", () => {
     const root = document.createElement("div")
     root.id = "v2-top-drawer-root"
     const peek = document.createElement("section")
-    peek.className = "v2-top-drawer-peek"
+    peek.className = "top-drawer-peek"
     const copy = document.createElement("p")
     copy.textContent = "Saved"
     peek.append(copy)

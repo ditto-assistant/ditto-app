@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Sparkles,
   UploadCloud,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
@@ -40,11 +40,11 @@ import {
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
@@ -498,8 +498,8 @@ export default function ImportTabContent() {
   )
 
   return (
-    <V2SettingsPage class="v2-settings-import-page">
-      <V2SettingsIntro
+    <SettingsPage class="v2-settings-import-page">
+      <SettingsIntro
         title={<T>Import memory</T>}
         description={
           <>
@@ -517,7 +517,7 @@ export default function ImportTabContent() {
         }
       />
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Import your memory</T>}
         bodyClass="min-w-0 max-w-full space-y-4 p-4"
       >
@@ -767,10 +767,10 @@ export default function ImportTabContent() {
             />
           )}
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup title={<T>What gets imported?</T>}>
-        <V2SettingsRow class="items-start">
+      <SettingsGroup title={<T>What gets imported?</T>}>
+        <SettingsRow class="items-start">
           <div class="space-y-2 text-sm text-muted-foreground">
             <p>
               <T>
@@ -799,9 +799,9 @@ export default function ImportTabContent() {
               </T>
             </p>
           </div>
-        </V2SettingsRow>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+        </SettingsRow>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

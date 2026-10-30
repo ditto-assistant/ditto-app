@@ -1,10 +1,7 @@
 import { createSignal } from "solid-js"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import {
-  requestV2FilePreview,
-  resolveV2PreviewTarget,
-} from "@/lib/v2FilePreview"
+import { requestFilePreview, resolvePreviewTarget } from "@/lib/filePreview"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
@@ -72,7 +69,7 @@ export function useArtifactViewer() {
     agentId?: string | null
   ) => {
     if (deferSurfaceLeave(() => viewArtifact(artifactId, agentId))) return
-    const target = resolveV2PreviewTarget(artifactId, agentId)
+    const target = resolvePreviewTarget(artifactId, agentId)
     const opensFullSurface = target.kind === "browser" || !inConversation()
     if (opensFullSurface && typeof document !== "undefined") {
       const activeElement = document.activeElement
@@ -100,7 +97,7 @@ export function useArtifactViewer() {
       setRightSidebarOpen(inConversation())
       setRightSidebarFullscreen(false)
       setRightPaneTab("files")
-      requestV2FilePreview(target.artifactId, target.agentId)
+      requestFilePreview(target.artifactId, target.agentId)
     }
 
     if (inConversation()) {

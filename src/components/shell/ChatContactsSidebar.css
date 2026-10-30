@@ -1,0 +1,1154 @@
+.chat-contacts {
+  min-width: 0;
+  width: 100%;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  color: var(--v2-ink);
+}
+
+.chat-contact-detail__topbar {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.chat-contacts__directory,
+.chat-contact-panel {
+  min-width: 0;
+  max-width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.chat-contacts__directory {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+  padding: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chat-contacts__tools {
+  display: grid;
+  gap: 6px;
+  padding: 2px 2px 8px;
+}
+
+.chat-contacts__toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.chat-contacts__toolbar > .chat-contacts__search {
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 44px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
+}
+
+.chat-contacts__toolbar > .chat-contacts__search:has(button) {
+  grid-template-columns: 16px minmax(0, 1fr) 44px;
+  padding-right: 0;
+}
+
+.chat-contacts__toolbar .chat-contacts__search button {
+  width: 44px;
+  height: 44px;
+}
+
+.chat-contacts__icon-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: transparent;
+}
+
+.chat-contacts__icon-button:active,
+.chat-contacts__icon-button[data-expanded] {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.chat-contacts__toolbar button:focus-visible,
+.chat-contacts__toolbar > .chat-contacts__search:focus-within {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.chat-contacts__filter-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--v2-ink);
+}
+
+.chat-contacts__filter-menu {
+  width: 240px;
+  max-width: calc(100vw - 24px);
+}
+
+.chat-contacts__filter-menu .chat-contacts__filter-option {
+  min-height: 52px;
+  color: var(--v2-ink);
+}
+
+.chat-contacts__filter-option[data-checked],
+.chat-contacts__filter-option[data-highlighted] {
+  background: var(--v2-control-hover);
+}
+
+.chat-contacts__filter-option small {
+  display: block;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.chat-contacts__section {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.chat-contacts__section + .chat-contacts__section {
+  margin-top: 16px;
+}
+
+.chat-contacts__section-title {
+  margin: 0;
+  padding: 8px 9px 4px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.chat-contacts__search {
+  min-height: 42px;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 28px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+}
+
+.chat-contacts__search input {
+  min-width: 0;
+  border: 0;
+  color: var(--v2-ink);
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.chat-contacts__search input::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
+}
+
+.chat-contacts__search button {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+}
+
+.chat-contacts__search button:active {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+/* The paged-list sentinel replaced the old overflow buttons. It renders the
+   shared Button, so the rail restyles that button to the V2 language instead
+   of letting Tailwind's ghost variant through. */
+.chat-contacts__sentinel {
+  padding: 7px 2px 2px;
+}
+
+.chat-contacts__sentinel button {
+  width: 100%;
+  /* 44px: the one control at the end of a long list on a phone. */
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: 9px;
+  color: var(--v2-muted);
+  background: var(--v2-raised);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-contacts__sentinel button:active {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.chat-contacts__sentinel button:disabled {
+  opacity: 0.65;
+}
+
+.chat-contact-row {
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 9px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.chat-contact-row:active,
+.chat-contact-row:focus-visible,
+.chat-contact-row.is-active {
+  background: var(--v2-control-hover);
+}
+
+/* Touch browsers may retain :hover after a long press/drag ends. Only real
+   hover-capable pointers get hover feedback; :active above/below handles a
+   held press, while .is-active and :focus-visible retain their own meaning. */
+@media (hover: hover) {
+  .chat-contacts__icon-button:hover,
+  .chat-contacts__search button:hover,
+  .chat-contacts__sentinel button:hover,
+  .chat-contact-tabs button:hover {
+    color: var(--v2-ink);
+    background: var(--v2-control-hover);
+  }
+
+  .chat-contact-row:hover,
+  .chat-contact-conversations
+    .chat-conversation-row
+    > button:not(.thread-row-menu):hover,
+  .chat-contact-group__list
+    .chat-conversation-row
+    > button:not(.thread-row-menu):hover,
+  .chat-contact-artifacts > button:hover,
+  .chat-contact-group__toggle:hover,
+  .chat-contact-linked-agents > button:hover {
+    background: var(--v2-control-hover);
+  }
+
+  .chat-contact-group__new:hover {
+    background: var(--v2-raised);
+    color: var(--v2-ink);
+  }
+
+  .chat-contacts__first-chat button:hover {
+    opacity: 0.88;
+  }
+}
+
+.chat-contact-row:focus-visible,
+.chat-contact-detail button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.chat-contact-row__copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chat-contact-row > .brand-icon {
+  justify-self: center;
+}
+
+.chat-contact-row__copy strong,
+.chat-contact-row__copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A reply is streaming into one of this contact's chats: the subtitle reads
+   "Streaming" in ink with a breathing dot (shared .streaming-dot). */
+.chat-contact-row__copy small.is-streaming,
+.chat-contact-conversations small.is-streaming {
+  color: var(--v2-ink);
+  font-weight: 600;
+}
+
+.chat-contact-row__copy strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* Unread indicator: a compact dot beside the row's chevron. Replaces the
+   removed per-row chat counts as the row's live signal. */
+.chat-contact-row__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: end;
+}
+
+.chat-contact-row__unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--v2-ink);
+}
+
+.chat-contact-row__copy small {
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.chat-contact-mark {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.chat-contact-mark.is-large {
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--v2-line);
+  border-radius: 20px;
+  background: var(--v2-raised);
+}
+
+.chat-contact-detail {
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-contact-detail > :not(.chat-contact-panel) {
+  flex: none;
+}
+
+.chat-contact-detail > .chat-contact-panel {
+  flex: 1;
+  min-height: 0;
+}
+
+/* On phones and narrow tablets, selecting an identity from the App menu opens
+   its chat list as the foreground task. The conversation stays mounted under
+   this layer so drafts and reading position survive the round trip. */
+.mobile-contact-surface {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--v2-surface);
+  animation: contact-surface-enter 190ms var(--v2-ease-out-quart);
+}
+
+.mobile-contact-surface > .chat-contacts {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+
+.chat-contacts.is-surface-detail .chat-contact-profile {
+  padding-block: clamp(22px, 6dvh, 52px) 20px;
+}
+
+.chat-contacts.is-surface-detail .chat-contact-panel {
+  padding-inline: clamp(12px, 4vw, 28px);
+}
+
+.chat-contacts.is-surface-detail .chat-contact-scoped {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-contacts.is-surface-detail .chat-contacts__first-chat {
+  flex: 1;
+}
+
+@keyframes contact-surface-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(12px, 0, 0);
+  }
+}
+
+.chat-contact-detail__back {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-contact-profile {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 18px 12px 14px;
+  border-bottom: 1px solid var(--v2-line);
+  text-align: center;
+}
+
+.chat-contact-profile__identity h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.chat-contact-profile__identity p {
+  margin: 4px 0 0;
+  color: var(--v2-muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
+
+.chat-contact-profile__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.chat-contact-profile__actions button {
+  min-width: 72px;
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  padding: 5px 10px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  color: inherit;
+  background: var(--v2-raised);
+  font-size: 10px;
+}
+
+.chat-contact-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 5px 6px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.chat-contact-tabs button {
+  min-width: 0;
+  min-height: 44px;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: transparent;
+  font-size: 9px;
+}
+
+.chat-contact-tabs button:active,
+.chat-contact-tabs button.is-active {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.chat-contact-panel {
+  padding: 8px;
+}
+
+.chat-contact-conversations,
+.chat-contact-artifacts {
+  display: grid;
+  gap: 3px;
+}
+
+.chat-contact-conversations
+  .chat-conversation-row
+  > button:not(.thread-row-menu),
+.chat-contact-artifacts > button {
+  min-height: 48px;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 9px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+
+.chat-contact-conversations
+  .chat-conversation-row
+  > button:not(.thread-row-menu):active,
+.chat-contact-conversations
+  .chat-conversation-row
+  > button:not(.thread-row-menu).is-active,
+.chat-contact-artifacts > button:active {
+  background: var(--v2-control-hover);
+}
+
+.chat-contact-conversations span,
+.chat-contact-artifacts span {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.chat-contact-conversations strong,
+.chat-contact-conversations small,
+.chat-contact-artifacts strong,
+.chat-contact-artifacts small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-contact-conversations strong,
+.chat-contact-artifacts strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-contact-conversations small,
+.chat-contact-artifacts small {
+  color: var(--v2-muted);
+  font-size: 10px;
+}
+
+.chat-contact-section + .chat-contact-section {
+  margin-top: 10px;
+}
+
+.chat-contact-panel__eyebrow {
+  margin: 3px 6px 7px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.chat-contact-artifacts.is-images {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.chat-contact-artifacts.is-images > button {
+  min-height: 112px;
+  grid-template-columns: 1fr;
+  align-content: start;
+  padding: 5px;
+  border: 1px solid var(--v2-line);
+}
+
+.chat-contact-artifacts img {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 7px;
+  object-fit: cover;
+  background: var(--v2-raised);
+}
+
+.chat-contact-empty,
+.chat-contacts__state {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 26px 12px;
+  color: var(--v2-muted);
+  text-align: center;
+}
+
+.chat-contact-empty strong {
+  color: var(--v2-ink);
+  font-size: 12px;
+}
+
+.chat-contact-empty p {
+  max-width: 220px;
+  margin: 0;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.chat-contacts__state {
+  font-size: 11px;
+}
+
+.chat-contacts__first-chat {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 42px 24px;
+  text-align: center;
+}
+
+.chat-contacts__first-chat-icon {
+  width: 44px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.chat-contacts__first-chat h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.chat-contacts__first-chat p {
+  max-width: 260px;
+  margin: 8px 0 20px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chat-contacts__first-chat button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.chat-contacts__first-chat button:active {
+  opacity: 0.88;
+}
+
+.chat-contacts__first-chat button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+/* Agent groups: a chevron that toggles the agent's threads, next to the row
+   that still opens the agent's detail. The nested list is indented with a rule
+   so the threads read as belonging to the agent above them rather than as more
+   top-level identities (same treatment as the V1 sidebar). */
+.chat-contact-group {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.chat-contact-group__head {
+  min-width: 0;
+  display: grid;
+  /* Identity | disclosure; creation lives with the expanded chats. */
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 2px;
+}
+
+/* Kept always visible rather than hover-revealed: a hover-only affordance is
+   unreachable on touch, and this is the only way to start a thread inside a
+   named agent. */
+.chat-contact-group__new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.chat-contact-group__new svg {
+  width: 13px;
+  height: 13px;
+}
+
+.chat-contact-group__new:active,
+.chat-contact-group__new:focus-visible {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.chat-contact-group__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.chat-contact-group__toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-contact-group__toggle svg {
+    transition: none;
+  }
+}
+
+.chat-contact-group__toggle.is-open svg {
+  transform: rotate(90deg);
+}
+
+.chat-contact-group__toggle:active,
+.chat-contact-group__toggle:focus-visible {
+  background: var(--v2-control-hover);
+}
+
+.chat-contact-group__toggle:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+  outline: none;
+}
+
+.chat-contact-group__threads {
+  margin-left: 13px;
+  padding-left: 5px;
+  border-left: 1px solid var(--v2-line);
+}
+
+.chat-contact-group__list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu) {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu):active,
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu):focus-visible,
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu).is-active {
+  background: var(--v2-control-hover);
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu):focus-visible {
+  box-shadow: var(--v2-focus-ring);
+  outline: none;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  svg {
+  width: 15px;
+  height: 15px;
+  color: var(--v2-muted);
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  strong,
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  strong {
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:not(.thread-row-menu)
+  small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.chat-contact-group__head .chat-contact-row {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.chat-contact-group__head .chat-contact-row > .brand-icon {
+  display: none;
+}
+
+/* Manual order: the row is draggable, the drop target is ruled. Only shown
+   while "Sort chats by → Manual order" is active — in every other mode the
+   order is derived and offering a grab handle would be a lie. */
+.chat-contact-row.is-reorderable {
+  cursor: grab;
+}
+
+.chat-contact-row.is-dragging {
+  cursor: grabbing;
+  opacity: 0.55;
+}
+
+.chat-contact-row.is-drop-target {
+  box-shadow: inset 0 2px 0 0 var(--v2-ink);
+}
+
+.chat-conversation-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.chat-conversation-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.chat-conversation-row > .thread-row-menu {
+  position: static;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
+  min-height: 44px;
+  opacity: 1;
+  transform: none;
+}
+
+.contact-sheet-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: flex;
+  align-items: flex-end;
+  color: var(--v2-ink);
+}
+
+.contact-sheet-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: var(--v2-overlay, rgb(0 0 0 / 45%));
+}
+
+.contact-sheet {
+  position: relative;
+  width: 100%;
+  height: min(760px, 88dvh);
+  padding-bottom: env(safe-area-inset-bottom);
+  overflow: hidden;
+  border-radius: 24px 24px 0 0;
+  background: var(--v2-surface);
+  animation: contact-sheet-enter 180ms ease-out;
+}
+
+.contact-sheet .chat-contact-detail__topbar {
+  justify-content: flex-end;
+}
+
+.chat-contacts button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+@keyframes contact-sheet-enter {
+  from {
+    transform: translateY(24px);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-contact-surface,
+  .contact-sheet {
+    animation: none;
+  }
+}
+
+.contact-connection-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  color: var(--v2-muted);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.chat-contact-profile__identity .contact-connection-badges {
+  justify-content: center;
+  margin-top: 6px;
+}
+
+.chat-contact-detail > .chat-contact-linked-agents {
+  max-height: 35%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.chat-contact-linked-agents {
+  display: grid;
+  gap: 6px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.chat-contact-linked-agents h3 {
+  margin: 0 0 4px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chat-contact-linked-agents > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 12px;
+  color: var(--v2-ink);
+  background: transparent;
+  text-align: left;
+}
+
+.chat-contact-linked-agents > button > span:nth-child(2) {
+  flex: 1;
+}
+
+.chat-contact-linked-agents > button:active {
+  background: var(--v2-control-hover);
+}
+
+.chat-contact-linked-agents > button:focus-visible,
+.chat-conversation-reorder button:focus-visible {
+  outline: 2px solid var(--v2-accent);
+  outline-offset: 2px;
+}
+
+/* Keep fetched unread markers alongside the title without adding a grid row. */
+.chat-contact-conversations
+  .chat-conversation-row
+  > button:has(> .chat-contact-row__unread) {
+  grid-template-columns: 24px minmax(0, 1fr) 8px;
+}
+
+.chat-contact-group__list
+  .chat-conversation-row
+  > button:has(> .chat-contact-row__unread) {
+  grid-template-columns: 20px minmax(0, 1fr) 8px;
+}
+
+/* The Chat details drill-in uses a compact identity, not the directory profile. */
+.chat-contact-detail.is-embedded .chat-contact-profile {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: stretch;
+  gap: 8px 10px;
+  padding: 0 0 12px;
+  text-align: left;
+}
+.chat-contact-mark.is-compact {
+  width: 40px;
+  height: 40px;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__identity {
+  min-width: 0;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__identity h2 {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__identity p {
+  margin-top: 2px;
+  line-height: 1.4;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.chat-contact-detail.is-embedded .contact-connection-badges {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__actions {
+  grid-column: 3;
+  grid-row: 1;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__actions button {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+}
+.chat-contact-detail.is-embedded .chat-contact-profile__actions button:active {
+  background: var(--v2-control-hover);
+}
+@media (hover: hover) {
+  .chat-contact-detail.is-embedded .chat-contact-profile__actions button:hover {
+    background: var(--v2-control-hover);
+  }
+}
+.chat-contact-detail.is-embedded .chat-contact-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.chat-contact-detail.is-embedded .chat-contact-tabs button {
+  display: inline-flex;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.chat-contacts.is-embedded,
+.chat-contact-detail.is-embedded {
+  height: auto;
+  min-height: 0;
+  flex: none;
+}
+.chat-contact-detail.is-embedded > .chat-contact-linked-agents {
+  max-height: none;
+  overflow: visible;
+}
+.contact-context-slot {
+  margin: 20px 0;
+}
+.contact-resource-disclosure {
+  border-top: 1px solid var(--v2-line);
+}
+.contact-resource-disclosure summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.contact-resource-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.contact-resource-disclosure summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.contact-resource-disclosure[open] > summary::after {
+  transform: rotate(45deg);
+}
+.contact-resource-disclosure summary:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.contact-resource-content {
+  padding: 0 0 12px;
+}
+.chat-contact-detail.is-embedded .chat-contact-scoped {
+  min-height: 0;
+  height: auto;
+  overflow: visible;
+}

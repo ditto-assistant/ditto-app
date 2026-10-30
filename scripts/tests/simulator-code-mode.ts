@@ -296,12 +296,12 @@ async function checkRouterFollowUps(viewport: {
   // stopped from the composer mid-run, and one stopped before its run
   // streamed — the way the task bar's Stop does (it used to stay on "Ditto is
   // typing…" and Stop: no prompt.status ever ends a continuation job).
-  const submit = page.locator(".v2-composer-submit-button")
+  const submit = page.locator(".composer-submit-button")
   const composerSettled = async (what: string) => {
     try {
       await page.waitForFunction(
         () => {
-          const button = document.querySelector(".v2-composer-submit-button")
+          const button = document.querySelector(".composer-submit-button")
           const field = document.querySelector<HTMLTextAreaElement>(
             '[data-testid="chat-composer-textarea"]'
           )
@@ -465,7 +465,7 @@ try {
   // in-page (Playwright's request events never see it), so assert what the
   // launch carried through what the task shows: both repositories reach the
   // runner, via the prompt line older backends read.
-  const taskView = page.locator(".v2-code-task-view")
+  const taskView = page.locator(".code-task-view")
   await taskView
     .getByText(/Working on/)
     .first()
@@ -547,10 +547,10 @@ try {
   // The pane's "Back to agents" leaves the task for the agents directory (the
   // task's thread belongs to Code: before, the pane stayed on Code). There
   // is no rail (DITTO-1753). Whether the thread is listed among chats is
-  // covered by v2ChatContacts.test.ts — here it would sit inside a collapsed
+  // covered by chatContacts.test.ts — here it would sit inside a collapsed
   // Router contact, so a row-text check could not tell.
   await routed
-    .locator(".v2-studio-panel")
+    .locator(".studio-panel")
     .getByRole("button", { name: "Back to agents", exact: true })
     .click()
   await routed

@@ -4,14 +4,14 @@ import { FLAG_REFERRALS } from "@/api/features"
 import type { Referral, ReferralReward, ReferralsMe } from "@/api/referrals"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Copy, Share2, UserPlus } from "@/components/v2/V2AppIcons"
+import { Copy, Share2, UserPlus } from "@/components/shell/AppIcons"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useFeature } from "@/hooks/useFeatures"
 import { useReferrals } from "@/hooks/useReferrals"
 import { msg, T, useT } from "@/i18n"
@@ -38,8 +38,8 @@ const ReferralsTabContent: Component = () => {
   const { query, data } = useReferrals({ enabled: flagOn })
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={t(msg("Referrals"))}
         description={t(
           msg(
@@ -50,15 +50,15 @@ const ReferralsTabContent: Component = () => {
       <Show
         when={flagOn()}
         fallback={
-          <V2SettingsEmpty
+          <SettingsEmpty
             title={t(msg("Referrals aren't enabled for your account yet"))}
           />
         }
       >
         <Switch>
           <Match when={query.isError && !data()}>
-            <V2SettingsGroup>
-              <V2SettingsRow
+            <SettingsGroup>
+              <SettingsRow
                 tone="warning"
                 role="alert"
                 title={t(msg("Referrals unavailable"))}
@@ -77,18 +77,18 @@ const ReferralsTabContent: Component = () => {
                   </Button>
                 }
               />
-            </V2SettingsGroup>
+            </SettingsGroup>
           </Match>
           <Match when={!data()}>
-            <V2SettingsGroup>
-              <V2SettingsRow
+            <SettingsGroup>
+              <SettingsRow
                 role="status"
                 description={t(msg("Loading your referrals…"))}
               />
-            </V2SettingsGroup>
+            </SettingsGroup>
           </Match>
           <Match when={data()?.enabled === false}>
-            <V2SettingsEmpty
+            <SettingsEmpty
               title={t(msg("Referrals aren't enabled for your account yet"))}
             />
           </Match>
@@ -97,7 +97,7 @@ const ReferralsTabContent: Component = () => {
           </Match>
         </Switch>
       </Show>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 
@@ -130,13 +130,13 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
 
   return (
     <>
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Your invite link"))}
         description={t(
           msg("Anyone who signs up with this link is counted as your invite.")
         )}
       >
-        <V2SettingsRow
+        <SettingsRow
           icon={<UserPlus aria-hidden="true" />}
           title={
             <span
@@ -173,9 +173,9 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
             </span>
           }
         />
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={t(msg("Rewards"))}
         description={t(msg("Your invite counts when they actually use it."))}
       >
@@ -211,10 +211,10 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
             )}
           </li>
         </ol>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
-      <V2SettingsGroup title={t(msg("Your referrals"))}>
-        <V2SettingsRow
+      <SettingsGroup title={t(msg("Your referrals"))}>
+        <SettingsRow
           title={t(msg("Earned"))}
           action={
             <span class="text-sm font-semibold" data-testid="referrals-earned">
@@ -222,7 +222,7 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
             </span>
           }
         />
-        <V2SettingsRow
+        <SettingsRow
           title={t(msg("Pending"))}
           description={t(msg("Paid as your invites reach day 30 and day 90."))}
           action={
@@ -234,7 +234,7 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
         <Show
           when={props.me.referrals.length > 0}
           fallback={
-            <V2SettingsEmpty
+            <SettingsEmpty
               title={t(msg("No referrals yet"))}
               description={t(
                 msg("Share your link. Invites show up here once they sign up.")
@@ -251,7 +251,7 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
             </For>
           </ul>
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </>
   )
 }
@@ -326,7 +326,7 @@ const ReferralRow: Component<{ referral: Referral }> = (props) => {
       : ""
 
   return (
-    <V2SettingsRow
+    <SettingsRow
       as="li"
       class="border-t first:border-t-0"
       title={

@@ -622,7 +622,7 @@ export type AgentProjectWithAgent = AgentProject & { agentId: string }
  * back in.
  *
  * CRITICAL: only fields the server actually sent may be set. Filling a
- * "neutral" value for an absent field is not neutral — `v2ArtifactMatchesSource`
+ * "neutral" value for an absent field is not neutral — `artifactMatchesSource`
  * classifies a row as shared-with-Ditto on
  * `typeof artifact.sourceUserContentID === "number"`, so an invented `0` made
  * EVERY row match, emptying the Generated filter and flooding Shared. The
@@ -680,7 +680,7 @@ export function useRecentArtifactsInfinite(
     query?: Accessor<string>
     /**
      * "image" | "audio" | "doc" — applied in SQL, never after the page is
-     * cut. "doc" mirrors v2ArtifactMatchesCategory's default branch.
+     * cut. "doc" mirrors artifactMatchesCategory's default branch.
      */
     kind?: Accessor<"image" | "audio" | "doc" | undefined>
     /** true = project files only, false = loose files only, undefined = both. */

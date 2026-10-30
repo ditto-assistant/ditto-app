@@ -1019,7 +1019,7 @@ describe("connector message list is derived once per change", () => {
 
   it("shares one cache entry with the full hook — no second fetch", async () => {
     // The pairing the real app mounts: ChatFeed takes the branch decision while
-    // V2ConnectorChatSurface renders the rows. They must resolve from the same
+    // ConnectorChatSurface renders the rows. They must resolve from the same
     // cache entry, which is the whole reason `select` is used here rather than
     // a separate query — a second fetch would be a regression, not a saving.
     mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1", "m2"]) })

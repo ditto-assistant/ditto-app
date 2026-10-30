@@ -78,7 +78,7 @@ export default function MarkdownEditorToolbar(props: {
   const blockDisabled = () => disabled() || props.tools.state().protectedBlock
   return (
     <div
-      class="v2-document-toolbar"
+      class="document-toolbar"
       role="toolbar"
       aria-label={t(msg("Document formatting"))}
       onMouseDown={(event) => {
@@ -136,7 +136,7 @@ export default function MarkdownEditorToolbar(props: {
       }}
     >
       <div
-        class="v2-document-toolbar-group v2-document-toolbar-history"
+        class="document-toolbar-group v2-document-toolbar-history"
         role="group"
         aria-label={t(msg("History"))}
       >
@@ -144,7 +144,7 @@ export default function MarkdownEditorToolbar(props: {
           {(tool) => (
             <button
               type="button"
-              class="v2-document-tool"
+              class="document-tool"
               aria-label={t(tool.label)}
               title={t(tool.label)}
               disabled={unavailable() || !props.tools.state()[tool.command]}
@@ -155,9 +155,9 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="v2-document-toolbar-group v2-document-toolbar-paragraph">
+      <div class="document-toolbar-group v2-document-toolbar-paragraph">
         <select
-          class="v2-document-style v2-document-paragraph-style"
+          class="document-style document-paragraph-style"
           aria-label={t(msg("Paragraph style"))}
           value={props.tools.state().block}
           disabled={blockDisabled()}
@@ -175,9 +175,9 @@ export default function MarkdownEditorToolbar(props: {
           <option value="blockquote">{t(msg("Quote"))}</option>
         </select>
       </div>
-      <div class="v2-document-toolbar-group v2-document-toolbar-font">
+      <div class="document-toolbar-group v2-document-toolbar-font">
         <select
-          class="v2-document-style v2-document-font"
+          class="document-style document-font"
           aria-label={t(msg("Font family"))}
           value={props.tools.state().font}
           disabled={disabled()}
@@ -190,7 +190,7 @@ export default function MarkdownEditorToolbar(props: {
           </For>
         </select>
         <select
-          class="v2-document-style v2-document-font-size"
+          class="document-style document-font-size"
           aria-label={t(msg("Font size (px)"))}
           value={props.tools.state().size}
           disabled={disabled()}
@@ -222,7 +222,7 @@ export default function MarkdownEditorToolbar(props: {
         </select>
       </div>
       <div
-        class="v2-document-toolbar-group v2-document-toolbar-emphasis"
+        class="document-toolbar-group v2-document-toolbar-emphasis"
         role="group"
         aria-label={t(msg("Text formatting"))}
       >
@@ -230,7 +230,7 @@ export default function MarkdownEditorToolbar(props: {
           {(tool) => (
             <button
               type="button"
-              class="v2-document-tool"
+              class="document-tool"
               aria-label={t(tool.label)}
               title={t(tool.label)}
               aria-pressed={
@@ -244,10 +244,10 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="v2-document-toolbar-group v2-document-toolbar-link">
+      <div class="document-toolbar-group v2-document-toolbar-link">
         <button
           type="button"
-          class="v2-document-tool"
+          class="document-tool"
           aria-label={t(msg("Insert or edit link"))}
           title={t(msg("Insert or edit link"))}
           aria-haspopup="dialog"
@@ -259,12 +259,12 @@ export default function MarkdownEditorToolbar(props: {
         </button>
       </div>
       <div
-        class="v2-document-toolbar-group v2-document-toolbar-lists"
+        class="document-toolbar-group v2-document-toolbar-lists"
         role="group"
         aria-label={t(msg("Paragraph formatting"))}
       >
         <label
-          class="v2-document-alignment-control"
+          class="document-alignment-control"
           title={t(msg("Text alignment"))}
         >
           <Dynamic
@@ -278,7 +278,7 @@ export default function MarkdownEditorToolbar(props: {
           />
           <ChevronDown size={12} aria-hidden="true" />
           <select
-            class="v2-document-style v2-document-alignment"
+            class="document-style document-alignment"
             aria-label={t(msg("Text alignment"))}
             value={props.tools.state().alignment}
             disabled={blockDisabled()}
@@ -299,7 +299,7 @@ export default function MarkdownEditorToolbar(props: {
           {(tool) => (
             <button
               type="button"
-              class="v2-document-tool"
+              class="document-tool"
               aria-label={t(tool.label)}
               title={t(tool.label)}
               aria-pressed={
@@ -313,7 +313,7 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="v2-document-toolbar-group v2-document-toolbar-more">
+      <div class="document-toolbar-group v2-document-toolbar-more">
         <DropdownMenu
           modal={false}
           onOpenChange={(open) => {
@@ -329,7 +329,7 @@ export default function MarkdownEditorToolbar(props: {
             }}
             as="button"
             type="button"
-            class="v2-document-tool"
+            class="document-tool"
             aria-label={t(msg("More formatting"))}
             title={t(msg("More formatting"))}
             disabled={disabled()}
@@ -338,7 +338,7 @@ export default function MarkdownEditorToolbar(props: {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align="end"
-            class="v2-portal-scope v2-document-format-menu"
+            class="portal-scope document-format-menu"
             onCloseAutoFocus={(event) => {
               // Editing commands or the insertion dialog own focus after selection.
               if (menuActionHandled) event.preventDefault()
@@ -438,7 +438,7 @@ export function MarkdownEditorPopover(props: {
             when={props.tools.panel() === "link"}
             fallback={
               <form
-                class="v2-document-popover v2-document-drawer-form"
+                class="document-popover document-drawer-form"
                 aria-label={t(msg("Insert table"))}
                 onSubmit={(event) => {
                   event.preventDefault()
@@ -457,7 +457,7 @@ export function MarkdownEditorPopover(props: {
                 }
               >
                 <DialogTitle>{t(msg("Insert table"))}</DialogTitle>
-                <div class="v2-document-popover-fields">
+                <div class="document-popover-fields">
                   <label>
                     {t(msg("Columns"))}
                     <input
@@ -481,7 +481,7 @@ export function MarkdownEditorPopover(props: {
                     />
                   </label>
                 </div>
-                <div class="v2-document-popover-actions">
+                <div class="document-popover-actions">
                   <button type="button" onClick={props.tools.closePanel}>
                     {t(msg("Cancel"))}
                   </button>
@@ -493,7 +493,7 @@ export function MarkdownEditorPopover(props: {
             }
           >
             <form
-              class="v2-document-popover v2-document-drawer-form"
+              class="document-popover document-drawer-form"
               aria-label={t(msg("Edit link"))}
               onSubmit={(event) => {
                 event.preventDefault()
@@ -540,7 +540,7 @@ export function MarkdownEditorPopover(props: {
                   {t(msg("Enter a valid, safe link URL."))}
                 </p>
               </Show>
-              <div class="v2-document-popover-actions">
+              <div class="document-popover-actions">
                 <Show when={props.tools.editingLink()}>
                   <button
                     type="button"

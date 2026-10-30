@@ -1,0 +1,1020 @@
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
+import { toast } from "@/lib/toast"
+import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { Switch as ToggleSwitch } from "@/components/ui/switch"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+import { BrandIcon, type IconName } from "@/components/shell/Brand"
+import {
+  FileFilterMenu,
+  FileLayoutToggle,
+  FileLibraryToolbar,
+  FileStarIcon,
+} from "@/components/files/FileDirectoryControls"
+import FileDirectoryList from "@/components/files/FileDirectoryList"
+import FileRowMenu from "@/components/files/FileRowMenu"
+import {
+  safeDriveURL,
+  useFilesDirectory,
+} from "@/components/files/FilesDirectory"
+import {
+  formatLibraryActivity,
+  LIBRARY_TABS,
+  LIBRARY_TYPE_FILTERS,
+  type LibraryEntry,
+  libraryTypeIcon,
+} from "@/components/files/libraryModel"
+import type { LibraryItem } from "@/api/library"
+import { createListMotion } from "@/components/shell/listMotion"
+import {
+  FILE_CATEGORIES,
+  FILE_SOURCE_FILTERS,
+  type FileCategory,
+} from "@/components/files/filesState"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  requestAgentTasks,
+  requestConnections,
+  requestThread,
+} from "@/hooks/useHomeScreen"
+import {
+  useWorkspaceDirectory,
+  workspaceLabel,
+} from "@/hooks/useWorkspaceDirectory"
+import { msg, useT } from "@/i18n"
+import { safeBrowserURL } from "@/lib/artifactTypes"
+import { copyTextToClipboard } from "@/lib/clipboard"
+
+import "./Library.css"
+import type { JSX } from "@solidjs/web"
+
+const DriveLogo = GOOGLE_APP_ICONS.drive
+
+/**
+ * The Library: Ditto's own files and the Drive files the agent touched, in
+ * one place. Modeled on ChatGPT desktop's Library — tabs, a list/grid toggle,
+ * type and source filters, search, a New menu and per-source settings — and
+ * mapped onto what Ditto can actually do today (it creates documents and
+ * accepts uploads; it does not create spreadsheets, slides or empty folders).
+ */
+export default function Library(props: {
+  onOpenMemories: () => void
+  returnToTasks?: JSX.Element
+}) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const folderCategory = (): FileCategory | null => {
+    const category = directory.category()
+    return category === "docs" ||
+      category === "projects" ||
+      category === "audio"
+      ? category
+      : null
+  }
+
+  return (
+    <section
+      class="library"
+      aria-labelledby="v2-library-title"
+      data-library-tab={directory.libraryTab()}
+      data-library-layout={directory.layout()}
+    >
+      {props.returnToTasks}
+      <header class="library-header">
+        <h1 id="v2-library-title">{t(msg("Library"))}</h1>
+        <div class="library-toolbar">
+          <LibrarySearch />
+          <LibraryNewMenu />
+          <FileFilterMenu class="library-icon-button" placement="bottom-end" />
+          <FileLayoutToggle />
+          <LibrarySettings />
+        </div>
+      </header>
+
+      <LibraryTabs />
+      <LibraryActiveFilters />
+
+      <div
+        class="library-body"
+        role="tabpanel"
+        id="v2-library-panel"
+        aria-labelledby={`v2-library-tab-${directory.libraryTab()}`}
+      >
+        <Switch fallback={<LibraryEntries />}>
+          <Match when={directory.category() === "folders"}>
+            <LibraryFolders onOpenMemories={props.onOpenMemories} />
+          </Match>
+          <Match when={folderCategory()}>
+            {(category) => (
+              <div class="library-folder-view">
+                <nav
+                  class="library-breadcrumb"
+                  aria-label={t(msg("Folder path"))}
+                >
+                  <button
+                    type="button"
+                    onClick={() => directory.selectCategory("folders")}
+                  >
+                    {t(msg("Folders"))}
+                  </button>
+                  <BrandIcon name="forward" />
+                  <span aria-current="page">
+                    {t(
+                      FILE_CATEGORIES.find((item) => item.id === category())
+                        ?.label ?? msg("Files")
+                    )}
+                  </span>
+                </nav>
+                <div class="library-folder-tools">
+                  <FileLibraryToolbar />
+                </div>
+                <FileDirectoryList variant="main" />
+              </div>
+            )}
+          </Match>
+        </Switch>
+      </div>
+    </section>
+  )
+}
+
+function LibrarySearch() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  return (
+    <div class="library-search">
+      <BrandIcon name="search" />
+      <input
+        type="search"
+        aria-label={t(msg("Search library"))}
+        placeholder={t(msg("Search library"))}
+        value={directory.query()}
+        onInput={(event) => directory.setQuery(event.currentTarget.value)}
+      />
+      <Show when={directory.query()}>
+        <button
+          type="button"
+          aria-label={t(msg("Clear library search"))}
+          onClick={() => directory.setQuery("")}
+        >
+          <BrandIcon name="close" />
+        </button>
+      </Show>
+    </div>
+  )
+}
+
+function LibraryTabs() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  let listRef: HTMLDivElement | undefined
+  const tabIds = LIBRARY_TABS.map((tab) => tab.id)
+
+  const select = (id: (typeof tabIds)[number]): void => {
+    directory.selectCategory(id)
+  }
+  const handleKeyDown = (event: KeyboardEvent): void => {
+    const current = tabIds.indexOf(directory.libraryTab())
+    let next: number | null = null
+    if (event.key === "ArrowRight") next = (current + 1) % tabIds.length
+    else if (event.key === "ArrowLeft")
+      next = (current - 1 + tabIds.length) % tabIds.length
+    else if (event.key === "Home") next = 0
+    else if (event.key === "End") next = tabIds.length - 1
+    if (next === null) return
+    event.preventDefault()
+    select(tabIds[next])
+    queueMicrotask(() =>
+      listRef
+        ?.querySelector<HTMLElement>(`[data-library-tab-id="${tabIds[next]}"]`)
+        ?.focus()
+    )
+  }
+
+  return (
+    <div
+      ref={(element) => {
+        listRef = element
+      }}
+      class="library-tabs"
+      role="tablist"
+      aria-label={t(msg("Library sections"))}
+      onKeyDown={handleKeyDown}
+    >
+      <For each={LIBRARY_TABS}>
+        {(tab) => {
+          const selected = () => directory.libraryTab() === tab.id
+          return (
+            <button
+              type="button"
+              role="tab"
+              id={`v2-library-tab-${tab.id}`}
+              data-library-tab-id={tab.id}
+              aria-selected={selected() ? "true" : "false"}
+              aria-controls="v2-library-panel"
+              tabindex={selected() ? 0 : -1}
+              class={{ "is-selected": selected() }}
+              onClick={() => select(tab.id)}
+            >
+              {t(tab.label)}
+            </button>
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+/** Removable chips for whatever the Filters menu has narrowed. */
+function LibraryActiveFilters() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const typeChips = () =>
+    LIBRARY_TYPE_FILTERS.filter((type) => directory.typeFilter().has(type.id))
+  const sourceLabel = () =>
+    FILE_SOURCE_FILTERS.find((item) => item.id === directory.sourceFilter())
+      ?.label ?? ""
+  const visible = () =>
+    typeChips().length > 0 ||
+    directory.sourceFilter() !== "all" ||
+    directory.agentFilter() !== null
+  return (
+    <Show when={visible()}>
+      <div class="library-chips" aria-label={t(msg("Active filters"))}>
+        <For each={typeChips()}>
+          {(type) => (
+            <button
+              type="button"
+              class="library-chip"
+              onClick={() => directory.toggleTypeFilter(type.id)}
+              aria-label={t(msg("Remove filter {{name}}"), {
+                name: t(type.label),
+              })}
+            >
+              <span>{t(type.label)}</span>
+              <BrandIcon name="close" />
+            </button>
+          )}
+        </For>
+        <Show when={directory.sourceFilter() !== "all"}>
+          <button
+            type="button"
+            class="library-chip"
+            onClick={() => directory.selectSourceFilter("all")}
+            aria-label={t(msg("Remove filter {{name}}"), {
+              name: t(sourceLabel()),
+            })}
+          >
+            <span>{t(sourceLabel())}</span>
+            <BrandIcon name="close" />
+          </button>
+        </Show>
+        <Show when={directory.agentFilter() !== null}>
+          <button
+            type="button"
+            class="library-chip"
+            onClick={() => directory.selectAgentFilter(null)}
+            aria-label={t(msg("Remove filter {{name}}"), {
+              name: directory.agentFilterLabel(),
+            })}
+          >
+            <span>{directory.agentFilterLabel()}</span>
+            <BrandIcon name="close" />
+          </button>
+        </Show>
+        <button
+          type="button"
+          class="library-chip-clear"
+          onClick={directory.clearFilters}
+        >
+          {t(msg("Clear filters"))}
+        </button>
+      </div>
+    </Show>
+  )
+}
+
+function LibraryNewMenu() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  return (
+    <DropdownMenu placement="bottom-end">
+      <DropdownMenuTrigger
+        class="library-new"
+        aria-label={t(msg("New"))}
+        disabled={directory.createPending()}
+      >
+        <BrandIcon name="plus" />
+        <span>{t(msg("New"))}</span>
+        <BrandIcon name="down" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="library-menu portal-scope">
+        <DropdownMenuGroup>
+          <DropdownMenuLabel class="library-menu-label">
+            {t(msg("Create new"))}
+          </DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => void directory.createDocument()}>
+            <span class="library-menu-glyph is-document">
+              <BrandIcon name="file-doc" />
+            </span>
+            <span>{t(msg("Document"))}</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => void directory.createDocument("spreadsheet")}
+          >
+            <span class="library-menu-glyph is-document">
+              <BrandIcon name="file-doc" />
+            </span>
+            <span>{t(msg("Spreadsheet"))}</span>
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={directory.openUploadPicker}>
+          <span class="library-menu-glyph">
+            <BrandIcon name="paperclip" />
+          </span>
+          <span>{t(msg("Upload files"))}</span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => requestConnections("apps")}>
+          <span class="library-menu-glyph is-logo">
+            <DriveLogo size={16} aria-hidden="true" />
+          </span>
+          <span>{t(msg("Connect an app"))}</span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function LibrarySettings() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const drive = () => directory.driveSource()
+  return (
+    <Popover gutter={8} placement="bottom-end">
+      <PopoverTrigger
+        class="library-icon-button library-settings-trigger"
+        aria-label={t(msg("Library settings"))}
+        title={t(msg("Library settings"))}
+      >
+        <BrandIcon name="sliders" />
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverContent class="library-settings floating-menu portal-scope">
+          <Show
+            when={directory.driveAvailable()}
+            fallback={
+              <p class="library-settings-note">
+                {t(
+                  msg(
+                    "Your Library shows the files you upload and the files Ditto makes for you."
+                  )
+                )}
+              </p>
+            }
+          >
+            <section aria-label={t(msg("Sources"))}>
+              <h3>{t(msg("Sources"))}</h3>
+              <Show when={drive()}>
+                {(source) => (
+                  <label class="library-setting">
+                    <span class="library-setting-logo">
+                      <DriveLogo size={18} aria-hidden="true" />
+                    </span>
+                    <span class="library-setting-copy">
+                      <strong>{t(msg("Google Drive"))}</strong>
+                      <small>
+                        {t(msg("Files Ditto opened in your chats"))}
+                      </small>
+                    </span>
+                    <ToggleSwitch
+                      checked={source().enabled}
+                      aria-label={t(msg("Show Google Drive files"))}
+                      onChange={(enabled) => directory.setDriveEnabled(enabled)}
+                    />
+                  </label>
+                )}
+              </Show>
+            </section>
+            <section aria-label={t(msg("View"))}>
+              <label class="library-setting">
+                <span class="library-setting-logo">
+                  <BrandIcon name="eye" />
+                </span>
+                <span class="library-setting-copy">
+                  <strong>{t(msg("Show hidden files"))}</strong>
+                  <small>{t(msg("Files you hid from the Library"))}</small>
+                </span>
+                <ToggleSwitch
+                  checked={directory.showHidden()}
+                  aria-label={t(msg("Show hidden files"))}
+                  onChange={(value) => directory.setShowHidden(value)}
+                />
+              </label>
+            </section>
+          </Show>
+          <Show when={directory.storageStatus()}>
+            {(status) => (
+              <p class="library-settings-note">
+                <BrandIcon name="lock" />
+                <span>{status()}</span>
+              </p>
+            )}
+          </Show>
+        </PopoverContent>
+      </PopoverPortal>
+    </Popover>
+  )
+}
+
+/** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
+function LibraryFolders(props: { onOpenMemories: () => void }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const workspaces = useWorkspaceDirectory()
+  const graphCount = () => workspaces.workspaces().length
+  const drive = () => {
+    const source = directory.driveSource()
+    return directory.driveAvailable() && source?.enabled ? source : undefined
+  }
+  const folders = createMemo(
+    (): Array<{
+      id: string
+      label: string
+      detail: string
+      icon: IconName
+      logo?: boolean
+      open: () => void
+    }> => [
+      {
+        id: "docs",
+        label: msg("Docs"),
+        detail: msg("Notes and documents"),
+        icon: "docs-folder",
+        open: () => directory.selectCategory("docs"),
+      },
+      {
+        id: "projects",
+        label: msg("Projects"),
+        detail: msg("Apps and sites"),
+        icon: "projects-folder",
+        open: () => directory.selectCategory("projects"),
+      },
+      {
+        id: "audio",
+        label: msg("Audio"),
+        detail: msg("Recordings and clips"),
+        icon: "mic",
+        open: () => directory.selectCategory("audio"),
+      },
+      {
+        id: "memories",
+        label: msg("Memories"),
+        detail: workspaces.isPending()
+          ? msg("Loading graphs")
+          : graphCount() === 1
+            ? msg("1 graph")
+            : t(msg("{{count}} graphs"), { count: graphCount() }),
+        icon: "memory-folder",
+        open: props.onOpenMemories,
+      },
+      {
+        id: "tasks",
+        label: msg("Tasks"),
+        detail: msg("Agent runs"),
+        icon: "code-mode",
+        open: requestAgentTasks,
+      },
+      ...(drive()
+        ? [
+            {
+              id: "google-drive",
+              label: msg("Google Drive"),
+              detail:
+                drive()!.itemCount === 1
+                  ? msg("1 file from your chats")
+                  : t(msg("{{count}} files from your chats"), {
+                      count: drive()!.itemCount,
+                    }),
+              icon: "folder" as IconName,
+              logo: true,
+              open: () => {
+                directory.selectCategory("all")
+                directory.selectSourceFilter("google-drive")
+              },
+            },
+          ]
+        : []),
+    ]
+  )
+  return (
+    <div
+      class="library-folders"
+      role="group"
+      aria-label={t(msg("File folders"))}
+    >
+      <For each={folders()}>
+        {(folder) => (
+          <button
+            type="button"
+            class={`library-folder is-${folder.id}`}
+            aria-label={t(msg("Open {{folder}} folder"), {
+              folder: t(folder.label),
+            })}
+            onClick={folder.open}
+          >
+            <span class="library-folder-art" aria-hidden="true">
+              <Show
+                when={folder.logo}
+                fallback={<BrandIcon name={folder.icon} />}
+              >
+                <DriveLogo size={34} aria-hidden="true" />
+              </Show>
+            </span>
+            <span class="library-folder-copy">
+              <strong>{t(folder.label)}</strong>
+              <small>{t(folder.detail)}</small>
+            </span>
+          </button>
+        )}
+      </For>
+      <Show when={workspaces.workspaces()[0]}>
+        {(graph) => (
+          <p class="sr-only">
+            {t(msg("Main memory graph: {{name}}"), {
+              name: workspaceLabel(graph()),
+            })}
+          </p>
+        )}
+      </Show>
+    </div>
+  )
+}
+
+function emptyCopy(tab: string): { title: string; body: string } {
+  switch (tab) {
+    case "favorites":
+      return {
+        title: msg("No favorites yet"),
+        body: msg("Star a file to keep it here."),
+      }
+    case "images":
+      return {
+        title: msg("No images yet"),
+        body: msg("Images you upload or ask Ditto to make will appear here."),
+      }
+    case "all":
+      return {
+        title: msg("Your Library is empty"),
+        body: msg("Upload a file, or ask Ditto to write one."),
+      }
+    default:
+      return {
+        title: msg("Nothing here yet"),
+        body: msg(
+          "Files you and Ditto work on — including Google Drive files Ditto opens in your chats — will show up here."
+        ),
+      }
+  }
+}
+
+/** Suggested, Favorites, Images and All. */
+function LibraryEntries() {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const [activityNow, setActivityNow] = createSignal(Date.now())
+  let listRef: HTMLDivElement | undefined
+  onSettled(() => {
+    const dispose = createListMotion(() => listRef)
+    const timer = window.setInterval(() => setActivityNow(Date.now()), 60_000)
+    return () => {
+      dispose()
+      window.clearInterval(timer)
+    }
+  })
+  const isGrid = () => directory.layout() === "grid"
+  const entries = () => directory.libraryEntries()
+  const pagesMore = () =>
+    directory.libraryTab() !== "recents" && directory.hasMoreFiles()
+
+  return (
+    <div
+      ref={(element) => {
+        listRef = element
+      }}
+      class={[
+        "v2-library-entries",
+        { "is-grid": isGrid(), "is-list": !isGrid() },
+      ]}
+      aria-busy={directory.categoryPending() ? "true" : "false"}
+    >
+      <Switch>
+        <Match when={directory.categoryPending() && entries().length === 0}>
+          <div class="library-skeleton" role="status">
+            <span class="sr-only">{t(msg("Loading your Library…"))}</span>
+            <For each={[0, 1, 2, 3, 4, 5]}>
+              {() => <span class="library-skeleton-row" />}
+            </For>
+          </div>
+        </Match>
+        <Match when={directory.categoryError() && entries().length === 0}>
+          <div class="library-empty" role="alert">
+            <h2>{t(msg("Your Library could not be loaded"))}</h2>
+            <p>{t(msg("Check your connection and try again."))}</p>
+            <button type="button" onClick={directory.retryListing}>
+              {t(msg("Try again"))}
+            </button>
+          </div>
+        </Match>
+        <Match when={directory.filterDraining() && entries().length === 0}>
+          <div class="directory-state" role="status">
+            {t(msg("Searching your Library…"))}
+          </div>
+        </Match>
+        <Match when={entries().length === 0 && directory.filtersActive()}>
+          <div class="library-empty">
+            <h2>{t(msg("No matching files"))}</h2>
+            <p>{t(msg("Try another search or clear the filters."))}</p>
+            <button type="button" onClick={directory.clearFilters}>
+              {t(msg("Clear filters"))}
+            </button>
+          </div>
+        </Match>
+        <Match when={entries().length === 0}>
+          <div class="library-empty">
+            <span aria-hidden="true">
+              <BrandIcon name="folder" />
+            </span>
+            <h2>{t(emptyCopy(directory.libraryTab()).title)}</h2>
+            <p>{t(emptyCopy(directory.libraryTab()).body)}</p>
+            <button type="button" onClick={directory.openUploadPicker}>
+              {t(msg("Upload files"))}
+            </button>
+          </div>
+        </Match>
+        <Match when={!isGrid()}>
+          <div class="library-columns" aria-hidden="true">
+            <span>{t(msg("Name"))}</span>
+            <span>{t(msg("Last activity"))}</span>
+            <span />
+          </div>
+          <ul class="library-rows" aria-label={t(msg("Files"))}>
+            <For each={entries()}>
+              {(entry) => <LibraryRow entry={entry} now={activityNow()} />}
+            </For>
+          </ul>
+        </Match>
+        <Match when={isGrid()}>
+          <ul class="library-grid" aria-label={t(msg("Files"))}>
+            <For each={entries()}>
+              {(entry) => <LibraryCard entry={entry} now={activityNow()} />}
+            </For>
+          </ul>
+        </Match>
+      </Switch>
+      <Show when={directory.categoryError() && entries().length > 0}>
+        <div class="library-refresh-error" role="status">
+          <span>{t(msg("Could not refresh. Showing your saved files."))}</span>
+          <button type="button" onClick={directory.retryListing}>
+            {t(msg("Try again"))}
+          </button>
+        </div>
+      </Show>
+      <Show when={pagesMore()}>
+        <InfiniteListSentinel
+          class="file-load-more-sentinel"
+          hasMore={directory.hasMoreFiles}
+          isFetching={directory.loadingMoreFiles}
+          fetchNext={directory.loadMoreFiles}
+          label={t(msg("files"))}
+        />
+      </Show>
+    </div>
+  )
+}
+
+function entryPreviewURL(entry: LibraryEntry): string {
+  if (entry.source !== "ditto" || entry.fileType !== "image") return ""
+  return safeBrowserURL(
+    entry.artifact.previewURL ||
+      entry.artifact.fileURL ||
+      entry.artifact.downloadURL
+  )
+}
+
+/**
+ * File-type glyph with the source's badge at its corner. A grid card names
+ * its source in the footer instead, so its large glyph carries no badge.
+ */
+function LibraryGlyph(props: { entry: LibraryEntry; large?: boolean }) {
+  return (
+    <span
+      class={["library-glyph", { "is-large": props.large }]}
+      data-file-type={props.entry.fileType}
+      aria-hidden="true"
+    >
+      <BrandIcon name={libraryTypeIcon(props.entry.fileType)} />
+      <Show when={props.entry.source === "google_drive" && !props.large}>
+        <span class="library-badge">
+          <DriveLogo size={12} aria-hidden="true" />
+        </span>
+      </Show>
+    </span>
+  )
+}
+
+function entryAccessibleName(
+  entry: LibraryEntry,
+  t: ReturnType<typeof useT>
+): string {
+  return entry.source === "google_drive"
+    ? t(msg("Open {{name}} in Google Drive"), { name: entry.name })
+    : `Open ${entry.name}`
+}
+
+function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const favorite = () => directory.isEntryFavorite(props.entry)
+  return (
+    <button
+      type="button"
+      class="library-favorite"
+      aria-pressed={favorite() ? "true" : "false"}
+      aria-label={
+        favorite()
+          ? t(msg("Remove {{name}} from Favorites"), { name: props.entry.name })
+          : t(msg("Add {{name}} to Favorites"), { name: props.entry.name })
+      }
+      onClick={(event) => {
+        event.stopPropagation()
+        directory.toggleEntryFavorite(props.entry)
+      }}
+    >
+      <FileStarIcon filled={favorite()} />
+    </button>
+  )
+}
+
+function LibraryEntryMenu(props: { entry: LibraryEntry }) {
+  const directory = useFilesDirectory()
+  return (
+    <Show
+      when={props.entry.source === "google_drive" && props.entry}
+      fallback={
+        props.entry.source === "ditto" ? (
+          <FileRowMenu
+            artifact={props.entry.artifact}
+            onOpen={() => directory.openLibraryEntry(props.entry)}
+            favorite={directory.isEntryFavorite(props.entry)}
+            onToggleFavorite={() => directory.toggleEntryFavorite(props.entry)}
+          />
+        ) : null
+      }
+    >
+      {(entry) => (
+        <DriveItemMenu
+          item={
+            (entry() as Extract<LibraryEntry, { source: "google_drive" }>).item
+          }
+          onOpen={() => directory.openLibraryEntry(props.entry)}
+        />
+      )}
+    </Show>
+  )
+}
+
+function DriveItemMenu(props: { item: LibraryItem; onOpen: () => void }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const kgID = useActiveGraphKgID()
+  const copyLink = async (): Promise<void> => {
+    const url = safeDriveURL(props.item.webUrl)
+    if (!url) return
+    const copied = await copyTextToClipboard(url)
+    toast[copied ? "success" : "error"](
+      copied ? "Link copied" : "Could not copy the link"
+    )
+  }
+  return (
+    <DropdownMenu placement="bottom-end">
+      <DropdownMenuTrigger
+        class="file-row-menu"
+        aria-label={t(msg("File actions for {{name}}"), {
+          name: props.item.name,
+        })}
+        onClick={(event: MouseEvent) => event.stopPropagation()}
+      >
+        <BrandIcon name="more" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="library-menu portal-scope">
+        <DropdownMenuItem onSelect={props.onOpen}>
+          <span class="library-menu-glyph is-logo">
+            <DriveLogo size={16} aria-hidden="true" />
+          </span>
+          <span>{t(msg("Open in Google Drive"))}</span>
+        </DropdownMenuItem>
+        <Show when={props.item.lastThreadId}>
+          {(threadId) => (
+            <DropdownMenuItem
+              onSelect={() =>
+                requestThread({ graphId: kgID() ?? "", sessionId: threadId() })
+              }
+            >
+              <span class="library-menu-glyph">
+                <BrandIcon name="chat" />
+              </span>
+              <span>{t(msg("Open conversation"))}</span>
+            </DropdownMenuItem>
+          )}
+        </Show>
+        <DropdownMenuItem
+          onSelect={() =>
+            directory.toggleEntryFavorite({
+              source: "google_drive",
+              key: `drive:${props.item.id}`,
+              name: props.item.name,
+              fileType: props.item.fileType,
+              activityAt: 0,
+              activityKind: props.item.lastActivityKind,
+              item: props.item,
+            })
+          }
+        >
+          <span class="library-menu-glyph">
+            <BrandIcon name="bookmark" />
+          </span>
+          <span>
+            {props.item.favorite
+              ? t(msg("Remove from Favorites"))
+              : t(msg("Add to Favorites"))}
+          </span>
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void copyLink()}>
+          <span class="library-menu-glyph">
+            <BrandIcon name="link" />
+          </span>
+          <span>{t(msg("Copy link"))}</span>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={() =>
+            directory.setDriveItemHidden(props.item, !props.item.hidden)
+          }
+        >
+          <span class="library-menu-glyph">
+            <BrandIcon name="eye" />
+          </span>
+          <span>
+            {props.item.hidden
+              ? t(msg("Show in Library"))
+              : t(msg("Hide from Library"))}
+          </span>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function LibraryRow(props: { entry: LibraryEntry; now: number }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const previewURL = () => entryPreviewURL(props.entry)
+  const hidden = () =>
+    props.entry.source === "google_drive" && props.entry.item.hidden
+  return (
+    <li
+      class={["library-row", { "is-hidden-item": hidden() }]}
+      data-layout-key={props.entry.key}
+      data-source={props.entry.source}
+    >
+      <button
+        type="button"
+        class="library-row-main"
+        aria-label={entryAccessibleName(props.entry, t)}
+        onClick={() => directory.openLibraryEntry(props.entry)}
+      >
+        <Show
+          when={previewURL()}
+          fallback={<LibraryGlyph entry={props.entry} />}
+        >
+          {(url) => (
+            <span class="library-thumb" aria-hidden="true">
+              <img src={url()} alt="" loading="lazy" />
+            </span>
+          )}
+        </Show>
+        <span class="library-row-name">
+          <strong title={props.entry.name}>{props.entry.name}</strong>
+          <Show when={hidden()}>
+            <small>{t(msg("Hidden"))}</small>
+          </Show>
+        </span>
+        <span class="library-row-activity">
+          {formatLibraryActivity(props.entry, t, props.now)}
+        </span>
+      </button>
+      <span class="library-row-actions">
+        <LibraryFavoriteButton entry={props.entry} />
+        <LibraryEntryMenu entry={props.entry} />
+      </span>
+    </li>
+  )
+}
+
+export function LibraryCompactActivity(props: {
+  entry: LibraryEntry
+  now: number
+  favorite: boolean
+}) {
+  const t = useT()
+  const activity = () => formatLibraryActivity(props.entry, t, props.now)
+  return (
+    <span
+      class="library-card-compact-activity"
+      role="img"
+      title={activity()}
+      aria-label={`${props.favorite ? `${t(msg("Favorite"))}, ` : ""}${activity()}`}
+    >
+      <Show when={props.entry.source === "google_drive"}>
+        <DriveLogo size={14} aria-hidden="true" />
+      </Show>
+      <Show when={props.favorite}>
+        <span class="library-card-favorite-mark" aria-hidden="true">
+          <FileStarIcon filled />
+        </span>
+      </Show>
+      <span>{formatLibraryActivity(props.entry, t, props.now, true)}</span>
+    </span>
+  )
+}
+
+function LibraryCard(props: { entry: LibraryEntry; now: number }) {
+  const t = useT()
+  const directory = useFilesDirectory()
+  const previewURL = () => entryPreviewURL(props.entry)
+  return (
+    <li
+      class="library-card"
+      data-layout-key={props.entry.key}
+      data-source={props.entry.source}
+      data-file-type={props.entry.fileType}
+    >
+      <button
+        type="button"
+        class="library-card-main"
+        aria-label={entryAccessibleName(props.entry, t)}
+        onClick={() => directory.openLibraryEntry(props.entry)}
+      >
+        <strong class="library-card-title" title={props.entry.name}>
+          {props.entry.name}
+        </strong>
+        <span class="library-card-art" aria-hidden="true">
+          <Show
+            when={previewURL()}
+            fallback={<LibraryGlyph entry={props.entry} large />}
+          >
+            {(url) => <img src={url()} alt="" loading="lazy" />}
+          </Show>
+        </span>
+        <span class="library-card-footer">
+          <span>{formatLibraryActivity(props.entry, t, props.now)}</span>
+          <Show when={props.entry.source === "google_drive"}>
+            <DriveLogo size={14} aria-hidden="true" />
+          </Show>
+        </span>
+      </button>
+      <span class="library-card-actions">
+        <LibraryCompactActivity
+          entry={props.entry}
+          now={props.now}
+          favorite={directory.isEntryFavorite(props.entry)}
+        />
+        <LibraryFavoriteButton entry={props.entry} />
+        <LibraryEntryMenu entry={props.entry} />
+      </span>
+    </li>
+  )
+}

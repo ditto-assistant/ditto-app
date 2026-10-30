@@ -9,7 +9,7 @@ import {
   Trash2,
   Unlink,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -29,10 +29,10 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  V2SettingsDisclosure,
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
@@ -142,7 +142,7 @@ const ServerRow: Component<{
   }
 
   return (
-    <V2SettingsDisclosure
+    <SettingsDisclosure
       open={props.isExpanded}
       onOpenChange={() => props.onToggleExpand(props.server.id)}
       label={t(
@@ -336,7 +336,7 @@ const ServerRow: Component<{
           </Switch>
         </div>
       </Show>
-    </V2SettingsDisclosure>
+    </SettingsDisclosure>
   )
 }
 
@@ -857,28 +857,28 @@ const MCPServersTabContent: Component = () => {
   return (
     <Switch>
       <Match when={auth.isLoading()}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<Skeleton class="h-6 w-32" />}
           bodyClass="space-y-4 p-4"
         >
           <Skeleton class="h-12 w-full" />
           <Skeleton class="h-12 w-full" />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <V2SettingsGroup title={<T>Connected servers</T>}>
-          <V2SettingsEmpty
+        <SettingsGroup title={<T>Connected servers</T>}>
+          <SettingsEmpty
             icon={<Server class="h-5 w-5" />}
             title={<T>Sign in required</T>}
             description={<T>Please log in to manage your MCP servers.</T>}
           />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
         <div class="space-y-6">
           {/* Create/Edit Form */}
           <Show when={showCreateForm() || editingServer()}>
-            <V2SettingsGroup
+            <SettingsGroup
               title={
                 <Show when={editingServer()} fallback={<T>Create Server</T>}>
                   <T>Edit Server</T>
@@ -900,11 +900,11 @@ const MCPServersTabContent: Component = () => {
                   updateServerMutation.isPending
                 }
               />
-            </V2SettingsGroup>
+            </SettingsGroup>
           </Show>
 
           {/* Servers List */}
-          <V2SettingsGroup
+          <SettingsGroup
             title={<T>Connected servers</T>}
             description={
               <T>
@@ -948,7 +948,7 @@ const MCPServersTabContent: Component = () => {
                   when={servers().length > 0}
                   fallback={
                     <Show when={!showCreateForm() && !editingServer()}>
-                      <V2SettingsEmpty
+                      <SettingsEmpty
                         icon={<Server class="h-5 w-5" />}
                         title={<T>No MCP servers configured</T>}
                         description={
@@ -976,7 +976,7 @@ const MCPServersTabContent: Component = () => {
                 </Show>
               </Match>
             </Switch>
-          </V2SettingsGroup>
+          </SettingsGroup>
         </div>
       </Match>
     </Switch>

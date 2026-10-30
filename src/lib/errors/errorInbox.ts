@@ -4,15 +4,15 @@ import {
   reportErrorNotification,
 } from "@/api/notifications"
 import {
-  getV2NotificationScopeRevision,
-  onV2NotificationScopeReset,
-  removeV2Notification,
-  replaceV2NotificationIdentity,
-  setV2NotificationRuntime,
-  upsertV2Notification,
-  type V2Notification,
-  type V2NotificationRuntime,
-} from "@/components/v2/v2Notifications"
+  getNotificationScopeRevision,
+  type Notification,
+  type NotificationRuntime,
+  onNotificationScopeReset,
+  removeNotification,
+  replaceNotificationIdentity,
+  setNotificationRuntime,
+  upsertNotification,
+} from "@/components/notifications/notificationList"
 import type { UserErrorAction, UserFacingError } from "./userFacingError"
 
 /**
@@ -44,7 +44,7 @@ import type { UserErrorAction, UserFacingError } from "./userFacingError"
 
 type ErrorInboxSink = {
   /** The store entry for a server row (the inbox hook's own mapping). */
-  toEntry: (row: InboxRow) => V2Notification
+  toEntry: (row: InboxRow) => Notification
   /** Re-fetch the durable list so an in-flight refetch cannot drop the row. */
   refresh: () => void
 }
@@ -113,7 +113,7 @@ export function fileErrorNotification(
   context: {
     where?: string
     id?: string
-    runtime?: V2NotificationRuntime
+    runtime?: NotificationRuntime
     actions?: { id: string; label: string; role: "primary" | "secondary" }[]
   } = {}
 ): void {
@@ -122,10 +122,10 @@ export function fileErrorNotification(
     const key = coalesceKey(ue, context.where)
     if (seenRecently(key, now)) return
 
-    const revision = getV2NotificationScopeRevision()
+    const revision = getNotificationScopeRevision()
     const localId = context.id ? `err:${context.id}` : `err:${key}`
-    if (context.runtime) setV2NotificationRuntime(localId, context.runtime)
-    upsertV2Notification({
+    if (context.runtime) setNotificationRuntime(localId, context.runtime)
+    upsertNotification({
       id: localId,
       kind: "error",
       serverKind: "error",
@@ -155,17 +155,17 @@ export function fileErrorNotification(
     if (!durable) return
     void reportErrorNotification(errorReportFor(ue, context.where))
       .then((response) => {
-        if (revision !== getV2NotificationScopeRevision()) return
+        if (revision !== getNotificationScopeRevision()) return
         // The server's row replaces the local one either way: stored, or not
         // stored because the person muted errors (respect that here too).
         if (response.notification) {
-          replaceV2NotificationIdentity(
+          replaceNotificationIdentity(
             localId,
             durable.toEntry(response.notification)
           )
           durable.refresh()
         } else {
-          removeV2Notification(localId)
+          removeNotification(localId)
         }
       })
       .catch((error: unknown) => {
@@ -182,9 +182,7 @@ export function fileErrorNotification(
  * Rebuild the classified error behind an entry, for its buttons and "Copy
  * details". `technical` is empty: the drawer never had it.
  */
-export function userFacingErrorFromEntry(
-  entry: V2Notification
-): UserFacingError {
+export function userFacingErrorFromEntry(entry: Notification): UserFacingError {
   const detail = entry.error
   return {
     title: entry.title,
@@ -205,4 +203,4 @@ export function resetErrorInboxForTest(): void {
   recentlyFiled.clear()
 }
 
-onV2NotificationScopeReset(resetErrorInboxForTest)
+onNotificationScopeReset(resetErrorInboxForTest)
