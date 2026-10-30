@@ -25,8 +25,8 @@
     "destination": "desktop/runtime/src/channels.cjs",
     "sha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "8efa51394502bd959a8e3b23a4304155deb2dd725cc77498f191859d4bbca5d2",
-    "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained."
+    "destinationSha256": "ba32f1b2beb4a8c1b35554dbe0148e27ac3dc6266a0e4e9f690212b56db76396",
+    "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained. DITTO-1606: Google Messages removed from the desktop build (its only protocol library, mautrix libgm, is AGPL-3.0; no permissive alternative exists)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -83,15 +83,6 @@
     "sha256": "d15d45550a2cc9bc1622826a1b207781f95e5f1f4c153f4aff71f23d8d5a6d3e",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
     "destinationSha256": "d15d45550a2cc9bc1622826a1b207781f95e5f1f4c153f4aff71f23d8d5a6d3e"
-  },
-  {
-    "repository": "ditto-assistant/ditto-desktop",
-    "revision": "d30f75371f4d6dfec39c394e58cda65adeacfec7",
-    "source": "apps/desktop/src/googlemessages-local.cjs",
-    "destination": "desktop/runtime/src/googlemessages-local.cjs",
-    "sha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5",
-    "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "77f86584819c706178416df5380cfa807a9ea4893bec48f26c870db58ddc80a5"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

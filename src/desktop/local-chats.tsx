@@ -218,13 +218,13 @@ export function LocalChatSurface() {
     ++loginGeneration
     clearTimeout(loginTimer)
   })
-  const connect = async (method?: string) => {
+  const connect = async () => {
     const provider = service(),
       generation = ++loginGeneration
     setBusy(true)
     setError("")
     try {
-      const result = await bridge().channelLogin(provider, method)
+      const result = await bridge().channelLogin(provider)
       if (generation !== loginGeneration) return
       setQR(result.qrDataUrl || "")
       void pollLogin(
@@ -342,9 +342,7 @@ export function LocalChatSurface() {
               <p>
                 {service() === "discord"
                   ? "Discord → You → Scan QR Code"
-                  : service() === "googlemessages"
-                    ? "Google Messages → Device pairing → Scan QR code"
-                    : "Telegram → Settings → Devices → Link Desktop Device"}
+                  : "Telegram → Settings → Devices → Link Desktop Device"}
               </p>
             </Show>
             <div class="ditto-local-setup-actions">
@@ -366,25 +364,12 @@ export function LocalChatSurface() {
               <Show
                 when={
                   busy() &&
-                  ["discord", "googlemessages"].includes(service()) &&
+                  service() === "discord" &&
                   !state()?.status?.connected
                 }
               >
                 <button type="button" onClick={() => void cancelLogin()}>
                   Cancel sign-in
-                </button>
-              </Show>
-              <Show
-                when={
-                  service() === "googlemessages" && !state()?.status?.connected
-                }
-              >
-                <button
-                  type="button"
-                  disabled={busy()}
-                  onClick={() => void connect("google")}
-                >
-                  Sign in with Google
                 </button>
               </Show>
               <Show

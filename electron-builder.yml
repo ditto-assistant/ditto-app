@@ -23,7 +23,6 @@ extraResources:
       - ditto-discord-sidecar
       - ditto-telegram-sidecar
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
-      - ditto-google-messages-bridge
       - ditto-harness.node
       - grok
   - from: desktop/runtime/native/licenses

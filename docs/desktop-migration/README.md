@@ -303,19 +303,33 @@ choosers in the main process. The UI is in Settings → Ditto Code.
 | Engine status/update                         | maintenance.cjs                       | Wired, fixture tested                                                    |
 | Engine sign-in (Codex, Claude, Cursor, Grok) | main.cjs 521-539                      | Wired; opens the engine's own login in Terminal                          |
 | Terminal                                     | terminal.cjs                          | Wired, fixture tested; node-pty packaged unpacked                        |
-| Google Messages                              | channels.cjs, GoogleMessagesSignIn.ts | Wired in channel host and sidebar; bridge built only explicitly          |
+| Google Messages                              | channels.cjs, GoogleMessagesSignIn.ts | Removed: its only protocol library (libgm) is AGPL-3.0; see below        |
 | iMessage                                     | channels.cjs                          | Wired on macOS; reads need Full Disk Access                              |
 | Grok binary packaging                        | build-channels.cjs                    | Wired, skipped unless the CLI is provided                                |
 | OmniSynth tools (PR #29)                     | OmniSynthService.ts, tools.ts         | Wired as a per-account, off-by-default Pi extension                      |
 | Discord/Telegram accessibility reply helpers | native/\*-accessibility               | Deferred                                                                 |
 | Mac computer control in Pi tasks             | computer.cjs                          | Deferred to the Computer Use stack                                       |
-| Google Messages cloud sync selection         | chat-sync.cjs                         | Deferred until backend#3428 lands                                        |
+| Google Messages cloud sync selection         | chat-sync.cjs                         | Not applicable: Google Messages is not in the desktop build              |
 
-Google Messages and iMessage sends use the same durable intent claims as
-Discord and Telegram. Neither has a read-only receipt lookup, so an uncertain
-send stays fenced and is never submitted again; the person checks the
-conversation and sends a new message. iMessage keeps its existing rule that
-only one-recipient direct chats with a verified handle can send.
+iMessage sends use the same durable intent claims as Discord and Telegram.
+It has no read-only receipt lookup, so an uncertain send stays fenced and is
+never submitted again; the person checks the conversation and sends a new
+message. iMessage keeps its existing rule that only one-recipient direct chats
+with a verified handle can send.
+
+Google Messages is not part of the desktop build (owner decision, DITTO-1606:
+the desktop app carries no AGPL code). The ditto-desktop transport ran
+ditto-assistant/google-messages-bridge, which wraps mautrix libgm
+(AGPL-3.0). A search for a permissive Google Messages protocol library found
+none (every maintained client wraps libgm, and the Rust gmessages-proto
+reimplementation is also AGPL), and a clean-room protocol rewrite could not be
+validated without a real paired phone. The bridge build step, its packaging
+entry, the loopback client, the Google-account sign-in window and the channel
+are therefore removed; the channel host refuses `googlemessages`, and
+`desktop/agplFree.test.ts` fails if the bridge or libgm is referenced again.
+Knowledge packets already imported from ditto-desktop keep their
+`googlemessages` service label, so `packets.cjs` and `chat-sync.cjs` still
+accept it as data.
 
 OmniSynth: ditto-app has no MCP server host, so the five `omnisynth_*` tools
 are a Pi extension. A per-task loopback bridge (`omnisynth-agent.cjs`, same

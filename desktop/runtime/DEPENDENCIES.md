@@ -25,12 +25,11 @@ Local capabilities (DITTO-1606 activation):
 - Terminal: @lydell/node-pty 1.2.0-beta.15 (MIT, Simon Lydell) and its
   platform prebuild. A native addon, so packaging copies it unpacked beside the
   ASAR with its LICENSE instead of bundling it.
-- Google Messages: ditto-assistant/google-messages-bridge (AGPL-3.0-only) at
-  b54fea6374c65b8d06efbdf7139ea92761046a37, the merge of bridge#4. A separate
-  executable built only by `desktop:build:google-messages`; that step copies
-  its LICENSE, NOTICE, SOURCE.txt and a source archive into the packaged
-  licenses folder. The app talks to it over a loopback HTTP port with a
-  per-launch token, never by linking its code.
+- Google Messages: not part of the desktop build. Its only protocol
+  implementation (mautrix libgm, used by ditto-assistant/google-messages-bridge)
+  is AGPL-3.0, and no permissively licensed alternative exists, so the desktop
+  app carries no Google Messages transport, bridge binary or build step.
+  `desktop/agplFree.test.ts` keeps it out.
 - Memory engine: ditto-assistant/ditto-harness (MIT, Omni Aura LLC) Node
   binding at b2c647b6e061ba415c9846fd2fafa5cb34cf3d98, built only by
   `desktop:build:memory-harness`. Optional at runtime.
