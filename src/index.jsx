@@ -14,7 +14,7 @@ import "./styles/global.css"
 import App from "./App"
 import { getBuildAPIBaseURL } from "./lib/apiBase"
 import { canonicalPreviewAppURL } from "./lib/previewEnvironment"
-import { clearLegacyAppShellPreference } from "./lib/v2Shell"
+import { clearLegacyAppShellPreference } from "./lib/shell"
 import { captureWebPushLaunchTap } from "./lib/webPush"
 
 const canonicalPreviewURL = canonicalPreviewAppURL(

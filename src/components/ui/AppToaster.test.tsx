@@ -15,10 +15,10 @@ import {
   observeTopDrawerGeometry,
 } from "@/lib/topDrawer"
 import {
-  resetV2NotificationsForTest,
-  v2NotificationPeek,
-  v2Notifications,
-} from "@/components/v2/v2Notifications"
+  notificationList,
+  notificationPeek,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
 
 vi.unmock("@/lib/toast")
 vi.stubGlobal(
@@ -29,8 +29,8 @@ vi.stubGlobal(
     disconnect() {}
   }
 )
-vi.mock("@/components/v2/V2NotificationsPanel", () => ({
-  V2NotificationActionLabel: (props: {
+vi.mock("@/components/notifications/NotificationsPanel", () => ({
+  NotificationActionLabel: (props: {
     label: string
     pendingLabel?: string
     pending: boolean
@@ -39,8 +39,8 @@ vi.mock("@/components/v2/V2NotificationsPanel", () => ({
       {props.pending ? (props.pendingLabel ?? "Processing…") : props.label}
     </span>
   ),
-  V2NotificationApprovalActions: () => null,
-  V2NotificationsPopover: () => null,
+  NotificationApprovalActions: () => null,
+  NotificationsPopover: () => null,
 }))
 vi.mock("@/components/WhatsNew/WhatsNew", () => ({ default: () => null }))
 vi.mock("@/lib/updateService", () => ({
@@ -51,7 +51,7 @@ vi.mock("@/lib/updateService", () => ({
 
 afterEach(() => {
   cleanup()
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   vi.useRealTimers()
 })
 
@@ -67,7 +67,7 @@ describe("shared top notification drawer", () => {
       root.style.setProperty("--v2-surface", "stale-header-color")
       root.style.setProperty("--ditto-action", "stale-action-color")
       const header = document.createElement("header")
-      header.className = "v2-shell-header"
+      header.className = "shell-header"
       header.dataset.dittoTheme = theme
       header.dataset.dittoMode = mode
       header.style.setProperty("--v2-surface", headerPaint)
@@ -76,7 +76,7 @@ describe("shared top notification drawer", () => {
       document.body.append(header)
       const stop = observeTopDrawerGeometry()
       try {
-        expect(root).toHaveClass("v2-portal-scope")
+        expect(root).toHaveClass("portal-scope")
         expect(root.style.getPropertyValue("--v2-surface")).toBe("")
         expect(root.style.getPropertyValue("--ditto-action")).toBe("")
         expect(root.style.getPropertyValue("--drawer-left")).toBe("16px")
@@ -103,14 +103,14 @@ describe("shared top notification drawer", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument()
     expect(input).toHaveFocus()
     expect(
-      document.querySelector("#v2-top-drawer-root .v2-top-drawer-peek")
+      document.querySelector("#v2-top-drawer-root .top-drawer-peek")
     ).not.toBeNull()
     expect(document.querySelector("[data-sonner-toaster]")).toBeNull()
     expect(screen.queryByRole("button", { name: "Dismiss: Copied" })).toBeNull()
     toast.dismiss()
     flush()
-    expect(v2NotificationPeek()).toBeUndefined()
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("preserves an action and runs it once", async () => {
@@ -162,7 +162,7 @@ describe("shared top notification drawer", () => {
     flush()
     vi.advanceTimersByTime(1500)
     flush()
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(notificationPeek()).toBeUndefined()
   })
 
   it("updates loading feedback in the same drawer", async () => {
@@ -173,6 +173,6 @@ describe("shared top notification drawer", () => {
     flush()
     expect(await screen.findByText("Import complete")).toBeInTheDocument()
     expect(screen.queryByText("Importing")).toBeNull()
-    expect(document.querySelectorAll(".v2-top-drawer-peek")).toHaveLength(1)
+    expect(document.querySelectorAll(".top-drawer-peek")).toHaveLength(1)
   })
 })

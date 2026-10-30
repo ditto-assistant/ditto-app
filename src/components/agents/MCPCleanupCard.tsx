@@ -9,12 +9,11 @@ import {
 } from "@/api/mcpCleanup"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
@@ -36,19 +35,16 @@ export function cleanupActionLabel(action: MCPCleanupProposal["action"]) {
 }
 
 export default function MCPCleanupCard() {
-  const enabled = useFeature("mcp_thread_cleanup")
   return (
-    <Show when={enabled()}>
-      <Loading
-        fallback={
-          <p class="p-4 text-sm">
-            <T>Loading MCP cleanup…</T>
-          </p>
-        }
-      >
-        <CleanupReview />
-      </Loading>
-    </Show>
+    <Loading
+      fallback={
+        <p class="p-4 text-sm">
+          <T>Loading MCP cleanup…</T>
+        </p>
+      }
+    >
+      <CleanupReview />
+    </Loading>
   )
 }
 
@@ -186,10 +182,7 @@ function CleanupReview() {
     }
   }
   return (
-    <V2SettingsGroup
-      title={<T>MCP thread cleanup</T>}
-      bodyClass="space-y-4 p-4"
-    >
+    <SettingsGroup title={<T>MCP thread cleanup</T>} bodyClass="space-y-4 p-4">
       <p class="text-sm text-muted-foreground">
         <T>
           Review suggestions to organize saved memories, combine related
@@ -329,7 +322,7 @@ function CleanupReview() {
       </For>
       <For each={applied()}>
         {(p) => (
-          <V2SettingsRow
+          <SettingsRow
             title={p.sourceTitle}
             description={t(msg("Cleanup applied"))}
           >
@@ -345,9 +338,9 @@ function CleanupReview() {
                 <T>Undo</T>
               </Show>
             </Button>
-          </V2SettingsRow>
+          </SettingsRow>
         )}
       </For>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

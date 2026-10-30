@@ -15,7 +15,7 @@ import {
   Trash2,
   UserPlus,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -52,10 +52,10 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
@@ -65,6 +65,7 @@ import { userQueryKey, useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
@@ -152,7 +153,7 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
 
   return (
     <>
-      <V2SettingsRow
+      <SettingsRow
         title={<T>Description</T>}
         description={
           <span
@@ -168,7 +169,7 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
           </span>
         }
       />
-      <V2SettingsRow
+      <SettingsRow
         title={
           <span class="flex items-center gap-2">
             <LinkIcon class="h-4 w-4 text-muted-foreground" />
@@ -221,6 +222,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       firstNameInput?.focus({ preventScroll: true })
   })
   const [pending, setPending] = createSignal(false)
+  // Why the backend refused the last handle, shown under the field.
+  const [handleError, setHandleError] = createSignal("")
+  const handleErrorId = createUniqueId()
   // A successful field write advances the baseline without replacing the
   // mounted form or overwriting other unsaved fields.
   const [baseline, setBaseline] = createSignal(props.user)
@@ -260,6 +264,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
 
   const saveProfile = async (event: Event) => {
     event.preventDefault()
+    // Each save is a new attempt: an earlier refusal no longer describes it,
+    // whether this one fails for another reason or succeeds.
+    setHandleError("")
     const firstName = profileForm.firstName.trim()
     const lastName = profileForm.lastName.trim()
     const handle = profileForm.handle.trim()
@@ -330,11 +337,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               form.handle = savedHandle
             })
         } catch (error) {
-          toast.error(
-            t(msg("Failed to update handle: {{error}}"), {
-              error: getErrorMessage(error),
+          // A refused handle is the person's to fix, so say why next to the
+          // field. Anything else is a fault: toast it with a reference.
+          const refusal = handleRefusalMessage(error, t)
+          if (refusal) setHandleError(refusal)
+          else
+            notifyError(error, t, {
+              operation: t(msg("Couldn't update your handle")),
+              where: "Settings › Profile",
             })
-          )
           return
         }
       }
@@ -374,7 +385,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   return (
     <form
       onSubmit={saveProfile}
-      class={["space-y-5", { "v2-studio-profile-form": !!props.embedded }]}
+      class={["space-y-5", { "studio-profile-form": !!props.embedded }]}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-3">
         <span class="shrink-0" hidden={props.embedded}>
@@ -458,8 +469,12 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                 setProfileForm((form) => {
                   form.handle = value
                 })
+                setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
+              maxlength={20}
+              aria-invalid={handleError() ? "true" : undefined}
+              aria-describedby={handleError() ? handleErrorId : undefined}
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
@@ -468,9 +483,25 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               placeholder={t(msg("yourname"))}
             />
           </div>
-          <p class="text-xs text-muted-foreground">
-            <T>Use 3-20 letters, numbers, or underscores.</T>
-          </p>
+          <Show
+            when={handleError()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <T>Use 3-20 letters, numbers, or underscores.</T>
+              </p>
+            }
+          >
+            {(message) => (
+              <p
+                id={handleErrorId}
+                role="alert"
+                class="text-xs text-destructive"
+                data-testid="settings-handle-error"
+              >
+                {message()}
+              </p>
+            )}
+          </Show>
         </div>
       </div>
 
@@ -771,10 +802,10 @@ export const AccountProfileEditor: Component<{
   return (
     <div
       class={[
-        "v2-settings-panel-system",
+        "settings-panel-system",
         {
           "h-full min-h-0": !props.embedded,
-          "v2-studio-profile-editor": !!props.embedded,
+          "studio-profile-editor": !!props.embedded,
         },
       ]}
     >
@@ -786,8 +817,8 @@ export const AccountProfileEditor: Component<{
         }
         data-settings-tab="general"
       >
-        <V2SettingsPage>
-          <V2SettingsGroup title={<T>Public profile</T>}>
+        <SettingsPage>
+          <SettingsGroup title={<T>Public profile</T>}>
             <div class="p-4">
               <Show
                 when={editingProfile()}
@@ -836,8 +867,8 @@ export const AccountProfileEditor: Component<{
                 )}
               </Show>
             </div>
-          </V2SettingsGroup>
-        </V2SettingsPage>
+          </SettingsGroup>
+        </SettingsPage>
       </div>
     </div>
   )
@@ -969,10 +1000,10 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup title={<T>Identity and sign-in</T>}>
-        <V2SettingsRow
-          class="v2-settings-row-compact-action"
+    <SettingsPage>
+      <SettingsGroup title={<T>Identity and sign-in</T>}>
+        <SettingsRow
+          class="settings-row-compact-action"
           iconStyle="bare"
           icon={
             <SettingsAccountAvatar
@@ -995,11 +1026,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             </Button>
           }
         />
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <SignInSecuritySection fallbackEmail={() => user()?.email} />
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Signed-in accounts</T>}
         description={
           <T>Switch between saved Ditto accounts without signing out.</T>
@@ -1018,7 +1049,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
       >
         <Show when={accountActionError()}>
           {(error) => (
-            <V2SettingsRow
+            <SettingsRow
               tone="warning"
               role="alert"
               title={<T>Account action failed</T>}
@@ -1030,7 +1061,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           {(account) => {
             const isActive = () => account.id === activeAccountID()
             return (
-              <V2SettingsRow
+              <SettingsRow
                 class={isActive() ? "bg-muted/30" : undefined}
                 iconStyle="bare"
                 icon={
@@ -1102,17 +1133,17 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             )
           }}
         </For>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Show when={!props.accountOnly}>
-        <V2SettingsGroup title={<T>Public profile</T>}>
+        <SettingsGroup title={<T>Public profile</T>}>
           <Show
             when={editingProfile()}
             fallback={
               <Show when={user()}>
                 {(profile) => (
                   <>
-                    <V2SettingsRow
+                    <SettingsRow
                       title={<T>Ditto handle</T>}
                       description={
                         username()
@@ -1121,8 +1152,8 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                       }
                     />
                     <ProfileReadOnly user={profile()} />
-                    <V2SettingsRow
-                      class="v2-settings-row-compact-action"
+                    <SettingsRow
+                      class="settings-row-compact-action"
                       title={<T>Edit your public profile</T>}
                       description={
                         <T>
@@ -1163,10 +1194,10 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               </div>
             )}
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={
           <span class="flex items-center gap-2">
             <ShieldCheck class="h-4 w-4 text-muted-foreground" />
@@ -1180,7 +1211,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           </T>
         }
       >
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Provider consent</T>}
           description={
             <span class="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -1217,7 +1248,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             </Show>
           }
         />
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Legal and privacy</T>}
           description={
             <span class="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -1255,8 +1286,8 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             </span>
           }
         />
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

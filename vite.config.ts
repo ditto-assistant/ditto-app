@@ -230,6 +230,11 @@ export default defineConfig(({ mode }) => ({
                 // OS fetches it outside the service worker anyway. Precaching
                 // them would push the whole set to every user on every deploy.
                 "icons/splash/*.png",
+                // KaTeX (~76 KB gzipped JS + CSS) loads only when a reply
+                // contains math (src/lib/markdownMath.ts); precaching it would
+                // download it for every user on install. Runtime-cached below.
+                "assets/katex-*.{js,css}",
+                "assets/math-*.css",
               ],
               cleanupOutdatedCaches: true,
               // Web push for the installed app: `push` shows FCM messages as
@@ -289,6 +294,18 @@ export default defineConfig(({ mode }) => ({
                   options: {
                     cacheName: "locale-dictionaries",
                     expiration: { maxEntries: 4 },
+                  },
+                },
+                {
+                  // KaTeX's chunk, stylesheets and the woff2 fonts it actually
+                  // uses, cached on first math render so it keeps working
+                  // offline. Content-hashed names make CacheFirst safe.
+                  urlPattern:
+                    /\/assets\/(katex-[^/]+\.(js|css)|math-[^/]+\.css|KaTeX_[^/]+\.woff2)$/,
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "katex",
+                    expiration: { maxEntries: 40 },
                   },
                 },
                 {
@@ -452,8 +469,11 @@ export default defineConfig(({ mode }) => ({
     ],
     // Simulator builds are QA builds: ship Solid's development build so its
     // dev hooks (component/computation instrumentation) work in the built
-    // simulator, exactly as they do under `vite dev`.
-    ...(isSimulator ? { conditions: ["development"] } : {}),
+    // simulator, exactly as they do under `vite dev`. Performance probes set
+    // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
+      ? { conditions: ["development"] }
+      : {}),
   },
   publicDir: "public",
   server: {

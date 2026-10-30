@@ -10,6 +10,10 @@ import {
 } from "./mockAgentSettings"
 import { matchSimulatorOverride } from "./simulatorOverrides"
 import {
+  beginSimulatorRequest,
+  finishSimulatorRequest,
+} from "./simulatorLatency"
+import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
@@ -286,6 +290,25 @@ export async function fetchWithDittoHeaders(
  * callers that intentionally capture an immutable auth principal.
  */
 export async function fetchWithDittoHeadersForUser(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
+  const raw =
+    typeof urlOrFn === "function"
+      ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
+      : urlOrFn
+  const parsed = new URL(raw, "https://simulator.local")
+  const record = beginSimulatorRequest(
+    parsed.pathname + parsed.search,
+    options.method ?? "GET"
+  )
+  const response = await answerSimulatorRequest(user, urlOrFn, options)
+  await finishSimulatorRequest(record)
+  return response
+}
+
+async function answerSimulatorRequest(
   user: SimulatorAuthUser | null,
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}

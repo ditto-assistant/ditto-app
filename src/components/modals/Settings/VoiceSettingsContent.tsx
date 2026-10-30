@@ -1,17 +1,16 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
   Pause,
   Play,
   Volume2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
-  deep,
   For,
   onCleanup,
   Show,
@@ -30,11 +29,11 @@ import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 
 /** Friendly display names for Chirp 3 HD voices */
 const VOICE_META: Record<string, { label: string; description: string }> = {
@@ -142,7 +141,7 @@ const VoiceSettingsContent: Component = () => {
   let previewAbort: AbortController | null = null
 
   createEffect(
-    () => deep(queryData(query)),
+    () => deepData(queryData(query)),
     (data) => {
       if (data) setRetainedVoices(reconcile(data.voices, "name"))
     }
@@ -302,13 +301,13 @@ const VoiceSettingsContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsIntro
+    <SettingsPage>
+      <SettingsIntro
         title={<T>Voice</T>}
         description={<T>Choose how Ditto sounds and responds in Live mode.</T>}
       />
 
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Live mode model</T>}
         description={<T>Your choice applies when you start the next call.</T>}
         action={
@@ -338,7 +337,7 @@ const VoiceSettingsContent: Component = () => {
                   tabindex={isSelected() ? 0 : -1}
                   data-realtime-model={option.id}
                   class={cn(
-                    "v2-voice-choice flex min-h-11 w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+                    "voice-choice flex min-h-11 w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors",
                     "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isSelected()
                       ? "border-primary bg-primary/5"
@@ -350,12 +349,12 @@ const VoiceSettingsContent: Component = () => {
                     <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
                       {t(option.name)}
                       <Show when={option.recommended}>
-                        <span class="v2-voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
+                        <span class="voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
                           <T>Recommended</T>
                         </span>
                       </Show>
                     </span>
-                    <span class="v2-voice-choice-detail mt-0.5 block text-xs leading-4">
+                    <span class="voice-choice-detail mt-0.5 block text-xs leading-4">
                       {option.model} · {t(option.description)}
                     </span>
                   </span>
@@ -367,7 +366,7 @@ const VoiceSettingsContent: Component = () => {
             }}
           </For>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <p class="text-xs text-muted-foreground">
         <T>
@@ -411,7 +410,7 @@ const VoiceSettingsContent: Component = () => {
         <Show
           when={!query.isError || retainedVoices.length > 0}
           fallback={
-            <V2SettingsEmpty
+            <SettingsEmpty
               title={t(msg("Couldn't load voices"))}
               description={t(
                 msg("Check your connection, then reload the voice list.")
@@ -428,7 +427,7 @@ const VoiceSettingsContent: Component = () => {
             />
           }
         >
-          <div class="v2-settings-stack">
+          <div class="settings-stack">
             <Show
               when={
                 voicesByGender().Female.length + voicesByGender().Male.length >
@@ -443,7 +442,7 @@ const VoiceSettingsContent: Component = () => {
                     )
                   }
                   fallback={
-                    <V2SettingsEmpty
+                    <SettingsEmpty
                       title={t(msg("No supported voices are available"))}
                       description={t(
                         msg(
@@ -462,7 +461,7 @@ const VoiceSettingsContent: Component = () => {
                     />
                   }
                 >
-                  <V2SettingsEmpty
+                  <SettingsEmpty
                     title={t(msg("No matching voices"))}
                     description={t(
                       msg("Try another name or clear your search.")
@@ -474,7 +473,7 @@ const VoiceSettingsContent: Component = () => {
               <For each={Object.entries(voicesByGender())}>
                 {([gender, genderVoices]) => (
                   <Show when={genderVoices.length > 0}>
-                    <V2SettingsGroup
+                    <SettingsGroup
                       title={
                         gender === "Male" ? (
                           <T>Male voices</T>
@@ -496,7 +495,7 @@ const VoiceSettingsContent: Component = () => {
                             <>
                               <div
                                 class={cn(
-                                  "v2-settings-row text-left transition-colors",
+                                  "settings-row text-left transition-colors",
                                   "hover:bg-accent/50",
                                   isSelected()
                                     ? "bg-primary/5"
@@ -504,7 +503,7 @@ const VoiceSettingsContent: Component = () => {
                                 )}
                               >
                                 <button
-                                  class="v2-voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                                  class="voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
                                   onClick={() => setVoice(v.name)}
                                   aria-pressed={isSelected() ? "true" : "false"}
                                 >
@@ -527,7 +526,7 @@ const VoiceSettingsContent: Component = () => {
                                     <div class="text-sm font-medium truncate">
                                       {meta?.label ?? name}
                                     </div>
-                                    <div class="v2-voice-choice-detail text-[11px] truncate">
+                                    <div class="voice-choice-detail text-[11px] truncate">
                                       {t(
                                         meta?.description ??
                                           genderLabel(v.ssmlGender)
@@ -593,7 +592,7 @@ const VoiceSettingsContent: Component = () => {
                           )
                         }}
                       </For>
-                    </V2SettingsGroup>
+                    </SettingsGroup>
                   </Show>
                 )}
               </For>
@@ -601,7 +600,7 @@ const VoiceSettingsContent: Component = () => {
           </div>
         </Show>
       </Show>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

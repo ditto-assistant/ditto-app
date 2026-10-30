@@ -50,8 +50,8 @@ import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Wordmark } from "@/components/v2/V2Brand"
-import "@/components/v2/v2-auth.css"
+import { Wordmark } from "@/components/shell/Brand"
+import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
@@ -218,13 +218,11 @@ const Login = () => {
   const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
   if (paramDestination) setPendingRedirect(paramDestination)
   const postLoginDestination = paramDestination || getPendingRedirect() || "/"
-  // A brand-new account headed nowhere in particular goes straight to setup,
-  // rather than painting the app shell and being redirected a beat later.
-  // Deep links (templates, invites, device claims) keep their destination;
-  // /onboarding's own gate still asks for the terms there if needed.
-  let freshAccountDestination = ""
-  const redirectTo = (): string =>
-    freshAccountDestination || postLoginDestination
+  // A brand-new account lands in the app itself: HomeScreen's gate opens the
+  // one welcome modal (which also collects the Terms). Deep links (templates,
+  // invites, device claims) keep their destination and are asked for the terms
+  // there if needed.
+  const redirectTo = (): string => postLoginDestination
 
   // When the post-login destination is a company invite link, surface the
   // company name so the page reads "Create an account to join {company}". Public
@@ -507,9 +505,7 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      // Terms, the handle and first-run setup are steps of /onboarding now;
-      // no Terms pop-up here before the account reaches it.
-      if (postLoginDestination === "/") freshAccountDestination = "/onboarding"
+      // No Terms pop-up here: the welcome modal in the app asks for them.
       navigate(redirectTo())
       return
     }
@@ -1187,17 +1183,17 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="v2-auth-shell v2-portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+      class="auth-shell portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
     >
-      <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
-        <div class="v2-auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+      <div class="auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+        <div class="auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
           {/* Settings is unreachable before sign-in, so the language switcher
               has to live on this screen for anyone who lands in the wrong one. */}
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
           <div class="mb-5 flex justify-center text-foreground">
-            <V2Wordmark label="Ditto" />
+            <Wordmark label="Ditto" />
           </div>
           <Loading
             fallback={

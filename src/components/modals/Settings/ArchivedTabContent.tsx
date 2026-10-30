@@ -4,7 +4,7 @@ import {
   LoaderCircle,
   Search,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -24,10 +24,10 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -155,17 +155,17 @@ const ArchivedTabContent: Component = () => {
     })
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup
+    <SettingsPage>
+      <SettingsGroup
         title={<T>Archived agents</T>}
-        bodyClass="v2-settings-composed-body"
+        bodyClass="settings-composed-body"
         action={
           <Show when={!archivedQuery.isPending && archivedQuery.isFetching}>
             <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
           </Show>
         }
       >
-        <div class="v2-settings-toolbar relative">
+        <div class="settings-toolbar relative">
           <Search class="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             value={search()}
@@ -195,13 +195,13 @@ const ArchivedTabContent: Component = () => {
           <Match
             when={archivedSessions.length === 0 && archivedQuery.isPending}
           >
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
               title={<T>Loading archived agents</T>}
             />
           </Match>
           <Match when={archivedSessions.length === 0}>
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<ArchiveRestore class="h-5 w-5" />}
               title={<T>No archived agents</T>}
               description={
@@ -216,7 +216,7 @@ const ArchivedTabContent: Component = () => {
             <Show
               when={filteredSessions().length > 0}
               fallback={
-                <V2SettingsEmpty
+                <SettingsEmpty
                   icon={<Search class="h-5 w-5" />}
                   title={<T>No archived agents match this search</T>}
                   description={<T>Try another name.</T>}
@@ -226,7 +226,7 @@ const ArchivedTabContent: Component = () => {
               <div>
                 <For each={filteredSessions()}>
                   {(session) => (
-                    <div class="v2-settings-row">
+                    <div class="settings-row">
                       <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-medium text-foreground">
                           {session.title || t(msg("Untitled Agent"))}
@@ -270,8 +270,8 @@ const ArchivedTabContent: Component = () => {
             </Show>
           </Match>
         </Switch>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

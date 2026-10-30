@@ -2005,7 +2005,7 @@ export const MarkdownWysiwygEditor: Component<{
     <div
       class={cn(
         "flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6",
-        documentLayout() && "v2-document-editor"
+        documentLayout() && "document-editor"
       )}
       style={{
         "touch-action": "pan-y",
@@ -2016,7 +2016,7 @@ export const MarkdownWysiwygEditor: Component<{
         <MarkdownEditorToolbar tools={tools} canEdit={props.canEdit} />
         <MarkdownEditorPopover tools={tools} canEdit={props.canEdit} />
       </Show>
-      <div class={documentLayout() ? "v2-document-content-scroll" : "contents"}>
+      <div class={documentLayout() ? "document-content-scroll" : "contents"}>
         <div
           ref={editorRef}
           contenteditable={props.canEdit ? "true" : "false"}
@@ -2116,14 +2116,14 @@ export const MarkdownWysiwygEditor: Component<{
         />
       </div>
       <Show when={documentLayout()}>
-        <footer class="v2-document-status">
+        <footer class="document-status">
           <span>
             {tools.wordCount() === 1
               ? t(msg("1 word"))
               : t(msg("{{count}} words"), { count: tools.wordCount() })}
           </span>
           <select
-            class="v2-document-status-zoom"
+            class="document-status-zoom"
             aria-label={t(msg("Zoom"))}
             value={tools.zoom()}
             onChange={(event) =>

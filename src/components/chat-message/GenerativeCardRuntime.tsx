@@ -2,8 +2,8 @@ import { Show } from "solid-js"
 import type { ZodType } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import type { ContentV2 } from "@/types/memory"
-import { ChevronRight } from "@/components/v2/V2AppIcons"
-import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
+import { ChevronRight } from "@/components/shell/AppIcons"
+import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
@@ -645,9 +645,7 @@ export function renderGenerativeCard(
     // page there). See the Aug 28 redesign.
     if (size === "inline") {
       return (
-        <div class="v2-gen-ui-inline">
-          {adapter.render(match.record, context)}
-        </div>
+        <div class="gen-ui-inline">{adapter.render(match.record, context)}</div>
       )
     }
 
@@ -664,7 +662,7 @@ export function renderGenerativeCard(
     return (
       <button
         type="button"
-        class="v2-gen-ui-minimized"
+        class="gen-ui-minimized"
         data-generative-card-kind={match.kind}
         data-state={
           metadata.complete
@@ -673,14 +671,14 @@ export function renderGenerativeCard(
               ? "attention"
               : "working"
         }
-        onClick={() => reviveV2GenUICard(uiId)}
+        onClick={() => reviveGenUICard(uiId)}
         aria-label={`Open card: ${metadata.title}`}
       >
-        <span class="v2-gen-ui-minimized-head">
+        <span class="gen-ui-minimized-head">
           <strong>{metadata.title}</strong>
           {/* metadata.status is itself "Needs you" for anything incomplete,
               so an actionless card takes its label from the card state. */}
-          <span class="v2-gen-ui-minimized-status">
+          <span class="gen-ui-minimized-status">
             {needsDecision
               ? "Needs you"
               : metadata.complete
@@ -691,19 +689,19 @@ export function renderGenerativeCard(
           </span>
         </span>
         <Show when={parsedReceipt.success && parsedReceipt.data.summary}>
-          <span class="v2-gen-ui-minimized-summary">
+          <span class="gen-ui-minimized-summary">
             {parsedReceipt.success ? parsedReceipt.data.summary : ""}
           </span>
         </Show>
-        <span class="v2-gen-ui-minimized-meta">
+        <span class="gen-ui-minimized-meta">
           <Show when={answer()} fallback={<span>{counts.join(" · ")}</span>}>
             {(prior) => (
-              <span class="v2-gen-ui-minimized-answer">
+              <span class="gen-ui-minimized-answer">
                 You answered{prior().label ? `: ${prior().label}` : ""}
               </span>
             )}
           </Show>
-          <span class="v2-gen-ui-minimized-open">
+          <span class="gen-ui-minimized-open">
             Open <ChevronRight aria-hidden="true" />
           </span>
         </span>

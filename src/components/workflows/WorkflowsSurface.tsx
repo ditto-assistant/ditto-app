@@ -101,7 +101,7 @@ import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
 import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
-import { hasErrorStatus } from "@/types/errors"
+import { retainedQueryData } from "./retainedQueryData"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
@@ -158,41 +158,8 @@ const WorkflowsSurface: Component = () => {
     string | null
   >(null)
 
-  // Query resources are read by effects so background resets cannot register
-  // the Settings Suspense boundary. Keep the last successful value while a
-  // same-user reset fetches; a settled empty response remains authoritative.
-  function retained<D>(query: {
-    isSuccess: boolean
-    dataUpdatedAt: number
-    isRefetchError: boolean
-    data: D | undefined
-    error?: unknown
-  }) {
-    const [value, setValue] = createSignal<D>()
-    let uid = authUser()?.uid
-    createEffect(
-      () => ({
-        nextUID: authUser()?.uid,
-        updatedAt: query.dataUpdatedAt,
-        error: query.error,
-        data: query.isSuccess ? snapshot(queryData(query)) : undefined,
-      }),
-      ({ nextUID, error, data }) => {
-        if (!nextUID || nextUID !== uid) {
-          uid = nextUID
-          setValue(undefined)
-        }
-        if (!nextUID) return
-        if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-          setValue(undefined)
-          return
-        }
-        if (data === undefined) return
-        setValue(() => data)
-      }
-    )
-    return value
-  }
+  const retained = <D,>(query: Parameters<typeof retainedQueryData<D>>[1]) =>
+    retainedQueryData(() => authUser()?.uid, query)
   const automationsData = retained(automationsQ)
   const recipesData = retained(recipesQ)
   const approvalsData = retained(approvalsInbox.query)
@@ -505,7 +472,9 @@ const WorkflowsSurface: Component = () => {
     () => ({
       el: editLoad(),
       uid: authUser()?.uid,
-      recipe: snapshot(queryData(editRecipeQ)),
+      recipe: editRecipeQ.isSuccess
+        ? snapshot(queryData(editRecipeQ))
+        : undefined,
     }),
     ({ el, uid, recipe: r }) => {
       if (!el || el.userId !== uid) return

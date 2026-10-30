@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Building2,
   type DittoAppIconProps,
@@ -10,7 +10,7 @@ import {
   UserRoundMinus,
   UserRoundPlus,
   Users,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   type Accessor,
   type Component,
@@ -44,9 +44,9 @@ import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -694,7 +694,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     () => [
       sharesQuery.error,
       sharesQuery.isSuccess,
-      deep(queryData(sharesQuery)),
+      deepData(queryData(sharesQuery)),
     ],
     () => {
       if (
@@ -712,7 +712,7 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
     () => [
       settingsQuery.error,
       settingsQuery.isSuccess,
-      deep(queryData(settingsQuery)),
+      deepData(queryData(settingsQuery)),
     ],
     () => {
       if (
@@ -1085,7 +1085,7 @@ function SubscriptionsList() {
     () => [
       subscriptionsQuery.error,
       subscriptionsQuery.isSuccess,
-      deep(queryData(subscriptionsQuery)),
+      deepData(queryData(subscriptionsQuery)),
     ],
     () => {
       if (
@@ -1177,7 +1177,7 @@ function SubscribersList(props: { kg: Accessor<string> }) {
     () => [
       subscribersQuery.error,
       subscribersQuery.isSuccess,
-      deep(queryData(subscribersQuery)),
+      deepData(queryData(subscribersQuery)),
     ],
     () => {
       if (
@@ -1414,8 +1414,8 @@ export default function KnowledgeGraphsTabContent() {
       companiesQuery.error,
       accessibleQuery.isSuccess,
       companiesQuery.isSuccess,
-      deep(queryData(accessibleQuery)),
-      deep(queryData(companiesQuery)),
+      deepData(queryData(accessibleQuery)),
+      deepData(queryData(companiesQuery)),
     ],
     () => {
       const revoked =
@@ -1497,15 +1497,15 @@ export default function KnowledgeGraphsTabContent() {
   )
 
   return (
-    <V2SettingsPage class="v2-settings-groups-page">
-      <V2SettingsGroup
+    <SettingsPage class="settings-groups-page">
+      <SettingsGroup
         title={<T>Active Memory</T>}
         description={<T>Choose a Memory to manage its privacy and access.</T>}
-        bodyClass="v2-settings-form-body"
+        bodyClass="settings-form-body"
       >
         <GraphSwitcher />
         <Show when={activeAccessGraph()?.mode === "company"}>
-          <div class="v2-settings-context-note mt-3 flex items-center gap-3">
+          <div class="settings-context-note mt-3 flex items-center gap-3">
             <Building2 class="h-4 w-4 shrink-0 text-primary" />
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-medium">
@@ -1528,7 +1528,7 @@ export default function KnowledgeGraphsTabContent() {
             </Badge>
           </div>
         </Show>
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Show
         when={!isForeignSelected()}
@@ -1614,6 +1614,6 @@ export default function KnowledgeGraphsTabContent() {
           <AppGraphsPanel />
         </div>
       </details>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }

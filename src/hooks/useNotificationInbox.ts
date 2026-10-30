@@ -19,17 +19,17 @@ import { setErrorInboxSink } from "@/lib/errors/errorInbox"
 import {
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
-  removeV2Notification,
-  replaceV2ServerNotifications,
-  setV2NotificationReadSync,
-  v2KindFromServerKind,
-  type V2Notification,
-} from "@/components/v2/v2Notifications"
+  kindFromServerKind,
+  type Notification,
+  removeNotification,
+  replaceServerNotifications,
+  setNotificationReadSync,
+} from "@/components/notifications/notificationList"
 
 /**
  * The durable half of the v2 notification center.
  *
- * The center's store (v2Notifications.ts) is an in-memory feed fed by Gen UI
+ * The center's store (notificationList.ts) is an in-memory feed fed by Gen UI
  * cards and live socket frames. That is fine for something you are looking at,
  * and useless for the case this feature exists for: an agent finished, a friend
  * asked to connect, a merge is waiting — and you were not in the app. This hook
@@ -164,12 +164,12 @@ function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
   userId: string,
   decidable: ReadonlySet<string> | null
-): V2Notification {
+): Notification {
   return {
     id: `srv:${row.notificationId}`,
     serverId: row.notificationId,
     serverKind: row.kind || row.type,
-    kind: v2KindFromServerKind(row.kind || row.type),
+    kind: kindFromServerKind(row.kind || row.type),
     title: row.title || "Notification",
     body: row.body,
     href: row.href || undefined,
@@ -316,12 +316,12 @@ export function useNotificationInbox() {
   let appliedUid = ""
   createEffect(enabled, (isEnabled) => {
     if (!isEnabled) {
-      setV2NotificationReadSync(null)
+      setNotificationReadSync(null)
       return
     }
-    setV2NotificationReadSync((serverIds) => markRead.mutate(serverIds))
+    setNotificationReadSync((serverIds) => markRead.mutate(serverIds))
     return () => {
-      setV2NotificationReadSync(null)
+      setNotificationReadSync(null)
     }
   })
 
@@ -396,7 +396,7 @@ export function useNotificationInbox() {
       const open = decidableData
         ? new Set(decidableData.map((approval) => approval.id))
         : null
-      replaceV2ServerNotifications(
+      replaceServerNotifications(
         rows.map((row) => toStoreEntry(normalizeInboxRow(row), uid, open))
       )
     }
@@ -409,7 +409,7 @@ export function useNotificationInbox() {
  * Pull the durable list again. Call this when a realtime `notification` frame
  * lands: the frame puts the row in the store immediately, but a refetch that
  * was ALREADY IN FLIGHT when the row was written resolves without it, and
- * `replaceV2ServerNotifications` would then wipe it back out — a notification
+ * `replaceServerNotifications` would then wipe it back out — a notification
  * that appears and then vanishes for up to a poll interval. Re-fetching after
  * the write closes that window.
  */
@@ -430,8 +430,8 @@ export function refreshNotificationInbox(): void {
  * which is otherwise a presentational component that renders standalone in
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
-export function dismissV2Notification(serverId: string): void {
-  removeV2Notification(`srv:${serverId}`)
+export function dismissInboxNotification(serverId: string): void {
+  removeNotification(`srv:${serverId}`)
   void dismissNotification(serverId)
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next

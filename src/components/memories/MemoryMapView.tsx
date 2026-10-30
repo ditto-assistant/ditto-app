@@ -42,7 +42,7 @@ import {
 } from "@/api/kg"
 import { DittoHTTPError } from "@/types/errors"
 import { msg, Plural, T, useT, Var } from "@/i18n"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
@@ -246,7 +246,6 @@ interface NeighborLink {
 }
 
 interface MemoryMapViewProps {
-  v2?: boolean
   compactSmallGraph?: boolean
   cluster?: { id: number; fingerprint: string }
   onStale?: () => void
@@ -1491,9 +1490,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   }
 
   return (
-    <div
-      class={cn("flex h-full min-h-0 flex-col", props.v2 && "v2-memory-map")}
-    >
+    <div class="memory-map flex h-full min-h-0 flex-col">
       {/* Toolbar */}
       <div class="v2-memory-view-toolbar flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2">
         <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:ring-2 focus-within:ring-ring">
@@ -1640,14 +1637,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
             </div>
           </Match>
 
-          <Match when={props.v2 && usesCompactGraph() && viewMode() === "map"}>
-            <section
-              class="v2-memory-seed-map"
-              aria-label="Memory graph subjects"
-            >
-              <div class="v2-memory-seed-copy">
+          <Match when={usesCompactGraph() && viewMode() === "map"}>
+            <section class="memory-seed-map" aria-label="Memory graph subjects">
+              <div class="memory-seed-copy">
                 <span aria-hidden="true">
-                  <V2Icon name="graph" />
+                  <BrandIcon name="graph" />
                 </span>
                 <h2>
                   {renderedEdgeCount() > 0
@@ -1664,7 +1658,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
               </div>
               <div
                 class={[
-                  "v2-memory-seed-nodes",
+                  "memory-seed-nodes",
                   {
                     "is-connected-pair":
                       graphData()!.nodes.length === 2 &&
@@ -1678,11 +1672,11 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   {(node) => (
                     <button
                       type="button"
-                      class="v2-memory-seed-node"
+                      class="memory-seed-node"
                       onClick={() => openFullSubject(node)}
                       aria-label={`Open memory subject: ${node.title}`}
                     >
-                      <span class="v2-memory-seed-dot" aria-hidden="true" />
+                      <span class="memory-seed-dot" aria-hidden="true" />
                       <span>
                         <strong>{node.title}</strong>
                         <small>
@@ -1690,7 +1684,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                           {node.pairCount === 1 ? "memory" : "memories"}
                         </small>
                       </span>
-                      <V2Icon name="forward" />
+                      <BrandIcon name="forward" />
                     </button>
                   )}
                 </For>
@@ -1702,10 +1696,10 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
           <Match
             when={
               (graphData()?.nodes.length ?? 0) > 0 &&
-              (!props.v2 || !usesCompactGraph() || viewMode() === "list")
+              (!usesCompactGraph() || viewMode() === "list")
             }
           >
-            <div class="v2-memory-map-stage relative flex h-full">
+            <div class="memory-map-stage relative flex h-full">
               <Show when={viewMode() === "list"}>
                 <div class="native-bottom-reachability-scroll min-w-0 flex-1 overflow-y-auto px-3 py-2">
                   <Show
@@ -1767,7 +1761,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 </div>
               </Show>
               <div
-                class="v2-memory-canvas-stage relative h-full min-w-0 flex-1"
+                class="memory-canvas-stage relative h-full min-w-0 flex-1"
                 style={{ display: viewMode() === "map" ? undefined : "none" }}
               >
                 {/* Cluster blob-net overlay. Sits behind the Sigma canvas (both
@@ -1823,7 +1817,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                   </div>
                 </Show>
                 {/* Top-left controls: edge filter + layout toggle */}
-                <div class="v2-memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5">
+                <div class="memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
                     role="group"
                     aria-label={t(msg("Filter connections"))}
@@ -1879,7 +1873,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         msg("Clustered layout, grouped by topic region")
                       )}
                       class={cn(
-                        "v2-memory-layout-option",
+                        "memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "radial"
                           ? "bg-muted text-foreground"
@@ -1897,7 +1891,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       aria-pressed={layoutMode() === "force" ? "true" : "false"}
                       title={t(msg("Organic (force-directed) layout"))}
                       class={cn(
-                        "v2-memory-layout-option",
+                        "memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "force"
                           ? "bg-muted text-foreground"
@@ -1926,7 +1920,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                           ? t(msg("Switch to organic layout"))
                           : t(msg("Switch to clustered layout"))
                       }
-                      class="v2-memory-layout-cycle min-h-11 items-center justify-center gap-1.5 rounded px-2 text-foreground transition-colors hover:bg-muted"
+                      class="memory-layout-cycle min-h-11 items-center justify-center gap-1.5 rounded px-2 text-foreground transition-colors hover:bg-muted"
                     >
                       <Show
                         when={layoutMode() === "radial"}
@@ -1959,7 +1953,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
 
                 {/* Collapsible legend. The wrapper is click-through except for
                     its interactive controls. */}
-                <div class="v2-memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+                <div class="memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
                   <button
                     type="button"
                     onClick={() => setLegendOpen((v) => !v)}
@@ -2054,7 +2048,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                 </div>
 
                 {/* Bottom-right: zoom controls */}
-                <div class="v2-memory-map-zoom absolute bottom-3 right-3 flex flex-col gap-1">
+                <div class="memory-map-zoom absolute bottom-3 right-3 flex flex-col gap-1">
                   <button
                     type="button"
                     onClick={() => zoom("in")}
@@ -2098,7 +2092,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                         closeSubject()
                       }
                     }}
-                    class="v2-memory-subject-panel flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
+                    class="memory-subject-panel flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
                   >
                     <div class="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
                       <div class="flex min-w-0 items-start gap-2">

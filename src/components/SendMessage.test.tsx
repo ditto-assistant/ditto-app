@@ -1542,10 +1542,12 @@ vi.mock("lucide-solid", () => ({
   Pencil: () => <span data-testid="icon-pencil" />,
   PhoneCall: () => <span data-testid="icon-phone-call" />,
   Plus: () => <span data-testid="icon-plus" />,
+  RotateCw: () => <span data-testid="icon-rotate-cw" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   Trash2: () => <span data-testid="icon-trash" />,
+  WifiOff: () => <span data-testid="icon-wifi-off" />,
   X: () => <span data-testid="icon-x" />,
 }))
 
@@ -1553,12 +1555,13 @@ vi.mock("lucide-solid", () => ({
 // Import the component AFTER all mocks are set up
 // ============================================================================
 
+import { composerAttachmentUploads } from "@/lib/composerAttachmentUploads"
 import { toast } from "@/lib/toast"
 import {
-  getV2Notification,
-  getV2NotificationIds,
-  resetV2NotificationsForTest,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  getNotificationIds,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import {
   cancelQueuedConversationMove,
@@ -1579,7 +1582,7 @@ import SendMessage, {
   routeAttachmentFiles,
 } from "./SendMessage"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { v2TemporaryChatSendRequest } from "@/components/v2/v2TemporaryChatComposer"
+import { temporaryChatSendRequest } from "@/components/shell/temporaryChatComposer"
 import {
   codeTaskDraft,
   registerCodeTaskStarter,
@@ -1666,15 +1669,17 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 
 // notifyError files errors into the V2 notification drawer, not a toast.
 function filedErrors() {
-  return getV2NotificationIds()
-    .map((id) => getV2Notification(id))
+  return getNotificationIds()
+    .map((id) => getNotification(id))
     .filter((entry) => entry?.kind === "error")
 }
 
 beforeEach(() => {
+  // Uploads live in a module-level queue so they survive composer remounts.
+  composerAttachmentUploads.clear()
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   resetErrorInboxForTest()
   composerBilling.read = undefined
   clearPendingAgentThread()
@@ -2612,7 +2617,7 @@ describe("SendMessage", () => {
         name: "Send message",
       })
 
-      const row = send.closest(".v2-composer-submit-actions")
+      const row = send.closest(".composer-submit-actions")
       expect(row).not.toBeNull()
       expect(Array.from(row!.querySelectorAll("button"))).toEqual([live, send])
       // Temporary chat moved to the header.
@@ -2668,7 +2673,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const context = screen.getByTestId("composer-workspace-context")
-      expect(context).toHaveClass("v2-composer-status")
+      expect(context).toHaveClass("composer-status")
       expect(screen.getByText("Read-only workspace")).toHaveClass(
         "truncate",
         "max-w-full"
@@ -2678,7 +2683,7 @@ describe("SendMessage", () => {
     it("exposes the composer state for the V2 send-button transition", () => {
       renderSendMessage()
 
-      const sendSlot = document.querySelector(".v2-composer-send-slot")
+      const sendSlot = document.querySelector(".composer-send-slot")
       expect(sendSlot).toHaveAttribute("data-composer-mode", "idle")
 
       fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
@@ -3720,7 +3725,7 @@ describe("SendMessage", () => {
 
       it("focuses during capture without canceling default selection, then leaves visible-keyboard taps alone", () => {
         const { container } = renderSendMessage()
-        container.classList.add("v2-mobile-command-region")
+        container.classList.add("mobile-command-region")
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
         ) as HTMLTextAreaElement
@@ -3741,7 +3746,7 @@ describe("SendMessage", () => {
 
       it("refocuses an active composer explicitly tapped after interactive keyboard dismissal", () => {
         const { container } = renderSendMessage()
-        container.classList.add("v2-mobile-command-region")
+        container.classList.add("mobile-command-region")
         const textarea = screen.getByTestId(
           "chat-composer-textarea"
         ) as HTMLTextAreaElement
@@ -3766,7 +3771,7 @@ describe("SendMessage", () => {
           if (blockedBy === "browser") mockIsNativePlatform = false
           const { container } = renderSendMessage()
           if (blockedBy !== "outside-footer")
-            container.classList.add("v2-mobile-command-region")
+            container.classList.add("mobile-command-region")
           const textarea = screen.getByTestId(
             "chat-composer-textarea"
           ) as HTMLTextAreaElement
@@ -4632,7 +4637,7 @@ describe("SendMessage", () => {
 
       expect(addControl).toHaveTextContent("Add")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
-      expect(mediaIcon).toHaveClass("v2-icon")
+      expect(mediaIcon).toHaveClass("brand-icon")
       expect(mediaIcon).toHaveAttribute("data-v2-utility-icon", "chat-plus")
       expect(mediaIcon).toHaveAttribute("data-v2-icon-source", "provided")
       expect(mediaIcon).toHaveAttribute(
@@ -4644,7 +4649,7 @@ describe("SendMessage", () => {
         "stroke-width",
         "1.5"
       )
-      expect(sendIcon).toHaveClass("v2-icon")
+      expect(sendIcon).toHaveClass("brand-icon")
       expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
       expect(sendIcon).toHaveAttribute("data-v2-icon-source", "provided")
       expect(sendIcon).toHaveAttribute(
@@ -4662,7 +4667,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "idle")
 
       fireEvent.focus(textarea)
@@ -4687,7 +4692,7 @@ describe("SendMessage", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
       fireEvent.focus(textarea)
       flush()
@@ -4704,7 +4709,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
 
       fireEvent.focus(textarea)
       flush()
@@ -4733,7 +4738,7 @@ describe("SendMessage", () => {
 
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
 
       fireEvent.focus(textarea)
@@ -4797,7 +4802,7 @@ describe("SendMessage", () => {
           renderSendMessage()
           const textarea = screen.getByTestId("chat-composer-textarea")
           const deck = document.querySelector(
-            ".v2-composer-context-deck"
+            ".composer-context-deck"
           ) as HTMLElement
           textarea.focus()
           flush()
@@ -4850,10 +4855,8 @@ describe("SendMessage", () => {
             within(drawer).getByRole("menuitemradio", { name: "Automatic" })
           ).toHaveAttribute("aria-checked", "false")
           expect(screen.queryByText("Model settings")).not.toBeInTheDocument()
-          expect(document.querySelector(".v2-composer-context-menu")).toBeNull()
-          expect(
-            document.querySelector(".v2-composer-context-submenu")
-          ).toBeNull()
+          expect(document.querySelector(".composer-context-menu")).toBeNull()
+          expect(document.querySelector(".composer-context-submenu")).toBeNull()
 
           const high = within(drawer).getByRole("menuitemradio", {
             name: "High",
@@ -4970,7 +4973,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
         const deck = document.querySelector(
-          ".v2-composer-context-deck"
+          ".composer-context-deck"
         ) as HTMLElement
         const textarea = screen.getByTestId("chat-composer-textarea")
         expect(deck).toHaveAttribute("data-layout", "summary-preview")
@@ -5074,7 +5077,7 @@ describe("SendMessage", () => {
       })
 
       const textarea = screen.getByTestId("chat-composer-textarea")
-      const deck = document.querySelector(".v2-composer-context-deck")
+      const deck = document.querySelector(".composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "scroll")
 
       fireEvent.focus(textarea)
@@ -5106,7 +5109,7 @@ describe("SendMessage", () => {
       screen.getByTestId("chat-composer-textarea").focus()
       flush()
       const deck = document.querySelector(
-        ".v2-composer-context-deck"
+        ".composer-context-deck"
       ) as HTMLElement
       const trigger = within(deck).getByRole("button", {
         name: "Claude Sonnet 4, reasoning Auto",
@@ -7378,8 +7381,17 @@ describe("SendMessage", () => {
         consent.resolve(true)
         await consent.promise
         await new Promise((done) => setTimeout(done, 0))
-        expect(mockUploadImage).not.toHaveBeenCalled()
-        expect(mockUploadFile).not.toHaveBeenCalled()
+        // Files upload when attached (DITTO-835), under the account that
+        // attached them. Nothing is uploaded for the queued turn in the
+        // replacement scope, and nothing is sent.
+        const uploadCalls = [
+          ...mockUploadImage.mock.calls,
+          ...mockUploadFile.mock.calls,
+        ] as unknown as Array<[File, ...Array<{ user?: { uid: string } }>]>
+        for (const [file, ...rest] of uploadCalls) {
+          if (!file.name.startsWith("original")) continue
+          expect(rest.at(-1)?.user?.uid).toBe("test-user-123")
+        }
         expect(mockSocketEnqueue).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Current scope draft")
         expect(mockDocuments[0]()).toEqual([currentFile])
@@ -7402,16 +7414,24 @@ describe("SendMessage", () => {
         fireEvent.click(
           screen.getByLabelText(queued ? "Queue message" : "Send message")
         )
-        await waitFor(() => expect(mockUploadFile).toHaveBeenCalledTimes(2))
+        await waitFor(() =>
+          expect(queued ? mockSocketEnqueue : mockPrompt).toHaveBeenCalled()
+        )
+        // Started on attach and reused by the send: one upload per file.
+        expect(mockUploadImage).toHaveBeenCalledOnce()
+        expect(mockUploadFile).toHaveBeenCalledTimes(2)
         expect(mockUploadImage).toHaveBeenCalledWith(image, {
           sessionId: "main",
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
         expect(mockUploadFile).toHaveBeenCalledWith(document, "gallery", {
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
         expect(mockUploadFile).toHaveBeenCalledWith(audio, "audio", {
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
       }
     )
@@ -7662,7 +7682,7 @@ describe("SendMessage", () => {
         const queue = screen.getByLabelText("Queue message")
         expect(queue).toBeEnabled()
         expect(within(queue).getByText("Queue")).toBeVisible()
-        expect(queue.closest(".v2-composer-send-slot")).toHaveAttribute(
+        expect(queue.closest(".composer-send-slot")).toHaveAttribute(
           "data-composer-mode",
           "queue"
         )
@@ -10568,7 +10588,42 @@ describe("SendMessage", () => {
       expect(mockUploadFile).not.toHaveBeenCalled()
     })
 
-    it("passes the target thread id to image uploads", async () => {
+    it("offers no Retry for a failed file once the composer switches to Temporary Chat", async () => {
+      const previousSurface = mainSurface()
+      try {
+        mockUploadFile.mockImplementation(
+          async () => new Error("Failed to upload file: HTTP 403 - nope")
+        )
+        const { container } = renderSendMessage()
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList([
+            createTestFile("private.pdf", "application/pdf"),
+          ]),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+        await screen.findByLabelText("Upload failed. Retry private.pdf")
+        const uploads = mockUploadFile.mock.calls.length
+
+        setMainSurface("temporary")
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Upload failed. Retry private.pdf")
+          ).not.toBeInTheDocument()
+        )
+        expect(mockUploadFile).toHaveBeenCalledTimes(uploads)
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("passes the target thread id to image uploads made at Send", async () => {
+      // Without AI-processing consent nothing uploads on attach; the upload
+      // waits for the send, which knows the new thread.
+      mockAIDataConsentAccepted.mockReturnValue(false)
       mockBeforeSubmit.mockReturnValue("agent-thread-123")
       const { container } = renderSendMessage()
       const imageInput = container.querySelector(
@@ -10592,20 +10647,123 @@ describe("SendMessage", () => {
       expect(mockUploadImage).toHaveBeenCalledWith(file, {
         sessionId: "agent-thread-123",
         user: mockAuthUser[0](),
+        signal: expect.any(AbortSignal),
       })
     })
 
-    it("continues with successful uploads and warns for failed files", async () => {
+    it("starts uploading on attach and Send reuses the finished upload", async () => {
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      const { container } = renderSendMessage()
+      const imageInput = container.querySelector(
+        'input[aria-label="Upload image"]'
+      ) as HTMLInputElement
+      const file = createTestFile("photo.jpg", "image/jpeg")
+      Object.defineProperty(imageInput, "files", {
+        value: createMockFileList([file]),
+        writable: true,
+      })
+      fireEvent.input(imageInput)
+
+      // Before Send is pressed.
+      await vi.waitFor(() => expect(mockUploadImage).toHaveBeenCalledOnce())
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+      expect(mockUploadImage).toHaveBeenCalledOnce()
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toContainEqual({
+        type: "image",
+        content: "https://example.com/uploaded-image.png",
+      })
+    })
+
+    it("recovers an upload interrupted by going offline and sends it once", async () => {
+      let online = false
+      const onLine = vi
+        .spyOn(window.navigator, "onLine", "get")
+        .mockImplementation(() => online)
+      try {
+        mockUploadFile.mockImplementation(async (file: File) =>
+          online
+            ? {
+                downloadURL: `https://example.com/${file.name}`,
+                filename: file.name,
+                contentType: file.type,
+              }
+            : new Error("Failed to fetch")
+        )
+        mockMessage[1]("Here is the trip")
+        const { container } = renderSendMessage()
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        const file = createTestFile("trip.pdf", "application/pdf")
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList([file]),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+
+        await vi.waitFor(() =>
+          expect(
+            screen.getByLabelText("Waiting for network to upload trip.pdf")
+          ).toBeInTheDocument()
+        )
+        expect(mockUploadFile).not.toHaveBeenCalled()
+
+        // Send while offline does not wait out the outage: it hands the
+        // draft back and says why, and the file keeps waiting.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Here is the trip")
+        expect(mockDocuments[0]()).toEqual([file])
+
+        online = true
+        window.dispatchEvent(new Event("online"))
+        await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Waiting for network to upload trip.pdf")
+          ).not.toBeInTheDocument()
+        )
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(mockUploadFile).toHaveBeenCalledOnce()
+        const promptCall = mockPrompt.mock.calls[0]![0] as {
+          input: Array<{ type: string; content: string }>
+        }
+        expect(promptCall.input).toContainEqual({
+          type: "application/pdf",
+          content: "https://example.com/trip.pdf",
+          originalFilename: "trip.pdf",
+        })
+      } finally {
+        onLine.mockRestore()
+      }
+    })
+
+    it("blocks the send, keeps a failed file retryable, and never re-uploads the good one", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
         'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       const goodFile = createTestFile("good.pdf", "application/pdf")
       const badFile = createTestFile("bad.pdf", "application/pdf")
+      let rejectBad = true
 
       mockUploadFile.mockImplementation(async (file: File) => {
-        if (file.name === "bad.pdf") {
-          return new Error("Failed to fetch")
+        if (file.name === "bad.pdf" && rejectBad) {
+          // Permanent (4xx) so the queue does not back off in real time.
+          return new Error("Failed to upload file: HTTP 403 - nope")
         }
 
         return {
@@ -10621,17 +10779,38 @@ describe("SendMessage", () => {
       })
       fireEvent.input(pdfInput)
 
-      const sendBtn = screen.getByLabelText("Send message")
-      fireEvent.click(sendBtn)
+      const retry = await screen.findByLabelText("Upload failed. Retry bad.pdf")
 
-      await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalled()
-      })
+      // Send gives the failed file one more round, then refuses to send
+      // without it rather than silently dropping it from the message.
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "1 file failed to upload: bad.pdf (permission denied)"
+        )
+      )
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockDocuments[0]()).toEqual([goodFile, badFile])
+      expect(
+        await screen.findByLabelText("Upload failed. Retry bad.pdf")
+      ).toBeInTheDocument()
 
-      expect(toast.warning).toHaveBeenCalledWith(
-        "1 file failed to upload: bad.pdf (network connection lost)"
+      rejectBad = false
+      fireEvent.click(
+        screen.getByLabelText("Upload failed. Retry bad.pdf") ?? retry
+      )
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByLabelText("Upload failed. Retry bad.pdf")
+        ).not.toBeInTheDocument()
       )
 
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      const goodUploads = mockUploadFile.mock.calls.filter(
+        ([file]) => (file as File).name === "good.pdf"
+      )
+      expect(goodUploads).toHaveLength(1)
       const promptCall = mockPrompt.mock.calls[0]![0] as {
         input: Array<{
           type: string
@@ -10649,8 +10828,12 @@ describe("SendMessage", () => {
           content: "https://example.com/good.pdf",
           originalFilename: "good.pdf",
         },
+        {
+          type: "application/pdf",
+          content: "https://example.com/bad.pdf",
+          originalFilename: "bad.pdf",
+        },
       ])
-      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
     it("sends Markdown documents with the markdown content type", async () => {
@@ -10766,7 +10949,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByRole("status")).toHaveTextContent("progress.pdf")
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("progress.pdf"))
+        ).toBe(true)
       })
 
       deferred.resolve({
@@ -10807,7 +10994,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByRole("status")).toHaveTextContent("cancel-me.pdf")
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("cancel-me.pdf"))
+        ).toBe(true)
         expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
       })
 
@@ -10826,7 +11017,11 @@ describe("SendMessage", () => {
       })
 
       await vi.waitFor(() => {
-        expect(screen.queryByRole("status")).not.toBeInTheDocument()
+        expect(
+          screen
+            .queryAllByRole("status")
+            .some((status) => status.textContent?.includes("cancel-me.pdf"))
+        ).toBe(false)
         expect(mockPrompt).not.toHaveBeenCalled()
       })
     })
@@ -10864,6 +11059,14 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      // The upload starts on attach; wait until the send is awaiting it.
+      await vi.waitFor(() =>
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("race.pdf"))
+        ).toBe(true)
+      )
       Object.assign(mockActiveGraph.state, {
         alias: "workspace-b",
         kgID: "app_b_owner",
@@ -11641,14 +11844,14 @@ describe("Temporary Chats composer text lifecycle", () => {
     ) as HTMLTextAreaElement
     expect(textarea).toHaveAttribute("placeholder", "Temporary message")
 
-    const before = v2TemporaryChatSendRequest().seq
+    const before = temporaryChatSendRequest().seq
     fireEvent.input(textarea, { target: { value: "world news" } })
     fireEvent.keyDown(textarea, { key: "Enter" })
 
     // The text travels WITH the request rather than the surface re-reading the
     // shared draft, so the clear below cannot race the send.
-    expect(v2TemporaryChatSendRequest().seq).toBe(before + 1)
-    expect(v2TemporaryChatSendRequest().text).toBe("world news")
+    expect(temporaryChatSendRequest().seq).toBe(before + 1)
+    expect(temporaryChatSendRequest().text).toBe("world news")
     expect(textarea.value).toBe("")
     // And the saved-chat machinery never saw it.
     expect(mockPrompt).not.toHaveBeenCalled()
@@ -11956,9 +12159,12 @@ describe("local card submission", () => {
             kgID
           )
           expect(agentThreads.create).not.toHaveBeenCalled()
-          expect(mockUploadImage).toHaveBeenCalledWith(file, {
-            sessionId: mainID,
+          // Uploaded once, when attached; the send reuses it. The image is
+          // presigned under the thread active at attach time (DITTO-835).
+          expect(mockUploadImage).toHaveBeenCalledExactlyOnceWith(file, {
+            sessionId: "main",
             user: mockAuthUser[0](),
+            signal: expect.any(AbortSignal),
           })
           expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
             invalidateConversations: false,
@@ -12034,7 +12240,8 @@ describe("local card submission", () => {
       await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-      expect(mockUploadImage).not.toHaveBeenCalled()
+      // Only the upload begun on attach; the failed send adds none.
+      expect(mockUploadImage.mock.calls.length).toBeLessThanOrEqual(1)
       expect(mockMessage[0]()).toBe("Keep this workflow request")
       expect(mockImages[0]()).toEqual([file])
     })
@@ -12104,7 +12311,14 @@ describe("local card submission", () => {
         expect((await submission).status).toBe("blocked")
         expect(mockPrompt).not.toHaveBeenCalled()
         expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-        expect(mockUploadImage).not.toHaveBeenCalled()
+        // Only the upload begun on attach, under the account that attached
+        // it; nothing is uploaded for the abandoned send or another account.
+        expect(mockUploadImage.mock.calls.length).toBeLessThanOrEqual(1)
+        for (const call of mockUploadImage.mock.calls) {
+          expect(
+            (call[1] as { user?: { uid: string } } | undefined)?.user?.uid
+          ).toBe("test-user-123")
+        }
         expect(mockSetActiveThreadId).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Newer draft")
       }
@@ -12448,15 +12662,102 @@ describe("local card submission", () => {
       )
     })
 
-    it("keeps today's child thread while the feature is off", async () => {
-      vi.useFakeTimers()
-      typeOnHome("how do I get from the airport to Alfama")
-      // Past the typing pause, so a prefetch would have been asked by now.
-      flush()
-      vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
-      expect(homePlacement.resolve).not.toHaveBeenCalled()
-      vi.useRealTimers()
+    it("sends into Main, not a new child thread, while the feature is off", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        vi.useFakeTimers()
+        typeOnHome("how do I get from the airport to Alfama")
+        // Past the typing pause, so a prefetch would have been asked by now.
+        flush()
+        vi.advanceTimersByTime(PAST_PREFETCH_DEBOUNCE_MS)
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        vi.useRealTimers()
 
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        // New threads are made only on purpose (New Thread), never by New chat.
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+        expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("sends from Ditto's row into Main without placing it elsewhere", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        homePlacement.enabled = true
+        homePlacement.resolve.mockResolvedValue({
+          kind: "thread",
+          threadId: "thread-lisbon",
+          title: "Lisbon trip in May",
+        })
+        startNewAgentThread({
+          agentId: "main",
+          agentName: "Main Ditto",
+          main: true,
+          continueMain: true,
+        })
+        renderSendMessage()
+        fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+          target: { value: "how do I get from the airport to Alfama" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(homePlacement.resolve).not.toHaveBeenCalled()
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+        expect(mainSurface()).toBe("chat")
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("sends from Ditto's row into Main before Main's identity settles", async () => {
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        // A Main identity the coordinator does not recognise yet, so
+        // mainDraftMainThread() has no answer for this draft.
+        startNewAgentThread({
+          agentId: "unsettled-main",
+          agentName: "Main Ditto",
+          main: true,
+          continueMain: true,
+        })
+        renderSendMessage()
+        fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+          target: { value: "still Main, not a new thread" },
+        })
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(agentThreads.create).not.toHaveBeenCalled()
+        expect(pendingAgentThread()).toBeNull()
+        expect(mockPrompt.mock.calls[0]![0]).toMatchObject({ sessionId: null })
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("still creates a thread from an explicit New Thread on Ditto", async () => {
+      homePlacement.enabled = true
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "a deliberate side thread" },
+      })
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
@@ -12466,7 +12767,6 @@ describe("local card submission", () => {
         {},
         ""
       )
-      expect(mockPrompt.mock.calls[0]![0].conversationStart).toBeUndefined()
     })
   })
 

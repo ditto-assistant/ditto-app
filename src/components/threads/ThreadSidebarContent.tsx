@@ -8,7 +8,7 @@ import {
   Pencil,
   Plus,
   SquarePen,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createEffect,

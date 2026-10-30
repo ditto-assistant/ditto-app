@@ -22,7 +22,7 @@ import {
 } from "solid-js"
 
 import { T } from "@/i18n"
-import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { lockAppRootForModal } from "@/lib/modal-accessibility"
 import {
   acquireTopDrawerDialog,
@@ -76,7 +76,7 @@ function Dialog(
     if (!requested) setScopeCanceled(false)
   })
   onCleanup(
-    onV2NotificationScopeReset(() => {
+    onNotificationScopeReset(() => {
       // Initial account setup also resets the scope. A closed, mounted dialog
       // has no stale request to cancel and must remain available to open later.
       const wasRequested = callerRequestedOpen()
@@ -146,7 +146,7 @@ function DialogOverlay(props: ComponentProps<typeof DialogOverlayPrimitive>) {
   return (
     <DialogOverlayPrimitive
       data-slot="dialog-overlay"
-      class={cn("v2-top-drawer-backdrop fixed inset-0 z-50", local.class)}
+      class={cn("top-drawer-backdrop fixed inset-0 z-50", local.class)}
       {...rest}
     />
   )
@@ -196,7 +196,7 @@ function DialogContent(
         <DialogOverlayPrimitive
           hidden={!context.isOpen()}
           data-slot="dialog-overlay"
-          class="v2-top-drawer-backdrop fixed inset-0 z-50"
+          class="top-drawer-backdrop fixed inset-0 z-50"
         />
       </Show>
       <DialogContentPrimitive
@@ -220,7 +220,7 @@ function DialogContent(
         data-modal-z-index={String(DIALOG_MODAL_Z_INDEX)}
         aria-modal={context.modal() ? "true" : "false"}
         class={cn(
-          "v2-top-drawer-dialog z-50 grid w-full gap-4 p-6 sm:max-w-lg",
+          "top-drawer-dialog z-50 grid w-full gap-4 p-6 sm:max-w-lg",
           local.class
         )}
         {...rest}
@@ -229,7 +229,7 @@ function DialogContent(
         {!local.hideCloseButton && (
           <DialogCloseButtonPrimitive
             data-slot="dialog-close"
-            class="v2-top-drawer-icon-button absolute z-30 disabled:pointer-events-none"
+            class="top-drawer-icon-button absolute z-30 disabled:pointer-events-none"
           >
             <XIcon size={18} />
             <span class="sr-only">

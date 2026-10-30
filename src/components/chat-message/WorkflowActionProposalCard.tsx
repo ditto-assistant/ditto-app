@@ -5,7 +5,7 @@ import {
   Loader2,
   Workflow,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,

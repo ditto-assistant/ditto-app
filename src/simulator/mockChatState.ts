@@ -6,7 +6,11 @@ import {
   SIMULATOR_RECIPE_SEED_TIME,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
-import { isNewUserScenario } from "./simulatorScenario"
+import { isNewUserScenario, simulatorScenario } from "./simulatorScenario"
+import {
+  LARGE_ACCOUNT_SCENARIO,
+  largeAccountFixture,
+} from "./scenarios/largeAccount"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
@@ -2872,4 +2876,11 @@ if (
       .get("external:telegram-sim-1")
       ?.slice(0, 2) ?? []
   )
+}
+
+// ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).
+if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
+  const large = largeAccountFixture()
+  simulatorChatAgentRows.push(...large.agents)
+  simulatorSessions.push(...large.sessions)
 }

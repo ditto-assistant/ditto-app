@@ -1,12 +1,10 @@
-#v2-top-drawer-root .v2-feedback-dialog.whats-new-drawer {
+#v2-top-drawer-root .feedback-dialog.whats-new-drawer {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
   padding: 0;
 }
 
-#v2-top-drawer-root
-  .v2-feedback-dialog.whats-new-drawer
-  .v2-feedback-dialog-header {
+#v2-top-drawer-root .feedback-dialog.whats-new-drawer .feedback-dialog-header {
   padding: 6px var(--v2-feedback-inset, 20px) 14px;
 }
 
@@ -38,7 +36,7 @@
   margin-bottom: 0;
 }
 
-.whats-new-generic > .v2-notification-action {
+.whats-new-generic > .notification-action {
   display: block;
   margin-inline: auto;
 }

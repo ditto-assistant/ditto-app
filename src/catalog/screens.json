@@ -4,7 +4,7 @@
     "label": "Home",
     "group": "Chats",
     "route": "/",
-    "source": "src/components/v2/V2HomeSurface.tsx",
+    "source": "src/components/shell/HomeSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated"],
     "capture": "route"
@@ -25,7 +25,7 @@
     "label": "Connected chat",
     "group": "Chats",
     "route": "/chat/:threadId",
-    "source": "src/components/v2/V2ConnectorChatSurface.tsx",
+    "source": "src/components/shell/ConnectorChatSurface.tsx",
     "kind": "screen",
     "access": "Thread",
     "states": ["empty", "populated"],
@@ -47,7 +47,7 @@
     "label": "Temporary chats",
     "group": "Chats",
     "route": "/temporary",
-    "source": "src/components/v2/V2TemporaryChatSurface.tsx",
+    "source": "src/components/shell/TemporaryChatSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated"],
     "capture": "route"
@@ -57,7 +57,7 @@
     "label": "Friends",
     "group": "Workspace",
     "route": "/friends",
-    "source": "src/components/v2/V2FriendsSurface.tsx",
+    "source": "src/components/shell/FriendsSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated"],
     "capture": "route"
@@ -77,7 +77,7 @@
     "label": "Code",
     "group": "Workspace",
     "route": "/code",
-    "source": "src/components/code/V2CodeSurface.tsx",
+    "source": "src/components/code/CodeSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated"],
     "capture": "route"
@@ -97,7 +97,7 @@
     "label": "Suggested",
     "group": "Files",
     "route": "/files",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -107,7 +107,7 @@
     "label": "Favorites",
     "group": "Files",
     "route": "/files/favorites",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -117,7 +117,7 @@
     "label": "Folders",
     "group": "Files",
     "route": "/files/folders",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -127,7 +127,7 @@
     "label": "All files",
     "group": "Files",
     "route": "/files/all",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -137,7 +137,7 @@
     "label": "Documents",
     "group": "Files",
     "route": "/files/docs",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -147,7 +147,7 @@
     "label": "Projects",
     "group": "Files",
     "route": "/files/projects",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -157,7 +157,7 @@
     "label": "Images",
     "group": "Files",
     "route": "/files/images",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -167,7 +167,7 @@
     "label": "Audio",
     "group": "Files",
     "route": "/files/audio",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "states": ["empty", "populated", "loading", "error"],
     "capture": "route"
@@ -335,7 +335,7 @@
     "label": "Agent integrations",
     "group": "Agents & AI",
     "route": "/ai/agents",
-    "source": "src/components/v2/V2AgentsSurface.tsx",
+    "source": "src/components/shell/AgentsSurface.tsx",
     "kind": "screen",
     "capture": "route"
   },
@@ -435,7 +435,7 @@
     "label": "Document editor",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "states": ["editing", "saving", "saved", "conflict"],
@@ -447,7 +447,7 @@
     "label": "Document reading",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "trigger": {
@@ -469,7 +469,7 @@
     "label": "Document source",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "states": ["markdown"],
@@ -491,7 +491,7 @@
     "label": "Image preview",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "states": ["image"],
@@ -503,7 +503,7 @@
     "label": "Audio player",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "states": ["audio"],
     "capture": "fixture",
@@ -514,7 +514,7 @@
     "label": "PDF preview",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "states": ["pdf"],
     "capture": "fixture",
@@ -525,7 +525,7 @@
     "label": "Table preview",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "states": ["csv"],
     "capture": "fixture",
@@ -536,7 +536,7 @@
     "label": "App preview",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "states": ["html"],
@@ -548,7 +548,7 @@
     "label": "Text preview",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "access": "Artifact",
     "states": ["text"],
@@ -560,7 +560,7 @@
     "label": "File download",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "screen",
     "states": ["binary"],
     "capture": "fixture",
@@ -571,7 +571,7 @@
     "label": "Code task",
     "group": "Details",
     "route": "/code",
-    "source": "src/components/code/V2CodeSurface.tsx",
+    "source": "src/components/code/CodeSurface.tsx",
     "kind": "screen",
     "access": "Selection",
     "capture": "context"
@@ -581,7 +581,7 @@
     "label": "Code project",
     "group": "Details",
     "route": "/code",
-    "source": "src/components/code/V2CodeProjectEditor.tsx",
+    "source": "src/components/code/CodeProjectEditor.tsx",
     "kind": "screen",
     "capture": "fixture",
     "fixtureId": "code-project"
@@ -1012,7 +1012,7 @@
     "label": "Notification center",
     "group": "App",
     "route": "/",
-    "source": "src/components/v2/V2NotificationsPanel.tsx",
+    "source": "src/components/notifications/NotificationsPanel.tsx",
     "kind": "overlay",
     "trigger": {
       "role": "button",
@@ -1021,7 +1021,7 @@
     "capture": "trigger",
     "actions": [
       {
-        "selector": "button[aria-controls=\"v2-header-notifications-drawer\"]"
+        "selector": "button[aria-controls=\"header-notifications-drawer\"]"
       }
     ]
   },
@@ -1030,7 +1030,7 @@
     "label": "Create",
     "group": "App",
     "route": "/",
-    "source": "src/components/v2/V2CreateSheet.tsx",
+    "source": "src/components/shell/CreateSheet.tsx",
     "kind": "overlay",
     "trigger": {
       "role": "button",
@@ -1060,7 +1060,7 @@
     "simulatorRoute": "/chat/sim-history-long",
     "actions": [
       {
-        "selector": ".v2-thread-row-menu"
+        "selector": ".thread-row-menu"
       },
       {
         "role": "menuitem",
@@ -1073,7 +1073,7 @@
     "label": "New Ditto",
     "group": "Chats",
     "route": "/",
-    "source": "src/components/v2/V2NewAgentSheet.tsx",
+    "source": "src/components/shell/NewAgentSheet.tsx",
     "kind": "overlay",
     "trigger": {
       "role": "button",
@@ -1091,7 +1091,7 @@
         "name": "Create"
       },
       {
-        "selector": ".v2-create-sheet button",
+        "selector": ".create-sheet button",
         "textPrefix": "New Ditto"
       }
     ]
@@ -1180,7 +1180,7 @@
     "label": "Share file",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "overlay",
     "access": "Artifact",
     "trigger": {
@@ -1232,7 +1232,7 @@
     "simulatorRoute": "/files/images?artifact=sim-image-1&owner=main",
     "actions": [
       {
-        "selector": ".v2-preview-actions [aria-label^=\"More file actions for\"]"
+        "selector": ".preview-actions [aria-label^=\"More file actions for\"]"
       },
       {
         "role": "menuitem",
@@ -1246,7 +1246,7 @@
     "label": "Organization suggestions",
     "group": "Files",
     "route": "/files",
-    "source": "src/components/v2/V2FileSuggestionsReviewDialog.tsx",
+    "source": "src/components/files/FileSuggestionsReviewDialog.tsx",
     "kind": "overlay",
     "capture": "fixture",
     "fixtureId": "file-organize-review"
@@ -1338,7 +1338,7 @@
     "label": "Reconnect app",
     "group": "Connections",
     "route": "/connections/apps",
-    "source": "src/components/v2/ConnectorRecoveryDialog.tsx",
+    "source": "src/components/shell/ConnectorRecoveryDialog.tsx",
     "kind": "overlay",
     "capture": "fixture",
     "fixtureId": "connector-recovery"
@@ -1540,7 +1540,7 @@
     "label": "Interactive result",
     "group": "Chats",
     "route": "/chat",
-    "source": "src/components/v2/GenUICardModal.tsx",
+    "source": "src/components/shell/GenUICardModal.tsx",
     "kind": "overlay",
     "access": "Generated UI",
     "capture": "context"
@@ -1591,7 +1591,7 @@
     "label": "Chat details",
     "group": "Chats",
     "route": "/chat/:threadId",
-    "source": "src/components/v2/V2ContextRightPane.tsx",
+    "source": "src/components/shell/ContextRightPane.tsx",
     "kind": "overlay",
     "simulatorRoute": "/chat/sim-history-long",
     "capture": "trigger",
@@ -1607,7 +1607,7 @@
     "label": "Share with friends",
     "group": "Files",
     "route": "/files/docs?artifact=:artifactId&owner=:owner",
-    "source": "src/components/v2/V2FilePreview.tsx",
+    "source": "src/components/files/FilePreview.tsx",
     "kind": "overlay",
     "simulatorRoute": "/files/docs?artifact=sim-artifact-markdown&owner=main",
     "access": "Sharing selection",
@@ -1628,7 +1628,7 @@
     "label": "New file",
     "group": "Files",
     "route": "/files",
-    "source": "src/components/v2/V2FilesSurface.tsx",
+    "source": "src/components/files/FilesSurface.tsx",
     "kind": "screen",
     "capture": "trigger",
     "actions": [
@@ -1642,7 +1642,7 @@
         "name": "Create"
       },
       {
-        "selector": ".v2-create-sheet button",
+        "selector": ".create-sheet button",
         "textPrefix": "New file"
       }
     ]
@@ -1652,7 +1652,7 @@
     "label": "App menu",
     "group": "App",
     "route": "/",
-    "source": "src/components/v2/V2Shell.tsx",
+    "source": "src/components/shell/Shell.tsx",
     "kind": "overlay",
     "capture": "trigger",
     "actions": [

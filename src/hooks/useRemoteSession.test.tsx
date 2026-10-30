@@ -1,0 +1,307 @@
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { User } from "firebase/auth"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import {
+  noRemoteSessionCapabilities,
+  type RemoteSessionControl,
+  type RemoteSessionTarget,
+} from "@/api/remoteSessionAccess"
+import {
+  type RemoteSessionController,
+  remoteSessionScopeKey,
+  useRemoteSession,
+} from "./useRemoteSession"
+
+const mocks = vi.hoisted(() => ({
+  user: (() => null) as () => User | null,
+  accountVersion: (() => 0) as () => number,
+  getControl: vi.fn(),
+  getCommands: vi.fn(),
+  listGrants: vi.fn(),
+  submit: vi.fn(),
+  interrupt: vi.fn(),
+  answer: vi.fn(),
+  grant: vi.fn(),
+  revoke: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.user(),
+    accountScopedStateVersion: () => mocks.accountVersion(),
+  }),
+}))
+vi.mock("@/api/remoteSessionAccess", async (original) => ({
+  ...(await original<typeof import("@/api/remoteSessionAccess")>()),
+  getRemoteSessionControl: (...args: unknown[]) => mocks.getControl(...args),
+  getRemoteSessionCommands: (...args: unknown[]) => mocks.getCommands(...args),
+  listRemoteSessionGrants: (...args: unknown[]) => mocks.listGrants(...args),
+  submitRemoteSessionTurn: (...args: unknown[]) => mocks.submit(...args),
+  interruptRemoteSessionTurn: (...args: unknown[]) => mocks.interrupt(...args),
+  answerRemoteSessionPrompt: (...args: unknown[]) => mocks.answer(...args),
+  grantRemoteSessionControl: (...args: unknown[]) => mocks.grant(...args),
+  revokeRemoteSessionControl: (...args: unknown[]) => mocks.revoke(...args),
+}))
+
+const target: RemoteSessionTarget = {
+  threadId: "visible-thread",
+  graphKgId: "app_team",
+  controlId: "launcher-alias",
+}
+const ownerCapabilities = Object.fromEntries(
+  Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
+) as RemoteSessionControl["capabilities"]
+function control(
+  value: RemoteSessionTarget = target,
+  owner = true
+): RemoteSessionControl {
+  return {
+    threadId: value.threadId,
+    graphKgId: value.graphKgId,
+    controlId: value.controlId,
+    placement: { kind: owner ? "local" : "none" },
+    capabilities: owner
+      ? ownerCapabilities
+      : { ...noRemoteSessionCapabilities },
+    permissionReason: owner ? "owner" : "not_shared",
+  }
+}
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
+function mount(
+  client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+) {
+  const [user, setUser] = createSignal<User | null>({ uid: "owner" } as User)
+  const [version, setVersion] = createSignal(1)
+  const [selected, setSelected] = createSignal<RemoteSessionTarget | null>(
+    target
+  )
+  mocks.user = user
+  mocks.accountVersion = version
+  let remote!: RemoteSessionController
+  function Probe() {
+    remote = useRemoteSession(selected)
+    return (
+      <span data-testid="permission">
+        {remote.control()?.capabilities.canPrompt ? "allowed" : "denied"}
+      </span>
+    )
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Probe />
+    </QueryClientProvider>
+  ))
+  return { remote, setSelected, setUser, setVersion, client, view }
+}
+// TanStack Solid Query v6 runs a manual refetch as a quiet refresh, so the
+// observer's fetchStatus stays idle; the cache entry is the source of truth.
+function currentControlFetchStatus(h: ReturnType<typeof mount>) {
+  const current = h.remote.scope()!
+  return h.client.getQueryState([
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ])?.fetchStatus
+}
+beforeEach(() => {
+  for (const item of Object.values(mocks))
+    if (vi.isMockFunction(item)) item.mockReset()
+  mocks.getControl.mockImplementation(async (value) => control(value))
+  mocks.getCommands.mockResolvedValue({ commands: [] })
+  mocks.listGrants.mockResolvedValue([])
+  mocks.submit.mockResolvedValue({ turnId: "turn", status: "delivered" })
+})
+afterEach(cleanup)
+
+it("does not publish an old graph response after A → B → A", async () => {
+  const first = deferred<RemoteSessionControl>(),
+    other = deferred<RemoteSessionControl>(),
+    current = deferred<RemoteSessionControl>()
+  mocks.getControl
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(other.promise)
+    .mockReturnValueOnce(current.promise)
+  const h = mount()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(1))
+  const oldScope = h.remote.scope()!
+  h.setSelected({ ...target, graphKgId: "app_other" })
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  h.setSelected({ ...target })
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  first.resolve(control())
+  other.resolve(control({ ...target, graphKgId: "app_other" }))
+  await Promise.resolve()
+  expect(h.remote.isCurrent(oldScope)).toBe(false)
+  expect(screen.getByTestId("permission").textContent).toBe("denied")
+  current.resolve(control(target, false))
+  await waitFor(() =>
+    expect(h.remote.control()?.permissionReason).toBe("not_shared")
+  )
+  expect(screen.getByTestId("permission").textContent).toBe("denied")
+})
+
+it("keeps an old send bound to its captured account without cancelling the new GET", async () => {
+  const sent = deferred<{ turnId: string; status: "delivered" }>()
+  mocks.submit.mockReturnValue(sent.promise)
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  const oldScope = h.remote.scope()!
+  const sending = h.remote.submit({ text: "Owned prompt", attachmentIds: [] })
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
+  const next = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(next.promise)
+  // One flush commits both writes together, as the old batch did.
+  h.setUser({ uid: "other-account" } as User)
+  h.setVersion(2)
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const signal = mocks.getControl.mock.calls[1][2] as AbortSignal
+  sent.resolve({ turnId: "turn", status: "delivered" })
+  await sending
+  expect(mocks.submit.mock.calls[0][0]).toBe(oldScope)
+  expect(mocks.submit.mock.calls[0][2].uid).toBe("owner")
+  expect(signal.aborted).toBe(false)
+  expect(h.remote.query.fetchStatus).toBe("fetching")
+  next.resolve(control(target, false))
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(false)
+  )
+})
+
+it("does not cancel a newer active GET when an old same-account send settles after A → B → A", async () => {
+  const sent = deferred<{ turnId: string; status: "delivered" }>()
+  mocks.submit.mockReturnValue(sent.promise)
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  const oldScope = h.remote.scope()!
+  const sending = h.remote.submit({ text: "Owned prompt", attachmentIds: [] })
+  await waitFor(() => expect(mocks.submit).toHaveBeenCalledTimes(1))
+  h.setSelected({ ...target, graphKgId: "app_other" })
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  h.setSelected({ ...target })
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  await waitFor(() => expect(h.remote.query.fetchStatus).toBe("idle"))
+  expect(h.remote.scope()?.generation).not.toBe(oldScope.generation)
+
+  // A refetch with existing data can be cancelled by active invalidation.
+  // Holding an initial GET alone would not discriminate the broken behavior.
+  const next = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(next.promise)
+  const fetching = h.remote.refetch()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(4))
+  const signal = mocks.getControl.mock.calls[3][2] as AbortSignal
+  sent.resolve({ turnId: "turn", status: "delivered" })
+  await sending
+  expect(signal.aborted).toBe(false)
+  expect(mocks.getControl).toHaveBeenCalledTimes(4)
+  expect(currentControlFetchStatus(h)).toBe("fetching")
+  next.resolve(control(target, false))
+  await fetching
+  await waitFor(() =>
+    expect(h.remote.control()?.permissionReason).toBe("not_shared")
+  )
+})
+
+it("separates a prompt grant from owner actions and explicit slash commands", async () => {
+  mocks.getControl.mockImplementation(async (value) => ({
+    ...control(value, false),
+    capabilities: { ...noRemoteSessionCapabilities, canPrompt: true },
+    permissionReason: "granted",
+  }))
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  await h.remote.submit({ text: "A normal prompt", attachmentIds: [] })
+  await expect(
+    h.remote.submit({ text: "/compact", attachmentIds: [] })
+  ).rejects.toThrow("terminal input")
+  await expect(h.remote.interrupt()).rejects.toThrow("permission")
+  await expect(h.remote.answer("permission-question", "yes")).rejects.toThrow(
+    "permission"
+  )
+  await expect(h.remote.grant("someone-else")).rejects.toThrow("permission")
+  await expect(h.remote.revoke("someone-else")).rejects.toThrow("permission")
+  expect(mocks.submit).toHaveBeenCalledTimes(1)
+  for (const action of [
+    mocks.interrupt,
+    mocks.answer,
+    mocks.grant,
+    mocks.revoke,
+    mocks.getCommands,
+    mocks.listGrants,
+  ])
+    expect(action).not.toHaveBeenCalled()
+})
+
+it("keeps the owner’s access list scoped when changing sessions", async () => {
+  const list = deferred<never[]>()
+  mocks.listGrants.mockReturnValue(list.promise)
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canManageAccess).toBe(true)
+  )
+  h.remote.setAccessOpen(true)
+  flush()
+  await waitFor(() => expect(mocks.listGrants).toHaveBeenCalledTimes(1))
+  const captured = h.remote.scope()!
+  h.setSelected({ ...target, threadId: "another-visible-thread" })
+  flush()
+  await waitFor(() => expect(h.remote.accessOpen()).toBe(false))
+  list.resolve([])
+  expect(h.remote.isCurrent(captured)).toBe(false)
+  expect(h.remote.grants()).toEqual([])
+  expect(mocks.listGrants.mock.calls[0][0]).toBe(captured)
+})
+
+it("starts a new generation on remount instead of adopting another controller’s cache", async () => {
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  const old = h.remote.scope()!
+  h.view.unmount()
+  mocks.getControl.mockImplementation(async (value) => control(value, false))
+  const next = mount(h.client)
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  await waitFor(() =>
+    expect(next.remote.control()?.capabilities.canPrompt).toBe(false)
+  )
+  expect(next.remote.scope()?.generation).not.toBe(old.generation)
+})
+
+it("latches all capabilities denied after an owner action rejects until a fresh control response", async () => {
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canAnswerPrompts).toBe(true)
+  )
+  const fresh = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(fresh.promise)
+  mocks.answer.mockRejectedValue({ status: 403, code: "session_prompt_denied" })
+  await expect(h.remote.answer("native-dialog", "yes")).rejects.toMatchObject({
+    code: "session_prompt_denied",
+  })
+  expect(h.remote.control()?.capabilities).toEqual(noRemoteSessionCapabilities)
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  expect(h.remote.control()?.capabilities.canPrompt).toBe(false)
+  fresh.resolve(control(target, false))
+  await waitFor(() =>
+    expect(h.remote.control()?.permissionReason).toBe("not_shared")
+  )
+})

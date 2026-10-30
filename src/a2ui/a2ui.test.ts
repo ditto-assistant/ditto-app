@@ -381,7 +381,7 @@ describe("monochrome token bridge", () => {
   })
 
   it("derives the palette from the V2 token system, not local values", () => {
-    // The V2 shell owns the palette (src/components/v2/v2-tokens.css). Every
+    // The V2 shell owns the palette (src/components/shell/tokens.css). Every
     // material token must reference --v2-*, so a shell retheme carries into
     // generated UI automatically instead of drifting.
     for (const token of [

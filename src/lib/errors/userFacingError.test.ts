@@ -9,6 +9,7 @@ import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { buildErrorFeedbackPrompt } from "./errorFeedback"
 import {
   formatErrorDetails,
+  handleRefusalMessage,
   toUserFacingError,
   workflowInvalidReason,
 } from "./userFacingError"
@@ -264,5 +265,51 @@ describe("error references", () => {
     expect(prompt).toContain("file_feedback_for_team")
     expect(prompt).toContain("Reference: d3k1q8a0p8m2hs2k3l0g")
     expect(prompt).not.toContain("billing_ledger")
+  })
+})
+
+describe("handle refusals (DITTO-1774)", () => {
+  const refusal = (status: number, code: string, message: string) =>
+    new DittoBackendError({ status, code, action: "fix_input", message })
+
+  it.each([
+    [400, "username_reserved", "That handle is reserved. Try another one."],
+    [409, "username_taken", "That handle is already taken. Try another one."],
+    [400, "username_invalid", "Use 3-20 letters, numbers, or underscores."],
+    [
+      409,
+      "username_cooldown",
+      "You can change your handle once every 30 days.",
+    ],
+  ])("maps %i %s to the app's own copy", (status, code, copy) => {
+    const error = refusal(status, code, `${RAW} username is reserved`)
+    const ue = toUserFacingError(error)
+    expect(ue.message).toBe(copy)
+    expect(ue.reportable).toBe(false)
+    expect(`${ue.title} ${ue.message}`).not.toContain("HTTP")
+    expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
+    expect(handleRefusalMessage(error)).toBe(copy)
+  })
+
+  it("a taken handle is not read as an edit conflict", () => {
+    const ue = toUserFacingError(refusal(409, "username_taken", "taken"))
+    expect(ue.title).toBe("Choose a different handle")
+    expect(ue.action).toBe("fix_input")
+  })
+
+  it("leaves faults and uncoded refusals to notifyError", () => {
+    expect(
+      handleRefusalMessage(
+        new DittoBackendError({
+          status: 400,
+          code: "bad_request",
+          message: "username is reserved",
+        })
+      )
+    ).toBeUndefined()
+    expect(
+      handleRefusalMessage(new DittoBackendError({ status: 500, message: RAW }))
+    ).toBeUndefined()
+    expect(handleRefusalMessage(new Error("Failed to fetch"))).toBeUndefined()
   })
 })

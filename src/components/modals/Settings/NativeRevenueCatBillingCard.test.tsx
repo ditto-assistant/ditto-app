@@ -377,9 +377,7 @@ describe("NativeRevenueCatBillingCard", () => {
       screen.getByRole("region", { name: "Top up credits" })
     ).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
-    expect(
-      screen.getByText("Status").closest(".v2-settings-row")
-    ).not.toBeNull()
+    expect(screen.getByText("Status").closest(".settings-row")).not.toBeNull()
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getAllByText("Credits").length).toBeGreaterThan(0)

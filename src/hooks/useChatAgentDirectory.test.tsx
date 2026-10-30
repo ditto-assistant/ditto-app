@@ -121,9 +121,13 @@ describe("agent directory and owned chats", () => {
     setEnabled(true)
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
+    // Continuation pages ask for the backend's cap: one round trip per 100
+    // agents, not 50.
+    expect(mocks.fetch.mock.calls[1][0]).toContain("agentLimit=100")
     expect(screen.getByText("first,older")).toBeInTheDocument()
     mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
     setSearch("Claude Code")

@@ -39,7 +39,7 @@ import {
   Square,
   Trash2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
@@ -89,7 +89,15 @@ import {
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
+import { deleteConversation } from "@/api/userContent"
+import { AttachmentUploadOfflineError } from "@/lib/attachmentUploads"
+import {
+  composerAttachmentUploads,
+  subscribeComposerAttachmentUploads,
+  UnsupportedDocumentTypeError,
+  type UploadedAudio,
+  type UploadedDocument,
+} from "@/lib/composerAttachmentUploads"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -101,9 +109,9 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
-import { V2Icon } from "@/components/v2/V2Brand"
-import V2ComposerFrame from "@/components/v2/V2ComposerFrame"
-import {} from "@/components/v2/v2CardSurfaceState"
+import { BrandIcon } from "@/components/shell/Brand"
+import ComposerFrame from "@/components/shell/ComposerFrame"
+import {} from "@/components/files/cardSurfaceState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -260,7 +268,7 @@ import {
 import { createAsideQueue, runAside } from "@/lib/composerAside"
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor } from "@/components/v2/v2ActiveBot"
+import { activeBotFor } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -280,7 +288,7 @@ import {
   startCodeTaskFromComposer,
 } from "@/components/code/codeComposer"
 import { codeStartViewActive } from "@/components/code/codeModeState"
-import { V2CodeComposerWorkspace } from "@/components/code/V2CodeComposerWorkspace"
+import { CodeComposerWorkspace } from "@/components/code/CodeComposerWorkspace"
 import { activeCodeThreadId, rememberCodeThread } from "@/lib/codeThreads"
 import { cancelAgentJob, listAgentJobs } from "@/api/agentJobs"
 import {
@@ -290,10 +298,10 @@ import {
 } from "@/lib/composerSubmissionRecovery"
 import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
 import {
-  requestV2TemporaryChatSend,
-  requestV2TemporaryChatStop,
-  v2TemporaryChatStreaming,
-} from "@/components/v2/v2TemporaryChatComposer"
+  requestTemporaryChatSend,
+  requestTemporaryChatStop,
+  temporaryChatStreaming,
+} from "@/components/shell/temporaryChatComposer"
 import {
   type A2UIClientAction,
   A2UIClientActionSchema,
@@ -308,6 +316,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   type AttachmentRouting,
@@ -315,11 +324,10 @@ import {
   documentContentTypeFor,
   needsDocxValidation,
   routeAttachmentFiles,
-  type UploadedDocumentContentType,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -484,18 +492,6 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-type UploadedDocument = {
-  url: string
-  originalFilename: string
-  contentType: UploadedDocumentContentType
-}
-
-type UploadedAudio = {
-  url: string
-  originalFilename: string
-  contentType: string
-}
-
 type UploadProgressState = {
   current: number
   total: number
@@ -551,8 +547,11 @@ function nextTextareaValueLength(
 }
 
 class UploadFailureError extends Error {
-  constructor(public readonly failures: UploadFailure[]) {
-    super(buildUploadFailureToast(failures))
+  constructor(
+    public readonly failures: UploadFailure[],
+    message = buildUploadFailureToast(failures)
+  ) {
+    super(message)
     this.name = "UploadFailureError"
   }
 }
@@ -771,13 +770,29 @@ export default function SendMessage(props: SendMessageProps) {
     value: UploadProgressState | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
+  // Per-attachment upload state (DITTO-835). Uploads start on attach and live
+  // in a module-level queue so a remount keeps them; this revision only tells
+  // the chips to re-read it.
+  const [attachmentUploadRevision, setAttachmentUploadRevision] = createSignal(
+    0,
+    { ownedWrite: true }
+  )
+  onCleanup(
+    subscribeComposerAttachmentUploads(() =>
+      setAttachmentUploadRevision((revision) => revision + 1)
+    )
+  )
+  const attachmentUploadState = (item: string | File) => {
+    attachmentUploadRevision()
+    return composerAttachmentUploads.snapshot(item)
+  }
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
-  const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
+  const [isContextMenuOpen, setIsContextMenuOpen] = createSignal(false)
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
   )
-  const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
-  const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
+  const [isRecallMenuOpen, setIsRecallMenuOpen] = createSignal(false)
+  const [isContextFocused, setIsContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
@@ -931,7 +946,7 @@ export default function SendMessage(props: SendMessageProps) {
   const closeModelSwitch = () => {
     const target = modelSwitchReturnFocusTo()
     updateModelDrawerLayout(() => {
-      if (target === v2ModelContextTriggerRef) setIsV2ContextFocused(true)
+      if (target === modelContextTriggerRef) setIsContextFocused(true)
       if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
       setIsModelSwitchOpen(false)
     })
@@ -959,35 +974,35 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let v2ModelContextTriggerRef!: HTMLButtonElement
-  const toggleV2ModelDrawer = (): void => {
+  let modelContextTriggerRef!: HTMLButtonElement
+  const toggleModelDrawer = (): void => {
     if (isMobileModelPickerOpen()) {
       closeModelSwitch()
       return
     }
     updateModelDrawerLayout(() => {
       setOpenCompactionKey(null)
-      const opening = !isV2ContextMenuOpen()
-      if (opening) setIsV2RecallMenuOpen(false)
-      setIsV2ContextMenuOpen(opening)
+      const opening = !isContextMenuOpen()
+      if (opening) setIsRecallMenuOpen(false)
+      setIsContextMenuOpen(opening)
     })
   }
-  const closeV2ModelDrawer = (): void => {
+  const closeModelDrawer = (): void => {
     updateModelDrawerLayout(() => {
-      setIsV2ContextFocused(true)
-      v2ModelContextTriggerRef?.focus({ preventScroll: true })
-      setIsV2ContextMenuOpen(false)
+      setIsContextFocused(true)
+      modelContextTriggerRef?.focus({ preventScroll: true })
+      setIsContextMenuOpen(false)
     })
   }
-  const openV2ModelSwitch = (): void => {
+  const openComposerModelSwitch = (): void => {
     track("settings", {
       action: "view",
       context: "model",
       entry: "v2-context",
     })
     updateModelDrawerLayout(() => {
-      setIsV2ContextMenuOpen(false)
-      setModelSwitchReturnFocusTo(v2ModelContextTriggerRef)
+      setIsContextMenuOpen(false)
+      setModelSwitchReturnFocusTo(modelContextTriggerRef)
       setIsModelSwitchOpen(true)
     })
   }
@@ -1552,7 +1567,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
-  const isDesktopViewport = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isDesktopViewport = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const isMobileModelPickerOpen = () =>
     isModelSwitchOpen() && !isDesktopViewport()
   const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
@@ -1613,6 +1628,43 @@ export default function SendMessage(props: SendMessageProps) {
     useAIDataConsent()
   const homePlacementPrefetch = createHomePlacementPrefetch()
   onCleanup(() => homePlacementPrefetch.clear())
+  // Upload attachments while the user keeps composing (DITTO-835) instead of
+  // at Send. Send reuses finished uploads (see uploadFiles). Removed files are
+  // cancelled here. Uploading waits for AI-processing consent, like the send
+  // it serves, and Temporary Chats and code tasks never upload composer files.
+  createEffect(
+    () => ({
+      images: images(),
+      documents: documents(),
+      audios: audios(),
+      user: authUser(),
+      sessionId: activeThreadId() ?? "main",
+      eligible:
+        aiDataConsentAccepted() &&
+        !temporaryComposerActive() &&
+        !codeComposerActive(),
+    }),
+    ({ images, documents, audios, user, sessionId, eligible }) => {
+      // An ineligible composer (no consent, Temporary Chat, code task) holds
+      // no upload state, so a failed chip there offers no Retry to upload
+      // with. A send already awaiting an upload is unaffected (pinned).
+      if (!user || !eligible) {
+        composerAttachmentUploads.retain([])
+        return
+      }
+      composerAttachmentUploads.retain([...images, ...documents, ...audios])
+      const scope = { uid: user.uid, sessionId, user }
+      for (const image of images) {
+        composerAttachmentUploads.start(image, "image", scope)
+      }
+      for (const doc of documents) {
+        composerAttachmentUploads.start(doc, "document", scope)
+      }
+      for (const audio of audios) {
+        composerAttachmentUploads.start(audio, "audio", scope)
+      }
+    }
+  )
   createEffect(
     () => [
       pendingAgentThread(),
@@ -1630,6 +1682,7 @@ export default function SendMessage(props: SendMessageProps) {
       const kgID = activeKgID()
       if (
         !pending?.main ||
+        pending.continueMain ||
         activeThreadId() ||
         !chatPlacementEnabled() ||
         !aiDataConsentAccepted() ||
@@ -2633,7 +2686,7 @@ export default function SendMessage(props: SendMessageProps) {
       ?.contains(document.activeElement)
     updateModelDrawerLayout(() => {
       setOpenCompactionKey(null)
-      if (focusWasInDrawer) setIsV2ContextFocused(true)
+      if (focusWasInDrawer) setIsContextFocused(true)
     })
     if (focusWasInDrawer)
       requestAnimationFrame(() => {
@@ -2653,8 +2706,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const toggleSummaryDrawer = (key: string) =>
     updateModelDrawerLayout(() => {
-      setIsV2ContextMenuOpen(false)
-      setIsV2RecallMenuOpen(false)
+      setIsContextMenuOpen(false)
+      setIsRecallMenuOpen(false)
       setIsModelSwitchOpen(false)
       setOpenCompactionKey((current) => (current === null ? key : null))
     })
@@ -2669,8 +2722,8 @@ export default function SendMessage(props: SendMessageProps) {
         compact={compact}
         enabled={
           layout === "context"
-            ? isV2ContextPanelVisible()
-            : v2ComposerLayout() === layout
+            ? isContextPanelVisible()
+            : composerLayout() === layout
         }
         active={openCompactionKey() !== null}
         onOpen={toggleSummaryDrawer}
@@ -2685,18 +2738,18 @@ export default function SendMessage(props: SendMessageProps) {
         }}
         onPointerDown={(event) => {
           event.stopPropagation()
-          preserveV2ComposerContextFocus(event)
+          preserveComposerContextFocus(event)
         }}
         onPointerUp={(event) => {
           event.stopPropagation()
-          if (completeV2ComposerContextTap(event)) {
+          if (completeComposerContextTap(event)) {
             const latest = threadCompaction.latest()
             if (latest) toggleSummaryDrawer(compactionEntryKey(latest))
           }
         }}
         onPointerCancel={(event) => {
           event.stopPropagation()
-          cancelV2ComposerContextTap(event)
+          cancelComposerContextTap(event)
         }}
       />
     </Show>
@@ -2867,7 +2920,7 @@ export default function SendMessage(props: SendMessageProps) {
       !codeComposerActive() &&
       // A temporary chat streams outside the conversation store; the surface
       // reports it here so Stop shows in the composer as it does for a thread.
-      ((temporaryComposerActive() && v2TemporaryChatStreaming()) ||
+      ((temporaryComposerActive() && temporaryChatStreaming()) ||
         isActiveAgentStreamingForQueueing() ||
         (isWaitingForResponse() &&
           !isAnyThreadWaiting() &&
@@ -2897,9 +2950,9 @@ export default function SendMessage(props: SendMessageProps) {
   const visibleScrollToBottomControl = () => {
     const control = props.scrollToBottomControl
     return control?.visible &&
-      !isV2ContextMenuOpen() &&
+      !isContextMenuOpen() &&
       openCompactionKey() === null &&
-      !isV2RecallMenuOpen() &&
+      !isRecallMenuOpen() &&
       !isModelSwitchOpen()
       ? control
       : null
@@ -2907,7 +2960,7 @@ export default function SendMessage(props: SendMessageProps) {
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
-  const v2ComposerLayout = createMemo<
+  const composerLayout = createMemo<
     | "idle"
     | "context"
     | "model"
@@ -2921,25 +2974,25 @@ export default function SendMessage(props: SendMessageProps) {
     if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
     if (visibleScrollToBottomControl()) return "scroll"
     if (isMobileModelPickerOpen()) return "picker"
-    if (isV2ContextMenuOpen()) return "model"
+    if (isContextMenuOpen()) return "model"
     // Where a code task works is part of the task, not an option behind a
     // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
     return composerHasText() ||
       isTextareaFocused() ||
-      isV2ContextFocused() ||
-      isV2ContextMenuOpen() ||
-      isV2RecallMenuOpen() ||
+      isContextFocused() ||
+      isContextMenuOpen() ||
+      isRecallMenuOpen() ||
       isModelSwitchOpen()
       ? "context"
       : hasDrawerCompaction()
         ? "summary-preview"
         : "idle"
   })
-  const isV2ContextPanelVisible = () =>
-    v2ComposerLayout() === "context" ||
-    v2ComposerLayout() === "model" ||
-    v2ComposerLayout() === "picker"
+  const isContextPanelVisible = () =>
+    composerLayout() === "context" ||
+    composerLayout() === "model" ||
+    composerLayout() === "picker"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -3986,7 +4039,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
-      requestV2TemporaryChatStop()
+      requestTemporaryChatStop()
       return
     }
     // In a code task's thread, Stop stops the task's run: cancelling the job
@@ -4318,14 +4371,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
-      // Create all upload promises for concurrent execution
+      // Join or reuse each attachment's own upload. Most finished while the
+      // user was composing; a failed one gets one more round here.
+      const uploadScope = {
+        uid: fileArrays.user.uid,
+        sessionId: fileArrays.sessionId ?? "main",
+        user: fileArrays.user,
+      }
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
-          uploadImage(img, {
-            sessionId: fileArrays.sessionId,
-            user: fileArrays.user,
+          composerAttachmentUploads.resultFor(img, "image", uploadScope, {
+            failWhenOffline: true,
           })
-        )
+        ).then((result) => result as string)
       )
 
       const docPromises = fileArrays.documents.map((doc, index) =>
@@ -4333,46 +4391,33 @@ export default function SendMessage(props: SendMessageProps) {
           doc,
           t(msg("Document {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(doc, "gallery", {
-              user: fileArrays.user,
-            })
-            if (res instanceof Error) return res
-            const contentType = documentContentTypeFor(doc, res.contentType)
-            if (!contentType) {
-              // Routing should have kept this out of the document lane. Fail
-              // the upload loudly rather than mislabeling it and poisoning the
-              // whole turn server-side.
-              return new Error(
-                t(msg('"{{name}}" is not a supported document type.'), {
-                  name: doc.name,
-                })
-              )
-            }
-            return {
-              url: res.downloadURL,
-              originalFilename: res.filename,
-              contentType,
+            try {
+              return (await composerAttachmentUploads.resultFor(
+                doc,
+                "document",
+                uploadScope,
+                { failWhenOffline: true }
+              )) as UploadedDocument
+            } catch (error) {
+              if (error instanceof UnsupportedDocumentTypeError) {
+                return new Error(
+                  t(msg('"{{name}}" is not a supported document type.'), {
+                    name: doc.name,
+                  })
+                )
+              }
+              throw error
             }
           }
         )
       )
 
       const audioPromises = fileArrays.audios.map((audio, index) =>
-        runTrackedUpload(
-          audio,
-          t(msg("Audio {{n}}"), { n: index + 1 }),
-          async () => {
-            const res = await uploadFile(audio, "audio", {
-              user: fileArrays.user,
-            })
-            if (res instanceof Error) return res
-            return {
-              url: res.downloadURL,
-              originalFilename: res.filename,
-              contentType: res.contentType,
-            }
-          }
-        )
+        runTrackedUpload(audio, t(msg("Audio {{n}}"), { n: index + 1 }), () =>
+          composerAttachmentUploads.resultFor(audio, "audio", uploadScope, {
+            failWhenOffline: true,
+          })
+        ).then((result) => result as UploadedAudio)
       )
 
       // Use Promise.allSettled so partial failures don't discard
@@ -4409,19 +4454,28 @@ export default function SendMessage(props: SendMessageProps) {
       const uploadedDocURIs = docSummary.successes
       const uploadedAudioURIs = audioSummary.successes
 
-      // If ALL uploads failed, throw so handleSubmit can rollback
-      const totalSucceeded =
-        uploadedImageURIs.length +
-        uploadedDocURIs.length +
-        uploadedAudioURIs.length
-      if (totalSucceeded === 0 && failures.length > 0) {
-        throw new UploadFailureError(failures)
-      }
-
-      // If some uploads failed, warn the user but continue with successes
+      // Any failure blocks the send and hands the draft back. Sending the
+      // successes alone used to drop the failed files from the message without
+      // a way to retry them (DITTO-835). The finished uploads are kept by the
+      // queue, so the next Send only redoes the failed ones.
       if (failures.length > 0) {
-        toast.warning(buildUploadFailureToast(failures))
-        console.warn("[SendMessage] Partial upload failures:", failures)
+        // A send never waits out an outage (the composer's scope refetches on
+        // reconnect); the uploads do, and the next Send reuses them.
+        const offline = [...imageResults, ...docResults, ...audioResults].some(
+          (result) =>
+            result.status === "rejected" &&
+            result.reason instanceof AttachmentUploadOfflineError
+        )
+        throw new UploadFailureError(
+          failures,
+          offline
+            ? t(
+                msg(
+                  "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+                )
+              )
+            : undefined
+        )
       }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
@@ -5350,14 +5404,10 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(
-    () => [
-      isV2ContextMenuOpen(),
-      isMobileModelPickerOpen(),
-      openCompactionKey(),
-    ],
+    () => [isContextMenuOpen(), isMobileModelPickerOpen(), openCompactionKey()],
     () => {
       if (
-        !isV2ContextMenuOpen() &&
+        !isContextMenuOpen() &&
         !isMobileModelPickerOpen() &&
         openCompactionKey() === null
       )
@@ -5373,7 +5423,7 @@ export default function SendMessage(props: SendMessageProps) {
           if (hasActiveModalRoot()) return
           closeModelSwitch()
         } else if (openCompactionKey() !== null) closeSummaryDrawer()
-        else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
+        else updateModelDrawerLayout(() => setIsContextMenuOpen(false))
       }
       const closeFromKeyboard = (event: KeyboardEvent): void => {
         if (event.key !== "Escape" || event.defaultPrevented) return
@@ -5381,7 +5431,7 @@ export default function SendMessage(props: SendMessageProps) {
         event.preventDefault()
         if (isMobileModelPickerOpen()) closeModelSwitch()
         else if (openCompactionKey() !== null) closeSummaryDrawer()
-        else closeV2ModelDrawer()
+        else closeModelDrawer()
       }
 
       document.addEventListener("pointerdown", closeFromOutside)
@@ -5476,7 +5526,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (!text) {
         return { status: "blocked", reason: "There is no message to send." }
       }
-      requestV2TemporaryChatSend(text)
+      requestTemporaryChatSend(text)
       setComposerText("")
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
@@ -5719,6 +5769,7 @@ export default function SendMessage(props: SendMessageProps) {
       let placedChatName = ""
       if (
         pendingAgent?.main &&
+        !pendingAgent.continueMain &&
         !targetThreadId &&
         chatPlacementEnabled() &&
         messageText.trim().length > 0
@@ -5779,6 +5830,30 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
       }
+      // A Main draft that was not placed (Ditto's row, the feature off, or
+      // nothing to place) continues Main's one conversation. Threads are made
+      // only on purpose, from New Thread; a Main draft never makes one.
+      let continuesMain = false
+      if (
+        pendingAgent?.main &&
+        !targetThreadId &&
+        !homePlacement &&
+        !draftWritesMain
+      ) {
+        const mainThread = composerSurfaces.mainDraftMainThread()
+        // Picked from Ditto's row, the send is Main's even before Main's
+        // identity has settled: the `main` alias resolves below.
+        if (mainThread !== undefined || pendingAgent.continueMain) {
+          continuesMain = true
+          targetThreadId = mainThread ?? null
+          clearPendingAgentThread()
+          // Through the alias the send may create Main's directory row.
+          if (!mainThread) {
+            queryClient.invalidateQueries({ queryKey: ["sessions"] })
+            queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+          }
+        }
+      }
       // Home and old /chat/main links can address a Space's Main before its
       // directory metadata has loaded. Resolve that alias before uploads,
       // optimistic rows and stream subscriptions capture a different chat ID.
@@ -5786,7 +5861,10 @@ export default function SendMessage(props: SendMessageProps) {
         target.kgID &&
         (targetThreadId === MAIN_SESSION_ID ||
           (!targetThreadId &&
-            (!pendingAgent || draftWritesMain || homePlacement === "main")))
+            (!pendingAgent ||
+              draftWritesMain ||
+              continuesMain ||
+              homePlacement === "main")))
       ) {
         const resolvingThread = activeThreadId()
         const resolvingDraft = pendingAgentThread()
@@ -5921,7 +5999,7 @@ export default function SendMessage(props: SendMessageProps) {
           },
         })
       }
-      if (homePlacement) {
+      if (homePlacement || continuesMain) {
         // Placed: the target is an existing thread, so nothing is created.
       } else if (pendingAgent && draftWritesMain) {
         // Personal Main stays the `main` alias; that send creates its row.
@@ -5990,7 +6068,7 @@ export default function SendMessage(props: SendMessageProps) {
       // the moment a stream begins on the displayed feed, and a surface change
       // the draft did not carry reads as the chat having changed under it.
       if (
-        (draftWritesMain || homePlacement === "main") &&
+        (draftWritesMain || continuesMain || homePlacement === "main") &&
         !targetThreadId &&
         mainSurface() !== "chat"
       ) {
@@ -7864,7 +7942,7 @@ export default function SendMessage(props: SendMessageProps) {
       event.defaultPrevented ||
       event.button !== 0 ||
       event.isPrimary === false ||
-      !textarea.closest(".v2-mobile-command-region") ||
+      !textarea.closest(".mobile-command-region") ||
       (document.activeElement === textarea &&
         document.body.classList.contains("ios-keyboard-open")) ||
       !canFocusTextareaNode(textarea)
@@ -8285,11 +8363,11 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const vibrateLight = () => triggerHaptic(HapticPattern.Light)
-  const v2ContextPointerStarts = new Map<
+  const contextPointerStarts = new Map<
     number,
     { clientX: number; clientY: number }
   >()
-  const preserveV2ComposerContextFocus = (
+  const preserveComposerContextFocus = (
     event: PointerEvent & { currentTarget: HTMLButtonElement }
   ): void => {
     if (event.button !== 0) return
@@ -8299,16 +8377,16 @@ export default function SendMessage(props: SendMessageProps) {
     // pointer-up click can land. Keep an already-focused composer focused;
     // keyboard navigation still gives the controls normal focus semantics.
     if (document.activeElement === textAreaRef) event.preventDefault()
-    v2ContextPointerStarts.set(event.pointerId, {
+    contextPointerStarts.set(event.pointerId, {
       clientX: event.clientX,
       clientY: event.clientY,
     })
     event.currentTarget.setPointerCapture?.(event.pointerId)
     vibrateLight()
   }
-  const completeV2ComposerContextTap = (event: PointerEvent): boolean => {
-    const start = v2ContextPointerStarts.get(event.pointerId)
-    v2ContextPointerStarts.delete(event.pointerId)
+  const completeComposerContextTap = (event: PointerEvent): boolean => {
+    const start = contextPointerStarts.get(event.pointerId)
+    contextPointerStarts.delete(event.pointerId)
     if (!start) return false
 
     return (
@@ -8318,8 +8396,8 @@ export default function SendMessage(props: SendMessageProps) {
       ) <= 12
     )
   }
-  const cancelV2ComposerContextTap = (event: PointerEvent): void => {
-    v2ContextPointerStarts.delete(event.pointerId)
+  const cancelComposerContextTap = (event: PointerEvent): void => {
+    contextPointerStarts.delete(event.pointerId)
   }
 
   return (
@@ -8367,11 +8445,11 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <V2ComposerFrame
+        <ComposerFrame
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
-          data-v2-composer-layout={v2ComposerLayout()}
+          data-v2-composer-layout={composerLayout()}
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--v2-picker-viewport-height": composerDrawerViewportHeight()
@@ -9051,7 +9129,7 @@ export default function SendMessage(props: SendMessageProps) {
               >
                 <div
                   data-testid="composer-workspace-context"
-                  class="v2-composer-status"
+                  class="composer-status"
                   aria-live="polite"
                   id="composer-workspace-status"
                 >
@@ -9292,28 +9370,24 @@ export default function SendMessage(props: SendMessageProps) {
               >
                 <>
                   <div
-                    class="v2-composer-context-deck"
-                    data-layout={v2ComposerLayout()}
+                    class="composer-context-deck"
+                    data-layout={composerLayout()}
                     style={{
                       "--v2-model-drawer-rows": Math.ceil(
                         (availableReasoningLevels().length + 1) / 3
                       ),
                     }}
-                    aria-hidden={
-                      v2ComposerLayout() === "idle" ? "true" : "false"
-                    }
+                    aria-hidden={composerLayout() === "idle" ? "true" : "false"}
                   >
                     <div
-                      class="v2-composer-deck-panel v2-composer-context-panel"
-                      data-active={isV2ContextPanelVisible() ? "true" : "false"}
-                      aria-hidden={
-                        !isV2ContextPanelVisible() ? "true" : "false"
-                      }
-                      onFocusIn={() => setIsV2ContextFocused(true)}
+                      class="composer-deck-panel composer-context-panel"
+                      data-active={isContextPanelVisible() ? "true" : "false"}
+                      aria-hidden={!isContextPanelVisible() ? "true" : "false"}
+                      onFocusIn={() => setIsContextFocused(true)}
                       onFocusOut={(event) => {
                         const panel = event.currentTarget
                         requestAnimationFrame(() =>
-                          setIsV2ContextFocused(
+                          setIsContextFocused(
                             panel.contains(document.activeElement)
                           )
                         )
@@ -9323,16 +9397,16 @@ export default function SendMessage(props: SendMessageProps) {
                         when={!codeChromeActive()}
                         fallback={
                           <Show when={codeComposerActive()}>
-                            <V2CodeComposerWorkspace triggerClass="v2-composer-context-chip v2-code-workspace-chip" />
+                            <CodeComposerWorkspace triggerClass="composer-context-chip code-workspace-chip" />
                           </Show>
                         }
                       >
                         <DropdownMenu
-                          open={isV2RecallMenuOpen()}
-                          onOpenChange={setIsV2RecallMenuOpen}
+                          open={isRecallMenuOpen()}
+                          onOpenChange={setIsRecallMenuOpen}
                         >
                           <DropdownMenuTrigger
-                            class="v2-composer-context-chip v2-composer-recall-chip"
+                            class="composer-context-chip composer-recall-chip"
                             title={
                               memoryRecallEnabled()
                                 ? t(msg("Memory recall on"))
@@ -9346,8 +9420,8 @@ export default function SendMessage(props: SendMessageProps) {
                             aria-pressed={
                               memoryRecallEnabled() ? "true" : "false"
                             }
-                            tabindex={isV2ContextPanelVisible() ? 0 : -1}
-                            disabled={!isV2ContextPanelVisible()}
+                            tabindex={isContextPanelVisible() ? 0 : -1}
+                            disabled={!isContextPanelVisible()}
                             ref={[
                               captureEvent(
                                 "pointerdown",
@@ -9357,7 +9431,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   }
                                 ) => {
                                   event.stopPropagation()
-                                  preserveV2ComposerContextFocus(event)
+                                  preserveComposerContextFocus(event)
                                 }
                               ),
                               captureEvent(
@@ -9368,8 +9442,8 @@ export default function SendMessage(props: SendMessageProps) {
                                   }
                                 ) => {
                                   event.stopPropagation()
-                                  if (completeV2ComposerContextTap(event)) {
-                                    setIsV2RecallMenuOpen(!isV2RecallMenuOpen())
+                                  if (completeComposerContextTap(event)) {
+                                    setIsRecallMenuOpen(!isRecallMenuOpen())
                                   }
                                 }
                               ),
@@ -9381,7 +9455,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   }
                                 ) => {
                                   event.stopPropagation()
-                                  cancelV2ComposerContextTap(event)
+                                  cancelComposerContextTap(event)
                                 }
                               ),
                               captureEvent(
@@ -9398,29 +9472,29 @@ export default function SendMessage(props: SendMessageProps) {
                               ),
                             ]}
                           >
-                            <V2Icon name="bookmark" />
+                            <BrandIcon name="bookmark" />
                             {/* One word, not a status line: "on" is the
                                 norm, so only the exception says so. */}
-                            <span class="v2-composer-recall-label">
+                            <span class="composer-recall-label">
                               {memoryRecallEnabled()
                                 ? t(msg("Memory"))
                                 : t(msg("Memory off"))}
                             </span>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
-                            onEscapeKeyDown={() => setIsV2ContextFocused(true)}
+                            onEscapeKeyDown={() => setIsContextFocused(true)}
                           >
                             {recallMenuItems()}
                           </DropdownMenuContent>
                         </DropdownMenu>
 
                         <button
-                          ref={v2ModelContextTriggerRef}
+                          ref={modelContextTriggerRef}
                           type="button"
-                          class="v2-composer-context-chip v2-composer-model-chip"
+                          class="composer-context-chip composer-model-chip"
                           aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
                           aria-expanded={
-                            isV2ContextMenuOpen() || isMobileModelPickerOpen()
+                            isContextMenuOpen() || isMobileModelPickerOpen()
                               ? "true"
                               : "false"
                           }
@@ -9429,11 +9503,11 @@ export default function SendMessage(props: SendMessageProps) {
                               ? "v2-composer-model-picker"
                               : "v2-composer-model-drawer"
                           }
-                          tabindex={isV2ContextPanelVisible() ? 0 : -1}
-                          disabled={!isV2ContextPanelVisible() || isUploading()}
+                          tabindex={isContextPanelVisible() ? 0 : -1}
+                          disabled={!isContextPanelVisible() || isUploading()}
                           onClick={(event) => {
                             if (event.detail === 0) {
-                              toggleV2ModelDrawer()
+                              toggleModelDrawer()
                               return
                             }
                             event.preventDefault()
@@ -9445,31 +9519,28 @@ export default function SendMessage(props: SendMessageProps) {
                               if (event.button !== 0) return
                               event.preventDefault()
                               vibrateLight()
-                              toggleV2ModelDrawer()
+                              toggleModelDrawer()
                             } else {
-                              preserveV2ComposerContextFocus(event)
+                              preserveComposerContextFocus(event)
                             }
                           }}
                           onPointerUp={(event) => {
                             event.stopPropagation()
                             if (
                               !isDesktopViewport() &&
-                              completeV2ComposerContextTap(event)
+                              completeComposerContextTap(event)
                             ) {
-                              toggleV2ModelDrawer()
+                              toggleModelDrawer()
                             }
                           }}
                           onPointerCancel={(event) => {
                             event.stopPropagation()
-                            cancelV2ComposerContextTap(event)
+                            cancelComposerContextTap(event)
                           }}
                         >
                           {/* Reasoning lives in the drawer this chip opens;
                               the resting composer shows only the model. */}
-                          <span
-                            class="v2-composer-model-logo"
-                            aria-hidden="true"
-                          >
+                          <span class="composer-model-logo" aria-hidden="true">
                             {getModelIcon(
                               currentModelDisplayName(),
                               currentModelDetails()?.provider as
@@ -9478,7 +9549,7 @@ export default function SendMessage(props: SendMessageProps) {
                               "size-4"
                             ) ?? <Bot class="size-4" />}
                           </span>
-                          <span class="v2-composer-model-name">
+                          <span class="composer-model-name">
                             {fusionActive()
                               ? `Fusion · ${fusion.count()}`
                               : currentModelDisplayName()}
@@ -9493,33 +9564,33 @@ export default function SendMessage(props: SendMessageProps) {
                     </div>
 
                     <div
-                      class="v2-composer-deck-panel v2-composer-summary-preview"
+                      class="composer-deck-panel composer-summary-preview"
                       data-active={
-                        v2ComposerLayout() === "summary-preview"
+                        composerLayout() === "summary-preview"
                           ? "true"
                           : "false"
                       }
                       aria-hidden={
-                        v2ComposerLayout() !== "summary-preview"
+                        composerLayout() !== "summary-preview"
                           ? "true"
                           : "false"
                       }
-                      inert={v2ComposerLayout() !== "summary-preview"}
+                      inert={composerLayout() !== "summary-preview"}
                     >
                       {summaryEntry(false, "summary-preview")}
                     </div>
                     <div
                       id="v2-composer-summary-drawer"
-                      class="v2-composer-deck-panel v2-composer-summary-panel"
+                      class="composer-deck-panel composer-summary-panel"
                       data-active={
-                        v2ComposerLayout() === "summary" ? "true" : "false"
+                        composerLayout() === "summary" ? "true" : "false"
                       }
                       aria-hidden={
-                        v2ComposerLayout() !== "summary" ? "true" : "false"
+                        composerLayout() !== "summary" ? "true" : "false"
                       }
-                      inert={v2ComposerLayout() !== "summary"}
+                      inert={composerLayout() !== "summary"}
                     >
-                      <Show when={v2ComposerLayout() === "summary"}>
+                      <Show when={composerLayout() === "summary"}>
                         <CompactionSummaryDialog
                           open
                           presentation="drawer"
@@ -9535,41 +9606,41 @@ export default function SendMessage(props: SendMessageProps) {
 
                     <div
                       id="v2-composer-model-drawer"
-                      class="v2-composer-deck-panel v2-composer-model-drawer-panel"
+                      class="composer-deck-panel composer-model-drawer-panel"
                       data-active={
-                        v2ComposerLayout() === "model" ? "true" : "false"
+                        composerLayout() === "model" ? "true" : "false"
                       }
                       role="menu"
                       aria-label="Model context options"
                       aria-hidden={
-                        v2ComposerLayout() !== "model" ? "true" : "false"
+                        composerLayout() !== "model" ? "true" : "false"
                       }
                     >
-                      <div class="v2-composer-model-drawer-section">
-                        <div class="v2-composer-context-menu-label">
+                      <div class="composer-model-drawer-section">
+                        <div class="composer-context-menu-label">
                           Reasoning effort
                         </div>
                         <div
-                          class="v2-composer-reasoning-options"
+                          class="composer-reasoning-options"
                           role="group"
                           aria-label="Reasoning effort"
                         >
                           <button
                             type="button"
                             role="menuitemradio"
-                            class="v2-composer-context-menu-item"
+                            class="composer-context-menu-item"
                             aria-checked={
                               currentReasoningEffort() === "" ? "true" : "false"
                             }
-                            tabindex={v2ComposerLayout() === "model" ? 0 : -1}
+                            tabindex={composerLayout() === "model" ? 0 : -1}
                             onClick={() => {
                               updateReasoningEffort("")
-                              closeV2ModelDrawer()
+                              closeModelDrawer()
                             }}
                           >
                             <span>Automatic</span>
                             <Show when={currentReasoningEffort() === ""}>
-                              <V2Icon name="check" />
+                              <BrandIcon name="check" />
                             </Show>
                           </button>
                           <For each={availableReasoningLevels()}>
@@ -9577,18 +9648,16 @@ export default function SendMessage(props: SendMessageProps) {
                               <button
                                 type="button"
                                 role="menuitemradio"
-                                class="v2-composer-context-menu-item"
+                                class="composer-context-menu-item"
                                 aria-checked={
                                   currentReasoningEffort() === level.value
                                     ? "true"
                                     : "false"
                                 }
-                                tabindex={
-                                  v2ComposerLayout() === "model" ? 0 : -1
-                                }
+                                tabindex={composerLayout() === "model" ? 0 : -1}
                                 onClick={() => {
                                   updateReasoningEffort(level.value)
-                                  closeV2ModelDrawer()
+                                  closeModelDrawer()
                                 }}
                               >
                                 <span>{level.label}</span>
@@ -9597,27 +9666,27 @@ export default function SendMessage(props: SendMessageProps) {
                                     currentReasoningEffort() === level.value
                                   }
                                 >
-                                  <V2Icon name="check" />
+                                  <BrandIcon name="check" />
                                 </Show>
                               </button>
                             )}
                           </For>
                         </div>
                       </div>
-                      <div class="v2-composer-model-drawer-section v2-composer-model-identity-section">
-                        <div class="v2-composer-context-menu-label">Model</div>
+                      <div class="composer-model-drawer-section v2-composer-model-identity-section">
+                        <div class="composer-context-menu-label">Model</div>
                         <button
                           type="button"
                           role="menuitem"
-                          class="v2-composer-context-menu-item v2-composer-model-choice"
-                          tabindex={v2ComposerLayout() === "model" ? 0 : -1}
+                          class="composer-context-menu-item composer-model-choice"
+                          tabindex={composerLayout() === "model" ? 0 : -1}
                           aria-label={t(msg("Choose model: {{model}}"), {
                             model: currentModelLabel(),
                           })}
-                          onClick={openV2ModelSwitch}
+                          onClick={openComposerModelSwitch}
                         >
                           <span
-                            class="v2-composer-model-choice-logo"
+                            class="composer-model-choice-logo"
                             aria-hidden="true"
                           >
                             {getModelIcon(
@@ -9628,14 +9697,14 @@ export default function SendMessage(props: SendMessageProps) {
                               "size-5"
                             ) ?? <Bot class="size-5" />}
                           </span>
-                          <span class="v2-composer-model-choice-name">
+                          <span class="composer-model-choice-name">
                             {currentModelDisplayName()}
                           </span>
                           <ChevronDown
-                            class="v2-composer-model-choice-chevron"
+                            class="composer-model-choice-chevron"
                             aria-hidden="true"
                           />
-                          <span class="v2-composer-menu-value">
+                          <span class="composer-menu-value">
                             <T>Choose model</T>
                           </span>
                         </button>
@@ -9645,14 +9714,14 @@ export default function SendMessage(props: SendMessageProps) {
                     <div
                       id="v2-composer-model-picker"
                       ref={(element) => (mobileModelPickerRef = element)}
-                      class="v2-composer-deck-panel v2-composer-model-picker-panel"
+                      class="composer-deck-panel composer-model-picker-panel"
                       data-active={isMobileModelPickerOpen() ? "true" : "false"}
                       aria-hidden={
                         !isMobileModelPickerOpen() ? "true" : "false"
                       }
                       inert={!isMobileModelPickerOpen()}
                       tabindex={-1}
-                      onFocusIn={() => setIsV2ContextFocused(true)}
+                      onFocusIn={() => setIsContextFocused(true)}
                     >
                       <Show when={isMobileModelPickerMounted()}>
                         <Loading
@@ -9677,25 +9746,25 @@ export default function SendMessage(props: SendMessageProps) {
                     </div>
 
                     <div
-                      class="v2-composer-deck-panel v2-composer-scroll-panel"
+                      class="composer-deck-panel composer-scroll-panel"
                       data-active={
-                        v2ComposerLayout() === "scroll" ? "true" : "false"
+                        composerLayout() === "scroll" ? "true" : "false"
                       }
                       aria-hidden={
-                        v2ComposerLayout() !== "scroll" ? "true" : "false"
+                        composerLayout() !== "scroll" ? "true" : "false"
                       }
                     >
                       <button
                         type="button"
                         data-testid="composer-scroll-to-bottom"
-                        class="v2-composer-context-chip v2-composer-scroll-chip"
+                        class="composer-context-chip composer-scroll-chip"
                         aria-label={
                           visibleScrollToBottomControl()?.label ??
                           "Jump to latest"
                         }
                         aria-describedby="composer-scroll-to-bottom-description"
-                        tabindex={v2ComposerLayout() === "scroll" ? 0 : -1}
-                        disabled={v2ComposerLayout() !== "scroll"}
+                        tabindex={composerLayout() === "scroll" ? 0 : -1}
+                        disabled={composerLayout() !== "scroll"}
                         onClick={() =>
                           visibleScrollToBottomControl()?.activate()
                         }
@@ -9797,7 +9866,7 @@ export default function SendMessage(props: SendMessageProps) {
                             from the shared composer control, so this composer,
                             a connector thread, and the private Ditto rail all
                             offer the same doors in the same order. */}
-                        <div class="v2-composer-plus-slot">
+                        <div class="composer-plus-slot">
                           <ComposerAttachMenu
                             disabled={!!mediaInputDisabledReason()}
                             disabledReason={mediaInputDisabledReason()}
@@ -9828,27 +9897,27 @@ export default function SendMessage(props: SendMessageProps) {
                                   isUploading() || isWaitingForResponse()
                                 }
                                 onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
+                                class="composer-menu-item"
                               >
-                                <FileText class="v2-icon" />
+                                <FileText class="brand-icon" />
                                 <span>Meeting mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 onClick={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
-                                class="v2-composer-menu-item"
+                                class="composer-menu-item"
                               >
-                                <V2Icon name="mic" />
+                                <BrandIcon name="mic" />
                                 <span>Audio message</span>
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
                               onClick={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
-                              class="v2-composer-menu-item"
+                              class="composer-menu-item"
                             >
-                              <V2Icon name="check" />
+                              <BrandIcon name="check" />
                               <span>
                                 <T>Create task</T>
                               </span>
@@ -10122,18 +10191,18 @@ export default function SendMessage(props: SendMessageProps) {
                       {/* Keep Stop reachable beside a follow-up or file draft.
                           An empty streaming composer retains its single Stop. */}
                       <div
-                        class="v2-composer-send-slot"
+                        class="composer-send-slot"
                         data-composer-mode={composerVisualMode()}
                         data-has-separate-stop={
                           showSeparateStop() ? "true" : undefined
                         }
                       >
-                        <div class="v2-composer-submit-actions flex items-center gap-2">
+                        <div class="composer-submit-actions flex items-center gap-2">
                           <Show when={showSeparateStop()}>
                             <Tooltip>
                               <TooltipTrigger
                                 type="button"
-                                class="v2-composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
+                                class="composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
                                 aria-label={stopButtonLabel()}
                                 disabled={stoppingHere()}
                                 onClick={handleStopGeneration}
@@ -10204,7 +10273,7 @@ export default function SendMessage(props: SendMessageProps) {
                                             : "Send message"
                               }
                               class={cn(
-                                "v2-composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
                                 showStopInSendSlot()
                                   ? "bg-destructive text-destructive-foreground"
                                   : "bg-card ring-1 ring-border",
@@ -10223,12 +10292,12 @@ export default function SendMessage(props: SendMessageProps) {
                                 when={showStopInSendSlot()}
                                 fallback={
                                   <>
-                                    <V2Icon name="send" />
+                                    <BrandIcon name="send" />
                                     <Show
                                       when={composerVisualMode() === "queue"}
                                     >
                                       <span
-                                        class="v2-composer-queue-label text-[10px] font-medium leading-none"
+                                        class="composer-queue-label text-[10px] font-medium leading-none"
                                         aria-hidden="true"
                                       >
                                         <T>Queue</T>
@@ -10330,6 +10399,14 @@ export default function SendMessage(props: SendMessageProps) {
                         alt={t(msg("Preview"))}
                         class="w-24 h-24 object-cover"
                       />
+                      <AttachmentUploadStatus
+                        state={attachmentUploadState(img)}
+                        name={getUploadLabel(
+                          img,
+                          t(msg("Image {{n}}"), { n: idx() + 1 })
+                        )}
+                        onRetry={() => composerAttachmentUploads.retry(img)}
+                      />
                       <Button
                         variant="ghost"
                         size="icon"
@@ -10350,6 +10427,11 @@ export default function SendMessage(props: SendMessageProps) {
                 {(doc, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <FileText class="w-6 h-6 text-muted-foreground" />
+                    <AttachmentUploadStatus
+                      state={attachmentUploadState(doc)}
+                      name={doc.name}
+                      onRetry={() => composerAttachmentUploads.retry(doc)}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
@@ -10377,6 +10459,11 @@ export default function SendMessage(props: SendMessageProps) {
                 {(audio, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <AudioLines class="w-6 h-6 text-muted-foreground" />
+                    <AttachmentUploadStatus
+                      state={attachmentUploadState(audio)}
+                      name={audio.name}
+                      onRetry={() => composerAttachmentUploads.retry(audio)}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
@@ -10398,7 +10485,7 @@ export default function SendMessage(props: SendMessageProps) {
               </For>
             </div>
           </Show>
-        </V2ComposerFrame>
+        </ComposerFrame>
       </div>
 
       {/* Lazily mount the model catalog modal only while open. When mounted

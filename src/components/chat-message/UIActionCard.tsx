@@ -1,4 +1,4 @@
-import { ArrowRight, Settings2 } from "@/components/v2/V2AppIcons"
+import { ArrowRight, Settings2 } from "@/components/shell/AppIcons"
 import { type Component, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"

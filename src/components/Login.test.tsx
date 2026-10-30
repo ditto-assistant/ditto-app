@@ -16,7 +16,7 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
-  resolve(repoRoot, "src/components/v2/v2-auth.css"),
+  resolve(repoRoot, "src/components/shell/auth.css"),
   "utf8"
 )
 
@@ -404,7 +404,7 @@ describe("Login", () => {
     expect(mocks.signInWithPopup).not.toHaveBeenCalled()
   })
 
-  it("sends a brand-new Google account straight to onboarding, with no Terms pop-up", async () => {
+  it("lands a brand-new Google account in the app, with no Terms pop-up", async () => {
     mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
     mocks.signInWithPopup.mockImplementation(() => {
       mocks.authUser = {
@@ -422,9 +422,9 @@ describe("Login", () => {
     )
     flush()
 
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
-    )
+    // The welcome modal in the app collects the Terms; no setup route.
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
     expect(mocks.createUser).toHaveBeenCalled()
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
@@ -643,26 +643,26 @@ describe("Login", () => {
         (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))
       )
     }
-    const standalone = loadCSS("src/components/v2/v2-auth.css")
-    const application = loadCSS("src/components/v2/v2.css")
+    const standalone = loadCSS("src/components/shell/auth.css")
+    const application = loadCSS("src/components/shell/app.css")
     const portalColors = (css: string) =>
-      /\.v2-product-shell,\s*\.v2-portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
+      /\.product-shell,\s*\.portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
     expect(portalColors(standalone)).toBeDefined()
     expect(portalColors(standalone)).toBe(portalColors(application))
     expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
     expect(standalone).toContain("--v2-line:")
     render(() => <Login />)
     expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
-      "v2-portal-scope"
+      "portal-scope"
     )
   })
 
   it("keeps login content below native safe areas", () => {
     expect(authStyles).toMatch(
-      /\.v2-auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+      /\.auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
     )
     expect(authStyles).toMatch(
-      /\.v2-auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+      /\.auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
     )
   })
 

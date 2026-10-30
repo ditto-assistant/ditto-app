@@ -1,5 +1,5 @@
 import { useFeature } from "@/hooks/useFeatures"
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
   AtSign,
@@ -33,7 +33,7 @@ import {
   Volume2,
   Waypoints,
   Wrench,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
   ChatAppConnectionsCard,
@@ -1439,7 +1439,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer streaming={props.isMessageStreaming}>
+          <MarkdownRenderer math streaming={props.isMessageStreaming}>
             {props.isMessageStreaming
               ? part.content
               : removeInlineGeneratedImageArtifactLinks(part.content)}
@@ -2985,7 +2985,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
-                  <MarkdownRenderer>{part.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{part.content}</MarkdownRenderer>
                 </div>
               </CollapsibleContent>
             </div>

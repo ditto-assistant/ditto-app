@@ -1,4 +1,4 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
   type Component,
@@ -6,7 +6,6 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
-  deep,
   For,
   Show,
 } from "solid-js"
@@ -37,7 +36,7 @@ import {
 } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
@@ -174,7 +173,7 @@ const WebResourcePlanCard: Component<{
     }
   )
   createEffect(
-    () => deep(queryData(plansQuery)),
+    () => deepData(queryData(plansQuery)),
     (plans) => {
       if (plans) {
         setCatalog(plans)
@@ -185,7 +184,7 @@ const WebResourcePlanCard: Component<{
   createEffect(
     () => ({
       error: subscriptionQuery.error,
-      current: deep(queryData(subscriptionQuery)),
+      current: deepData(queryData(subscriptionQuery)),
       companyId: props.companyId,
     }),
     ({ error, current, companyId }) => {
@@ -209,7 +208,10 @@ const WebResourcePlanCard: Component<{
     }
   )
   createEffect(
-    () => ({ error: membersQuery.error, data: deep(queryData(membersQuery)) }),
+    () => ({
+      error: membersQuery.error,
+      data: deepData(queryData(membersQuery)),
+    }),
     ({ error, data }) => {
       if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
         setMembers([])
@@ -820,7 +822,7 @@ const WebResourcePlanCard: Component<{
     return member?.name || member?.email || t(msg("the org owner"))
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Plans and licenses</T>}
       description={
         <T>
@@ -1712,7 +1714,7 @@ const WebResourcePlanCard: Component<{
           </div>
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 

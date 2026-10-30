@@ -66,16 +66,14 @@ async function assertSingleDirectory(page: Page) {
     await primary.getByRole("link", { name, exact: true }).waitFor()
   assert(
     (await menu(page)
-      .locator(
-        '.v2-mobile-app-menu__navigation [aria-label="Primary navigation"]'
-      )
+      .locator('.mobile-app-menu__navigation [aria-label="Primary navigation"]')
       .count()) === 1 &&
       (await menu(page)
-        .locator('.v2-mobile-app-menu__body [aria-label="Primary navigation"]')
+        .locator('.mobile-app-menu__body [aria-label="Primary navigation"]')
         .count()) === 0 &&
       (await menu(page)
         .locator(
-          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Memory:"]'
+          '.mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Memory:"]'
         )
         .count()) === 0,
     "Drawer must pin primary navigation below its directory without a Space switcher"
@@ -86,16 +84,16 @@ async function assertSingleDirectory(page: Page) {
 async function retainUnderlyingChat(page: Page) {
   return page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
-    const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
+    const stage = document.querySelector<HTMLElement>(".shell-stage")!
     const composer = stage.querySelector<HTMLTextAreaElement>(
-      '[data-testid="chat-composer-textarea"], [data-testid="v2-connector-composer"] textarea'
+      '[data-testid="chat-composer-textarea"], [data-testid="connector-composer"] textarea'
     )!
     if (!main || !stage || !composer)
       throw new Error("Underlying chat probe is incomplete")
     const scroll = stage.querySelector<HTMLElement>(
-      ".messages-scroll-view, .v2-connector-chat-scroll"
+      ".messages-scroll-view, .connector-chat-scroll"
     )
-    const layer = stage.querySelector<HTMLElement>(".v2-shell-main-layer")!
+    const layer = stage.querySelector<HTMLElement>(".shell-main-layer")!
     const targets = [main, stage, layer, composer, ...(scroll ? [scroll] : [])]
     const before = {
       active: JSON.stringify(window.__dittoSimulator!.activeChat()),
@@ -138,7 +136,7 @@ async function backToContactSurface(
   owner: string,
   threadId: string | null
 ) {
-  const navigation = page.locator(".v2-header-navigation")
+  const navigation = page.locator(".header-navigation")
   const backButton = navigation.getByRole("button", {
     name: `Back to ${owner} chats`,
     exact: true,
@@ -155,7 +153,7 @@ async function backToContactSurface(
     // Measure retained reading position only after the opened transcript and
     // the just-filled composer finish their initial layout/bottom pinning.
     await page
-      .locator(".messages-scroll-view, .v2-connector-chat-scroll")
+      .locator(".messages-scroll-view, .connector-chat-scroll")
       .evaluate(async (node) => {
         let previous = ""
         let stableSince = performance.now()
@@ -179,7 +177,7 @@ async function backToContactSurface(
     // Park a real mid-history reader after geometry settles; then absolute
     // scroll must survive Back, rather than mistaking valid bottom pinning for
     // a jump. Fail if the fixture cannot exercise a nonzero reading position.
-    await page.locator(".v2-connector-chat-scroll").evaluate(async (node) => {
+    await page.locator(".connector-chat-scroll").evaluate(async (node) => {
       const max = node.scrollHeight - node.clientHeight
       if (max < 100)
         throw new Error("Connector Back requires a scrollable transcript")
@@ -293,9 +291,8 @@ async function runStudioMobileChatNavigation(page: Page) {
       (await page
         .getByRole("navigation", { name: "Primary navigation", exact: true })
         .count()) === 0 &&
-        (await page
-          .locator(".v2-studio-rail, .v2-studio-primary-nav")
-          .count()) === 0,
+        (await page.locator(".v2-studio-rail, .studio-primary-nav").count()) ===
+          0,
       "Studio mobile drawer still renders the destination rail"
     )
     await menu.getByRole("button", { name: /^Ditto Your main agent/ }).waitFor()
@@ -350,14 +347,14 @@ export async function runMobileChatNavigation(page: Page) {
   // Branch on the shell only once it has mounted: right after
   // domcontentloaded neither shell exists and the legacy path would run.
   await page.locator("#main-content").waitFor({ timeout: 60_000 })
-  if (await page.locator(".v2-studio-shell").count())
+  if (await page.locator(".studio-shell").count())
     return runStudioMobileChatNavigation(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await page.getByRole("heading", { name: "Chats", exact: true }).waitFor()
   await composer.waitFor({ state: "visible" })
   assert(
     (await page
-      .locator('.v2-mobile-chat-directory, [aria-label="Dittos and chats"]')
+      .locator('.mobile-chat-directory, [aria-label="Dittos and chats"]')
       .count()) === 0,
     "Fresh launch mounted a page directory"
   )
@@ -472,7 +469,7 @@ export async function runMobileChatNavigation(page: Page) {
     .getByRole("searchbox", { name: "Search Dittos", exact: true })
     .fill("")
   const createProbe = await retainUnderlyingChat(page)
-  const directoryScroll = contacts(page).locator(".v2-chat-contacts__directory")
+  const directoryScroll = contacts(page).locator(".chat-contacts__directory")
   const createActions = [
     "New chat",
     "New Ditto",
@@ -487,13 +484,13 @@ export async function runMobileChatNavigation(page: Page) {
         .getByRole("button", { name: "Create", exact: true })
         .count()) === 1 &&
         (await menu(page)
-          .locator(".v2-mobile-app-menu__footer")
+          .locator(".mobile-app-menu__footer")
           .getByRole("button", { name: "Create", exact: true })
           .count()) === 0,
       "Drawer must have one top Create control and no footer Create"
     )
     const trigger = menu(page)
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
     assert(
       (await trigger.count()) === 1,
@@ -531,7 +528,7 @@ export async function runMobileChatNavigation(page: Page) {
         "Create trigger did not announce its open state"
       )
       assert(
-        (await sheet.locator(".v2-create-actions button").count()) ===
+        (await sheet.locator(".create-actions button").count()) ===
           createActions.length,
         "Create sheet action set changed"
       )
@@ -594,7 +591,7 @@ export async function runMobileChatNavigation(page: Page) {
   await connector.click()
   await contactSurface(page).waitFor({ state: "detached" })
   const connectorComposer = page.locator(
-    '[data-testid="v2-connector-composer"] textarea'
+    '[data-testid="connector-composer"] textarea'
   )
   await connectorComposer.waitFor()
   await connectorComposer.fill("Unsent connector draft — do not send")

@@ -49,7 +49,7 @@ beforeEach(() => {
   animations.length = 0
   document.body.className = "platform-native platform-ios"
   document.body.innerHTML =
-    '<main class="v2-product-shell"></main><div class="v2-mobile-command-region"><input id="composer"></div><input id="other">'
+    '<main class="product-shell"></main><div class="mobile-command-region"><input id="composer"></div><input id="other">'
   Object.defineProperty(window, "innerWidth", {
     configurable: true,
     value: 390,

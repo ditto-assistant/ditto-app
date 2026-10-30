@@ -41,10 +41,15 @@ vi.mock("@/hooks/useWhatsNewPreferences", () => ({
   }),
   useSaveWhatsNewDismissedVersions: () => ({ mutate: mocks.save }),
 }))
-vi.mock("@/components/v2/v2Notifications", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/v2/v2Notifications")>()),
-  markV2NotificationSeen: mocks.markSeen,
-}))
+vi.mock(
+  "@/components/notifications/notificationList",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/notifications/notificationList")
+    >()),
+    markNotificationSeen: mocks.markSeen,
+  })
+)
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("./versionsList", () => ({
   VERSION_COMPONENTS_BY_VERSION: {

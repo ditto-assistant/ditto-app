@@ -6,7 +6,7 @@ import {
   Plug2,
   Server,
   SquarePen,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"

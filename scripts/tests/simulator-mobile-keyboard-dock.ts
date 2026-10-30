@@ -21,7 +21,7 @@ export async function runMobileKeyboardDock(page: Page, viewportId: string) {
     const main = document.getElementById("main-content")!
     const feed = document.querySelector<HTMLElement>(".messages-scroll-view")!
     const drawer = document.querySelector<HTMLElement>(
-      ".v2-mobile-command-region"
+      ".mobile-command-region"
     )!
     const removals: string[] = []
     const observer = new MutationObserver((records) => {

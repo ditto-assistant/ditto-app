@@ -13,7 +13,7 @@ const openFiles = async (page: import("playwright").Page): Promise<void> => {
     await navigateMobilePrimary(page, "Library")
   } else {
     await page
-      .locator(".v2-studio-panel-head")
+      .locator(".studio-panel-head")
       .getByRole("button", { name: /^Apps, code and tools/ })
       .click()
     await page.getByRole("menuitem", { name: "Library", exact: true }).click()

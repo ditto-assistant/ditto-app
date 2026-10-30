@@ -18,7 +18,7 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
   if (viewport !== "desktop") return { skipped: "desktop sidebar panel" }
   const toggle = page.locator(".v2-shell-sidebar-toggle")
   const launch = async (item: string) => {
-    await page.locator(".v2-studio-panel-head .v2-launcher__trigger").click()
+    await page.locator(".studio-panel-head .launcher__trigger").click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
   const backToAgents = async () => {
@@ -31,14 +31,14 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
   }
   const state = () =>
     page
-      .locator(".v2-desktop-sidebar")
+      .locator(".desktop-sidebar")
       .getAttribute("data-sidebar-state")
       .then((value) => value ?? "")
   const setState = async (target: "expanded" | "collapsed") => {
     if ((await state()) !== target) await toggle.click()
     await page.waitForFunction(
       (want) =>
-        document.querySelector<HTMLElement>(".v2-desktop-sidebar")?.dataset
+        document.querySelector<HTMLElement>(".desktop-sidebar")?.dataset
           .sidebarState === want,
       target
     )
@@ -53,16 +53,14 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
           (value) => Math.round(value * 10) / 10
         )
       }
-      const sidebar = document.querySelector<HTMLElement>(
-        ".v2-desktop-sidebar"
-      )!
+      const sidebar = document.querySelector<HTMLElement>(".desktop-sidebar")!
       const controls = [
-        ...document.querySelectorAll(".v2-shell-sidebar-controls > *"),
+        ...document.querySelectorAll(".shell-sidebar-controls > *"),
       ]
       const header = document.querySelector<HTMLElement>(
-        ".v2-shell-header[data-device]"
+        ".shell-header[data-device]"
       )
-      const title = document.querySelector(".v2-studio-header-leading")
+      const title = document.querySelector(".studio-header-leading")
       // Content rows directly under the top bar: their vertical position is
       // what a user sees jump. Horizontal movement is the reclaimed width.
       // Surfaces stay mounted while hidden, so only a rendered pane counts.
@@ -86,8 +84,8 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
           lastControl > title.getBoundingClientRect().x + 1,
         headerPad: header ? getComputedStyle(header).paddingLeft : null,
         contentTop: box(content)?.[1] ?? null,
-        headerHeight: box(document.querySelector(".v2-shell-header"))?.[3],
-        inPagePicker: !!visible("#main-content .v2-studio-settings-picker"),
+        headerHeight: box(document.querySelector(".shell-header"))?.[3],
+        inPagePicker: !!visible("#main-content .studio-settings-picker"),
       }
     })
   // `ready` proves the destination actually rendered before measuring; a
@@ -96,17 +94,17 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
     {
       name: "Agents",
       open: backToAgents,
-      ready: ".v2-studio-panel-home:not([hidden]) .v2-studio-create",
+      ready: ".studio-panel-home:not([hidden]) .studio-sidebar-scroll",
     },
     {
       name: "Code",
       open: () => launch("Ditto Code"),
-      ready: ".v2-studio-panel .v2-code-panel",
+      ready: ".studio-panel .code-panel",
     },
     {
       name: "Library",
       open: () => launch("Library"),
-      ready: ".v2-studio-panel .v2-studio-sidebar-scroll",
+      ready: ".studio-panel .studio-sidebar-scroll",
     },
     {
       name: "Customize",

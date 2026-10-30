@@ -264,7 +264,7 @@ describe("RecipeForm autosave", () => {
       render(withQuery(() => <RecipeForm onDone={() => {}} />))
       const goal = screen.getByPlaceholderText(/friendly 2-sentence note/i)
       if (mobile) {
-        expect(goal.closest(".v2-top-drawer-dialog")).not.toBeNull()
+        expect(goal.closest(".top-drawer-dialog")).not.toBeNull()
         expect(goal.closest("#v2-top-drawer-root")).not.toBeNull()
       }
       fireEvent.input(goal, {

@@ -5,7 +5,7 @@ import {
   Loader2,
   SlidersHorizontal,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { User } from "@/api/getUser"

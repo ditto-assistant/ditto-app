@@ -372,7 +372,7 @@ async function assertNoJumpToLatest(page: Page, where: string) {
   // The streaming buffer collapses ~1.4s after the turn ends.
   await page.waitForTimeout(1_800)
   const state = await page.evaluate(() => {
-    const panel = document.querySelector(".v2-composer-scroll-panel")
+    const panel = document.querySelector(".composer-scroll-panel")
     const scroller = document.querySelector<HTMLElement>(
       ".messages-scroll-view"
     )
@@ -2140,8 +2140,7 @@ async function recommendations(
 
   // The empty chat's starter, with a small × that closes it for good.
   const starter = page.locator("[data-workflow-starter]")
-  // Boot settles on a thread; ask for a new chat once it has (on desktop the
-  // sidebar's own New chat is what lands on the empty state).
+  // Boot settles on a thread; ask for a new chat once it has.
   const newChat = async () => {
     await page.waitForTimeout(1_500)
     await page.evaluate(() =>
@@ -2152,10 +2151,10 @@ async function recommendations(
     await page.waitForTimeout(500)
     if (
       viewport.width >= 768 &&
-      !(await page.locator(".v2-chat-starters").count())
+      !(await page.locator(".chat-starters").count())
     )
-      await page.getByRole("button", { name: "New chat" }).first().click()
-    await page.locator(".v2-chat-starters").waitFor({ timeout: 20_000 })
+      await page.keyboard.press("Alt+n")
+    await page.locator(".chat-starters").waitFor({ timeout: 20_000 })
   }
   await newChat()
   await starter.waitFor({ timeout: 20_000 })
@@ -2170,7 +2169,7 @@ async function recommendations(
   await dismiss.click()
   await starter.waitFor({ state: "detached", timeout: 5_000 })
   // Three everyday starters again, and it stays closed after a reload.
-  assert.equal(await page.locator(".v2-chat-starters > button").count(), 3)
+  assert.equal(await page.locator(".chat-starters > button").count(), 3)
   await page.reload({ waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
     timeout: 30_000,

@@ -5,7 +5,7 @@ import {
   Key,
   Plus,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -18,14 +18,11 @@ import {
 import { createStore, reconcile } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createChatAgent } from "@/api/chatAgents"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import {
   AgentConnectionForm,
   type AgentConnectionValue,
-  agentConnectionValueValid,
   defaultAgentConnectionValue,
-  NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
 import MCPCleanupCard from "@/components/agents/MCPCleanupCard"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
@@ -34,15 +31,12 @@ import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  V2SettingsDisclosure,
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
-import { useFeature } from "@/hooks/useFeatures"
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -98,7 +92,7 @@ const KeyRow: Component<{
   const isRevoked = () => !!props.keyItem.revokedAt
 
   return (
-    <V2SettingsRow
+    <SettingsRow
       class={cn(isRevoked() && "opacity-50")}
       icon={<Key class="h-4 w-4" />}
       title={
@@ -285,7 +279,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   return (
     <div class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="v2-settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span class="settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
         <Show when={copyable()}>
@@ -1072,7 +1066,7 @@ opencode mcp list`
   )
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Setup Instructions</T>}
       bodyClass="min-w-0 max-w-full space-y-4 p-4"
     >
@@ -1149,7 +1143,7 @@ opencode mcp list`
                       activeIntegration().id === surface.id ? "true" : "false"
                     }
                     class={cn(
-                      "v2-mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      "mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
                       activeIntegration().id === surface.id
                         ? "border-primary text-foreground"
                         : "border-transparent text-muted-foreground hover:text-foreground"
@@ -1286,7 +1280,7 @@ opencode mcp list`
           )}
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 
@@ -1294,33 +1288,19 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
   const revokeKeyMutation = useRevokeMCPKey()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const autoRoutingEnabled = useFeature("mcp_auto_routing")
-  const [preferAutomatic, setPreferAutomatic] = createSignal(true)
-  const autoRouting = () => autoRoutingEnabled() && preferAutomatic()
   const [newKeyName, setNewKeyName] = createSignal("")
-  // Where the key writes (agent), how long it lives and its session cooldown —
-  // the same connection fields the OAuth consent screen offers.
+  // New personal keys always organize automatically; only expiry is chosen.
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({ duration: "never" })
   )
   const [showCreateForm, setShowCreateForm] = createSignal(
     !!props.autoOpenCreate
   )
-  // Only the create-key form shows the agent picker, so the agents query runs
-  // once that form is open: a cold query on the always-mounted tab would put
-  // the settings panel through a pending state (and a scroll reset) on load.
-  const agentsQuery = useChatAgents({ enabled: showCreateForm })
-  const [agentRecords, setAgentRecords] = createStore<{
-    items: NonNullable<typeof agentsQuery.data>["agents"]
-  }>({ items: [] })
-  const [agentsResolved, setAgentsResolved] = createSignal(false)
-  const agents = () => (agentsResolved() ? agentRecords.items : undefined)
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
@@ -1336,53 +1316,29 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   }>({ items: [] })
   const [keysResolved, setKeysResolved] = createSignal(false)
   let dataUID = auth.user()?.uid
-  let dataKgID = activeKgID()
 
   createEffect(
     () => [
       auth.user()?.uid,
-      activeKgID(),
       keysQuery.dataUpdatedAt,
-      agentsQuery.dataUpdatedAt,
       keysQuery.error,
-      agentsQuery.error,
       keysQuery.isSuccess,
-      agentsQuery.isSuccess,
       keysQuery.isPlaceholderData,
-      agentsQuery.isPlaceholderData,
     ],
     () => {
       const uid = auth.user()?.uid
-      const kgID = activeKgID()
-      void keysQuery.dataUpdatedAt
-      void agentsQuery.dataUpdatedAt
       const keysError = keysQuery.error
-      const agentsError = agentsQuery.error
-      if (kgID !== dataKgID) {
-        dataKgID = kgID
-        setAgentRecords((state) => {
-          state.items = []
-        })
-        setAgentsResolved(false)
-        setConnection(defaultAgentConnectionValue({ duration: "never" }))
-      }
       if (
         !uid ||
         uid !== dataUID ||
         hasErrorStatus(keysError, 401) ||
-        hasErrorStatus(keysError, 403) ||
-        hasErrorStatus(agentsError, 401) ||
-        hasErrorStatus(agentsError, 403)
+        hasErrorStatus(keysError, 403)
       ) {
         dataUID = uid
         setKeyRecords((state) => {
           state.items = []
         })
-        setAgentRecords((state) => {
-          state.items = []
-        })
         setKeysResolved(false)
-        setAgentsResolved(false)
         setNewKeyName("")
         setConnection(defaultAgentConnectionValue({ duration: "never" }))
         setShowCreateForm(false)
@@ -1391,9 +1347,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         if (
           !uid ||
           hasErrorStatus(keysError, 401) ||
-          hasErrorStatus(keysError, 403) ||
-          hasErrorStatus(agentsError, 401) ||
-          hasErrorStatus(agentsError, 403)
+          hasErrorStatus(keysError, 403)
         )
           return
       }
@@ -1403,28 +1357,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             uid,
           ])
         : undefined
-      const agentsData = uid
-        ? queryClient.getQueryData<NonNullable<typeof agentsQuery.data>>([
-            CHAT_AGENTS_QUERY_KEY,
-            activeKgID() ?? "",
-            uid,
-          ])
-        : undefined
       if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
         setKeyRecords((state) => {
           reconcile(keysData.keys ?? [], (item) => item.id)(state.items)
         })
         setKeysResolved(true)
-      }
-      if (
-        agentsQuery.isSuccess &&
-        !agentsQuery.isPlaceholderData &&
-        agentsData
-      ) {
-        setAgentRecords((state) => {
-          reconcile(agentsData.agents ?? [], (item) => item.id)(state.items)
-        })
-        setAgentsResolved(true)
       }
     }
   )
@@ -1465,26 +1402,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
     const conn = connection()
-    if (!autoRouting() && !agentConnectionValueValid(conn)) return
     try {
       track("mcp_keys", { action: "create" })
-      let agentId: string | undefined = autoRouting() ? undefined : conn.agentId
-      if (!autoRouting() && conn.agentId === NEW_AGENT_ID) {
-        const created = await createChatAgent({
-          name: conn.newAgentName.trim(),
-        })
-        if (created.err || !created.ok) {
-          throw created.err ?? new Error("Failed to create agent")
-        }
-        agentId = created.ok.id
-      }
       const result = await createKeyMutation.mutate({
         name,
         expiresIn: conn.duration,
-        agentId,
-        sessionCooldownSeconds: autoRouting()
-          ? undefined
-          : conn.cooldownSeconds,
       })
       if (result.key) {
         setKeyCreationSource("manual")
@@ -1534,22 +1456,22 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   return (
     <Switch>
       <Match when={auth.isLoading()}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<Skeleton class="h-6 w-32" />}
           bodyClass="space-y-4 p-4"
         >
           <Skeleton class="h-12 w-full" />
           <Skeleton class="h-12 w-full" />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <V2SettingsGroup title={<T>API keys</T>}>
-          <V2SettingsEmpty
+        <SettingsGroup title={<T>API keys</T>}>
+          <SettingsEmpty
             icon={<Key class="h-5 w-5" />}
             title={<T>Sign in required</T>}
             description={<T>Please log in to manage your MCP API keys.</T>}
           />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
         <div class="min-w-0 max-w-full space-y-6">
@@ -1566,7 +1488,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           />
 
           {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
-          <V2SettingsDisclosure
+          <SettingsDisclosure
             open={keysExpanded()}
             onOpenChange={setKeysExpanded}
             label={t(msg("Toggle API key management"))}
@@ -1621,11 +1543,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={
-                      createKeyMutation.isPending ||
-                      (!autoRouting() &&
-                        !agentConnectionValueValid(connection()))
-                    }
+                    disabled={createKeyMutation.isPending}
                   >
                     <Show
                       when={createKeyMutation.isPending}
@@ -1635,31 +1553,19 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     </Show>
                   </Button>
                 </div>
-                <Show when={autoRoutingEnabled()}>
-                  <label class="flex items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={preferAutomatic()}
-                      onChange={(e) =>
-                        setPreferAutomatic(e.currentTarget.checked)
-                      }
-                    />
-                    <T>Automatically organize saved memories</T>
-                  </label>
-                  <p class="text-xs text-muted-foreground">
-                    <T>
-                      Related work stays together in MCP sessions. A new agent
-                      is created when needed.
-                    </T>
-                  </p>
-                </Show>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Saved memories are organized automatically. Related work
+                    stays together in MCP sessions.
+                  </T>
+                </p>
                 <AgentConnectionForm
-                  showAgent={!autoRouting()}
-                  showCooldown={!autoRouting()}
+                  showAgent={false}
+                  showCooldown={false}
                   idPrefix="mcp-key"
                   value={connection()}
                   onChange={setConnection}
-                  agents={agents()}
+                  agents={undefined}
                   hideName
                 />
               </form>
@@ -1677,7 +1583,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             <Switch
               fallback={
                 <Show when={!showCreateForm()}>
-                  <V2SettingsEmpty
+                  <SettingsEmpty
                     icon={<Key class="h-5 w-5" />}
                     title={<T>No API keys yet</T>}
                     description={
@@ -1714,7 +1620,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 </div>
               </Match>
             </Switch>
-          </V2SettingsDisclosure>
+          </SettingsDisclosure>
         </div>
       </Match>
     </Switch>

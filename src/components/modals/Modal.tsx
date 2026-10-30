@@ -11,7 +11,7 @@ import {
 import { Portal } from "@solidjs/web"
 import { Button } from "@/components/ui/button"
 import { DrawerDialogContext } from "@/components/ui/dialog"
-import { onV2NotificationScopeReset } from "@/components/v2/v2Notifications"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT, Var } from "@/i18n"
@@ -195,7 +195,7 @@ export default function Modal({
   )
   onCleanup(drawerSlot.release)
   onCleanup(
-    onV2NotificationScopeReset(() => {
+    onNotificationScopeReset(() => {
       drawerSlot.release()
       if (usesTopDrawer) defaultCloseModal()
     })
@@ -217,10 +217,17 @@ export default function Modal({
     return () => mediaQuery.removeEventListener("change", handleChange)
   })
 
+  // The provider mounts a Modal only while it is open, but read the open
+  // state reactively anyway so these effects stay correct if that changes.
+  const isOpen = () => !!getModalState(id)
   createEffect(
-    () => ({ touched: fullscreenTouched(), small: isSmallViewport() }),
-    ({ touched, small }) => {
-      if (!modalState) {
+    () => ({
+      open: isOpen(),
+      touched: fullscreenTouched(),
+      small: isSmallViewport(),
+    }),
+    ({ open, touched, small }) => {
+      if (!open) {
         setFullscreenTouched(false)
         return
       }
@@ -389,11 +396,12 @@ export default function Modal({
 
   createEffect(
     () => ({
+      open: isOpen(),
       active: !usesTopDrawer || drawerSlot.isActive(),
       interactive: allowsBackgroundInteraction(),
     }),
-    ({ active: drawerActive, interactive }) => {
-      if (!modalState || !modalRef || !drawerActive) return
+    ({ open, active: drawerActive, interactive }) => {
+      if (!open || !modalRef || !drawerActive) return
       // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
       // stays correct: when the viewport crosses the dock breakpoint and the
       // modal flips between trapping and background-interactive, the trap is torn
@@ -564,7 +572,7 @@ export default function Modal({
         {/* Backdrop overlay for fixedCentered modals */}
         <Show when={usesTopDrawer && drawerSlot.isActive()}>
           <div
-            class="v2-top-drawer-backdrop fixed inset-0"
+            class="top-drawer-backdrop fixed inset-0"
             style={{ "z-index": zIndex - 1 }}
             onClick={closeModal}
           />
@@ -583,7 +591,7 @@ export default function Modal({
               (mobileDock === "top"
                 ? "rounded-t-none rounded-b-xl"
                 : "rounded-b-none rounded-t-xl"),
-            usesTopDrawer && "v2-top-drawer-dialog"
+            usesTopDrawer && "top-drawer-dialog"
           )}
           style={modalStyle()}
           role="dialog"

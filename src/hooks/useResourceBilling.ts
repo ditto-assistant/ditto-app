@@ -34,7 +34,12 @@ export function useResourceBilling(
   // clears the snapshot. Copy the reconciled store so same-identity refetches
   // notify snapshot consumers and a reset cannot mutate the retained value.
   createEffect(
-    () => ({ data: deep(queryData(query)), isError: query.isError }),
+    () => {
+      // `deep` walks a store and throws on undefined, which is every read
+      // before the first answer (and every read while signed out).
+      const data = queryData(query)
+      return { data: data ? deep(data) : undefined, isError: query.isError }
+    },
     ({ data, isError }) => {
       if (data) setSnapshot(data)
       else if (isError) setSnapshot(undefined)

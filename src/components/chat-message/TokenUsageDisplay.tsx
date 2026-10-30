@@ -1,4 +1,4 @@
-import { ChevronDown } from "@/components/v2/V2AppIcons"
+import { ChevronDown } from "@/components/shell/AppIcons"
 import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"

@@ -14,17 +14,17 @@ const browser = await webkit.launch({ headless: true })
 try {
   for (const [path, markers] of [
     [
-      "../../src/components/v2/V2Shell.tsx",
+      "../../src/components/shell/Shell.tsx",
       [
-        'class="v2-desktop-sidebar"',
-        'class="v2-mobile-sidebar is-app-menu"',
-        'class="v2-shell-header"',
-        'class="v2-header-context-drawer"',
-        "<V2ContextRightPane headerDrawer />",
+        'class="desktop-sidebar"',
+        'class="mobile-sidebar is-app-menu"',
+        'class="shell-header"',
+        'class="header-context-drawer"',
+        "<ContextRightPane headerDrawer />",
       ],
     ],
     [
-      "../../src/components/v2/V2ConnectorChatSurface.tsx",
+      "../../src/components/shell/ConnectorChatSurface.tsx",
       ['class="connector-bubble"'],
     ],
     [
@@ -33,21 +33,21 @@ try {
     ],
     ["../../src/components/SubjectSurface.tsx", ["<MarkdownRenderer"]],
     [
-      "../../src/components/v2/V2FilesSurface.tsx",
-      ['<aside class="v2-files-document-pane"', "<V2FilePreview"],
+      "../../src/components/files/FilesSurface.tsx",
+      ['<aside class="files-document-pane"', "<FilePreview"],
     ],
     [
-      "../../src/components/v2/V2FilesRightPane.tsx",
-      ["<aside", 'data-testid="v2-files-right-pane"', "<V2FilePreview"],
+      "../../src/components/files/FilesRightPane.tsx",
+      ["<aside", 'data-testid="v2-files-right-pane"', "<FilePreview"],
     ],
     [
-      "../../src/components/v2/V2FilePreview.tsx",
-      ['class="v2-preview-canvas"', 'class="v2-plain-text-preview"'],
+      "../../src/components/files/FilePreview.tsx",
+      ['class="preview-canvas"', 'class="plain-text-preview"'],
     ],
     ["../../src/components/MCPKeys/NewKeyDisplay.tsx", ["select-all"]],
     [
-      "../../src/components/v2/V2ContextRightPane.tsx",
-      ['id="v2-context-panel-files"', "<V2FilesRightPaneContent"],
+      "../../src/components/shell/ContextRightPane.tsx",
+      ['id="v2-context-panel-files"', "<FilesRightPaneContent"],
     ],
   ] as const) {
     const source = await readFile(new URL(path, import.meta.url), "utf8")
@@ -62,9 +62,9 @@ try {
   await page.setContent(`
     <body class="platform-native platform-ios">
       <style>.select-all { -webkit-user-select: all; user-select: all; }</style>
-      <nav class="v2-desktop-sidebar"><span id="sidebar">Main chat</span></nav>
-      <div role="dialog" class="v2-mobile-sidebar is-app-menu" style="pointer-events: none"><span id="portal">App menu</span></div>
-      <header class="v2-shell-header"><span id="shell-title">Chat</span></header>
+      <nav class="desktop-sidebar"><span id="sidebar">Main chat</span></nav>
+      <div role="dialog" class="mobile-sidebar is-app-menu" style="pointer-events: none"><span id="portal">App menu</span></div>
+      <header class="shell-header"><span id="shell-title">Chat</span></header>
         <div class="messages-scroll-view">
           <span id="timestamp">Yesterday</span>
           <div class="chat-text-user"><p id="user">User message</p></div>
@@ -81,29 +81,29 @@ try {
       <div id="plaintext" contenteditable="plaintext-only">Plain text</div>
       <div id="empty-editor" contenteditable>Editable text</div>
       <div id="not-editor" contenteditable="false">Static label</div>
-      <aside class="v2-files-document-pane" aria-label="Selected file">
-      <div class="v2-file-preview">
-        <header class="v2-preview-bar"><button id="file-title" class="v2-preview-title">File title</button></header>
-        <div class="v2-preview-canvas">
+      <aside class="files-document-pane" aria-label="Selected file">
+      <div class="file-preview">
+        <header class="preview-bar"><button id="file-title" class="preview-title">File title</button></header>
+        <div class="preview-canvas">
           <article><p id="document">Document content</p></article>
-          <pre id="file-plaintext" class="v2-plain-text-preview">Plain text file content</pre>
+          <pre id="file-plaintext" class="plain-text-preview">Plain text file content</pre>
           <table><tbody><tr><td id="csv">Spreadsheet value</td></tr></tbody></table>
           <button><span id="preview-action">Preview action</span></button>
-          <div class="v2-media-preview"><button><img id="preview-image" alt="Preview image"></button></div>
+          <div class="media-preview"><button><img id="preview-image" alt="Preview image"></button></div>
         </div>
       </div>
       </aside>
       <aside data-testid="v2-files-right-pane" role="complementary">
-        <div class="v2-file-preview"><div class="v2-preview-canvas">
-          <pre id="right-pane-plaintext" class="v2-plain-text-preview">Right pane file content</pre>
+        <div class="file-preview"><div class="preview-canvas">
+          <pre id="right-pane-plaintext" class="plain-text-preview">Right pane file content</pre>
         </div></div>
       </aside>
-      <header class="v2-shell-header">
-        <section class="v2-header-context-drawer" style="position: static; visibility: visible; opacity: 1; transform: none; height: auto; width: 600px; max-height: none; pointer-events: auto">
-          <div id="v2-context-panel-files"><div class="v2-file-preview">
-            <header class="v2-preview-bar"><button id="drawer-title" class="v2-preview-title">Drawer file title</button></header>
-            <div class="v2-preview-canvas">
-              <pre id="drawer-plaintext" class="v2-plain-text-preview">Drawer file text</pre>
+      <header class="shell-header">
+        <section class="header-context-drawer" style="position: static; visibility: visible; opacity: 1; transform: none; height: auto; width: 600px; max-height: none; pointer-events: auto">
+          <div id="v2-context-panel-files"><div class="file-preview">
+            <header class="preview-bar"><button id="drawer-title" class="preview-title">Drawer file title</button></header>
+            <div class="preview-canvas">
+              <pre id="drawer-plaintext" class="plain-text-preview">Drawer file text</pre>
               <article><p id="drawer-document">Drawer document content</p></article>
               <button id="drawer-action">Preview action</button>
             </div>
@@ -123,7 +123,7 @@ try {
   // Include competing component rules, not just an isolated CSS declaration.
   for (const path of [
     "../../src/styles/platform/ios.css",
-    "../../src/components/v2/v2.css",
+    "../../src/components/shell/app.css",
     "../../src/components/modals/ImageViewer.css",
   ]) {
     const css = await readFile(new URL(path, import.meta.url), "utf8")

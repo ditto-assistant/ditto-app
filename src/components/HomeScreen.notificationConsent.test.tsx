@@ -65,9 +65,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [], activeThreadId: () => "main" }),
 }))
-vi.mock("@/hooks/useSessionControl", () => ({
-  useSessionControl: () => ({ control: () => null }),
-  isRemoteControlled: () => false,
+vi.mock("@/hooks/useRemoteSession", () => ({
+  useRemoteSession: () => ({
+    control: () => undefined,
+    query: { isPending: false, isError: false },
+  }),
 }))
 vi.mock("@/hooks/useWhatsNew", () => ({
   default: () => ({ openWhatsNew: vi.fn() }),
@@ -75,10 +77,10 @@ vi.mock("@/hooks/useWhatsNew", () => ({
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
-vi.mock("@/components/v2/V2FilesDirectory", () => ({
-  V2FilesDirectoryProvider: (props: any) => props.children,
+vi.mock("@/components/files/FilesDirectory", () => ({
+  FilesDirectoryProvider: (props: any) => props.children,
 }))
-vi.mock("@/components/v2/V2Shell", () => ({ default: () => null }))
+vi.mock("@/components/shell/Shell", () => ({ default: () => null }))
 vi.mock("@/components/PendingOnboardingSetups", () => ({ default: () => null }))
 vi.mock("@/components/ChatFeed", () => ({ default: () => null }))
 vi.mock("@/components/ChatFeedErrorBoundary", () => ({

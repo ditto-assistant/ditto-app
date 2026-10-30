@@ -2313,7 +2313,7 @@
     },
     "IconName": {
       "type": "string",
-      "description": "A glyph from the V2 icon set (src/components/v2/V2Brand.tsx). Kept in lockstep with the shell so generated UI and product chrome never diverge.",
+      "description": "A glyph from the V2 icon set (src/components/shell/Brand.tsx). Kept in lockstep with the shell so generated UI and product chrome never diverge.",
       "enum": [
         "audio",
         "back",

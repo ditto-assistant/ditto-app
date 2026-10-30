@@ -15,7 +15,7 @@ import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { presentForegroundNotification } from "@/lib/foregroundNotifications"
 import { isViewedTurnCompletion } from "@/lib/notificationPresence"
 import { queryClient } from "@/lib/queryClient"
-import { requestV2FilePreview } from "@/lib/v2FilePreview"
+import { requestFilePreview } from "@/lib/filePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /**
@@ -84,7 +84,7 @@ export function openFileNotification(notification: FileNotification) {
   // has, so this must not depend on the file being in the current listing.
   requestArtifactViewer(notification.artifactId || null, agentId)
   const artifactId = notification.artifactId?.trim()
-  if (artifactId) requestV2FilePreview(artifactId, agentId)
+  if (artifactId) requestFilePreview(artifactId, agentId)
   void markFileNotificationRead(notification.notificationId)
 }
 

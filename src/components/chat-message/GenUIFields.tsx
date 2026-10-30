@@ -8,7 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Check, ChevronDown } from "@/components/v2/V2AppIcons"
+import { Check, ChevronDown } from "@/components/shell/AppIcons"
 import {
   GEN_UI_OTHER_VALUE,
   type GenUIControl,
@@ -37,6 +37,9 @@ type FieldProps = {
   /** Text typed into the "Other…" box, kept separate from the selection. */
   otherText: string
   error?: string
+  /** Marks the answer as needed (aria-invalid) without an error line: a
+   *  required question left blank, named by the summary beside Save. */
+  invalid?: boolean
   disabled?: boolean
   onChange: (next: string[]) => void
   onOtherChange: (next: string) => void
@@ -62,16 +65,16 @@ const OptionRow: Component<{
     type="button"
     role={props.role}
     aria-checked={props.checked ? "true" : "false"}
-    class={["v2-gen-ui-option", { "is-picked": props.checked }]}
+    class={["gen-ui-option", { "is-picked": props.checked }]}
     disabled={props.disabled}
     onClick={props.onSelect}
   >
-    <span class="v2-gen-ui-option-mark" aria-hidden="true">
+    <span class="gen-ui-option-mark" aria-hidden="true">
       <Show when={props.checked}>
         <Check />
       </Show>
     </span>
-    <span class="v2-gen-ui-option-copy">
+    <span class="gen-ui-option-copy">
       <strong>{props.label}</strong>
       <Show when={props.description}>
         <small>{props.description}</small>
@@ -153,8 +156,8 @@ const GenUIComboBox: Component<
   }
 
   return (
-    <div class="v2-gen-ui-combobox">
-      <div class="v2-gen-ui-combobox-shell">
+    <div class="gen-ui-combobox">
+      <div class="gen-ui-combobox-shell">
         <input
           id={props.fieldId}
           type="text"
@@ -163,7 +166,7 @@ const GenUIComboBox: Component<
           aria-expanded={open() ? "true" : "false"}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-invalid={props.error ? "true" : undefined}
+          aria-invalid={props.error || props.invalid ? "true" : undefined}
           aria-describedby={props.describedBy}
           value={text()}
           placeholder={props.input.placeholder || "Type to filter…"}
@@ -180,7 +183,7 @@ const GenUIComboBox: Component<
             // related target within it is not a real exit.
             const next = event.relatedTarget
             if (next instanceof Node && event.currentTarget.parentElement) {
-              const shell = event.currentTarget.closest(".v2-gen-ui-combobox")
+              const shell = event.currentTarget.closest(".gen-ui-combobox")
               if (shell?.contains(next)) return
             }
             settle()
@@ -215,7 +218,7 @@ const GenUIComboBox: Component<
         />
         <button
           type="button"
-          class="v2-gen-ui-combobox-toggle"
+          class="gen-ui-combobox-toggle"
           aria-label={open() ? "Hide options" : "Show options"}
           tabindex="-1"
           disabled={props.disabled}
@@ -226,11 +229,11 @@ const GenUIComboBox: Component<
         </button>
       </div>
       <Show when={open()}>
-        <ul class="v2-gen-ui-combobox-list" id={listId} role="listbox">
+        <ul class="gen-ui-combobox-list" id={listId} role="listbox">
           <For
             each={matches()}
             fallback={
-              <li class="v2-gen-ui-combobox-empty" role="presentation">
+              <li class="gen-ui-combobox-empty" role="presentation">
                 {props.input.allowOther
                   ? "No match — your answer is kept as typed."
                   : "No match."}
@@ -244,7 +247,7 @@ const GenUIComboBox: Component<
                   role="option"
                   aria-selected={selected() === option.value ? "true" : "false"}
                   class={[
-                    "v2-gen-ui-combobox-option",
+                    "gen-ui-combobox-option",
                     {
                       "is-active": index() === activeIndex(),
                       "is-picked": selected() === option.value,
@@ -303,8 +306,8 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
   return (
     <div
-      class="v2-gen-ui-field"
-      data-invalid={props.error ? "true" : undefined}
+      class="gen-ui-field"
+      data-invalid={props.error || props.invalid ? "true" : undefined}
     >
       {/* A group of buttons is labelled by its own legend-like label, not by
           a `for` that points at nothing clickable. */}
@@ -319,7 +322,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
           </label>
         }
       >
-        <span class="v2-gen-ui-field-label" id={`${fieldId()}-label`}>
+        <span class="gen-ui-field-label" id={`${fieldId()}-label`}>
           {props.input.label}
           <Show when={props.input.required}>
             <span aria-hidden="true"> *</span>
@@ -348,7 +351,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             min={props.input.min}
             max={props.input.max}
             step={props.input.step}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onInput={(event) =>
               props.onChange(
@@ -366,7 +369,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             placeholder={props.input.placeholder}
             required={props.input.required}
             disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onInput={(event) =>
               props.onChange(
@@ -378,8 +381,9 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
         <Match when={control() === "boolean"}>
           <div
-            class="v2-gen-ui-options-inline"
+            class="gen-ui-options-inline"
             role="radiogroup"
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-labelledby={`${fieldId()}-label`}
             aria-describedby={describedBy()}
           >
@@ -389,10 +393,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
                   type="button"
                   role="radio"
                   aria-checked={selected() === value ? "true" : "false"}
-                  class={[
-                    "v2-gen-ui-chip",
-                    { "is-picked": selected() === value },
-                  ]}
+                  class={["gen-ui-chip", { "is-picked": selected() === value }]}
                   disabled={props.disabled}
                   onClick={() => pickOne(value)}
                 >
@@ -405,8 +406,9 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
         <Match when={control() === "radio"}>
           <div
-            class="v2-gen-ui-options"
+            class="gen-ui-options"
             role="radiogroup"
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-labelledby={`${fieldId()}-label`}
             aria-describedby={describedBy()}
           >
@@ -436,7 +438,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
         <Match when={control() === "multiselect"}>
           <div
-            class="v2-gen-ui-options"
+            class="gen-ui-options"
             role="group"
             aria-labelledby={`${fieldId()}-label`}
             aria-describedby={describedBy()}
@@ -479,7 +481,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             value={first(props.values)}
             required={props.input.required}
             disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onChange={(event) => {
               // Not `pickOne`: that toggles, and a <select> change is always
@@ -504,7 +506,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
           reads as part of that answer rather than as a seventh question. */}
       <Show when={isGenUIOptionControl(control()) && otherPicked()}>
         <input
-          class="v2-gen-ui-other"
+          class="gen-ui-other"
           type="text"
           value={props.otherText}
           placeholder={props.input.placeholder || "Tell me more"}
@@ -518,7 +520,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
         <small id={helpId()}>{props.input.help}</small>
       </Show>
       <Show when={props.error}>
-        <small id={errorId()} class="v2-gen-ui-field-error" role="alert">
+        <small id={errorId()} class="gen-ui-field-error" role="alert">
           {props.error}
         </small>
       </Show>

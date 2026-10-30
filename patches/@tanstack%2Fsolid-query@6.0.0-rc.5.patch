@@ -4,8 +4,11 @@ index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2
 diff --git a/node_modules/@tanstack/solid-query/.bun-tag-6b6977055a3762de b/.bun-tag-6b6977055a3762de
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/node_modules/@tanstack/solid-query/.bun-tag-815c5d090499a653 b/.bun-tag-815c5d090499a653
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/build/dev.cjs b/build/dev.cjs
-index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54c48811fb 100644
+index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad04ebb5999 100644
 --- a/build/dev.cjs
 +++ b/build/dev.cjs
 @@ -146,8 +146,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
@@ -25,7 +28,17 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54
        setVersion((v) => v + 1);
      }
    };
-@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -317,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = solidJs.createProjection(
+     (draft) => computeData(draft.value),
+@@ -359,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending = () => status() === "pending";
@@ -35,7 +48,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/dev.js b/build/dev.js
-index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a9145122220f36700f 100644
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c4bcd47f5 100644
 --- a/build/dev.js
 +++ b/build/dev.js
 @@ -145,8 +145,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
@@ -55,7 +68,17 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a914512222
        setVersion((v) => v + 1);
      }
    };
-@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -316,8 +323,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = createProjection(
+     (draft) => computeData(draft.value),
+@@ -358,7 +364,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending$1 = () => status() === "pending";
@@ -65,7 +88,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a914512222
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/index.cjs b/build/index.cjs
-index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54c48811fb 100644
+index 8184d4c1111f627232f808b26fc10d1172671ce2..eab526a50c957726a791f5347eec1ad04ebb5999 100644
 --- a/build/index.cjs
 +++ b/build/index.cjs
 @@ -146,8 +146,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
@@ -85,7 +108,17 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54
        setVersion((v) => v + 1);
      }
    };
-@@ -359,7 +366,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -317,8 +324,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = solidJs.createProjection(
+     (draft) => computeData(draft.value),
+@@ -359,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && solidJs.untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending = () => status() === "pending";
@@ -95,7 +128,7 @@ index 8184d4c1111f627232f808b26fc10d1172671ce2..ba069f3327f56169a01731673f97db54
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/build/index.js b/build/index.js
-index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a9145122220f36700f 100644
+index 2ce38f1c5174c81466be1d2bd820e216cab55696..141fe33a73308039125d13b659d7af8c4bcd47f5 100644
 --- a/build/index.js
 +++ b/build/index.js
 @@ -145,8 +145,15 @@ function useBaseQueryLayer(options, Observer, queryClient) {
@@ -115,7 +148,17 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a914512222
        setVersion((v) => v + 1);
      }
    };
-@@ -358,7 +365,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+@@ -316,8 +323,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
+       if (!isServer2) observer.setOptions(opts);
+       return chainOnce(q.fetch(opts), select, wrap);
+     }
+-    if (isServer2) return { value: void 0 };
+-    return NEVER;
++    return { value: void 0 };
+   };
+   const dataStore = createProjection(
+     (draft) => computeData(draft.value),
+@@ -358,7 +364,7 @@ function useBaseQueryLayer(options, Observer, queryClient) {
    const hasPlaceholder = () => meta.status === "pending" && untrack(() => resolvePlaceholder(defaultedOptions())) !== void 0;
    const status = () => hasPlaceholder() ? "success" : meta.status;
    const isPending$1 = () => status() === "pending";
@@ -125,7 +168,7 @@ index 2ce38f1c5174c81466be1d2bd820e216cab55696..a0c3bfdd6ca25cbc2f91c2a914512222
    const isStale = () => {
      const opts = defaultedOptions();
 diff --git a/src/useBaseQuery.ts b/src/useBaseQuery.ts
-index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..9d7b698f54395a62632feb89a51cb3f4b09c6d7e 100644
+index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..1cff26a334d2716011a3d1af643e627256b99a2f 100644
 --- a/src/useBaseQuery.ts
 +++ b/src/useBaseQuery.ts
 @@ -197,12 +197,23 @@ export function useBaseQueryLayer<
@@ -154,7 +197,24 @@ index c6b213a11a6a2268a8a94b62c30868af2d9d7f55..9d7b698f54395a62632feb89a51cb3f4
      ) {
        setVersion((v) => v + 1)
      }
-@@ -693,7 +704,10 @@ export function useBaseQueryLayer<
+@@ -575,9 +586,14 @@ export function useBaseQueryLayer<
+      * tying its read to this node while disabled, and it is the state the
+      * client hydrates to. Committed rather than passed through `wrap`:
+      * `select` must not be invoked on absent data.
++     *
++     * Ditto patch: the client commits the same idle value. Parked on
++     * NEVER, this node held the nearest <Loading> on its fallback while
++     * the persisted cache restored, although nothing read it (DITTO-1789).
++     * Status reads still say pending, and enabling the query re-runs this
++     * compute, so a load still happens.
+      */
+-    if (isServer) return { value: undefined as TData }
+-    return NEVER
++    return { value: undefined as TData }
+   }
+ 
+   /**
+@@ -693,7 +709,10 @@ export function useBaseQueryLayer<
     * would see an uninitialized node) and untracked/imperative reads.
     */
    const isFetching = () =>

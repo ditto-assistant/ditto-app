@@ -481,7 +481,7 @@ export default function OnboardingScreen() {
 
   return (
     <div
-      class="onboarding-root v2-portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
+      class="onboarding-root portal-scope fixed inset-0 z-10 flex flex-col bg-background text-foreground"
       data-onboarding-step={current() ?? "loading"}
       data-onboarding-mode={mode()}
     >

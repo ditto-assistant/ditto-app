@@ -647,7 +647,7 @@ export interface ListRecentArtifactsOptions {
    * Category narrowing happens in SQL. Filtering a keyset page client-side
    * makes a full page look short and a category look empty while matching
    * rows sit behind the cursor. "doc" is the server's name for
-   * v2ArtifactMatchesCategory's default branch: not image, not audio, not a
+   * artifactMatchesCategory's default branch: not image, not audio, not a
    * bookmark or memory.
    */
   kind?: "image" | "audio" | "doc"

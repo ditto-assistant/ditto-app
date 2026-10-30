@@ -1,4 +1,4 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -31,7 +31,7 @@ type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
 export interface FilesRouteState {
-  category: V2FileCategory
+  category: FileCategory
   artifactId: string | null
   ownerAgentId: string | null
 }
@@ -186,7 +186,10 @@ const requestNavigationSpace = (
 }
 // Legacy entry points set the tab before requesting Settings. Keep those links
 // working while moving the actual page into its owning primary destination.
-const requestSettings = (tab = settingsSurfaceTab()) => {
+// The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
+// is not visible until the next flush, so `setSettingsSurfaceTab("apps");
+// requestSettings()` would otherwise open the previous tab.
+const requestSettings = (tab = latestSettingsTab) => {
   if (tab === "friends") return requestFriends()
   if (tab === "archived") return requestArchive()
   requestNavigationSpace(getSettingsTabSpace(tab), tab)
@@ -443,6 +446,8 @@ const getLastNavigationSpaceTab = (
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
   createSignal<SettingsSurfaceTab>(getLastNavigationSpaceTab("settings"))
+/** The tab most recently written, visible before the next flush. */
+let latestSettingsTab: SettingsSurfaceTab = settingsSurfaceTab()
 
 const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   if (
@@ -450,6 +455,7 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
     deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
   )
     return
+  latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
   // Some existing content panels select related pages directly. Keep their
   // primary navigation ownership correct as well as their selected panel.

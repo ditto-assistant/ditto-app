@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { Loader2, Workflow } from "@/components/v2/V2AppIcons"
+import { Loader2, Workflow } from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,

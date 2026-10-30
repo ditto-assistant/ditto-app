@@ -11,10 +11,10 @@ import {
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
-  setV2CardSurfaceScope,
-  showV2Cards,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+  cardSurfaceView,
+  setCardSurfaceScope,
+  showCards,
+} from "@/components/files/cardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
@@ -157,7 +157,7 @@ describe("useSurfaceCoordinator", () => {
     mocks.kgID = ""
     mocks.genUIEnabled = true
     sessionStorage.clear()
-    setV2CardSurfaceScope(`reset:${crypto.randomUUID()}`)
+    setCardSurfaceScope(`reset:${crypto.randomUUID()}`)
     flush()
   })
 
@@ -330,6 +330,31 @@ describe("useSurfaceCoordinator", () => {
     })
   })
 
+  it("opens Ditto as Main's empty Home draft that continues Main, creating nothing", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openMainChat()
+      })
+      flush()
+      flush()
+      // The new-chat screen, not Main's history and not a thread.
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(pendingAgentThread()).toEqual({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+        continueMain: true,
+      })
+      // Its send goes to personal Main (the `null` alias), not a child.
+      flush()
+      expect(surfaces.mainDraftMainThread()).toBeNull()
+      dispose()
+    })
+  })
+
   it("writes personal Main from its draft only once Main's feed settled empty", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
@@ -475,7 +500,7 @@ describe("useSurfaceCoordinator", () => {
 
       // The Cards surface hosts notifications now; threads never open there.
       flush()
-      expect(v2CardSurfaceView()).toBe("chat")
+      expect(cardSurfaceView()).toBe("chat")
       flush()
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-4")
       dispose()
@@ -546,7 +571,7 @@ describe("useSurfaceCoordinator", () => {
       })
       flush()
       runWithOwner(null, () => {
-        showV2Cards({ threadId: "return-thread", surface: "chat" })
+        showCards({ threadId: "return-thread", surface: "chat" })
       })
       flush()
       const states: Array<[boolean, number | null, string]> = []
@@ -555,7 +580,7 @@ describe("useSurfaceCoordinator", () => {
           [
             surfaces.friendSearchOpen(),
             surfaces.selectedFriendshipId(),
-            v2CardSurfaceView(),
+            cardSurfaceView(),
           ] as [boolean, number | null, string],
         (state) => {
           runWithOwner(null, () => {
@@ -801,7 +826,7 @@ describe("surface navigation transaction", () => {
         })
         flush()
         runWithOwner(null, () => {
-          showV2Cards({ threadId: "before", surface: "chat" })
+          showCards({ threadId: "before", surface: "chat" })
         })
         flush()
         vi.clearAllMocks()
@@ -840,7 +865,7 @@ describe("surface navigation transaction", () => {
         flush()
         expect(surfaces.friendSearchOpen()).toBe(true)
         flush()
-        expect(v2CardSurfaceView()).toBe("cards")
+        expect(cardSurfaceView()).toBe("cards")
         flush()
         expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
         flush()
@@ -855,7 +880,7 @@ describe("surface navigation transaction", () => {
         flush()
         expect(dispose.surfaces.friendSearchOpen()).toBe(true)
         flush()
-        expect(v2CardSurfaceView()).toBe("cards")
+        expect(cardSurfaceView()).toBe("cards")
         flush()
         expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
       } finally {

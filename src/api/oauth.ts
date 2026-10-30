@@ -27,6 +27,8 @@ export type OAuthAuthorizeRequest = {
   state: string
   /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
   spend_limit_tokens?: number
+  /** Opt-in scopes (partner CRM) the person ticked; any other is dropped. */
+  confirmed_scopes?: string[]
   /** OIDC nonce — bound to the auth code and echoed into the id_token. */
   nonce?: string
   /** Display name for this connection (stateful MCP OAuth grant). */

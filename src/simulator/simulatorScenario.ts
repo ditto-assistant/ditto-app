@@ -38,6 +38,10 @@
  * chat, guides and skill import are captured from it (see
  * scenarios/workflowsDocs.ts).
  *
+ * `?scenario=large-account` is Maya's account plus 300 agents and 2,000
+ * chats, 60 of them from today, for measuring the agent pane on a heavy
+ * account (see scenarios/largeAccount.ts). Pair it with `?simLatency=300`.
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -51,6 +55,7 @@ export type SimulatorScenario =
   | "workflows-docs"
   | "workflows-docs-interactive"
   | "prompt-autocomplete"
+  | "large-account"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -61,6 +66,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "workflows-docs",
   "workflows-docs-interactive",
   "prompt-autocomplete",
+  "large-account",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

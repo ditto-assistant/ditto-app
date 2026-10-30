@@ -2474,6 +2474,10 @@
       "hash": "9387b45fe672a784",
       "source": "Ditto billing"
     },
+    "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting.": {
+      "hash": "15d370c8cd89d7ee",
+      "source": "Ditto can read your Slack conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before connecting."
+    },
     "Ditto can update their understanding again in {{hours}} hours": {
       "hash": "807ef5c468a14be4",
       "source": "Ditto can update their understanding again in {{hours}} hours"
@@ -39365,6 +39369,742 @@
     "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh.": {
       "hash": "cf6a46603e30cf5c",
       "source": "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh."
+    },
+    "Access applies only to this session. Input may interact with native permission dialogs.": {
+      "hash": "aef3ba3a3de8bdc6",
+      "source": "Access applies only to this session. Input may interact with native permission dialogs."
+    },
+    "Add a person": {
+      "hash": "200395f505e59939",
+      "source": "Add a person"
+    },
+    "Check access": {
+      "hash": "abb9a172a69bbc43",
+      "source": "Check access"
+    },
+    "Could not grant session access": {
+      "hash": "9af64437a245e1c6",
+      "source": "Could not grant session access"
+    },
+    "Could not revoke session access": {
+      "hash": "6dc4a86e0fb77eff",
+      "source": "Could not revoke session access"
+    },
+    "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared.": {
+      "hash": "320e029add025446",
+      "source": "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared."
+    },
+    "Grant trusted control": {
+      "hash": "409a47fae00a2d94",
+      "source": "Grant trusted control"
+    },
+    "Loading access…": {
+      "hash": "a55b4d69fcfdff44",
+      "source": "Loading access…"
+    },
+    "No one else has access.": {
+      "hash": "dc515852d6067f79",
+      "source": "No one else has access."
+    },
+    "No people found.": {
+      "hash": "7dae8efd7ee605b8",
+      "source": "No people found."
+    },
+    "People could not be searched. Try again.": {
+      "hash": "85e7831c73e34601",
+      "source": "People could not be searched. Try again."
+    },
+    "People with access": {
+      "hash": "6ecf05a928e820f2",
+      "source": "People with access"
+    },
+    "Remote control access": {
+      "hash": "37407bf1a43fca9a",
+      "source": "Remote control access"
+    },
+    "Remote control is unavailable for this session.": {
+      "hash": "760a141b1595e3ba",
+      "source": "Remote control is unavailable for this session."
+    },
+    "Remote session": {
+      "hash": "391aef3637d82465",
+      "source": "Remote session"
+    },
+    "Remove attachments to send text to this session": {
+      "hash": "cf1d8adb51146bdd",
+      "source": "Remove attachments to send text to this session"
+    },
+    "Remove attachments to send text to this session.": {
+      "hash": "60c2466cc6e621d8",
+      "source": "Remove attachments to send text to this session."
+    },
+    "Revoke access for {{name}}": {
+      "hash": "dfc04384ea8e8207",
+      "source": "Revoke access for {{name}}"
+    },
+    "Search by username, name or exact email": {
+      "hash": "c74a08c98b80e835",
+      "source": "Search by username, name or exact email"
+    },
+    "Search results": {
+      "hash": "e978b00de465a271",
+      "source": "Search results"
+    },
+    "Session access could not be loaded.": {
+      "hash": "3facb0bda6e2144f",
+      "source": "Session access could not be loaded."
+    },
+    "Session access granted": {
+      "hash": "ecb904ecb0d392d6",
+      "source": "Session access granted"
+    },
+    "Session access revoked": {
+      "hash": "d21de68337e90173",
+      "source": "Session access revoked"
+    },
+    "Session: {{name}}": {
+      "hash": "0cc277f815964658",
+      "source": "Session: {{name}}"
+    },
+    "Share trusted terminal control by session": {
+      "hash": "6c426336510cf3fc",
+      "source": "Share trusted terminal control by session"
+    },
+    "The session owner has not shared remote control with you.": {
+      "hash": "7efa706368a85304",
+      "source": "The session owner has not shared remote control with you."
+    },
+    "Trusted terminal remote control": {
+      "hash": "95f5cd33646bfdb0",
+      "source": "Trusted terminal remote control"
+    },
+    "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only.": {
+      "hash": "2fad42ee2a431983",
+      "source": "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only."
+    },
+    "Use regular text here. Commands and terminal control characters are not supported in shared input.": {
+      "hash": "b26ca7a17c6a8758",
+      "source": "Use regular text here. Commands and terminal control characters are not supported in shared input."
+    },
+    "Your access to this session has changed.": {
+      "hash": "dab8c0e97542be84",
+      "source": "Your access to this session has changed."
+    },
+    "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above.": {
+      "hash": "bc98ba3e2f39920b",
+      "source": "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above."
+    },
+    "Saved memories are organized automatically. Related work stays together in MCP sessions.": {
+      "hash": "c2ec4c271e3b1553",
+      "source": "Saved memories are organized automatically. Related work stays together in MCP sessions."
+    },
+    "Choose optional partner access when connecting an app": {
+      "hash": "a9c28f376ad77eca",
+      "source": "Choose optional partner access when connecting an app"
+    },
+    "Off unless you turn it on. You can connect without it.": {
+      "hash": "2f8a9b687c842b5b",
+      "source": "Off unless you turn it on. You can connect without it."
+    },
+    "Optional access": {
+      "hash": "edf61bdd0a7db728",
+      "source": "Optional access"
+    },
+    "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it.": {
+      "hash": "fa950cbd76e733f8",
+      "source": "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it."
+    },
+    "This app asked only for this access. Turn on what you want to allow.": {
+      "hash": "833a2759459c247b",
+      "source": "This app asked only for this access. Turn on what you want to allow."
+    },
+    "Add files to a remote session and send longer prompts. If a send fails or recovery stops, the composer keeps your staged files and draft available to retry or restore. It also shows when it hasn't saved your latest draft changes.": {
+      "hash": "f9f15c801a3ba287",
+      "source": "Add files to a remote session and send longer prompts. If a send fails or recovery stops, the composer keeps your staged files and draft available to retry or restore. It also shows when it hasn't saved your latest draft changes."
+    },
+    "Attachments changed. Review and send again.": {
+      "hash": "79cbc026cf864dd6",
+      "source": "Attachments changed. Review and send again."
+    },
+    "Could not restore the message. Reattach the files and try again.": {
+      "hash": "4ecf1b67edddaf60",
+      "source": "Could not restore the message. Reattach the files and try again."
+    },
+    "Could not send. Review the composer and try again.": {
+      "hash": "18d714c5654c945e",
+      "source": "Could not send. Review the composer and try again."
+    },
+    "Could not upload attachments": {
+      "hash": "d1140d4529591c4a",
+      "source": "Could not upload attachments"
+    },
+    "Message submitted. Your draft is kept because recovery could not be saved.": {
+      "hash": "4d361ec48178e049",
+      "source": "Message submitted. Your draft is kept because recovery could not be saved."
+    },
+    "Not uploaded": {
+      "hash": "da13a43b46b908e5",
+      "source": "Not uploaded"
+    },
+    "Reattach": {
+      "hash": "34b27e98612fffc8",
+      "source": "Reattach"
+    },
+    "Reattach or remove the files from your saved draft before sending.": {
+      "hash": "e3d509acc39aba4c",
+      "source": "Reattach or remove the files from your saved draft before sending."
+    },
+    "Remote message failed": {
+      "hash": "4d721ecd695c2314",
+      "source": "Remote message failed"
+    },
+    "Remove attachments before continuing in the cloud": {
+      "hash": "4333fc2736be9510",
+      "source": "Remove attachments before continuing in the cloud"
+    },
+    "Remove attachments before continuing in the cloud.": {
+      "hash": "f02d1ef02bdd4832",
+      "source": "Remove attachments before continuing in the cloud."
+    },
+    "Restore to retry": {
+      "hash": "860b38e0bf0fc841",
+      "source": "Restore to retry"
+    },
+    "Send attachments and longer prompts to remote Claude sessions": {
+      "hash": "155eb81c39f2be7f",
+      "source": "Send attachments and longer prompts to remote Claude sessions"
+    },
+    "The remote message failed. Review the session before trying again.": {
+      "hash": "4671d6cd39fe855f",
+      "source": "The remote message failed. Review the session before trying again."
+    },
+    "This message was already submitted. Edit the retained draft before sending again.": {
+      "hash": "ca2485ca0507aa7c",
+      "source": "This message was already submitted. Edit the retained draft before sending again."
+    },
+    "Upload failed": {
+      "hash": "6efc5d27f30b20c1",
+      "source": "Upload failed"
+    },
+    "Waiting for the host to confirm this message's status.": {
+      "hash": "e9788b38354d2811",
+      "source": "Waiting for the host to confirm this message's status."
+    },
+    "Your current draft is kept. Clear it before restoring the failed message.": {
+      "hash": "40d630bcfe7fc0d2",
+      "source": "Your current draft is kept. Clear it before restoring the failed message."
+    },
+    "Your latest draft changes aren't saved. Keep this page open and copy your text before reloading.": {
+      "hash": "826378ee75e5c62c",
+      "source": "Your latest draft changes aren't saved. Keep this page open and copy your text before reloading."
+    },
+    "Show all subjects": {
+      "hash": "2d0fd2626cc937c1",
+      "source": "Show all subjects"
+    },
+    "Showing subjects still ingesting": {
+      "hash": "9414749ed907590c",
+      "source": "Showing subjects still ingesting"
+    },
+    "Math in replies and reasoning now appears as formatted notation instead of raw LaTeX. Copying a message still gives you the original LaTeX source.": {
+      "hash": "14f4953aff706731",
+      "source": "Math in replies and reasoning now appears as formatted notation instead of raw LaTeX. Copying a message still gives you the original LaTeX source."
+    },
+    "Read math in chat replies": {
+      "hash": "462ee202c36739ee",
+      "source": "Read math in chat replies"
+    },
+    "Return to all subjects from the ingesting view": {
+      "hash": "d28cb62b0e634195",
+      "source": "Return to all subjects from the ingesting view"
+    },
+    "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list.": {
+      "hash": "5a6a25db55a63ded",
+      "source": "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list."
+    },
+    "{{count}} connected": {
+      "hash": "2b8b9e543b7708af",
+      "source": "{{count}} connected"
+    },
+    "{{name}} archived": {
+      "hash": "e77668018f22d9bb",
+      "source": "{{name}} archived"
+    },
+    "{{name}} is typing...": {
+      "hash": "2b5b6d5874b75225",
+      "source": "{{name}} is typing..."
+    },
+    "A single launcher brings your apps, coding clients, and other tools together beside Search. You can open a tool and return to the conversation you were working in.": {
+      "hash": "688c90d78cd812fb",
+      "source": "A single launcher brings your apps, coding clients, and other tools together beside Search. You can open a tool and return to the conversation you were working in."
+    },
+    "A workspace built around your agents": {
+      "hash": "364af7d0776678d9",
+      "source": "A workspace built around your agents"
+    },
+    "Add agents for the rest": {
+      "hash": "a376c4f2ade1bd20",
+      "source": "Add agents for the rest"
+    },
+    "Agent chats show who you’re talking to and offer conversation starters based on that agent’s work. Each agent also has a distinctive illustrated avatar, making it easier to recognize across the app.": {
+      "hash": "f6d66edeebbad5e6",
+      "source": "Agent chats show who you’re talking to and offer conversation starters based on that agent’s work. Each agent also has a distinctive illustrated avatar, making it easier to recognize across the app."
+    },
+    "All Ditto chats": {
+      "hash": "42490e0dcd931a7c",
+      "source": "All Ditto chats"
+    },
+    "Apps, code and tools": {
+      "hash": "43cf80521ca1a160",
+      "source": "Apps, code and tools"
+    },
+    "Apps, code and tools, {{count}} unread": {
+      "hash": "3ee7e7eb591732b5",
+      "source": "Apps, code and tools, {{count}} unread"
+    },
+    "Archive {{name}}?": {
+      "hash": "20e1c319e40099ba",
+      "source": "Archive {{name}}?"
+    },
+    "Ask me a few quick questions so you can tailor how you help me.": {
+      "hash": "ff88c1fca835bc02",
+      "source": "Ask me a few quick questions so you can tailor how you help me."
+    },
+    "Back to agents": {
+      "hash": "7da2164b2679aec2",
+      "source": "Back to agents"
+    },
+    "Chat improvements": {
+      "hash": "e8fc5f81449eae77",
+      "source": "Chat improvements"
+    },
+    "Coding client": {
+      "hash": "1ccf06802f6ea993",
+      "source": "Coding client"
+    },
+    "Connect apps": {
+      "hash": "02903f49f6f51246",
+      "source": "Connect apps"
+    },
+    "Continuing also confirms you're 18 or older.": {
+      "hash": "56e992c54626faea",
+      "source": "Continuing also confirms you're 18 or older."
+    },
+    "Couldn’t load your agents.": {
+      "hash": "29c31734694e1f5d",
+      "source": "Couldn’t load your agents."
+    },
+    "Decline and sign out": {
+      "hash": "dded38cd57580f22",
+      "source": "Decline and sign out"
+    },
+    "Ditto couldn’t reply.": {
+      "hash": "e29ff2ed71388387",
+      "source": "Ditto couldn’t reply."
+    },
+    "Ditto is your main agent": {
+      "hash": "cf8ec4be4aa0b279",
+      "source": "Ditto is your main agent"
+    },
+    "Emails from Ditto": {
+      "hash": "705aa7116a90f912",
+      "source": "Emails from Ditto"
+    },
+    "Find your agents and chats in one place": {
+      "hash": "637c121e3f520d29",
+      "source": "Find your agents and chats in one place"
+    },
+    "Follow replies as they stream": {
+      "hash": "501fd258b0bad89b",
+      "source": "Follow replies as they stream"
+    },
+    "Get a more personal start with each agent": {
+      "hash": "25e33e2261269415",
+      "source": "Get a more personal start with each agent"
+    },
+    "Help me get set up. Which of my apps should I connect to you first (Slack, Google Messages, Gmail, Calendar or something else), and what will you be able to do with each one? Show me connect buttons for the ones you suggest.": {
+      "hash": "a27e75471a8990fe",
+      "source": "Help me get set up. Which of my apps should I connect to you first (Slack, Google Messages, Gmail, Calendar or something else), and what will you be able to do with each one? Show me connect buttons for the ones you suggest."
+    },
+    "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too.": {
+      "hash": "418eac5af196df84",
+      "source": "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too."
+    },
+    "If Ditto's reply stops after the app accepts your message, your prompt and any partial response stay in the conversation with a Retry option.": {
+      "hash": "b6cd9aa7eca24f0a",
+      "source": "If Ditto's reply stops after the app accepts your message, your prompt and any partial response stay in the conversation with a Retry option."
+    },
+    "It leaves your agents. Its chats stay in Archive, and you can undo this.": {
+      "hash": "bc41b3f495505f69",
+      "source": "It leaves your agents. Its chats stay in Archive, and you can undo this."
+    },
+    "Main chat": {
+      "hash": "1a8c511dd27e2ade",
+      "source": "Main chat"
+    },
+    "Meet Ditto": {
+      "hash": "e01da28f500051f6",
+      "source": "Meet Ditto"
+    },
+    "Memory off": {
+      "hash": "e37226bd5f3d04df",
+      "source": "Memory off"
+    },
+    "Message {{name}}": {
+      "hash": "f0dc355a72cea78b",
+      "source": "Message {{name}}"
+    },
+    "New accounts can choose to connect apps or start chatting from a single welcome screen. If you still need to finish setup, Ditto can guide you to connect apps right in the chat.": {
+      "hash": "045782a3f1c770a6",
+      "source": "New accounts can choose to connect apps or start chatting from a single welcome screen. If you still need to finish setup, Ditto can guide you to connect apps right in the chat."
+    },
+    "New chat with {{name}}": {
+      "hash": "f553da7494154a0f",
+      "source": "New chat with {{name}}"
+    },
+    "New chat with Ditto": {
+      "hash": "70ee8488d07e99e7",
+      "source": "New chat with Ditto"
+    },
+    "New thread with {{name}}": {
+      "hash": "81887944c7ffe252",
+      "source": "New thread with {{name}}"
+    },
+    "No chats match.": {
+      "hash": "ef604818cc67acf5",
+      "source": "No chats match."
+    },
+    "No other chats yet.": {
+      "hash": "3444c659886aff0f",
+      "source": "No other chats yet."
+    },
+    "One assistant that remembers you, works with your other agents and plugs into the apps you use.": {
+      "hash": "a19d6dcd00e26f37",
+      "source": "One assistant that remembers you, works with your other agents and plugs into the apps you use."
+    },
+    "Open apps and tools from the launcher": {
+      "hash": "873e2058ca085e5d",
+      "source": "Open apps and tools from the launcher"
+    },
+    "Pick up where we left off": {
+      "hash": "26d2f0b81d4b9dd2",
+      "source": "Pick up where we left off"
+    },
+    "Recent {{name}} chats": {
+      "hash": "0832dcc2bbadb84d",
+      "source": "Recent {{name}} chats"
+    },
+    "Replying": {
+      "hash": "b2663dd7389692c7",
+      "source": "Replying"
+    },
+    "Retry a reply without losing your place": {
+      "hash": "e878e4a086a2feb4",
+      "source": "Retry a reply without losing your place"
+    },
+    "Search {{name}} chats": {
+      "hash": "941b6e86c9fda701",
+      "source": "Search {{name}} chats"
+    },
+    "Set it up for me": {
+      "hash": "6c1c9a3503139e90",
+      "source": "Set it up for me"
+    },
+    "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work.": {
+      "hash": "fb405c300ea44f73",
+      "source": "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work."
+    },
+    "Slack, Messages, Telegram…": {
+      "hash": "27fec8d9aa6eaac4",
+      "source": "Slack, Messages, Telegram…"
+    },
+    "Specialists for research, ops or code sit next to Ditto in the sidebar and share what it knows.": {
+      "hash": "6c2aa60ddc2148ad",
+      "source": "Specialists for research, ops or code sit next to Ditto in the sidebar and share what it knows."
+    },
+    "Start with one welcome screen": {
+      "hash": "696be5df65585422",
+      "source": "Start with one welcome screen"
+    },
+    "Summarize where we left off in our recent chats and what's next.": {
+      "hash": "a2b1818047374184",
+      "source": "Summarize where we left off in our recent chats and what's next."
+    },
+    "Talk to it about anything. It remembers what matters, so you never repeat yourself.": {
+      "hash": "da365aea0b018014",
+      "source": "Talk to it about anything. It remembers what matters, so you never repeat yourself."
+    },
+    "The app renders unfinished Markdown more cleanly while Ditto responds, and a message you send from Home appears in the conversation right away as it opens.": {
+      "hash": "450aacf768b5e05d",
+      "source": "The app renders unfinished Markdown more cleanly while Ditto responds, and a message you send from Home appears in the conversation right away as it opens."
+    },
+    "The reply was cut off.": {
+      "hash": "f9332ce8d5f594c8",
+      "source": "The reply was cut off."
+    },
+    "The sidebar puts Ditto and your other agents front and center, with recent and pinned chats close at hand. Open an agent to browse its chat history, start another conversation, or manage the agent; older chats remain available in its history.": {
+      "hash": "5c70dc9d2b10d7ff",
+      "source": "The sidebar puts Ditto and your other agents front and center, with recent and pinned chats close at hand. Open an agent to browse its chat history, start another conversation, or manage the agent; older chats remain available in its history."
+    },
+    "Today · {{count}}": {
+      "hash": "ec3b0a420331b329",
+      "source": "Today · {{count}}"
+    },
+    "Try a first task": {
+      "hash": "77da1b7735ab1c63",
+      "source": "Try a first task"
+    },
+    "Try this reply again": {
+      "hash": "6b8c0407c0177906",
+      "source": "Try this reply again"
+    },
+    "unread": {
+      "hash": "2cc1c371db104eb5",
+      "source": "unread"
+    },
+    "What can I help with?": {
+      "hash": "e43f5ab3dc6a466e",
+      "source": "What can I help with?"
+    },
+    "What can you do?": {
+      "hash": "2e5519b5b4943706",
+      "source": "What can you do?"
+    },
+    "What can you help me with? Give me three concrete examples of tasks you're good at.": {
+      "hash": "2acaf59e5a2faf12",
+      "source": "What can you help me with? Give me three concrete examples of tasks you're good at."
+    },
+    "Which apps should I connect?": {
+      "hash": "c88aae37c199bf3c",
+      "source": "Which apps should I connect?"
+    },
+    "You're set up to: {{description}}. Suggest a small first task we could do together right now, then ask me for anything you need.": {
+      "hash": "f971d409c3a34415",
+      "source": "You're set up to: {{description}}. Suggest a small first task we could do together right now, then ask me for anything you need."
+    },
+    "Your agents": {
+      "hash": "dbb848d643243e3d",
+      "source": "Your agents"
+    },
+    "Your main agent": {
+      "hash": "dce387c38b8e1d38",
+      "source": "Your main agent"
+    },
+    "Chat fixes": {
+      "hash": "fd30a7c8a2961de2",
+      "source": "Chat fixes"
+    },
+    "Reopen connector chats reliably": {
+      "hash": "6c055b7cb927d683",
+      "source": "Reopen connector chats reliably"
+    },
+    "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it.": {
+      "hash": "55bf4967e587a281",
+      "source": "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it."
+    },
+    "Agent sidebar improvements": {
+      "hash": "066c12b2143b4752",
+      "source": "Agent sidebar improvements"
+    },
+    "Browse large agent lists faster": {
+      "hash": "f5c73df1ba88497c",
+      "source": "Browse large agent lists faster"
+    },
+    "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner.": {
+      "hash": "66508a2b80278373",
+      "source": "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner."
+    },
+    "A cleaner sidebar": {
+      "hash": "41f3a7ce8c3cfd0a",
+      "source": "A cleaner sidebar"
+    },
+    "Less clutter in the chat sidebar": {
+      "hash": "05a8464df2883e04",
+      "source": "Less clutter in the chat sidebar"
+    },
+    "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations.": {
+      "hash": "7cb1d5a95501922b",
+      "source": "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations."
+    },
+    "Before connecting Slack, you can now see that Ditto may read your conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before you authorize access.": {
+      "hash": "316a76a3228033cf",
+      "source": "Before connecting Slack, you can now see that Ditto may read your conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before you authorize access."
+    },
+    "Clearer Slack connections": {
+      "hash": "9872c5970e784fa0",
+      "source": "Clearer Slack connections"
+    },
+    "Review Slack permissions before connecting": {
+      "hash": "58a67fd47a6d305b",
+      "source": "Review Slack permissions before connecting"
+    },
+    "Ditto opens your main conversation": {
+      "hash": "caeb7ddf50f33a88",
+      "source": "Ditto opens your main conversation"
+    },
+    "Keep your main conversation together": {
+      "hash": "ad4fb405ebdff555",
+      "source": "Keep your main conversation together"
+    },
+    "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one.": {
+      "hash": "4775a440854c00ab",
+      "source": "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one."
+    },
+    "A smoother Settings experience": {
+      "hash": "54c576405b2bbfbd",
+      "source": "A smoother Settings experience"
+    },
+    "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start.": {
+      "hash": "559698c9d4d6fd83",
+      "source": "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start."
+    },
+    "Memory is easier to find": {
+      "hash": "643e10a67852c891",
+      "source": "Memory is easier to find"
+    },
+    "Settings panels load after a fresh start": {
+      "hash": "e55c1035ec9b14b5",
+      "source": "Settings panels load after a fresh start"
+    },
+    "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app.": {
+      "hash": "0a8154110ec2e362",
+      "source": "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app."
+    },
+    "Check your handle": {
+      "hash": "03be184add7dfe23",
+      "source": "Check your handle"
+    },
+    "Choose a different handle": {
+      "hash": "b572c163f51abd83",
+      "source": "Choose a different handle"
+    },
+    "Clearer handle setup": {
+      "hash": "f47cc9827f957051",
+      "source": "Clearer handle setup"
+    },
+    "Couldn't claim your handle": {
+      "hash": "21d6eace2d1488a1",
+      "source": "Couldn't claim your handle"
+    },
+    "Couldn't update your handle": {
+      "hash": "4f8d4e2b9eb88646",
+      "source": "Couldn't update your handle"
+    },
+    "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters.": {
+      "hash": "7e28c0cbd2fc2c46",
+      "source": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
+    },
+    "That handle is already taken. Try another one.": {
+      "hash": "81ee68aa4a587173",
+      "source": "That handle is already taken. Try another one."
+    },
+    "That handle is reserved. Try another one.": {
+      "hash": "6cc5737606174e5a",
+      "source": "That handle is reserved. Try another one."
+    },
+    "Understand handle restrictions": {
+      "hash": "f3b3a05fb7b9bb81",
+      "source": "Understand handle restrictions"
+    },
+    "You can change your handle once every 30 days.": {
+      "hash": "170017f91b9e5dd0",
+      "source": "You can change your handle once every 30 days."
+    },
+    "You can't change your handle yet": {
+      "hash": "89f531534dbfd7c8",
+      "source": "You can't change your handle yet"
+    },
+    "Accurate terms update message": {
+      "hash": "f3fdf811fbd25e04",
+      "source": "Accurate terms update message"
+    },
+    "Add {{field}}": {
+      "hash": "9f36a06b0ea916eb",
+      "source": "Add {{field}}"
+    },
+    "Choose {{field}}": {
+      "hash": "58b2b8851b038a2c",
+      "source": "Choose {{field}}"
+    },
+    "Clearer terms acceptance": {
+      "hash": "7a04dc6cdaad49b0",
+      "source": "Clearer terms acceptance"
+    },
+    "Clearer workflow setup": {
+      "hash": "fba09d3cb1c13302",
+      "source": "Clearer workflow setup"
+    },
+    "Find what’s missing before saving": {
+      "hash": "17c5e5afe17e2005",
+      "source": "Find what’s missing before saving"
+    },
+    "Fix {{field}}": {
+      "hash": "495780241ffde51a",
+      "source": "Fix {{field}}"
+    },
+    "Setup complete. You can save this workflow.": {
+      "hash": "5724ead800394043",
+      "source": "Setup complete. You can save this workflow."
+    },
+    "Setup incomplete. To save this workflow:": {
+      "hash": "290501d79c5a0da5",
+      "source": "Setup incomplete. To save this workflow:"
+    },
+    "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": {
+      "hash": "50df870e98b10012",
+      "source": "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again."
+    },
+    "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available.": {
+      "hash": "a8ead58405a08119",
+      "source": "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available."
+    },
+    "A smoother composer": {
+      "hash": "05c4d8b72c36e1c1",
+      "source": "A smoother composer"
+    },
+    "Attachments upload as you compose": {
+      "hash": "657579b43b31e3e1",
+      "source": "Attachments upload as you compose"
+    },
+    "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments.": {
+      "hash": "bba65a040190c945",
+      "source": "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments."
+    },
+    "Retrying upload of {{name}}": {
+      "hash": "5bed422a064d38a8",
+      "source": "Retrying upload of {{name}}"
+    },
+    "Upload failed. Retry {{name}}": {
+      "hash": "5dc9be253e086c85",
+      "source": "Upload failed. Retry {{name}}"
+    },
+    "Upload failed. Tap to retry.": {
+      "hash": "9bdc192ca3134490",
+      "source": "Upload failed. Tap to retry."
+    },
+    "Uploading {{name}}": {
+      "hash": "b04fbba630800e74",
+      "source": "Uploading {{name}}"
+    },
+    "Waiting for network to upload {{name}}": {
+      "hash": "f6f1dd59c88b2b84",
+      "source": "Waiting for network to upload {{name}}"
+    },
+    "You're offline. Your attachments will finish uploading when you reconnect; send again then.": {
+      "hash": "0e1483a4842d076c",
+      "source": "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+    },
+    "Clearer partner tools": {
+      "hash": "3b8673a22430b2b3",
+      "source": "Clearer partner tools"
+    },
+    "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available.": {
+      "hash": "f5956023b5daf338",
+      "source": "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available."
+    },
+    "Unavailable tools are easier to identify": {
+      "hash": "ecf8aa497055d628",
+      "source": "Unavailable tools are easier to identify"
     }
   }
 }

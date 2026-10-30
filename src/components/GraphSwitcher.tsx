@@ -16,16 +16,9 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  deep,
-  For,
-  Show,
-} from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js"
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { createHotkey } from "@/lib/hotkeys"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { toast } from "@/lib/toast"
@@ -157,7 +150,7 @@ export default function GraphSwitcher(props: {
     () => ({
       uid: authUser()?.uid,
       error: accessible.error,
-      data: deep(queryData(accessible)),
+      data: deepData(queryData(accessible)),
     }),
     ({ uid, error, data }) => {
       const identityChanged =
@@ -488,7 +481,7 @@ export default function GraphSwitcher(props: {
             onCloseAutoFocus={(event) => event.preventDefault()}
             ref={panelRef}
             aria-label={t(msg("Switch Space"))}
-            class="v2-top-drawer-dialog flex w-full max-w-[560px] flex-col overflow-hidden"
+            class="top-drawer-dialog flex w-full max-w-[560px] flex-col overflow-hidden"
             onKeyDown={onListKeyDown}
           >
             <Show
@@ -535,7 +528,7 @@ export default function GraphSwitcher(props: {
                   >
                     <button
                       type="button"
-                      class="v2-notification-action"
+                      class="notification-action"
                       onClick={() => {
                         setMode("list")
                         queueMicrotask(() => inputRef?.focus())
@@ -546,7 +539,7 @@ export default function GraphSwitcher(props: {
                     <button
                       type="button"
                       disabled={!newName().trim() || createSpace.isPending}
-                      class="v2-notification-action is-primary disabled:opacity-50"
+                      class="notification-action is-primary disabled:opacity-50"
                       onClick={() => void submitNewGraph()}
                     >
                       {createSpace.isPending ? (

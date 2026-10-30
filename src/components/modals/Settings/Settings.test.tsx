@@ -11,7 +11,7 @@ import { createMemo, createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleNavigationSpaceItems } from "./settingsNav"
-import V2StudioSettingsNav from "@/components/v2/V2StudioSettingsNav"
+import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
 import { SettingsSurfaceContent } from "./Settings"
 import type { JSX } from "@solidjs/web"
 
@@ -136,7 +136,7 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
-vi.mock("@/components/v2/V2AgentsSurface", () => ({
+vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
@@ -738,8 +738,8 @@ describe("Studio settings navigation", () => {
     ]
     const { container } = render(() => (
       <>
-        {/* The desktop context panel's Customize navigation (V2StudioSidebar). */}
-        <V2StudioSettingsNav
+        {/* The desktop context panel's Customize navigation (StudioSidebar). */}
+        <StudioSettingsNav
           space="ai"
           grouped
           label="Customize sections"
@@ -806,7 +806,7 @@ describe("Studio settings navigation", () => {
   it("keeps the grouped Settings rail separate from AI and connection configuration", () => {
     render(() => (
       <>
-        <V2StudioSettingsNav
+        <StudioSettingsNav
           space="settings"
           activeTab="general"
           items={visibleNavigationSpaceItems("settings", () => true)}
@@ -848,7 +848,7 @@ describe("Studio settings navigation", () => {
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")
     render(() => (
-      <V2StudioSettingsNav
+      <StudioSettingsNav
         space="settings"
         activeTab={activeTab()}
         items={visibleNavigationSpaceItems("settings", () => true)}
@@ -899,7 +899,7 @@ describe("Studio settings navigation", () => {
       <Loading fallback={<div>Outer loading</div>}>
         {/* Desktop section navigation lives in the sidebar's context panel,
             outside #main-content. */}
-        <V2StudioSettingsNav
+        <StudioSettingsNav
           space="connections"
           grouped
           label="Customize sections"

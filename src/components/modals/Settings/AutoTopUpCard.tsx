@@ -20,7 +20,7 @@ import {
 } from "@/api/autoTopUp"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { isNativePlatform } from "@/lib/platform"
@@ -208,7 +208,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
   const prefix = () => `auto-top-up-${props.companyId ?? "personal"}`
   return (
     <Show when={query.isError || !paused() || config()?.enabled || turnedOff()}>
-      <V2SettingsGroup
+      <SettingsGroup
         title={<T>Automatic credit top-ups</T>}
         description={
           <T>
@@ -550,7 +550,7 @@ const WebAutoTopUpCard: Component<{ companyId?: string }> = (props) => {
             <p role="alert">{failure()}</p>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

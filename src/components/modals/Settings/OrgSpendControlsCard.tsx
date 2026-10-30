@@ -1,10 +1,9 @@
-import { queryData } from "@/lib/queryData"
+import { deepData, queryData } from "@/lib/queryData"
 import { useMutation } from "@tanstack/solid-query"
 import {
   type Component,
   createEffect,
   createSignal,
-  deep,
   For,
   onCleanup,
   Show,
@@ -21,7 +20,7 @@ import { hasErrorStatus } from "@/types/errors"
 import { dollarsToCreditUnits } from "@/api/billingResources"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanyMembers } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
@@ -95,7 +94,7 @@ const OrgSpendControlsCard: Component<{
   const [memberNames, setMemberNames] = createSignal<Record<string, string>>({})
   createEffect(
     () => ({
-      data: deep(queryData(membersQuery)),
+      data: deepData(queryData(membersQuery)),
       error: membersQuery.isError,
       fallback: t(msg("Member")),
     }),
@@ -177,7 +176,7 @@ const OrgSpendControlsCard: Component<{
   let fundingOwnerUID = ""
   createEffect(
     () => ({
-      data: deep(queryData(query)),
+      data: deepData(queryData(query)),
       success: query.isSuccess,
       error: query.isError,
       cause: query.error,
@@ -411,7 +410,7 @@ const OrgSpendControlsCard: Component<{
     }
   }
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Org spending limits</T>}
       description={
         <T>
@@ -706,7 +705,7 @@ const OrgSpendControlsCard: Component<{
           )}
         </Show>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 export default OrgSpendControlsCard
