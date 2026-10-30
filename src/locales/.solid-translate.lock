@@ -39617,6 +39617,274 @@
     "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list.": {
       "hash": "5a6a25db55a63ded",
       "source": "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list."
+    },
+    "{{count}} connected": {
+      "hash": "2b8b9e543b7708af",
+      "source": "{{count}} connected"
+    },
+    "{{name}} archived": {
+      "hash": "e77668018f22d9bb",
+      "source": "{{name}} archived"
+    },
+    "{{name}} is typing...": {
+      "hash": "2b5b6d5874b75225",
+      "source": "{{name}} is typing..."
+    },
+    "A single launcher brings your apps, coding clients, and other tools together beside Search. You can open a tool and return to the conversation you were working in.": {
+      "hash": "688c90d78cd812fb",
+      "source": "A single launcher brings your apps, coding clients, and other tools together beside Search. You can open a tool and return to the conversation you were working in."
+    },
+    "A workspace built around your agents": {
+      "hash": "364af7d0776678d9",
+      "source": "A workspace built around your agents"
+    },
+    "Add agents for the rest": {
+      "hash": "a376c4f2ade1bd20",
+      "source": "Add agents for the rest"
+    },
+    "Agent chats show who you’re talking to and offer conversation starters based on that agent’s work. Each agent also has a distinctive illustrated avatar, making it easier to recognize across the app.": {
+      "hash": "f6d66edeebbad5e6",
+      "source": "Agent chats show who you’re talking to and offer conversation starters based on that agent’s work. Each agent also has a distinctive illustrated avatar, making it easier to recognize across the app."
+    },
+    "All Ditto chats": {
+      "hash": "42490e0dcd931a7c",
+      "source": "All Ditto chats"
+    },
+    "Apps, code and tools": {
+      "hash": "43cf80521ca1a160",
+      "source": "Apps, code and tools"
+    },
+    "Apps, code and tools, {{count}} unread": {
+      "hash": "3ee7e7eb591732b5",
+      "source": "Apps, code and tools, {{count}} unread"
+    },
+    "Archive {{name}}?": {
+      "hash": "20e1c319e40099ba",
+      "source": "Archive {{name}}?"
+    },
+    "Ask me a few quick questions so you can tailor how you help me.": {
+      "hash": "ff88c1fca835bc02",
+      "source": "Ask me a few quick questions so you can tailor how you help me."
+    },
+    "Back to agents": {
+      "hash": "7da2164b2679aec2",
+      "source": "Back to agents"
+    },
+    "Chat improvements": {
+      "hash": "e8fc5f81449eae77",
+      "source": "Chat improvements"
+    },
+    "Coding client": {
+      "hash": "1ccf06802f6ea993",
+      "source": "Coding client"
+    },
+    "Connect apps": {
+      "hash": "02903f49f6f51246",
+      "source": "Connect apps"
+    },
+    "Continuing also confirms you're 18 or older.": {
+      "hash": "56e992c54626faea",
+      "source": "Continuing also confirms you're 18 or older."
+    },
+    "Couldn’t load your agents.": {
+      "hash": "29c31734694e1f5d",
+      "source": "Couldn’t load your agents."
+    },
+    "Decline and sign out": {
+      "hash": "dded38cd57580f22",
+      "source": "Decline and sign out"
+    },
+    "Ditto couldn’t reply.": {
+      "hash": "e29ff2ed71388387",
+      "source": "Ditto couldn’t reply."
+    },
+    "Ditto is your main agent": {
+      "hash": "cf8ec4be4aa0b279",
+      "source": "Ditto is your main agent"
+    },
+    "Emails from Ditto": {
+      "hash": "705aa7116a90f912",
+      "source": "Emails from Ditto"
+    },
+    "Find your agents and chats in one place": {
+      "hash": "637c121e3f520d29",
+      "source": "Find your agents and chats in one place"
+    },
+    "Follow replies as they stream": {
+      "hash": "501fd258b0bad89b",
+      "source": "Follow replies as they stream"
+    },
+    "Get a more personal start with each agent": {
+      "hash": "25e33e2261269415",
+      "source": "Get a more personal start with each agent"
+    },
+    "Help me get set up. Which of my apps should I connect to you first (Slack, Google Messages, Gmail, Calendar or something else), and what will you be able to do with each one? Show me connect buttons for the ones you suggest.": {
+      "hash": "a27e75471a8990fe",
+      "source": "Help me get set up. Which of my apps should I connect to you first (Slack, Google Messages, Gmail, Calendar or something else), and what will you be able to do with each one? Show me connect buttons for the ones you suggest."
+    },
+    "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too.": {
+      "hash": "418eac5af196df84",
+      "source": "I'm Ditto, your main agent. Connect an app and I can work with your messages, email and calendar too."
+    },
+    "If Ditto's reply stops after the app accepts your message, your prompt and any partial response stay in the conversation with a Retry option.": {
+      "hash": "b6cd9aa7eca24f0a",
+      "source": "If Ditto's reply stops after the app accepts your message, your prompt and any partial response stay in the conversation with a Retry option."
+    },
+    "It leaves your agents. Its chats stay in Archive, and you can undo this.": {
+      "hash": "bc41b3f495505f69",
+      "source": "It leaves your agents. Its chats stay in Archive, and you can undo this."
+    },
+    "Main chat": {
+      "hash": "1a8c511dd27e2ade",
+      "source": "Main chat"
+    },
+    "Meet Ditto": {
+      "hash": "e01da28f500051f6",
+      "source": "Meet Ditto"
+    },
+    "Memory off": {
+      "hash": "e37226bd5f3d04df",
+      "source": "Memory off"
+    },
+    "Message {{name}}": {
+      "hash": "f0dc355a72cea78b",
+      "source": "Message {{name}}"
+    },
+    "New accounts can choose to connect apps or start chatting from a single welcome screen. If you still need to finish setup, Ditto can guide you to connect apps right in the chat.": {
+      "hash": "045782a3f1c770a6",
+      "source": "New accounts can choose to connect apps or start chatting from a single welcome screen. If you still need to finish setup, Ditto can guide you to connect apps right in the chat."
+    },
+    "New chat with {{name}}": {
+      "hash": "f553da7494154a0f",
+      "source": "New chat with {{name}}"
+    },
+    "New chat with Ditto": {
+      "hash": "70ee8488d07e99e7",
+      "source": "New chat with Ditto"
+    },
+    "New thread with {{name}}": {
+      "hash": "81887944c7ffe252",
+      "source": "New thread with {{name}}"
+    },
+    "No chats match.": {
+      "hash": "ef604818cc67acf5",
+      "source": "No chats match."
+    },
+    "No other chats yet.": {
+      "hash": "3444c659886aff0f",
+      "source": "No other chats yet."
+    },
+    "One assistant that remembers you, works with your other agents and plugs into the apps you use.": {
+      "hash": "a19d6dcd00e26f37",
+      "source": "One assistant that remembers you, works with your other agents and plugs into the apps you use."
+    },
+    "Open apps and tools from the launcher": {
+      "hash": "873e2058ca085e5d",
+      "source": "Open apps and tools from the launcher"
+    },
+    "Pick up where we left off": {
+      "hash": "26d2f0b81d4b9dd2",
+      "source": "Pick up where we left off"
+    },
+    "Recent {{name}} chats": {
+      "hash": "0832dcc2bbadb84d",
+      "source": "Recent {{name}} chats"
+    },
+    "Replying": {
+      "hash": "b2663dd7389692c7",
+      "source": "Replying"
+    },
+    "Retry a reply without losing your place": {
+      "hash": "e878e4a086a2feb4",
+      "source": "Retry a reply without losing your place"
+    },
+    "Search {{name}} chats": {
+      "hash": "941b6e86c9fda701",
+      "source": "Search {{name}} chats"
+    },
+    "Set it up for me": {
+      "hash": "6c1c9a3503139e90",
+      "source": "Set it up for me"
+    },
+    "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work.": {
+      "hash": "fb405c300ea44f73",
+      "source": "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work."
+    },
+    "Slack, Messages, Telegram…": {
+      "hash": "27fec8d9aa6eaac4",
+      "source": "Slack, Messages, Telegram…"
+    },
+    "Specialists for research, ops or code sit next to Ditto in the sidebar and share what it knows.": {
+      "hash": "6c2aa60ddc2148ad",
+      "source": "Specialists for research, ops or code sit next to Ditto in the sidebar and share what it knows."
+    },
+    "Start with one welcome screen": {
+      "hash": "696be5df65585422",
+      "source": "Start with one welcome screen"
+    },
+    "Summarize where we left off in our recent chats and what's next.": {
+      "hash": "a2b1818047374184",
+      "source": "Summarize where we left off in our recent chats and what's next."
+    },
+    "Talk to it about anything. It remembers what matters, so you never repeat yourself.": {
+      "hash": "da365aea0b018014",
+      "source": "Talk to it about anything. It remembers what matters, so you never repeat yourself."
+    },
+    "The app renders unfinished Markdown more cleanly while Ditto responds, and a message you send from Home appears in the conversation right away as it opens.": {
+      "hash": "450aacf768b5e05d",
+      "source": "The app renders unfinished Markdown more cleanly while Ditto responds, and a message you send from Home appears in the conversation right away as it opens."
+    },
+    "The reply was cut off.": {
+      "hash": "f9332ce8d5f594c8",
+      "source": "The reply was cut off."
+    },
+    "The sidebar puts Ditto and your other agents front and center, with recent and pinned chats close at hand. Open an agent to browse its chat history, start another conversation, or manage the agent; older chats remain available in its history.": {
+      "hash": "5c70dc9d2b10d7ff",
+      "source": "The sidebar puts Ditto and your other agents front and center, with recent and pinned chats close at hand. Open an agent to browse its chat history, start another conversation, or manage the agent; older chats remain available in its history."
+    },
+    "Today · {{count}}": {
+      "hash": "ec3b0a420331b329",
+      "source": "Today · {{count}}"
+    },
+    "Try a first task": {
+      "hash": "77da1b7735ab1c63",
+      "source": "Try a first task"
+    },
+    "Try this reply again": {
+      "hash": "6b8c0407c0177906",
+      "source": "Try this reply again"
+    },
+    "unread": {
+      "hash": "2cc1c371db104eb5",
+      "source": "unread"
+    },
+    "What can I help with?": {
+      "hash": "e43f5ab3dc6a466e",
+      "source": "What can I help with?"
+    },
+    "What can you do?": {
+      "hash": "2e5519b5b4943706",
+      "source": "What can you do?"
+    },
+    "What can you help me with? Give me three concrete examples of tasks you're good at.": {
+      "hash": "2acaf59e5a2faf12",
+      "source": "What can you help me with? Give me three concrete examples of tasks you're good at."
+    },
+    "Which apps should I connect?": {
+      "hash": "c88aae37c199bf3c",
+      "source": "Which apps should I connect?"
+    },
+    "You're set up to: {{description}}. Suggest a small first task we could do together right now, then ask me for anything you need.": {
+      "hash": "f971d409c3a34415",
+      "source": "You're set up to: {{description}}. Suggest a small first task we could do together right now, then ask me for anything you need."
+    },
+    "Your agents": {
+      "hash": "dbb848d643243e3d",
+      "source": "Your agents"
+    },
+    "Your main agent": {
+      "hash": "dce387c38b8e1d38",
+      "source": "Your main agent"
     }
   }
 }
