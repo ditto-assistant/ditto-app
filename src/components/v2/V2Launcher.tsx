@@ -66,16 +66,15 @@ export default function V2Launcher(props: {
     props.onNavigate?.()
   }
   // The pane shows chats only on chat surfaces; leave Library or Customize
-  // for the chat home first so the drill-in is visible.
-  const drillInto = (next: V2SidebarDrill) =>
-    go(() => {
-      if (
-        !shouldShowV2ChatHistory(mainSurface()) ||
-        mainSurface() === "temporary"
-      )
-        surfaces.openPrimary("chats")
-      setSidebarDrill(next)
-    })
+  // for the chat home first so the drill-in is visible. Drilling in does not
+  // call onNavigate: on a phone the pane IS the drawer, and closing it would
+  // hide the very chat list the user just asked for. Picking a chat row
+  // closes the drawer.
+  const drillInto = (next: V2SidebarDrill) => {
+    if (!shouldShowV2ChatHistory(mainSurface()) || mainSurface() === "temporary")
+      surfaces.openPrimary("chats")
+    setSidebarDrill(next)
+  }
   const clientName = (agent: ChatAgent) => agent.name || t(msg("Coding client"))
 
   const Cell = (cell: {

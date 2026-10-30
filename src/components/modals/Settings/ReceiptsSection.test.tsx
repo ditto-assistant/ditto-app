@@ -5,7 +5,8 @@ import { type ReceiptsResponse, ReceiptsResponseSchema } from "@/api/receipts"
 import ReceiptsSection from "./ReceiptsSection"
 
 const mocks = vi.hoisted(() => ({
-  data: { receipts: [], summary: [] } as ReceiptsResponse,
+  data: { receipts: [], summary: [] } as ReceiptsResponse | undefined,
+  isSuccess: true,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -15,8 +16,8 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     data: mocks.data,
-    isSuccess: true,
-    isPending: false,
+    isSuccess: mocks.isSuccess,
+    isPending: !mocks.isSuccess,
     isError: false,
   }),
 }))
@@ -24,6 +25,23 @@ vi.mock("@/lib/useDittoQuery", () => ({
 describe("ReceiptsSection charge precision", () => {
   beforeEach(() => {
     mocks.data = { receipts: [], summary: [] }
+    mocks.isSuccess = true
+  })
+
+  // Solid 2's deep() throws on undefined: the summary effect must not deep()
+  // a response that has not arrived, or the whole Usage page fails to render.
+  it("renders before the receipts response arrives", () => {
+    mocks.data = undefined
+    mocks.isSuccess = false
+    // An effect's compute error is reported, not thrown into the render.
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      const { container } = render(() => <ReceiptsSection />)
+      expect(container.querySelector(".v2-receipts-settings")).not.toBeNull()
+      expect(reported).not.toHaveBeenCalled()
+    } finally {
+      reported.mockRestore()
+    }
   })
 
   it.each([

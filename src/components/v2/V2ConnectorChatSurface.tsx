@@ -2983,28 +2983,39 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // one (the 2026-09-15 live report — banner still visible after the
       // message had delivered).
       setRestoredAttachments([])
-      flush()
-      persistDraft(draft())
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
       // Ownership, not value equality: "send ok, then retype ok while it is in
       // flight" produces matching strings, so string equality would clear the
       // second one. A snapshot of the contents cannot tell them apart either.
+      //
+      // The sent reply target and mentions are cleared BEFORE the draft below
+      // is persisted. Solid 2 applies the draft hydration of that save on the
+      // next flush, after this handler; saved with the reply still attached,
+      // that hydration found no reply on screen and restored the chip of the
+      // message that had just been sent.
+      if (ownsIntent) {
+        if (replyTo()?.messageId === sent.replyToMessageId) {
+          setReplyTo(null)
+          pendingReplyToMessageId = ""
+        }
+        setMentions((current) =>
+          current.filter(
+            (mention) =>
+              !sent.mentions.some(
+                (item) =>
+                  item.userId === mention.userId && item.label === mention.label
+              )
+          )
+        )
+      }
+      flush()
+      persistDraft(draft())
       if (!ownsIntent) return
       if (draft().trim() === sent.text) {
         setDraft("")
         if (fieldRef) fieldRef.style.height = ""
       }
-      if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
-      setMentions((current) =>
-        current.filter(
-          (mention) =>
-            !sent.mentions.some(
-              (item) =>
-                item.userId === mention.userId && item.label === mention.label
-            )
-        )
-      )
       if (fieldRef && !draft() && !editing()) fieldRef.style.height = ""
     },
   })
