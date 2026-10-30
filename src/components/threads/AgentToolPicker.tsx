@@ -121,6 +121,29 @@ const groupLabel = (tool: AgentTool) => {
 const isConnectedAppSource = (source: AgentTool["group"]) =>
   source === "composio" || source === "app"
 
+// Native partner tool names are reserved by the backend. Saved allowlists
+// contain names only, so only these exact identifiers can be redacted here.
+const partnerToolNames = new Set([
+  "get_partner_guide",
+  "get_partner_pipeline",
+  "get_partner_flow",
+  "get_partner_template",
+  "get_partner_brand_assets",
+  "register_partner_lead",
+  "get_partner_deal",
+  "list_partner_deals",
+  "update_partner_deal",
+  "add_partner_deal_update",
+  "get_partner_deal_activity",
+  "get_partner_crm_dashboard",
+  "create_partner_deal_blocker",
+  "update_partner_deal_blocker",
+  "resolve_partner_deal_blocker",
+  "set_partner_deal_commercials",
+  "record_partner_deal_payment",
+  "set_partner_crm_manager",
+])
+
 export function AgentToolPicker(props: {
   showHeading?: boolean
   catalog?: AgentToolsResponse
@@ -147,20 +170,27 @@ export function AgentToolPicker(props: {
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
     const known = new Set(catalog.map((tool) => tool.name))
-    const unavailable = props.selected
-      .filter((name) => !known.has(name))
-      .map((name) => ({
-        name,
-        label: name.replaceAll("_", " "),
-        description: "This tool is not currently connected.",
-        group: "mcp",
-        connectionId: "unavailable",
-        connectionName: "Unavailable",
-        personalConnection: true,
-        // Keep saved-but-uncatalogued tools removable from the allowlist.
-        available: true,
-        blockedReason: "",
-      }))
+    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const redactedCount = unavailableNames.filter((name) =>
+      partnerToolNames.has(name)
+    ).length
+    let redactedIndex = 0
+    const unavailable = unavailableNames.map((name) => ({
+      name,
+      // Saved selections may outlive partner admission or belong to a
+      // shared agent. Keep them removable without disclosing partner tools.
+      label: partnerToolNames.has(name)
+        ? `${t(msg("Unavailable"))}${redactedCount > 1 ? ` (${++redactedIndex})` : ""}`
+        : name.replaceAll("_", " "),
+      description: "This tool is not currently connected.",
+      group: "mcp",
+      connectionId: "unavailable",
+      connectionName: "Unavailable",
+      personalConnection: true,
+      // Keep saved-but-uncatalogued tools removable from the allowlist.
+      available: true,
+      blockedReason: "",
+    }))
     return [...catalog, ...unavailable]
   })
 

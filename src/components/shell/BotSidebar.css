@@ -98,6 +98,27 @@
   font-weight: 500;
 }
 
+.bot-section-remove {
+  opacity: 0;
+}
+
+.bot-heading:hover .bot-section-remove,
+.bot-section-remove:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .bot-section-remove {
+    opacity: 1;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .bot-heading > button {
+    min-height: 44px;
+  }
+}
+
 .bot-heading__action {
   display: inline-flex;
   align-items: center;
