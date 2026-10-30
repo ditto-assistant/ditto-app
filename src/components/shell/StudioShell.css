@@ -1710,6 +1710,16 @@ html .product-shell.studio-shell .settings-header-trigger {
     }
   }
 }
+/* Below 360px six 44px header controls leave the chat title no room. The
+   Temporary chat toggle is also in the Launcher and sidebar; keep it while
+   pressed, because it is then the way back to Chats. */
+@media (max-width: 359px) {
+  .studio-shell
+    .shell-header
+    > .header-temporary-toggle:not([data-active="true"]) {
+    display: none;
+  }
+}
 @media (max-width: 700px) {
   .studio-shell .shell-header .workspace-trigger-label {
     display: none;
