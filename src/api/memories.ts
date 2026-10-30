@@ -84,6 +84,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Author attribution for shared (company) group-chat feeds — the UID of the
   // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
   authorUID: z.string().optional(),
+  messageOrigin: z.literal("mcp").optional().catch(undefined),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional

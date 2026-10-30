@@ -9222,6 +9222,58 @@ describe("SendMessage", () => {
       })
     })
 
+    it("labels server-origin queued turns without trusting human hints and keeps the label while editing", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockChatQueueState = {
+        items: [
+          queueRow({ messageOrigin: "mcp", content: "Waiting agent prompt" }),
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            sequence: 2,
+            content: "Agent message via MCP is human text",
+            metadata: { messageOrigin: "mcp" },
+          }),
+        ],
+      }
+      mockSocketExecuteCommand.mockResolvedValue({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          leaseID: "lease-origin",
+          revision: 2,
+          message: queueRow({
+            messageOrigin: "mcp",
+            content: "Waiting agent prompt",
+            revision: 2,
+          }),
+        },
+      })
+      renderSendMessage()
+      const agentRow = screen
+        .getByText("Waiting agent prompt")
+        .closest("[data-queue-row-id]")!
+      const humanRow = screen
+        .getByText("Agent message via MCP is human text")
+        .closest("[data-queue-row-id]")!
+      expect(
+        within(agentRow as HTMLElement).getByTestId("agent-message-label")
+      ).toHaveTextContent("via MCP")
+      expect(
+        within(humanRow as HTMLElement).queryByTestId("agent-message-label")
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        within(agentRow as HTMLElement).getByLabelText("Edit queued message")
+      )
+      await screen.findByLabelText("Edit queued message text")
+      expect(
+        within(agentRow as HTMLElement).getByTestId("agent-message-label")
+      ).toHaveTextContent("Agent message")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("leaves draining to the backend scheduler", async () => {
       vi.useFakeTimers()
       mockCommandProtocolEnabled[1](true)

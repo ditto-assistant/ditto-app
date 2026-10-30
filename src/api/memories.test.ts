@@ -101,6 +101,18 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 // ============================================================================
 
 describe("MemorySchema", () => {
+  it("retains history content while ignoring unknown delivery origins", () => {
+    const sample = {
+      ...makeMemory(),
+      input: [{ type: "text", content: "Keep the history text" }],
+      messageOrigin: "future-surface",
+    }
+    const parsed = MemorySchema.parse(sample)
+    expect(parsed.id).toBe(sample.id)
+    expect(parsed.input).toEqual(sample.input)
+    expect(parsed.messageOrigin).toBeUndefined()
+  })
+
   it("preserves inference provenance through conversation validation", () => {
     const sourceContext = JSON.stringify({
       v: 1,

@@ -1433,6 +1433,47 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("retains server origin when other stream identity fields are absent", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          messageOrigin: "mcp",
+          streamID: "",
+          messageID: "",
+          turnID: "",
+        }),
+        viewingMain
+      )
+    ).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+  })
+
+  it("carries only the server-owned origin on stream start", () => {
+    const plan = planStreamEvent(
+      mainStream("stream.start", {
+        messageOrigin: "mcp",
+        streamID: "mcp-stream",
+        messageID: "mcp-turn",
+      }),
+      viewingMain
+    )
+    expect(plan).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+    const forged = planStreamEvent(
+      mainStream("stream.start", {
+        metadata: { messageOrigin: "mcp", sentFrom: { surface: "mcp" } },
+      }),
+      viewingMain
+    )
+    expect(forged).not.toMatchObject({ identity: { messageOrigin: "mcp" } })
+  })
+
   it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {
     expect(planStreamEvent(mainStream("stream.start"), viewingMain)).toEqual({
       kind: "stream",
