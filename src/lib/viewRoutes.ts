@@ -87,6 +87,8 @@ export function isDefaultChatLaunch(location: {
 const VIEW_PATH_HEADS = new Set([
   "",
   "chat",
+  // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.
+  "chats",
   "files",
   "friends",
   "studio",

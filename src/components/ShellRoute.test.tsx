@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   homeMounts: 0,
   homeUnmounts: 0,
   urlSyncMounts: 0,
+  errorHostUnmounts: 0,
 }))
 
 const [pathname, setPathname] = createSignal("/")
@@ -37,7 +38,10 @@ vi.mock("@/components/WebPushNotificationsController", () => ({
   WebPushLaunchTap: () => null,
 }))
 vi.mock("@/lib/errors/ErrorActionHost", () => ({
-  ErrorActionHost: () => null,
+  ErrorActionHost: () => {
+    onCleanup(() => mocks.errorHostUnmounts++)
+    return null
+  },
 }))
 vi.mock("@/components/ui/Layout", () => ({
   default: (props: { children: unknown }) => (
@@ -50,6 +54,7 @@ afterEach(() => {
   mocks.homeMounts = 0
   mocks.homeUnmounts = 0
   mocks.urlSyncMounts = 0
+  mocks.errorHostUnmounts = 0
 })
 
 describe("ShellRoute (DITTO-1771)", () => {
@@ -88,6 +93,17 @@ describe("ShellRoute (DITTO-1771)", () => {
       expect(mocks.urlSyncMounts).toBe(1)
     }
   )
+
+  it("keeps error-toast actions registered across a not-found page", () => {
+    setPathname("/chat")
+    flush()
+    render(() => <ShellRoute />)
+    flush()
+    setPathname("/nope")
+    flush()
+    expect(screen.getByRole("heading", { name: "Page not found" })).toBeTruthy()
+    expect(mocks.errorHostUnmounts).toBe(0)
+  })
 
   it("keeps HomeScreen mounted while moving between surfaces", () => {
     setPathname("/")

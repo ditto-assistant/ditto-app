@@ -18,13 +18,17 @@ import NotFound from "@/screens/NotFound"
 export default function ShellRoute() {
   const location = useLocation()
   return (
-    <Show when={isKnownViewPath(location.pathname)} fallback={<NotFound />}>
-      <Layout class="main-layout">
-        <ViewUrlSync />
-        <WebPushLaunchTap />
-        <ErrorActionHost />
-        <HomeScreen />
-      </Layout>
-    </Show>
+    <>
+      {/* Outside the branch: an error toast still on screen keeps its
+          action button working while a not-found page is shown. */}
+      <ErrorActionHost />
+      <Show when={isKnownViewPath(location.pathname)} fallback={<NotFound />}>
+        <Layout class="main-layout">
+          <ViewUrlSync />
+          <WebPushLaunchTap />
+          <HomeScreen />
+        </Layout>
+      </Show>
+    </>
   )
 }

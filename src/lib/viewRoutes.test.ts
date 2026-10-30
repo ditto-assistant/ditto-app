@@ -50,6 +50,7 @@ describe("known view paths", () => {
     "/chat",
     "/chat/abc",
     "/chat/archive",
+    "/chats",
     "/files/graph",
     "/friends",
     "/studio",
@@ -68,7 +69,7 @@ describe("known view paths", () => {
     expect(isKnownViewPath(path)).toBe(true)
   })
 
-  it.each(["/nope", "/nonexistent-xyz", "/chats", "/home", "/connect"])(
+  it.each(["/nope", "/nonexistent-xyz", "/home", "/connect"])(
     "does not own %s (DITTO-1771)",
     (path) => {
       expect(isKnownViewPath(path)).toBe(false)
