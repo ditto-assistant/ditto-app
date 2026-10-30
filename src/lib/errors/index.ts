@@ -3,6 +3,7 @@ export {
   getErrorReference,
   formatErrorDetails,
   workflowInvalidReason,
+  handleRefusalMessage,
   type UserFacingError,
   type UserErrorAction,
 } from "./userFacingError"
