@@ -250,6 +250,7 @@
   },
   "overrides": {
     "@babel/helper-module-imports": "7.27.1",
+    "@effect/platform-node-shared": "4.0.7",
     "@exodus/bytes": "1.12.0",
     "fsevents": "2.3.3",
     "minipass": "7.1.3",
