@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, onSettled } from "solid-js"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { computerLiveBridge } from "./desktopComputerLive"
@@ -23,17 +23,22 @@ export default function DesktopComputerController() {
   if (!desktop) return null
   const auth = useAuth()
   const flag = useFeature(DESKTOP_LIVE_FLAG)
-  createEffect(() => {
-    const available = !!auth.user() && flag()
-    setDesktopLiveRouted(available)
-    void desktop.setAvailable(available)
+  createEffect(
+    () => !!auth.user() && flag(),
+    (available) => {
+      setDesktopLiveRouted(available)
+      void desktop.setAvailable(available)
+    }
+  )
+  createEffect(auth.user, (user) => answerDesktopLiveTokens(user, desktop))
+  onSettled(() => {
+    const stopFollowing = followLiveActive(desktop, setDesktopLiveActive)
+    const disconnect = connectDesktopLiveActions(desktop)
+    return () => {
+      stopFollowing()
+      disconnect()
+      setDesktopLiveRouted(false)
+    }
   })
-  createEffect(() => {
-    const stop = answerDesktopLiveTokens(auth.user(), desktop)
-    onCleanup(stop)
-  })
-  onCleanup(followLiveActive(desktop, setDesktopLiveActive))
-  onCleanup(connectDesktopLiveActions(desktop))
-  onCleanup(() => setDesktopLiveRouted(false))
   return null
 }
