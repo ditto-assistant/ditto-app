@@ -39897,6 +39897,18 @@
     "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it.": {
       "hash": "55bf4967e587a281",
       "source": "Reopened chats from connected apps now load their conversation instead of remaining stuck on a skeleton. On phones, choosing an app’s chats also keeps the menu open while you browse; choosing a chat still closes it."
+    },
+    "Agent sidebar improvements": {
+      "hash": "066c12b2143b4752",
+      "source": "Agent sidebar improvements"
+    },
+    "Browse large agent lists faster": {
+      "hash": "f5c73df1ba88497c",
+      "source": "Browse large agent lists faster"
+    },
+    "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner.": {
+      "hash": "66508a2b80278373",
+      "source": "The agent pane opens more quickly, and large agent directories load in fewer steps so you can get to the agent you need sooner."
     }
   }
 }
