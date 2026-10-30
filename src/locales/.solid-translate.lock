@@ -39937,6 +39937,18 @@
     "Review Slack permissions before connecting": {
       "hash": "58a67fd47a6d305b",
       "source": "Review Slack permissions before connecting"
+    },
+    "Ditto opens your main conversation": {
+      "hash": "caeb7ddf50f33a88",
+      "source": "Ditto opens your main conversation"
+    },
+    "Keep your main conversation together": {
+      "hash": "ad4fb405ebdff555",
+      "source": "Keep your main conversation together"
+    },
+    "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one.": {
+      "hash": "4775a440854c00ab",
+      "source": "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one."
     }
   }
 }
