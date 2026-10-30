@@ -14,7 +14,6 @@ import {
 } from "@/components/v2/V2SettingsPrimitives"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
@@ -36,19 +35,16 @@ export function cleanupActionLabel(action: MCPCleanupProposal["action"]) {
 }
 
 export default function MCPCleanupCard() {
-  const enabled = useFeature("mcp_thread_cleanup")
   return (
-    <Show when={enabled()}>
-      <Loading
-        fallback={
-          <p class="p-4 text-sm">
-            <T>Loading MCP cleanup…</T>
-          </p>
-        }
-      >
-        <CleanupReview />
-      </Loading>
-    </Show>
+    <Loading
+      fallback={
+        <p class="p-4 text-sm">
+          <T>Loading MCP cleanup…</T>
+        </p>
+      }
+    >
+      <CleanupReview />
+    </Loading>
   )
 }
 

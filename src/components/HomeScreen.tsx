@@ -26,10 +26,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
-import {
-  isRemoteControlled,
-  useSessionControl,
-} from "@/hooks/useSessionControl"
+import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
@@ -39,7 +36,6 @@ import {
 } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
-import { codeThreadJobId, isCodeThreadMetadata } from "@/lib/codeThreads"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
@@ -68,30 +64,19 @@ export default function HomeScreen() {
   const activeSession = createMemo(() =>
     sessions().find((s) => s.id === activeThreadId())
   )
-  const isRouterSession = createMemo(() => {
-    const session = activeSession()
-    if (session?.threadKind === "mcp_session") return false
-    const meta = session?.metadata
-    // A Ditto Code task's thread is recorded by the Router but has no
-    // Remote Control placement: its run is a job, stopped from the task bar.
-    if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
-      return false
-    return Boolean(
-      meta?.inference?.session || meta?.kind === "inference_endpoint"
-    )
-  })
   // `control()` is a query-cache projection: this component sits under the
   // app-root Suspense, so it must never read the placement resource directly.
   const controlId = createMemo(() => remoteSessionId(activeSession()))
-  const sessionControl = useSessionControl(
-    () => controlId() ?? activeThreadId(),
-    () => !!controlId() || isRouterSession()
-  )
-  const remoteControlled = createMemo(
-    () =>
-      (!!controlId() || isRouterSession()) &&
-      isRemoteControlled(sessionControl.control())
-  )
+  const remoteTarget = createMemo(() => {
+    const graph = activeGraph()
+    const threadId = activeThreadId()
+    const alias = controlId()
+    return graph.ready && threadId && alias
+      ? { threadId, graphKgId: graph.kgID, controlId: alias }
+      : null
+  })
+  const remote = useRemoteSession(remoteTarget)
+  const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
   const [scrollToBottomControl, setScrollToBottomControl] =
@@ -278,7 +263,7 @@ export default function HomeScreen() {
                       activeGraph().ready &&
                       activeGraph().canWrite &&
                       !isCameraOpen() &&
-                      !(remoteControlled() && sessionControl.control())
+                      !remoteControlled()
                     }
                     onScrollToBottomControlChange={setScrollToBottomControl}
                     onLoadOlderMessagesControlChange={
@@ -304,6 +289,14 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
+                        <Match when={remoteControlled()}>
+                          <RemoteControlComposer
+                            threadId={activeThreadId() ?? ""}
+                            controlId={controlId() ?? ""}
+                            session={activeSession()}
+                            remote={remote}
+                          />
+                        </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
@@ -314,60 +307,6 @@ export default function HomeScreen() {
                                 your own Workspaces to chat.
                               </T>
                             </span>
-                          </div>
-                        </Match>
-                        <Match
-                          when={
-                            activeGraph().canWrite &&
-                            remoteControlled() &&
-                            sessionControl.control()
-                          }
-                        >
-                          {(control) => (
-                            <RemoteControlComposer
-                              threadId={activeThreadId() ?? ""}
-                              controlId={controlId() ?? activeThreadId() ?? ""}
-                              session={activeSession()}
-                              control={control()}
-                            />
-                          )}
-                        </Match>
-                        <Match when={activeGraph().canWrite && controlId()}>
-                          <div
-                            class="flex flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
-                            role="status"
-                            data-testid={
-                              sessionControl.query.isPending
-                                ? "remote-control-connecting"
-                                : "remote-control-unavailable"
-                            }
-                          >
-                            <Show
-                              when={sessionControl.query.isPending}
-                              fallback={
-                                <>
-                                  <span>
-                                    <T>
-                                      Remote control is unavailable. Keep the
-                                      CLI session open and reconnect.
-                                    </T>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    class="min-h-11 underline"
-                                    onClick={() =>
-                                      void sessionControl.query.refetch()
-                                    }
-                                  >
-                                    <T>Retry connection</T>
-                                  </button>
-                                </>
-                              }
-                            >
-                              <span>
-                                <T>Connecting to the remote session…</T>
-                              </span>
-                            </Show>
                           </div>
                         </Match>
                         <Match when={activeGraph().canWrite}>

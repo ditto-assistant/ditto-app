@@ -809,31 +809,27 @@ describe("connector thread activity", () => {
   })
 })
 
-it.each([true, false, undefined])(
-  "preserves agent names and gates retained harness metadata (flag %s)",
-  (enabled) => {
-    const item = agent("codex-custom", {
-      name: "My compiler assistant",
-      metadata: { mcpHarness: { id: "codex", evidence: "initialize" } },
-    })
-    const contacts = buildV2ChatContacts(
-      [
-        session(item.mainThreadId, {
-          agentId: item.id,
-          threadKind: "main",
-          title: item.name,
-        }),
-        session("saved-task", { agentId: item.id, threadKind: "mcp_session" }),
-      ],
-      [],
-      undefined,
-      [item],
-      "",
-      enabled
-    )
-    const contact = contacts.find((x) => x.agentId === item.id)!
-    expect(contact.name).toBe(item.name)
-    expect(contact.logoKey).toBe(enabled ? "codex" : undefined)
-    expect(contact.conversations.map((x) => x.id)).toContain("saved-task")
-  }
-)
+it("preserves agent names and always uses retained harness metadata", () => {
+  const item = agent("codex-custom", {
+    name: "My compiler assistant",
+    metadata: { mcpHarness: { id: "codex", evidence: "initialize" } },
+  })
+  const contacts = buildV2ChatContacts(
+    [
+      session(item.mainThreadId, {
+        agentId: item.id,
+        threadKind: "main",
+        title: item.name,
+      }),
+      session("saved-task", { agentId: item.id, threadKind: "mcp_session" }),
+    ],
+    [],
+    undefined,
+    [item],
+    ""
+  )
+  const contact = contacts.find((x) => x.agentId === item.id)!
+  expect(contact.name).toBe(item.name)
+  expect(contact.logoKey).toBe("codex")
+  expect(contact.conversations.map((x) => x.id)).toContain("saved-task")
+})

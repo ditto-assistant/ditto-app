@@ -28,7 +28,6 @@ type Selection = {
 }
 
 const MemoryGraphOverview: Component<{
-  v2?: boolean
   compactSmallGraph?: boolean
 }> = (props) => {
   const t = useT()
@@ -232,10 +231,7 @@ const MemoryGraphOverview: Component<{
             </Show>
             <Show when={result()?.kind === "legacy"}>
               <div class="min-h-0 flex-1">
-                <MemoryMapView
-                  v2={props.v2}
-                  compactSmallGraph={props.compactSmallGraph}
-                />
+                <MemoryMapView compactSmallGraph={props.compactSmallGraph} />
               </div>
             </Show>
             <Show when={result()?.kind === "clusters"}>
@@ -426,7 +422,6 @@ const MemoryGraphOverview: Component<{
             </div>
             <div class="min-h-0 flex-1">
               <MemoryMapView
-                v2={props.v2}
                 compactSmallGraph={props.compactSmallGraph}
                 cluster={{
                   id: selection.cluster.id,

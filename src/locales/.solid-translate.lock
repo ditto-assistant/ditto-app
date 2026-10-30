@@ -39365,6 +39365,234 @@
     "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh.": {
       "hash": "cf6a46603e30cf5c",
       "source": "Titles for sessions you access remotely now refresh in the session list and in open chats. Your renamed chats stay intact when session details refresh."
+    },
+    "Access applies only to this session. Input may interact with native permission dialogs.": {
+      "hash": "aef3ba3a3de8bdc6",
+      "source": "Access applies only to this session. Input may interact with native permission dialogs."
+    },
+    "Add a person": {
+      "hash": "200395f505e59939",
+      "source": "Add a person"
+    },
+    "Check access": {
+      "hash": "abb9a172a69bbc43",
+      "source": "Check access"
+    },
+    "Could not grant session access": {
+      "hash": "9af64437a245e1c6",
+      "source": "Could not grant session access"
+    },
+    "Could not revoke session access": {
+      "hash": "6dc4a86e0fb77eff",
+      "source": "Could not revoke session access"
+    },
+    "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared.": {
+      "hash": "320e029add025446",
+      "source": "Grant or revoke trusted remote control for individual people on a session. People you trust can send text to that session, and access stays limited to the session you shared."
+    },
+    "Grant trusted control": {
+      "hash": "409a47fae00a2d94",
+      "source": "Grant trusted control"
+    },
+    "Loading access…": {
+      "hash": "a55b4d69fcfdff44",
+      "source": "Loading access…"
+    },
+    "No one else has access.": {
+      "hash": "dc515852d6067f79",
+      "source": "No one else has access."
+    },
+    "No people found.": {
+      "hash": "7dae8efd7ee605b8",
+      "source": "No people found."
+    },
+    "People could not be searched. Try again.": {
+      "hash": "85e7831c73e34601",
+      "source": "People could not be searched. Try again."
+    },
+    "People with access": {
+      "hash": "6ecf05a928e820f2",
+      "source": "People with access"
+    },
+    "Remote control access": {
+      "hash": "37407bf1a43fca9a",
+      "source": "Remote control access"
+    },
+    "Remote control is unavailable for this session.": {
+      "hash": "760a141b1595e3ba",
+      "source": "Remote control is unavailable for this session."
+    },
+    "Remote session": {
+      "hash": "391aef3637d82465",
+      "source": "Remote session"
+    },
+    "Remove attachments to send text to this session": {
+      "hash": "cf1d8adb51146bdd",
+      "source": "Remove attachments to send text to this session"
+    },
+    "Remove attachments to send text to this session.": {
+      "hash": "60c2466cc6e621d8",
+      "source": "Remove attachments to send text to this session."
+    },
+    "Revoke access for {{name}}": {
+      "hash": "dfc04384ea8e8207",
+      "source": "Revoke access for {{name}}"
+    },
+    "Search by username, name or exact email": {
+      "hash": "c74a08c98b80e835",
+      "source": "Search by username, name or exact email"
+    },
+    "Search results": {
+      "hash": "e978b00de465a271",
+      "source": "Search results"
+    },
+    "Session access could not be loaded.": {
+      "hash": "3facb0bda6e2144f",
+      "source": "Session access could not be loaded."
+    },
+    "Session access granted": {
+      "hash": "ecb904ecb0d392d6",
+      "source": "Session access granted"
+    },
+    "Session access revoked": {
+      "hash": "d21de68337e90173",
+      "source": "Session access revoked"
+    },
+    "Session: {{name}}": {
+      "hash": "0cc277f815964658",
+      "source": "Session: {{name}}"
+    },
+    "Share trusted terminal control by session": {
+      "hash": "6c426336510cf3fc",
+      "source": "Share trusted terminal control by session"
+    },
+    "The session owner has not shared remote control with you.": {
+      "hash": "7efa706368a85304",
+      "source": "The session owner has not shared remote control with you."
+    },
+    "Trusted terminal remote control": {
+      "hash": "95f5cd33646bfdb0",
+      "source": "Trusted terminal remote control"
+    },
+    "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only.": {
+      "hash": "2fad42ee2a431983",
+      "source": "Trusted terminal remote control. Input may interact with native permission dialogs. Shared input is text-only."
+    },
+    "Use regular text here. Commands and terminal control characters are not supported in shared input.": {
+      "hash": "b26ca7a17c6a8758",
+      "source": "Use regular text here. Commands and terminal control characters are not supported in shared input."
+    },
+    "Your access to this session has changed.": {
+      "hash": "dab8c0e97542be84",
+      "source": "Your access to this session has changed."
+    },
+    "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above.": {
+      "hash": "bc98ba3e2f39920b",
+      "source": "Memories are organized automatically. Ditto chooses the right agent and session within the permissions listed above."
+    },
+    "Saved memories are organized automatically. Related work stays together in MCP sessions.": {
+      "hash": "c2ec4c271e3b1553",
+      "source": "Saved memories are organized automatically. Related work stays together in MCP sessions."
+    },
+    "Choose optional partner access when connecting an app": {
+      "hash": "a9c28f376ad77eca",
+      "source": "Choose optional partner access when connecting an app"
+    },
+    "Off unless you turn it on. You can connect without it.": {
+      "hash": "2f8a9b687c842b5b",
+      "source": "Off unless you turn it on. You can connect without it."
+    },
+    "Optional access": {
+      "hash": "edf61bdd0a7db728",
+      "source": "Optional access"
+    },
+    "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it.": {
+      "hash": "fa950cbd76e733f8",
+      "source": "Partner program members can opt in to sharing partner CRM information with a memory connection, even when the app did not request it. Review the optional access on the consent screen and leave it off to connect without it."
+    },
+    "This app asked only for this access. Turn on what you want to allow.": {
+      "hash": "833a2759459c247b",
+      "source": "This app asked only for this access. Turn on what you want to allow."
+    },
+    "Add files to a remote session and send longer prompts. If a send fails or recovery stops, the composer keeps your staged files and draft available to retry or restore. It also shows when it hasn't saved your latest draft changes.": {
+      "hash": "f9f15c801a3ba287",
+      "source": "Add files to a remote session and send longer prompts. If a send fails or recovery stops, the composer keeps your staged files and draft available to retry or restore. It also shows when it hasn't saved your latest draft changes."
+    },
+    "Attachments changed. Review and send again.": {
+      "hash": "79cbc026cf864dd6",
+      "source": "Attachments changed. Review and send again."
+    },
+    "Could not restore the message. Reattach the files and try again.": {
+      "hash": "4ecf1b67edddaf60",
+      "source": "Could not restore the message. Reattach the files and try again."
+    },
+    "Could not send. Review the composer and try again.": {
+      "hash": "18d714c5654c945e",
+      "source": "Could not send. Review the composer and try again."
+    },
+    "Could not upload attachments": {
+      "hash": "d1140d4529591c4a",
+      "source": "Could not upload attachments"
+    },
+    "Message submitted. Your draft is kept because recovery could not be saved.": {
+      "hash": "4d361ec48178e049",
+      "source": "Message submitted. Your draft is kept because recovery could not be saved."
+    },
+    "Not uploaded": {
+      "hash": "da13a43b46b908e5",
+      "source": "Not uploaded"
+    },
+    "Reattach": {
+      "hash": "34b27e98612fffc8",
+      "source": "Reattach"
+    },
+    "Reattach or remove the files from your saved draft before sending.": {
+      "hash": "e3d509acc39aba4c",
+      "source": "Reattach or remove the files from your saved draft before sending."
+    },
+    "Remote message failed": {
+      "hash": "4d721ecd695c2314",
+      "source": "Remote message failed"
+    },
+    "Remove attachments before continuing in the cloud": {
+      "hash": "4333fc2736be9510",
+      "source": "Remove attachments before continuing in the cloud"
+    },
+    "Remove attachments before continuing in the cloud.": {
+      "hash": "f02d1ef02bdd4832",
+      "source": "Remove attachments before continuing in the cloud."
+    },
+    "Restore to retry": {
+      "hash": "860b38e0bf0fc841",
+      "source": "Restore to retry"
+    },
+    "Send attachments and longer prompts to remote Claude sessions": {
+      "hash": "155eb81c39f2be7f",
+      "source": "Send attachments and longer prompts to remote Claude sessions"
+    },
+    "The remote message failed. Review the session before trying again.": {
+      "hash": "4671d6cd39fe855f",
+      "source": "The remote message failed. Review the session before trying again."
+    },
+    "This message was already submitted. Edit the retained draft before sending again.": {
+      "hash": "ca2485ca0507aa7c",
+      "source": "This message was already submitted. Edit the retained draft before sending again."
+    },
+    "Upload failed": {
+      "hash": "6efc5d27f30b20c1",
+      "source": "Upload failed"
+    },
+    "Waiting for the host to confirm this message's status.": {
+      "hash": "e9788b38354d2811",
+      "source": "Waiting for the host to confirm this message's status."
+    },
+    "Your current draft is kept. Clear it before restoring the failed message.": {
+      "hash": "40d630bcfe7fc0d2",
+      "source": "Your current draft is kept. Clear it before restoring the failed message."
+    },
+    "Your latest draft changes aren't saved. Keep this page open and copy your text before reloading.": {
+      "hash": "826378ee75e5c62c",
+      "source": "Your latest draft changes aren't saved. Keep this page open and copy your text before reloading."
     }
   }
 }

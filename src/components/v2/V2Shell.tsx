@@ -364,7 +364,8 @@ export default function V2Shell(props: V2ShellProps) {
     createSignal<HTMLElement>()
   const observeDesktopSidebarBounds = (element: HTMLElement): void => {
     desktopSidebarRef = element
-    setDesktopSidebarElement(element)
+    // A ref callback runs during insertion, an owned scope: defer the write.
+    queueMicrotask(() => setDesktopSidebarElement(element))
   }
   createEffect(desktopSidebarElement, (element) => {
     if (!element) return

@@ -246,7 +246,6 @@ interface NeighborLink {
 }
 
 interface MemoryMapViewProps {
-  v2?: boolean
   compactSmallGraph?: boolean
   cluster?: { id: number; fingerprint: string }
   onStale?: () => void
@@ -1491,9 +1490,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   }
 
   return (
-    <div
-      class={cn("flex h-full min-h-0 flex-col", props.v2 && "v2-memory-map")}
-    >
+    <div class="v2-memory-map flex h-full min-h-0 flex-col">
       {/* Toolbar */}
       <div class="v2-memory-view-toolbar flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2">
         <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:ring-2 focus-within:ring-ring">
@@ -1640,7 +1637,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
             </div>
           </Match>
 
-          <Match when={props.v2 && usesCompactGraph() && viewMode() === "map"}>
+          <Match when={usesCompactGraph() && viewMode() === "map"}>
             <section
               class="v2-memory-seed-map"
               aria-label="Memory graph subjects"
@@ -1702,7 +1699,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
           <Match
             when={
               (graphData()?.nodes.length ?? 0) > 0 &&
-              (!props.v2 || !usesCompactGraph() || viewMode() === "list")
+              (!usesCompactGraph() || viewMode() === "list")
             }
           >
             <div class="v2-memory-map-stage relative flex h-full">

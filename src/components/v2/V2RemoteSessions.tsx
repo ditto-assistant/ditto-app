@@ -72,7 +72,7 @@ export default function V2RemoteSessions(props: {
             ? threads.captureDirectoryTitleUpdate()
             : () => {}
         const data = await fetchDittoAPIOrThrow(
-          "/api/v5/sessions/active",
+          `/api/v5/sessions/active?${new URLSearchParams({ graphKgId: requestKg ?? "" })}`,
           schema,
           {
             signal,

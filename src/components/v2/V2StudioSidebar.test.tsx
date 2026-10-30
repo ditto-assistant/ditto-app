@@ -25,10 +25,7 @@ vi.mock("./V2BotSidebar", () => ({
   ),
 }))
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
-import {
-  clearThreadTitlePending,
-  markThreadTitlePending,
-} from "@/hooks/useThreadTitlePending"
+import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import {
   activeTemporaryChatID,
   createTemporaryChat,

@@ -84,7 +84,6 @@ export default function V2StudioSidebar(props: {
           type="button"
           class="v2-studio-icon-button v2-studio-sidebar-toggle"
           aria-label={t(msg("Close app menu"))}
-          aria-expanded="false"
           onClick={props.onToggle}
         >
           {/* The same glyph as the header button that opened the drawer, in

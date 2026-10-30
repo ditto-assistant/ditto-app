@@ -343,7 +343,7 @@ function V2SelectedFilesTray(props: {
               }
             >
               <SidebarErrorBoundary context="files_memory_map">
-                <MemoryMapView v2 />
+                <MemoryMapView />
               </SidebarErrorBoundary>
             </Loading>
           </div>

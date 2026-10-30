@@ -65,9 +65,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ sessions: () => [], activeThreadId: () => "main" }),
 }))
-vi.mock("@/hooks/useSessionControl", () => ({
-  useSessionControl: () => ({ control: () => null }),
-  isRemoteControlled: () => false,
+vi.mock("@/hooks/useRemoteSession", () => ({
+  useRemoteSession: () => ({
+    control: () => undefined,
+    query: { isPending: false, isError: false },
+  }),
 }))
 vi.mock("@/hooks/useWhatsNew", () => ({
   default: () => ({ openWhatsNew: vi.fn() }),
