@@ -596,6 +596,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // instead of lighting the bell. Anything but an open conversation clears it,
   // so a reply that finishes while you are in Files or Settings still counts.
   useChatNotificationPresence(() => ({
+    userId: authUser()?.uid ?? "",
     // undefined means the selected graph is still resolving, not Personal Main.
     graphId: activeKgID(),
     // null threadId is the default conversation, whose server id is "main".

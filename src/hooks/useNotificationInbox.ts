@@ -14,6 +14,7 @@ import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
+import { notificationGraphForUser } from "@/lib/notificationPresence"
 import {
   fileSuggestionTargetFromNotification,
   removeV2Notification,
@@ -142,6 +143,7 @@ function toStoreEntry(
   userId: string,
   decidable: ReadonlySet<string> | null
 ): V2Notification {
+  const threadGraphId = notificationGraphForUser(row.kgId, userId)
   return {
     id: `srv:${row.notificationId}`,
     serverId: row.notificationId,
@@ -183,14 +185,14 @@ function toStoreEntry(
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
     threadKey:
-      row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
+      row.agentId || row.kgId ? `${threadGraphId}:${row.agentId}` : undefined,
     // A turn notification is ABOUT a conversation, so the row should open it.
     // Only set when there is a session to open — a file share carries an
     // agentId too, but it means the sharer's session, which the recipient
     // cannot navigate to.
     thread:
       row.kind === "turn_completed" && row.agentId
-        ? { graphId: row.kgId, sessionId: row.agentId }
+        ? { graphId: threadGraphId, sessionId: row.agentId }
         : undefined,
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
