@@ -241,7 +241,7 @@ describe("BotSidebar", () => {
   })
 
   it("opens Ditto on its empty Home screen without starting a thread", () => {
-    render(() => <V2BotSidebar />)
+    render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
     // Main's one conversation, on the new-chat screen: not a New Thread draft
     // (openNewChat with an agent), not the old history view.
