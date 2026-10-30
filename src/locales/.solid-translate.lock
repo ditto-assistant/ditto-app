@@ -39949,6 +39949,26 @@
     "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one.": {
       "hash": "4775a440854c00ab",
       "source": "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one."
+    },
+    "A smoother Settings experience": {
+      "hash": "54c576405b2bbfbd",
+      "source": "A smoother Settings experience"
+    },
+    "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start.": {
+      "hash": "559698c9d4d6fd83",
+      "source": "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start."
+    },
+    "Memory is easier to find": {
+      "hash": "643e10a67852c891",
+      "source": "Memory is easier to find"
+    },
+    "Settings panels load after a fresh start": {
+      "hash": "e55c1035ec9b14b5",
+      "source": "Settings panels load after a fresh start"
+    },
+    "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app.": {
+      "hash": "0a8154110ec2e362",
+      "source": "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app."
     }
   }
 }
