@@ -268,3 +268,11 @@ export function markAppRenderHealthy() {
     // ignore
   }
 }
+
+// TEMP DITTO-1789 cold-load probe: remove before review.
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("coldProbe")
+) {
+  ;(window as unknown as Record<string, unknown>).__coldProbeQC = queryClient
+}
