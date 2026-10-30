@@ -57,3 +57,5 @@ export function receiptsPath(args: {
   params.set("limit", String(args.limit ?? 100))
   return `/api/v5/me/receipts?${params.toString()}`
 }
+
+// DITTO-1783 QA-only negative-control marker (draft PR, never merged).
