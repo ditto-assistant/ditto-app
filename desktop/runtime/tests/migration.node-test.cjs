@@ -11,8 +11,8 @@ function fixture(t) {
   const source = path.join(root, "source");
   const destination = path.join(root, "destination");
   fs.mkdirSync(source);
-  fs.mkdirSync(path.join(source, "pi/sessions"), { recursive: true });
-  fs.writeFileSync(path.join(source, "pi/sessions/session.jsonl"), '{"role":"user","text":"fixture"}\n');
+  fs.mkdirSync(path.join(source, "pi-agent/sessions"), { recursive: true });
+  fs.writeFileSync(path.join(source, "pi-agent/sessions/session.jsonl"), '{"role":"user","text":"fixture"}\n');
   fs.writeFileSync(path.join(source, "ditto-account.json"), '{"key":"fixture-secret-not-to-copy"}');
   const database = path.join(source, "local-memory.sqlite");
   const db = new DatabaseSync(database);
@@ -26,7 +26,7 @@ test("snapshot includes committed WAL data, preserves source and excludes creden
   const before = fs.readFileSync(f.database);
   const wal = fs.readFileSync(f.database + "-wal");
   const plan = planMigration(f);
-  assert.deepEqual(plan.files.map(file => file.relative), ["local-memory.sqlite", "pi/sessions/session.jsonl"]);
+  assert.deepEqual(plan.files.map(file => file.relative), ["local-memory.sqlite", "pi-agent/sessions/session.jsonl"]);
   await copyReviewedMigration(plan);
   const receipt = verifyMigration(f.destination);
   assert.equal(receipt.files.length, 2);
@@ -45,7 +45,7 @@ test("an existing empty destination and symlink sources are preserved and reject
   fs.mkdirSync(f.destination);
   assert.throws(() => planMigration(f), /Destination already exists/);
   fs.rmdirSync(f.destination);
-  fs.symlinkSync(f.database, path.join(f.source, "pi/sessions/redirect.jsonl"));
+  fs.symlinkSync(f.database, path.join(f.source, "pi-agent/sessions/redirect.jsonl"));
   assert.throws(() => planMigration(f), /symlink/);
   assert.equal(fs.existsSync(f.database), true);
 });
@@ -53,7 +53,7 @@ test("an existing empty destination and symlink sources are preserved and reject
 test("changes after review require a fresh plan and incomplete copies cannot activate", async t => {
   const f = fixture(t);
   const plan = planMigration(f);
-  fs.appendFileSync(path.join(f.source, "pi/sessions/session.jsonl"), '{"role":"assistant"}\n');
+  fs.appendFileSync(path.join(f.source, "pi-agent/sessions/session.jsonl"), '{"role":"assistant"}\n');
   await assert.rejects(copyReviewedMigration(plan), /Source changed/);
   assert.equal(fs.existsSync(f.destination), false);
   fs.mkdirSync(f.destination);
@@ -67,21 +67,21 @@ test("receipt verification detects changed files, parent symlinks and empty mani
   await copyReviewedMigration(planMigration(f));
   const receiptPath = path.join(f.destination, "ditto-migration.json");
   const receipt = fs.readFileSync(receiptPath);
-  const transcript = path.join(f.destination, "pi/sessions/session.jsonl");
+  const transcript = path.join(f.destination, "pi-agent/sessions/session.jsonl");
   fs.appendFileSync(transcript, "changed");
   assert.throws(() => verifyMigration(f.destination), /does not match|unreviewed/);
   fs.writeFileSync(receiptPath, JSON.stringify({ version: 1, state: "complete", files: [] }));
   assert.throws(() => verifyMigration(f.destination), /no database/);
   fs.writeFileSync(receiptPath, receipt);
-  fs.rmSync(path.join(f.destination, "pi"), { recursive: true });
-  fs.symlinkSync(path.join(f.source, "pi"), path.join(f.destination, "pi"));
+  fs.rmSync(path.join(f.destination, "pi-agent"), { recursive: true });
+  fs.symlinkSync(path.join(f.source, "pi-agent"), path.join(f.destination, "pi-agent"));
   assert.throws(() => verifyMigration(f.destination), /does not match|unreviewed/);
 });
 
 test("review binds same-sized content and the concrete destination", async t => {
   const f = fixture(t);
   const plan = planMigration(f);
-  const transcript = path.join(f.source, "pi/sessions/session.jsonl");
+  const transcript = path.join(f.source, "pi-agent/sessions/session.jsonl");
   fs.writeFileSync(transcript, fs.readFileSync(transcript, "utf8").replace("fixture", "changed"));
   await assert.rejects(copyReviewedMigration(plan), /Source changed/);
   assert.equal(fs.existsSync(f.destination), false);
@@ -117,10 +117,10 @@ test("profile rehearsal preserves sync queues, receipts and packet assets withou
   fs.mkdirSync(path.join(f.source, "knowledge-packets", "fixture"), { recursive: true });
   const asset = Buffer.alloc(2 * 1024 * 1024 + 17, 0x5a);
   fs.writeFileSync(path.join(f.source, "knowledge-packets/fixture/asset.bin"), asset);
-  fs.writeFileSync(path.join(f.source, "pi/sessions/unrecognized.data"), "preserve at source; review separately");
+  fs.writeFileSync(path.join(f.source, "pi-agent/sessions/unrecognized.data"), "preserve at source; review separately");
   const plan = planMigration(f);
   assert.ok(plan.unhandled.includes("ditto-account.json"));
-  assert.ok(plan.unhandled.includes("pi/sessions/unrecognized.data"));
+  assert.ok(plan.unhandled.includes("pi-agent/sessions/unrecognized.data"));
   await copyReviewedMigration(plan);
   const receipt = verifyMigration(f.destination);
   assert.equal(receipt.activation, "rehearsal-only");
@@ -132,7 +132,7 @@ test("profile rehearsal preserves sync queues, receipts and packet assets withou
   sync.close();
   syncOpen = false;
   assert.equal(fs.existsSync(path.join(f.destination, "ditto-account.json")), false);
-  assert.equal(fs.existsSync(path.join(f.destination, "pi/sessions/unrecognized.data")), false);
+  assert.equal(fs.existsSync(path.join(f.destination, "pi-agent/sessions/unrecognized.data")), false);
 });
 
 test("insufficient space rejects before creating a destination", async t => {
@@ -146,11 +146,11 @@ test("insufficient space rejects before creating a destination", async t => {
 
 test("an ancestor symlink and extra destination credential file cannot pass review", async t => {
   const f = fixture(t);
-  fs.renameSync(path.join(f.source, "pi"), path.join(f.root, "external-pi"));
-  fs.symlinkSync(path.join(f.root, "external-pi"), path.join(f.source, "pi"));
+  fs.renameSync(path.join(f.source, "pi-agent"), path.join(f.root, "external-pi"));
+  fs.symlinkSync(path.join(f.root, "external-pi"), path.join(f.source, "pi-agent"));
   assert.throws(() => planMigration(f), /real source|symlink/);
-  fs.unlinkSync(path.join(f.source, "pi"));
-  fs.renameSync(path.join(f.root, "external-pi"), path.join(f.source, "pi"));
+  fs.unlinkSync(path.join(f.source, "pi-agent"));
+  fs.renameSync(path.join(f.root, "external-pi"), path.join(f.source, "pi-agent"));
   await copyReviewedMigration(planMigration(f));
   fs.writeFileSync(path.join(f.destination, "ditto-account.json"), "fixture-unreviewed");
   assert.throws(() => verifyMigration(f.destination), /unreviewed file/);

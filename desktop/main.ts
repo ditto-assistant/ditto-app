@@ -11,6 +11,7 @@ import {
 import type { WebContents } from "electron"
 import { createRequire } from "node:module"
 import { readDeviceNetworkStatus } from "./transport/status"
+import { installLegacyImport } from "./legacyImport"
 import {
   appendFileSync,
   existsSync,
@@ -248,6 +249,19 @@ ipcMain.handle(
     return { ok: false, code: "invalid-operation" }
   }
 )
+
+const legacyImport = installLegacyImport({
+  load: () =>
+    nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/legacy-import.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/legacy-import.cjs")
+    ),
+  smokeHooksEnabled: areSmokeHooksEnabled(),
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+})
 
 let drained = false
 let quitting = false
@@ -672,12 +686,14 @@ ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
   return { ok: true }
 })
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   app.setAppUserModelId("ai.omniaura.ditto.desktop")
   app.setName("Ditto")
   app.setAppLogsPath(join(app.getPath("userData"), "logs"))
 
   installCrashLogging()
+  // Before any window can start a local runtime that opens these databases.
+  await legacyImport.runPending()
   installSessionGuards()
   createAppMenu()
   createMainWindow()

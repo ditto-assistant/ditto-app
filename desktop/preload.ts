@@ -67,6 +67,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       return () => ipcRenderer.removeListener("desktop:local-event", listener)
     },
   },
+  legacyImport: {
+    inspect: (uid: string) =>
+      ipcRenderer.invoke("desktop:legacy-import", "inspect", uid),
+    schedule: (uid: string, reviewID: string) =>
+      ipcRenderer.invoke("desktop:legacy-import", "schedule", uid, reviewID),
+    restart: () => ipcRenderer.invoke("desktop:legacy-import", "restart"),
+  },
   openExternal(url: string): Promise<ExternalOpenResult> {
     return ipcRenderer.invoke("desktop:open-external", url)
   },

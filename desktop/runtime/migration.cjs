@@ -114,18 +114,20 @@ function discover(source) {
     walk("discord-send-receipts.json")
   if (present(path.join(source, "knowledge-packets"))) walk("knowledge-packets")
   // Provider logins, Keychain material, cookies and API keys stay outside this copy.
-  if (present(path.join(source, "pi"))) {
-    checkedDirectory(path.join(source, "pi"))
-    for (const name of fs.readdirSync(path.join(source, "pi")).sort())
-      if (name === "sessions") walk(path.join("pi", name), true)
-      else unhandled.push(path.join("pi", name))
+  // ditto-desktop set PI_CODING_AGENT_DIR to <data>/pi-agent; only its session
+  // transcripts move. models.json and Pi logins stay with the source.
+  if (present(path.join(source, "pi-agent"))) {
+    checkedDirectory(path.join(source, "pi-agent"))
+    for (const name of fs.readdirSync(path.join(source, "pi-agent")).sort())
+      if (name === "sessions") walk(path.join("pi-agent", name), true)
+      else unhandled.push(path.join("pi-agent", name))
   }
   const recognized = new Set([
     DATABASE,
     "chat-sync.sqlite",
     "discord-send-receipts.json",
     "knowledge-packets",
-    "pi",
+    "pi-agent",
   ])
   for (const name of fs.readdirSync(source).sort())
     if (
