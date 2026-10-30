@@ -2541,6 +2541,71 @@ describe("capability-driven Claude delivery modes", () => {
     expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
   })
 
+  it("retires a prepared steer when Stop starts during preparation without losing ready input", async () => {
+    let resumePreparation!: () => void
+    let finishStop!: () => void
+    let preparations = 0
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: {
+        request: (_name: string, _options: unknown, run: () => unknown) => {
+          if (preparations++ === 0)
+            return new Promise((resolve) => {
+              resumePreparation = () => resolve(run())
+            })
+          return Promise.resolve(run())
+        },
+      },
+    })
+    mocks.interruptSessionTurn.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishStop = () => resolve(undefined)
+        })
+    )
+    renderComposer(running, session, () => owner())
+    choose(new File(["image"], "ready-steer.png", { type: "image/png" }))
+    fireEvent.input(input(), { target: { value: "retain this steer" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
+    await waitFor(() => expect(resumePreparation).toBeTypeOf("function"))
+    expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
+    const stop = screen.getByTestId(
+      "remote-control-interrupt"
+    ) as HTMLButtonElement
+    expect(stop.disabled).toBe(false)
+    fireEvent.click(stop)
+    flush()
+    await waitFor(() => expect(finishStop).toBeTypeOf("function"))
+    resumePreparation()
+    // Drain the preparation continuation while the real independent Stop write
+    // is still held. A guard only before the Web Lock cannot prevent this race.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flush()
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    expect(input().value).toBe("retain this steer")
+    expect(screen.getByRole("status", { name: "Ready" })).toBeTruthy()
+    const intentKeys = Array.from({ length: localStorage.length }, (_, index) =>
+      localStorage.key(index)
+    ).filter((key) => key?.includes("remote-submission:"))
+    expect(intentKeys).toEqual([])
+    expect(screen.queryByTestId("remote-control-unconfirmed")).toBeNull()
+    finishStop()
+    await waitFor(() => expect(stop.disabled).toBe(false))
+    fireEvent.click(screen.getByTestId("remote-control-send-now"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.uploadFile).toHaveBeenCalledTimes(1)
+    expect(mocks.submitSessionTurn.mock.calls[0][1]).toMatchObject({
+      text: "retain this steer",
+      deliveryMode: "steer",
+      attachmentIds: [blobReceipt.contentId],
+    })
+  })
+
   it("does not clear an uncertainty record after input changes during held acknowledgement", async () => {
     mocks.submitSessionTurn.mockRejectedValue({
       status: 409,

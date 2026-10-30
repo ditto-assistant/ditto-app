@@ -690,6 +690,17 @@ export default function RemoteControlComposer(
         if (preparingId() === sending) setPreparingId(null)
       }
     }
+    // Preparing the durable intent also awaits a Web Lock. Stop or an answer
+    // may have started since the earlier staging guard; never overlap that write.
+    if (props.remote.pending()) {
+      if (intent)
+        // No request was sent. Retire only this exact key/attempt UUID even if
+        // navigation happens while acquiring its release lock.
+        await releaseRemoteSubmissionIntent(intent, () => true)
+      if (stillCurrent(scope) && uploaded.api === getAPIBaseURL())
+        refreshIntents()
+      return
+    }
     try {
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
