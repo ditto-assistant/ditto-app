@@ -89,7 +89,14 @@ import {
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
+import { deleteConversation } from "@/api/userContent"
+import {
+  composerAttachmentUploads,
+  subscribeComposerAttachmentUploads,
+  UnsupportedDocumentTypeError,
+  type UploadedAudio,
+  type UploadedDocument,
+} from "@/lib/composerAttachmentUploads"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
@@ -308,6 +315,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, validateFileSizeCallback } from "@/lib/utils"
+import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
   type AttachmentRouting,
@@ -315,7 +323,6 @@ import {
   documentContentTypeFor,
   needsDocxValidation,
   routeAttachmentFiles,
-  type UploadedDocumentContentType,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
@@ -482,18 +489,6 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
-type UploadedDocument = {
-  url: string
-  originalFilename: string
-  contentType: UploadedDocumentContentType
-}
-
-type UploadedAudio = {
-  url: string
-  originalFilename: string
-  contentType: string
 }
 
 type UploadProgressState = {
@@ -771,6 +766,22 @@ export default function SendMessage(props: SendMessageProps) {
     value: UploadProgressState | null
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
+  // Per-attachment upload state (DITTO-835). Uploads start on attach and live
+  // in a module-level queue so a remount keeps them; this revision only tells
+  // the chips to re-read it.
+  const [attachmentUploadRevision, setAttachmentUploadRevision] = createSignal(
+    0,
+    { ownedWrite: true }
+  )
+  onCleanup(
+    subscribeComposerAttachmentUploads(() =>
+      setAttachmentUploadRevision((revision) => revision + 1)
+    )
+  )
+  const attachmentUploadState = (item: string | File) => {
+    attachmentUploadRevision()
+    return composerAttachmentUploads.snapshot(item)
+  }
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isContextMenuOpen, setIsContextMenuOpen] = createSignal(false)
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
@@ -1613,6 +1624,37 @@ export default function SendMessage(props: SendMessageProps) {
     useAIDataConsent()
   const homePlacementPrefetch = createHomePlacementPrefetch()
   onCleanup(() => homePlacementPrefetch.clear())
+  // Upload attachments while the user keeps composing (DITTO-835) instead of
+  // at Send. Send reuses finished uploads (see uploadFiles). Removed files are
+  // cancelled here. Uploading waits for AI-processing consent, like the send
+  // it serves, and Temporary Chats and code tasks never upload composer files.
+  createEffect(
+    () => ({
+      images: images(),
+      documents: documents(),
+      audios: audios(),
+      user: authUser(),
+      sessionId: activeThreadId() ?? "main",
+      eligible:
+        aiDataConsentAccepted() &&
+        !temporaryComposerActive() &&
+        !codeComposerActive(),
+    }),
+    ({ images, documents, audios, user, sessionId, eligible }) => {
+      composerAttachmentUploads.retain([...images, ...documents, ...audios])
+      if (!user || !eligible) return
+      const scope = { uid: user.uid, sessionId, user }
+      for (const image of images) {
+        composerAttachmentUploads.start(image, "image", scope)
+      }
+      for (const doc of documents) {
+        composerAttachmentUploads.start(doc, "document", scope)
+      }
+      for (const audio of audios) {
+        composerAttachmentUploads.start(audio, "audio", scope)
+      }
+    }
+  )
   createEffect(
     () => [
       pendingAgentThread(),
@@ -4319,14 +4361,17 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
-      // Create all upload promises for concurrent execution
+      // Join or reuse each attachment's own upload. Most finished while the
+      // user was composing; a failed one gets one more round here.
+      const uploadScope = {
+        uid: fileArrays.user.uid,
+        sessionId: fileArrays.sessionId ?? "main",
+        user: fileArrays.user,
+      }
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
-          uploadImage(img, {
-            sessionId: fileArrays.sessionId,
-            user: fileArrays.user,
-          })
-        )
+          composerAttachmentUploads.resultFor(img, "image", uploadScope)
+        ).then((result) => result as string)
       )
 
       const docPromises = fileArrays.documents.map((doc, index) =>
@@ -4334,46 +4379,30 @@ export default function SendMessage(props: SendMessageProps) {
           doc,
           t(msg("Document {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(doc, "gallery", {
-              user: fileArrays.user,
-            })
-            if (res instanceof Error) return res
-            const contentType = documentContentTypeFor(doc, res.contentType)
-            if (!contentType) {
-              // Routing should have kept this out of the document lane. Fail
-              // the upload loudly rather than mislabeling it and poisoning the
-              // whole turn server-side.
-              return new Error(
-                t(msg('"{{name}}" is not a supported document type.'), {
-                  name: doc.name,
-                })
-              )
-            }
-            return {
-              url: res.downloadURL,
-              originalFilename: res.filename,
-              contentType,
+            try {
+              return (await composerAttachmentUploads.resultFor(
+                doc,
+                "document",
+                uploadScope
+              )) as UploadedDocument
+            } catch (error) {
+              if (error instanceof UnsupportedDocumentTypeError) {
+                return new Error(
+                  t(msg('"{{name}}" is not a supported document type.'), {
+                    name: doc.name,
+                  })
+                )
+              }
+              throw error
             }
           }
         )
       )
 
       const audioPromises = fileArrays.audios.map((audio, index) =>
-        runTrackedUpload(
-          audio,
-          t(msg("Audio {{n}}"), { n: index + 1 }),
-          async () => {
-            const res = await uploadFile(audio, "audio", {
-              user: fileArrays.user,
-            })
-            if (res instanceof Error) return res
-            return {
-              url: res.downloadURL,
-              originalFilename: res.filename,
-              contentType: res.contentType,
-            }
-          }
-        )
+        runTrackedUpload(audio, t(msg("Audio {{n}}"), { n: index + 1 }), () =>
+          composerAttachmentUploads.resultFor(audio, "audio", uploadScope)
+        ).then((result) => result as UploadedAudio)
       )
 
       // Use Promise.allSettled so partial failures don't discard
@@ -4410,19 +4439,12 @@ export default function SendMessage(props: SendMessageProps) {
       const uploadedDocURIs = docSummary.successes
       const uploadedAudioURIs = audioSummary.successes
 
-      // If ALL uploads failed, throw so handleSubmit can rollback
-      const totalSucceeded =
-        uploadedImageURIs.length +
-        uploadedDocURIs.length +
-        uploadedAudioURIs.length
-      if (totalSucceeded === 0 && failures.length > 0) {
-        throw new UploadFailureError(failures)
-      }
-
-      // If some uploads failed, warn the user but continue with successes
+      // Any failure blocks the send and hands the draft back. Sending the
+      // successes alone used to drop the failed files from the message without
+      // a way to retry them (DITTO-835). The finished uploads are kept by the
+      // queue, so the next Send only redoes the failed ones.
       if (failures.length > 0) {
-        toast.warning(buildUploadFailureToast(failures))
-        console.warn("[SendMessage] Partial upload failures:", failures)
+        throw new UploadFailureError(failures)
       }
 
       return { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs }
@@ -10346,6 +10368,14 @@ export default function SendMessage(props: SendMessageProps) {
                         alt={t(msg("Preview"))}
                         class="w-24 h-24 object-cover"
                       />
+                      <AttachmentUploadStatus
+                        state={attachmentUploadState(img)}
+                        name={getUploadLabel(
+                          img,
+                          t(msg("Image {{n}}"), { n: idx() + 1 })
+                        )}
+                        onRetry={() => composerAttachmentUploads.retry(img)}
+                      />
                       <Button
                         variant="ghost"
                         size="icon"
@@ -10366,6 +10396,11 @@ export default function SendMessage(props: SendMessageProps) {
                 {(doc, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <FileText class="w-6 h-6 text-muted-foreground" />
+                    <AttachmentUploadStatus
+                      state={attachmentUploadState(doc)}
+                      name={doc.name}
+                      onRetry={() => composerAttachmentUploads.retry(doc)}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
@@ -10393,6 +10428,11 @@ export default function SendMessage(props: SendMessageProps) {
                 {(audio, idx) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <AudioLines class="w-6 h-6 text-muted-foreground" />
+                    <AttachmentUploadStatus
+                      state={attachmentUploadState(audio)}
+                      name={audio.name}
+                      onRetry={() => composerAttachmentUploads.retry(audio)}
+                    />
                     <Button
                       variant="ghost"
                       size="icon"
