@@ -10,9 +10,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
-import WebPushNotificationsController, {
-  WebPushLaunchTap,
-} from "@/components/WebPushNotificationsController"
+import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -51,10 +49,8 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import HomeScreen from "@/components/HomeScreen"
-import ViewUrlSync from "@/components/ViewUrlSync"
+import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
-import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -555,7 +551,8 @@ const FullAppRouter = createRouter({
         /*
                               Catch-all renders the main app for "/" and every
                               surface path (/chat/:id, /files, /settings/:tab,
-                              /memories/:tab, /agents). A single matched route
+                              /memories/:tab, /agents), and a not-found page
+                              for any other path (see ShellRoute). A single matched route
                               keeps HomeScreen/ChatFeed mounted across surface
                               navigation — switching paths only updates the
                               location signal, never remounting the scroll
@@ -569,12 +566,7 @@ const FullAppRouter = createRouter({
             <Loading fallback={<AppSkeleton />}>
               <RegionGate>
                 <AuthenticatedRoute preserveRedirect={false}>
-                  <Layout class="main-layout">
-                    <ViewUrlSync />
-                    <WebPushLaunchTap />
-                    <ErrorActionHost />
-                    <HomeScreen />
-                  </Layout>
+                  <ShellRoute />
                 </AuthenticatedRoute>
               </RegionGate>
             </Loading>
