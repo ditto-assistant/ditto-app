@@ -84,6 +84,12 @@ describe("semantic-release integration", () => {
     expect(deployWorkflow).toContain(
       "RELEASED: ${{ needs.release.outputs.version }}"
     )
+    // Both version steps resolve through the one script, which falls back to
+    // package.json explicitly and refuses an empty version
+    // (scripts/release/resolve-version.test.ts).
+    expect(
+      deployWorkflow.match(/bun scripts\/release\/resolve-version\.ts/g)
+    ).toHaveLength(2)
     // The release job holds a contents:write token; it never runs on a
     // persistent self-hosted machine.
     const releaseJob = deployWorkflow.slice(
@@ -210,6 +216,24 @@ describe("semantic-release integration", () => {
     )
     expect(gateJob).toContain("github.event.workflow_run.head_branch == 'main'")
     expect(gateJob).not.toContain("workflow_run.conclusion")
+  })
+
+  it("restores the Bun cache before installing in the Android build", () => {
+    const buildJob = androidWorkflow.slice(androidWorkflow.indexOf("  build:"))
+    const cacheIndex = buildJob.indexOf("- name: Cache Bun packages")
+    const cacheStep = buildJob.slice(
+      cacheIndex,
+      buildJob.indexOf("- name:", cacheIndex + 1)
+    )
+    expect(cacheIndex).toBeGreaterThan(-1)
+    expect(cacheIndex).toBeLessThan(
+      buildJob.indexOf("- name: Install dependencies")
+    )
+    // This job decodes the signing keystore: pin the action to a commit.
+    expect(cacheStep).toMatch(/uses: actions\/cache@[0-9a-f]{40} /)
+    expect(cacheStep).toContain("path: .bun-cache")
+    expect(cacheStep).toContain("hashFiles('bun.lock')")
+    expect(buildJob).toContain('--cache-dir "$PWD/.bun-cache"')
   })
 
   it("gives the release-notes agent no way to run commands", () => {
