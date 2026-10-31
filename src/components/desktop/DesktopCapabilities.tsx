@@ -115,6 +115,8 @@ export default function DesktopCapabilities() {
     setTerminalOutput("")
     setBrowserOpen(false)
     setOmnisynth(undefined)
+    setFailed("")
+    setProgress("")
     if (!account) return
     void refreshMemory()
     void refreshPi()

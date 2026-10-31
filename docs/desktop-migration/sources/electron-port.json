@@ -33,7 +33,7 @@
     "source": "desktop/main.ts",
     "destination": "desktop/main.ts",
     "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
-    "destinationSha256": "d8a972ab674bc7af6281e0b744e489858345c5c31d3986ba61286bcbd4bbf6e5",
+    "destinationSha256": "5ef135c730ec22586e27c6c163b3dc754fc0b227de7aa8470f17da130104c698",
     "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Register the reviewed ditto-desktop data import IPC and run a pending import before any local runtime opens its databases. Registers the desktop identity IPC module (desktop/identity) with one call, adds a smoke-only choose-workspace folder hook and types LocalRuntime.currentWorkspace. Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper."
   },
   {

@@ -23,10 +23,14 @@ export default function DesktopLegacyImport() {
 
   const refresh = async (uid = user()?.uid) => {
     if (!api || !uid) return
-    const result = await api.inspect(uid)
-    if (uid !== user()?.uid) return
-    if (result.ok) setStatus(result.value)
-    else setFailed(true)
+    try {
+      const result = await api.inspect(uid)
+      if (uid !== user()?.uid) return
+      if (result.ok) setStatus(result.value)
+      else setFailed(true)
+    } catch {
+      if (uid === user()?.uid) setFailed(true)
+    }
   }
   createEffect(
     () => user()?.uid,

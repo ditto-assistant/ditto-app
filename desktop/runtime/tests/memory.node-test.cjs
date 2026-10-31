@@ -237,7 +237,9 @@ test("indexes Git code and both trajectory formats, then exports Ditto import ZI
     "# Memory Garden\nThis project remembers flowers.\n",
   );
   await fsp.writeFile(path.join(repo, ".env"), "API_KEY=do-not-index");
-  execFileSync("git", ["add", "README.md"], { cwd: repo });
+  await fsp.mkdir(path.join(repo, "secrets"));
+  await fsp.writeFile(path.join(repo, "secrets", "prod-config.yaml"), "token: secret-dir-not-indexed\n");
+  execFileSync("git", ["add", "README.md", "secrets/prod-config.yaml"], { cwd: repo });
   await fsp.writeFile(
     path.join(codexRoot, "session.jsonl"),
     [
@@ -286,6 +288,7 @@ test("indexes Git code and both trajectory formats, then exports Ditto import ZI
   assert.equal(first.cursor, 2);
   assert.equal(store.search("roses").length, 2);
   assert.equal(store.search("do-not-index").length, 0);
+  assert.equal(store.search("secret-dir-not-indexed").length, 0);
   const nativePath = path.join(__dirname, "..", "native", "ditto-harness.node");
   if (fs.existsSync(nativePath)) {
     const { Harness } = require(nativePath);

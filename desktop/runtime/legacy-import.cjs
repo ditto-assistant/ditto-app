@@ -167,11 +167,12 @@ function setAside(paths, existing, stamp) {
 
 // Must run before LocalRuntime or ChannelRuntime opens a database.
 async function runPendingLegacyImport(paths, now = () => new Date()) {
-  const pending = readJSON(paths.pending)
-  if (!pending) return undefined
-  const account = pending.account
+  if (!fs.existsSync(paths.pending)) return undefined
   let createdStaging = false
   try {
+    // A truncated pending file is a failed import, recorded and cleared below.
+    const pending = readJSON(paths.pending)
+    const account = pending?.account
     if (typeof account !== "string" || !/^[0-9a-f]{32}$/.test(account))
       throw new Error("The import has no account to receive it.")
     if (fs.existsSync(paths.staging))

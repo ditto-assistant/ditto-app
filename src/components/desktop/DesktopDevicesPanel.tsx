@@ -120,7 +120,7 @@ export default function DesktopDevicesPanel() {
       // the shell will store the key under.
       const approved = await verifyDeviceCode(next.link.userCode)
       if (approved.err || !approved.ok) {
-        await api.cancelLink()
+        setStatus(await unwrapIdentity(api.cancelLink()))
         throw new Error("approval failed")
       }
       poll(next.link.intervalSeconds)

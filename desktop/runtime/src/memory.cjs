@@ -162,8 +162,12 @@ async function discoverRepos(roots) {
 
 function isCodeFile(name) {
   const base = path.basename(name);
+  // A secret-named directory hides everything under it, not just its own name.
+  const segments = name.split(/[\\/]/);
   return (
-    !SKIP_NAMES.test(base) &&
+    !segments.some(
+      (segment) => SKIP_NAMES.test(segment) || /^(?:secrets?|credentials?|keys?)$/i.test(segment)
+    ) &&
     (CODE_EXTENSIONS.has(path.extname(base).toLowerCase()) ||
       ["Dockerfile", "Makefile", "Justfile", "AGENTS.md", "README"].includes(base))
   );

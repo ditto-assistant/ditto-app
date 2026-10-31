@@ -293,9 +293,12 @@ async function copyReviewedMigration(plan) {
 
 function verifyMigration(destination) {
   destination = checkedDirectory(destination)
-  const receipt = JSON.parse(
-    fs.readFileSync(path.join(destination, RECEIPT), "utf8")
-  )
+  const marker = path.join(destination, RECEIPT)
+  // Never follow a planted link to a FIFO or device while verifying.
+  const info = fs.lstatSync(marker)
+  if (!info.isFile() || info.size > 64 * 1024 * 1024)
+    throw new Error("Migration receipt must be a regular file.")
+  const receipt = JSON.parse(fs.readFileSync(marker, "utf8"))
   if (
     receipt.version !== 1 ||
     receipt.state !== "complete" ||

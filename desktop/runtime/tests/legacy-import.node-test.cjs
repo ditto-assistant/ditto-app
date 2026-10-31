@@ -208,3 +208,13 @@ test("consent recorded for one account cannot be redirected to another", async (
   assert.equal(result.state, "failed")
   assert.equal(fs.existsSync(path.join(f.userData, "local-capabilities")), false)
 })
+
+test("a truncated pending file is recorded as a failed import and cleared", async (t) => {
+  const f = fixture(t)
+  fs.mkdirSync(path.dirname(f.paths.pending), { recursive: true })
+  fs.writeFileSync(f.paths.pending, '{"account":')
+  const result = await runPendingLegacyImport(f.paths)
+  assert.equal(result.state, "failed")
+  assert.equal(fs.existsSync(f.paths.pending), false)
+  assert.equal(JSON.parse(fs.readFileSync(f.paths.receipt, "utf8")).state, "failed")
+})

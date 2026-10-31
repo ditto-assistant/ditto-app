@@ -55,7 +55,8 @@
     "destination": "desktop/runtime/src/computer-relay.cjs",
     "sha256": "15e789f0c98b2c3dc9673a32b07e22bf0efd62bbcadc792d34c94964aa4ad50d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "15e789f0c98b2c3dc9673a32b07e22bf0efd62bbcadc792d34c94964aa4ad50d"
+    "destinationSha256": "0cc2993d1194aab83b8bcfdcdbc824266833c6b6bdd3aa032674aa6586156c93",
+    "adaptation": "The 4 MiB result guard measures UTF-8 bytes rather than UTF-16 code units (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -178,7 +179,7 @@
     "destination": "desktop/runtime/src/memory.cjs",
     "sha256": "8bacab95316497948d78e3d09b67ad5383a73a758e5f1b2bf2dd1d2c9706314d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "5f538e74f77c48c044fd8fd5ad129541aaecf57a0f58448df2e9960135d4daf3",
+    "destinationSha256": "f0ca2bb111bab870b556444455dbfa3412a047ef1d0ce171391c30aa1fdecf65",
     "adaptation": "Reject cloud bundle export on stream errors and remove the partial file (Ditto Review High)."
   },
   {
@@ -354,7 +355,7 @@
     "destination": "desktop/runtime/tests/memory.node-test.cjs",
     "sha256": "d01887b737e95de717589fbdeddab1710444d187d2ecfce4ab254dc9a010a740",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "eb7fd464c1e475721bbabcf3bfad9323477b009075bfc54c325aef08f962c929",
+    "destinationSha256": "79aa4850bfe1e0b43bd0a35bdc264117c98d8105528cda97f5f5f9c5f474b310",
     "adaptation": "Add a write-failure export regression test (Ditto Review High)."
   },
   {

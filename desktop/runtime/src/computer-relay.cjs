@@ -179,7 +179,7 @@ class ComputerRelay {
     }
     if (this.socket !== socket || !this.service.enabled || this.leaseID !== owner) return;
     let response = JSON.stringify({ id: frame.id, result, error });
-    if (response.length > 4 * 1024 * 1024)
+    if (Buffer.byteLength(response) > 4 * 1024 * 1024)
       response = JSON.stringify({
         id: frame.id,
         error: "Computer Use result is too large. Request a smaller view.",

@@ -421,7 +421,8 @@ function getExternalOpenSmokeLogPath(): string | null {
 
 function recordExternalOpenForSmoke(url: string): boolean {
   const logPath = getExternalOpenSmokeLogPath()
-  if (!logPath) return false
+  // Outside a smoke run a stray log path must not swallow real link opens.
+  if (!logPath || !areSmokeHooksEnabled()) return false
 
   mkdirSync(dirname(logPath), { recursive: true })
   appendFileSync(

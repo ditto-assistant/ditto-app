@@ -425,12 +425,14 @@ export class DesktopIdentity {
     kind: "linked" | "pending" | "slow-down" | "expired" | "denied"
   }> {
     const link = this.pending
-    if (
-      !link?.deviceCode ||
-      link.uid !== this.active ||
-      this.now() > link.expires
-    )
+    if (!link?.deviceCode || link.uid !== this.active)
       return { kind: "expired" }
+    if (this.now() > link.expires) {
+      // An expired approval must stop showing and stop opening its URL.
+      this.pending = null
+      this.publish()
+      return { kind: "expired" }
+    }
     const { data } = await this.postDitto("/api/v2/mcp/device-token", {
       device_code: link.deviceCode,
       grant_type: "urn:ietf:params:oauth:grant-type:device_code",
