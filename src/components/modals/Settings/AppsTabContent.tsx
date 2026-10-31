@@ -171,7 +171,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           ? msg("Disconnect your old Google Workspace connection?")
           : msg("Disconnect your old Google Workspace connections?")
       ),
-      content: (
+      content: () => (
         <div class="space-y-2 text-sm text-muted-foreground">
           <p>
             <T>
