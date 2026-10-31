@@ -29,6 +29,19 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
+    const ue = toUserFacingError({
+      code: "live_connection_failed",
+      message: RAW,
+    })
+    expect(ue.message).toContain("Automatic retries have stopped")
+    expect(ue.message).not.toMatch(/out of credits|exhausted|billing_ledger/)
+    expect(ue.action).toBe("retry")
+    expect(ue.technical).toContain("billing_ledger")
+    expect(
+      toUserFacingError({ code: "live_connection_failed", status: 402 }).action
+    ).toBe("add_credits")
+  })
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
     const ue = toUserFacingError(
       new DittoBackendError({

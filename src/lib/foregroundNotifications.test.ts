@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -37,9 +38,14 @@ import { setVisibleNotificationThread } from "./notificationPresence"
 import {
   getNotification,
   resetNotificationsForTest,
-  notificationPeek,
-  notificationList,
+  notificationPeek as notificationPeekSignal,
+  notificationList as notificationListSignal,
 } from "@/components/notifications/notificationList"
+
+// The store commits on Solid's schedule (it cannot flush from inside a
+// mutation's action), so synchronous assertions flush first.
+const notificationList = () => (flush(), notificationListSignal())
+const notificationPeek = () => (flush(), notificationPeekSignal())
 afterEach(() => resetNotificationsForTest())
 
 describe("foreground native notification policy", () => {

@@ -381,6 +381,36 @@ export function rosterFromPRBody(
   return parseRoster(parsed)
 }
 
+/**
+ * A one-line account of the override a request carries, for the preflight
+ * that runs before a lane is provisioned (DITTO-1535). Throws, like
+ * `rosterFromPRBody`, when the block is malformed, so a bad override fails the
+ * preview before any lane, account or embedding work exists instead of
+ * surfacing after the deploy.
+ */
+export function describeRosterOverride(
+  body: string | undefined | null
+): string {
+  const roster = rosterFromPRBody(body)
+  if (!roster) return "no override; the lane's served roster applies"
+  if (roster.accounts.length === 0)
+    return "override disables minting (preview-accounts none)"
+  return (
+    "override with " +
+    roster.accounts.length +
+    " account(s): " +
+    roster.accounts
+      .map((account) => {
+        const extras: string[] = [account.planTier]
+        if (account.memories) extras.push(account.memories.count + " memories")
+        if (account.features?.length)
+          extras.push("features " + account.features.join("+"))
+        return account.handle + " (" + extras.join(", ") + ")"
+      })
+      .join(", ")
+  )
+}
+
 export function resolveRoster(
   defaultRoster: unknown,
   prBody: string | undefined | null
@@ -784,6 +814,38 @@ export function deriveAccounts(
       password,
     }
   })
+}
+
+/**
+ * The body of `POST /api/v2/users/{uid}/preview-test-account` for one account.
+ * `memories` is present only when the roster asks for them: the backend embeds
+ * every new seeded pair, so an account without it costs no embedding work.
+ */
+export function provisionRequestBody(
+  account: DerivedAccount,
+  scope: string
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {
+    fixtureState: account.fixtureState ?? "ready",
+    aiConsentVersion: AI_DATA_CONSENT_VERSION,
+    scope,
+    planTier: account.planTier,
+    firstName: account.firstName,
+    lastName: account.lastName,
+  }
+  if (account.balanceTokens !== undefined)
+    body.balanceTokens = account.balanceTokens
+  if (account.memories) body.memories = account.memories
+  if (account.backroomRole) body.backroomRole = account.backroomRole
+  if (account.orgRole) {
+    body.orgRole = account.orgRole
+    // Every account of one scope joins the same default org unless the roster
+    // names one, so owner and members of a PR land in one organization.
+    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
+    if (!account.orgSlug) body.orgName = "Preview QA " + scope
+  }
+  if (account.features?.length) body.features = account.features
+  return body
 }
 
 export interface ProvisionOutcome {

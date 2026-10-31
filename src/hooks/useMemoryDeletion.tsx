@@ -164,27 +164,30 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
 
     showConfirmationDialog({
       title,
-      content: (
-        <div>
-          <div>{content}</div>
-          {docId && (
-            <div
-              style={{
-                "margin-top": "10px",
-                "font-size": "0.85rem",
-                opacity: 0.7,
-                padding: "6px 10px",
-                background: "rgba(0, 0, 0, 0.2)",
-                "border-radius": "4px",
-              }}
-            >
-              <T>
-                Document ID: <Var>{docId}</Var>
-              </T>
-            </div>
-          )}
-        </div>
-      ) as JSX.Element,
+      // Rendered by the dialog provider, not here: this runs from a menu tap
+      // with no reactive owner, where <T> throws in production builds.
+      content: () =>
+        (
+          <div>
+            <div>{content}</div>
+            {docId && (
+              <div
+                style={{
+                  "margin-top": "10px",
+                  "font-size": "0.85rem",
+                  opacity: 0.7,
+                  padding: "6px 10px",
+                  background: "rgba(0, 0, 0, 0.2)",
+                  "border-radius": "4px",
+                }}
+              >
+                <T>
+                  Document ID: <Var>{docId}</Var>
+                </T>
+              </div>
+            )}
+          </div>
+        ) as JSX.Element,
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",

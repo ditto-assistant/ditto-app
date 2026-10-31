@@ -11,6 +11,8 @@ on:
       - .depot/workflows/backend-preview.yml
       - .depot/workflows/backroom-preview.yml
       - scripts/ci/standalone-preview-relay.test.ts
+      - scripts/ci/check-preview-roster-override.ts
+      - scripts/preview-test-accounts.ts
       - scripts/ci/install-preview-transport.py
       - scripts/ci/test_install_preview_transport.py
 
@@ -26,6 +28,11 @@ env:
   BACKEND_PR: ${{ github.event.client_payload.backend_pr }}
   BACKEND_BRANCH: ${{ github.event.client_payload.branch }}
   BACKEND_SHA: ${{ github.event.client_payload.sha }}
+  # The backend PR's `<!-- preview-accounts ... -->` roster override, extracted
+  # by the backend's dispatch (empty when its PR body has none). The seeder
+  # reads it as PR_BODY; without it an explicit override silently became the
+  # lane's served roster (DITTO-1535).
+  PREVIEW_ACCOUNTS: ${{ github.event.client_payload.preview_accounts }}
 
 jobs:
   test:
@@ -80,6 +87,11 @@ jobs:
             echo "branch is required for deploy" >&2
             exit 1
           fi
+      - name: Validate roster override
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PR_BODY: ${{ env.PREVIEW_ACCOUNTS }}
+        run: bun scripts/ci/check-preview-roster-override.ts
 
       # ---- deploy -----------------------------------------------------------
       - name: Deploy backend preview lane
@@ -92,6 +104,7 @@ jobs:
         if: env.PREVIEW_ACTION == 'deploy'
         env:
           PR_NUMBER: ${{ env.BACKEND_PR }}
+          PR_BODY: ${{ env.PREVIEW_ACCOUNTS }}
           PREVIEW_SCOPE: ${{ steps.backend.outputs.scope }}
           API_BASE_URL: ${{ steps.backend.outputs.api_url }}
           LOGIN_URL: ${{ steps.backend.outputs.login_url }}
@@ -124,6 +137,8 @@ jobs:
         if: env.PREVIEW_ACTION == 'destroy'
         env:
           PR_NUMBER: ${{ env.BACKEND_PR }}
+          # Sweeps override-only handles too when the sticky comment is unreadable.
+          PR_BODY: ${{ env.PREVIEW_ACCOUNTS }}
           PREVIEW_SCOPE: be${{ env.BACKEND_PR }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
