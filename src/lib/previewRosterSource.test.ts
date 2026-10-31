@@ -8,6 +8,7 @@ import {
   loadRoster,
   normalizeServerRoster,
   parseRoster,
+  provisionRequestBody,
   renderComment,
   ROSTER_PATH,
   rosterCleanupUIDs,
@@ -396,6 +397,7 @@ describe("Backroom staff accounts on app lanes", () => {
       "hero",
       "friend",
       "onboarding-fresh",
+      "encrypted",
       "staff-admin",
       "staff-viewer",
     ])
@@ -442,15 +444,55 @@ describe("Backroom staff accounts on app lanes", () => {
     ])
   })
 
-  it("leaves an app lane without Backroom unchanged", async () => {
+  it("adds encrypted and onboarding personas to an isolated app lane", async () => {
     const plain = await loadRoster(lookup())
     expect(handles(plain.roster)).toEqual([
       "hero",
       "friend",
       "onboarding-fresh",
+      "encrypted",
     ])
     expect(plain.roster.accounts.some((a) => a.backroomRole)).toBe(false)
   })
+
+  it.each([
+    [
+      "both staff handles already present",
+      ["staff-admin", "staff-viewer"],
+      backroomRoster,
+    ],
+    [
+      "only the available staff handle already present",
+      ["staff-admin"],
+      { accounts: [{ handle: "staff-admin", backroomRole: "admin" }] },
+    ],
+  ])(
+    "uses available capacity with %s",
+    async (_, existingStaff, staffRoster) => {
+      const accounts = [
+        ...existingStaff.map((handle) => ({
+          handle,
+          planTier: 1,
+          memories: [],
+        })),
+        ...Array.from({ length: 10 - existingStaff.length }, (_, i) => ({
+          handle: `persona-${i}`,
+          planTier: 1,
+          memories: [],
+        })),
+      ]
+      const minted = await loadRoster(
+        lookup({
+          fetchImpl: async () => new Response(JSON.stringify({ accounts })),
+          backroomStaffRoster: () => staffRoster,
+        })
+      )
+      expect(handles(minted.roster)).toContain("onboarding-fresh")
+      expect(handles(minted.roster)).toContain("encrypted")
+      expect(minted.roster.accounts).toHaveLength(12)
+      expect(new Set(handles(minted.roster)).size).toBe(12)
+    }
+  )
 
   it("leaves a br lane on its own staff roster", async () => {
     const br = await loadRoster(
@@ -512,5 +554,37 @@ describe("Backroom staff accounts on app lanes", () => {
     )
     expect(cleanup.uids).toContain("preview-pr3260-staff-admin")
     expect(cleanup.uids).toContain("preview-pr3260-staff-viewer")
+  })
+})
+
+describe("encrypted preview seed ordering", () => {
+  it("defers memories until encryption is enrolled while preserving ordinary seeding", () => {
+    const roster = parseRoster({
+      accounts: [
+        {
+          handle: "encrypted",
+          planTier: "hero",
+          scenario: "encrypted-agents-v1",
+          memories: { seed: 404, count: 6 },
+        },
+        {
+          handle: "control",
+          planTier: "hero",
+          memories: { seed: 404, count: 6 },
+        },
+      ],
+    })
+    const [encrypted, control] = deriveAccounts(
+      roster,
+      "pr3624",
+      "synthetic-secret-for-fixture-test"
+    )
+    expect(provisionRequestBody(encrypted, "pr3624")).not.toHaveProperty(
+      "memories"
+    )
+    expect(provisionRequestBody(control, "pr3624")).toHaveProperty("memories", {
+      seed: 404,
+      count: 6,
+    })
   })
 })

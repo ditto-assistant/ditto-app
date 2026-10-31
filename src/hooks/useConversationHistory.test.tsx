@@ -415,7 +415,11 @@ describe("native connector private history", () => {
           ? [owner, alternate]
           : [hydrated === "owner" ? owner : alternate]
       for (const queryKey of hydratedKeys) {
-        await queryClient.refetchQueries({ queryKey, exact: true, type: "all" })
+        await queryClient.refetchQueries({
+          queryKey,
+          exact: true,
+          type: "all",
+        })
         expect(
           queryClient
             .getQueryData<{
@@ -918,7 +922,10 @@ describe("native connector private history", () => {
     flush()
     await waitFor(() => expect(finishPrivate).toBeTypeOf("function"))
     expect(get().messages()).toEqual([])
-    finishPrivate({ items: [memory("private-after-decision")], nextCursor: "" })
+    finishPrivate({
+      items: [memory("private-after-decision")],
+      nextCursor: "",
+    })
     await waitFor(() =>
       expect(get().messages()[0]?.id).toBe("private-after-decision")
     )
@@ -3047,6 +3054,54 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  it.each([
+    ["origin", { messageOrigin: "mcp" as const }],
+    ["context", { sourceContext: "preview agent" }],
+  ])("isolates remote starts with only %s metadata", async (_, identity) => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    try {
+      get().startRemoteStream("main", "First question", "", identity)
+      flush()
+      get().appendRemoteStream("main", "First answer", "", identity)
+      flush()
+      const firstID = get().streamingAssistant()!.pendingMessageId
+
+      get().startRemoteStream("main", "Second question", "", identity)
+      flush()
+      const secondID = get().streamingAssistant()!.pendingMessageId
+      expect(secondID).not.toBe(firstID)
+      expect(get().streamingAssistant()!.output).toEqual([])
+      get().appendRemoteStream("main", "Second answer", "", identity)
+      flush()
+      expect(get().streamingAssistant()!.output).toEqual([
+        { type: "text", content: "Second answer" },
+      ])
+
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === firstID)
+      ).toMatchObject({
+        input: [{ type: "text", content: "First question" }],
+        output: [{ type: "text", content: "First answer" }],
+        ...identity,
+      })
+      // The active answer is rendered separately by streamingAssistant above.
+      expect(
+        get()
+          .messages()
+          .find((message) => message.id === secondID)
+      ).toMatchObject({
+        input: [{ type: "text", content: "Second question" }],
+        ...identity,
+      })
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
   it("does not re-arm on a repeated stream.start within one turn", () => {
     // `stream.start` repeats for the same turn; re-arming on every frame would
     // reopen a window the user just closed mid-run.
@@ -3145,29 +3200,75 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it("preserves an existing remote slot when a later stream.start has no prompt text", () => {
-    const get = renderProvider()
-
-    get().startRemoteStream("main", "Queued question")
-    flush()
-    const pendingId = get().streamingAssistant()!.pendingMessageId
-    get().appendRemoteStream("main", "Hello")
-    flush()
-
-    get().startRemoteStream("main", "")
-    flush()
-
-    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
-    expect(get().streamingAssistant()!.output).toEqual([
-      { type: "text", content: "Hello" },
-    ])
-    const syntheticRow = get()
-      .messages()
-      .find((m) => m.id === pendingId)
-    expect(syntheticRow!.input).toEqual([
-      { type: "text", content: "Queued question" },
-    ])
+  it("does not reuse anonymous row IDs after a provider remount", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      clock.mockRestore()
+    }
   })
+
+  it("opens distinct anonymous streams without randomUUID even with a fixed clock and random value", () => {
+    const originalCrypto = globalThis.crypto
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5)
+    vi.stubGlobal("crypto", { randomUUID: undefined })
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      expect(firstID).toBeTruthy()
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto)
+      clock.mockRestore()
+      random.mockRestore()
+    }
+  })
+
+  it.each([
+    ["identified", { turnID: "repeated-start" }],
+    ["legacy", {}],
+  ])(
+    "preserves a %s remote slot when a later start has no prompt text",
+    (_, identity) => {
+      const get = renderProvider()
+
+      get().startRemoteStream("main", "Queued question", "", identity)
+      flush()
+      const pendingId = get().streamingAssistant()!.pendingMessageId
+      get().appendRemoteStream("main", "Hello")
+      flush()
+
+      get().startRemoteStream("main", "", "", identity)
+      flush()
+
+      expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+      expect(get().streamingAssistant()!.output).toEqual([
+        { type: "text", content: "Hello" },
+      ])
+      const syntheticRow = get()
+        .messages()
+        .find((m) => m.id === pendingId)
+      expect(syntheticRow!.input).toEqual([
+        { type: "text", content: "Queued question" },
+      ])
+    }
+  )
 
   it("keeps optimistic attachments when the stream.start echo only has text", () => {
     const get = renderProvider()

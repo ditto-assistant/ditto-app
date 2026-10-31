@@ -1,4 +1,8 @@
 import { createHmac } from "node:crypto"
+import {
+  ENCRYPTED_AGENT_SCENARIO,
+  ENCRYPTED_PREVIEW_FEATURES,
+} from "./preview-encrypted-scenario"
 import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 import { ignoredDatabaseMarkerNote } from "./preview-backend"
 import { parseServiceSelection } from "./preview-services"
@@ -176,6 +180,7 @@ export function defaultOrgSlug(scope: string): string {
 }
 
 export interface AccountSpec {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
   fixtureState?: "ready" | "fresh"
   handle: string
   planTier: PlanTier
@@ -293,6 +298,14 @@ export function parseRoster(input: unknown): Roster {
       fail(handle + ".planTier must be one of " + PLAN_TIERS.join(", "))
     }
     const spec: AccountSpec = { handle, planTier: planTier as PlanTier }
+    if (rec.scenario !== undefined) {
+      if (rec.scenario !== ENCRYPTED_AGENT_SCENARIO || handle !== "encrypted")
+        fail(
+          handle +
+            ".scenario must be encrypted-agents-v1 on the encrypted persona"
+        )
+      spec.scenario = ENCRYPTED_AGENT_SCENARIO
+    }
     if (
       rec.fixtureState !== undefined &&
       rec.fixtureState !== "ready" &&
@@ -349,6 +362,13 @@ export function parseRoster(input: unknown): Roster {
     }
     const features = parseFeatures(rec.features, handle)
     if (features) spec.features = features
+    if (spec.scenario) {
+      if (spec.fixtureState === "fresh")
+        fail("encrypted scenario requires a ready fixture")
+      spec.features = [
+        ...new Set([...(spec.features ?? []), ...ENCRYPTED_PREVIEW_FEATURES]),
+      ]
+    }
     return spec
   })
   return { accounts }
@@ -539,20 +559,42 @@ export interface RosterLookup {
 export async function loadRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
-  const resolved = await loadBaseRoster(lookup)
-  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
-    return resolved
+  const staffRoster =
+    lookup.backroomStaffRoster && isAppPreviewScope(lookup.scope)
+      ? parseRoster(lookup.backroomStaffRoster())
+      : undefined
+  const resolved = await loadBaseRoster(lookup, staffRoster)
+  // Keep explicit overrides/disabled rosters intact. Default isolated app lanes
+  // gain a real encrypted persona alongside the existing plaintext controls.
+  if (
+    isAppPreviewScope(lookup.scope) &&
+    lookup.apiURL === `https://pr-${lookup.scope.slice(2)}-api.heyditto.ai` &&
+    resolved.source !== "pr-body" &&
+    resolved.roster.accounts.length &&
+    resolved.roster.accounts.length <
+      PREVIEW_ACCOUNTS_MAX -
+        missingBackroomStaffCount(resolved.roster, staffRoster) &&
+    !resolved.roster.accounts.some((account) => account.handle === "encrypted")
+  ) {
+    resolved.roster.accounts.push({
+      handle: "encrypted",
+      planTier: "hero",
+      balanceTokens: 50_000_000_000,
+      memories: { seed: 404, count: 6 },
+      scenario: ENCRYPTED_AGENT_SCENARIO,
+      features: [...ENCRYPTED_PREVIEW_FEATURES],
+    })
+  }
+  if (!staffRoster) return resolved
   return {
-    roster: withBackroomStaffAccounts(
-      resolved.roster,
-      parseRoster(lookup.backroomStaffRoster())
-    ),
+    roster: withBackroomStaffAccounts(resolved.roster, staffRoster),
     source: resolved.source,
   }
 }
 
 async function loadBaseRoster(
-  lookup: RosterLookup
+  lookup: RosterLookup,
+  staffRoster?: Roster
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
   if (override) return { roster: override, source: "pr-body" }
@@ -562,9 +604,7 @@ async function loadBaseRoster(
       // Staff's routine personas remain intact; reserve an explicit fresh
       // onboarding fixture when the maintained roster has room for one. Staff
       // accounts for a linked Backroom take precedence over that fixture.
-      const reserved = lookup.backroomStaffRoster
-        ? BACKROOM_STAFF_HANDLES.length
-        : 0
+      const reserved = missingBackroomStaffCount(served, staffRoster)
       if (
         served.accounts.length &&
         served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
@@ -587,6 +627,18 @@ async function loadBaseRoster(
 
 /** Handles an app lane borrows from the Backroom staff roster. */
 const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+function missingBackroomStaffCount(
+  roster: Roster,
+  staffRoster?: Roster
+): number {
+  if (!staffRoster) return 0
+  return BACKROOM_STAFF_HANDLES.filter(
+    (handle) =>
+      !roster.accounts.some((account) => account.handle === handle) &&
+      staffRoster.accounts.some((account) => account.handle === handle)
+  ).length
+}
 
 /**
  * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
@@ -835,7 +887,7 @@ export function provisionRequestBody(
   }
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
-  if (account.memories) body.memories = account.memories
+  if (account.memories && !account.scenario) body.memories = account.memories
   if (account.backroomRole) body.backroomRole = account.backroomRole
   if (account.orgRole) {
     body.orgRole = account.orgRole
@@ -849,6 +901,8 @@ export function provisionRequestBody(
 }
 
 export interface ProvisionOutcome {
+  scenario?: typeof ENCRYPTED_AGENT_SCENARIO
+  scenarioAgents?: Record<string, string>
   fixtureState?: "ready" | "fresh"
   termsVersion?: string
   aiConsentVersion?: string
@@ -994,6 +1048,7 @@ export function reusablePreviewOutcomes(
       .filter((outcome) => {
         const account = accounts.get(outcome.handle)
         return (
+          !account?.scenario &&
           outcome.status === "ready" &&
           account !== undefined &&
           outcome.email === account.email &&
@@ -1222,6 +1277,7 @@ export function renderComment(input: CommentInput): string {
             ? o.features.map((key) => "`" + key + "`").join(", ")
             : "—")
         : "") +
+      (o.scenario ? " · encrypted synthetic agents" : "") +
       " | " +
       status +
       " |"

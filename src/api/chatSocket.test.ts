@@ -4,6 +4,7 @@ import {
   CHAT_COMMAND_CAPABILITY,
   CHAT_SOCKET_SUBPROTOCOL,
   type ChatSocketEvent,
+  ChatSocketEventSchema,
   chatSocketRoutesAvailable,
   type ChatSocketStatus,
   type ChatSocketTicket,
@@ -1091,5 +1092,31 @@ describe("REST fallbacks", () => {
     const result = await listChatQueueSummariesREST()
 
     expect(result).toEqual({ items: [] })
+  })
+})
+
+describe("delivery origin forward compatibility", () => {
+  it.each(["future-surface", null, 42, { kind: "mcp" }])(
+    "retains chat content when origin is unrecognized: %j",
+    (messageOrigin) => {
+      const frame = ChatSocketEventSchema.parse({
+        type: "chat.content",
+        streamID: "s",
+        messageID: "turn",
+        content: "Keep this message",
+        messageOrigin,
+      })
+      expect(frame.content).toBe("Keep this message")
+      expect(frame.messageID).toBe("turn")
+      expect(frame.messageOrigin).toBeUndefined()
+    }
+  )
+  it("retains recognized MCP origin", () => {
+    expect(
+      ChatSocketEventSchema.parse({
+        type: "stream.start",
+        messageOrigin: "mcp",
+      }).messageOrigin
+    ).toBe("mcp")
   })
 })
