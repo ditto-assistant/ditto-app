@@ -178,6 +178,7 @@ export default function OnboardingScreen() {
   // starts over and waits for its own answer.
   const [flagsSettled, setFlagsSettled] = createSignal(false)
   const [askRole, setAskRole] = createSignal(true)
+  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   let flagsLatchedFor: string | null = null
   createEffect(
     () => ({
@@ -187,8 +188,11 @@ export default function OnboardingScreen() {
     }),
     (next) => {
       if (flagsLatchedFor !== null && flagsLatchedFor !== next.uid) {
+        // The new account starts at its own first step, once its flags land.
         flagsLatchedFor = null
         setFlagsSettled(false)
+        setAskRole(true)
+        setCurrent(null)
       }
       if (!next.current || flagsLatchedFor !== null) return
       flagsLatchedFor = next.uid
@@ -202,7 +206,6 @@ export default function OnboardingScreen() {
       ...urlAcquisition,
     })
 
-  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const steps = createMemo(() =>
     buildOnboardingSteps({
       mode: mode(),

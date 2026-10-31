@@ -179,7 +179,8 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
         <div class="thread-zero-compact">
           <Show
             when={
-              !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+              !pendingAgentThread() ||
+              isMainAgentID(pendingAgentThread()?.agentId)
             }
           >
             <Show

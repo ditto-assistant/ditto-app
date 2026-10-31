@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   profile: null as unknown as OnboardingProfile,
   handle: "",
   openAgent: vi.fn(),
+  uid: (() => "fresh") as () => string,
 }))
 
 vi.mock(
@@ -63,7 +64,7 @@ vi.mock("@solidjs/router", () => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "fresh", email: "fresh@example.com" }),
+    user: () => ({ uid: mocks.uid(), email: `${mocks.uid()}@example.com` }),
     signOut: mocks.signOut,
   }),
 }))
@@ -219,6 +220,8 @@ describe("OnboardingScreen", () => {
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
     mocks.tosStatus = { has_accepted: false }
+    const [uid] = createSignal("fresh")
+    mocks.uid = uid
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
@@ -281,6 +284,22 @@ describe("OnboardingScreen", () => {
     expect(screen.getByTestId("step-role")).toBeInTheDocument()
     click("role-next")
     expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("starts a newly signed-in account at its own first step", () => {
+    const [uid, setUid] = createSignal("fresh")
+    mocks.uid = uid
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+
+    // A different account without chat-first onboarding is asked its role.
+    setTestFlags({})
+    setUid("second")
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
   })
 
   it("offers developers the coding-agent step", () => {

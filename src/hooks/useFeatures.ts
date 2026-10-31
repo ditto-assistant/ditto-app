@@ -33,7 +33,26 @@ export function useFeaturesCurrent(): Accessor<boolean> {
   const client = useQueryClient()
   const { user: authUser } = useAuth()
   const mountedAt = Date.now()
+  // dataUpdatedAt is a plain cache read; a write to this uid's flags (a
+  // refetch or a setQueryData) must re-evaluate it, as useFeature does.
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "updated" &&
+        event.type !== "added" &&
+        event.type !== "removed"
+      )
+        return
+      const eventKey = event.query?.queryKey
+      if (!Array.isArray(eventKey)) return
+      if (eventKey[0] !== FEATURES_QUERY_KEY) return
+      if (eventKey[1] !== authUser()?.uid) return
+      setRevision((n) => n + 1)
+    })
+  )
   return () => {
+    void revision()
     const uid = authUser()?.uid
     return featuresAnswerCurrent({
       busy: q.isPending || q.isFetching || !uid,
