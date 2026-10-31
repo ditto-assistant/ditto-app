@@ -40,6 +40,14 @@ let cancelCurrent: (() => void) | undefined
 
 // Mounted by the shared shell, so sync continues when the user moves to Code.
 // Tokens remain in Firebase; each request pins the principal captured before await.
+// Mounted lazily by the shell inside the desktop app only.
+export function DesktopChatSync(props: {
+  user: () => User | null | undefined
+}) {
+  initializeDesktopChatSync(props.user)
+  return null
+}
+
 export function initializeDesktopChatSync(user: () => User | null | undefined) {
   if (!window.dittoDesktop?.channels) return
   createEffect(user, (principal) => {

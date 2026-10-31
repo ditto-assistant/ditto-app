@@ -23,7 +23,7 @@ import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import ConnectorChatSurface from "@/components/shell/ConnectorChatSurface"
+import type ConnectorChatSurfaceComponent from "@/components/shell/ConnectorChatSurface"
 import {
   canSendLocally,
   isLocalSessionID,
@@ -151,7 +151,13 @@ export function LocalChatRows(props: {
   )
 }
 
-export function LocalChatSurface() {
+// The chat surface is passed in by ChatFeed, which already loads it. Importing
+// it here would make Rollup split it, and ConnectorChat.css, into a shared
+// chunk and reorder the web stylesheet cascade.
+export function LocalChatSurface(props: {
+  surface: typeof ConnectorChatSurfaceComponent
+}) {
+  const ConnectorChatSurface = props.surface
   const selection = () => localSelection()!
   const service = () => selection().service
   const state = () => channels()[service()]

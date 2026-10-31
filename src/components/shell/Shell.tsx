@@ -1,6 +1,5 @@
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
-import { initializeDesktopChatSync } from "@/desktop/chat-sync"
 import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
@@ -139,6 +138,14 @@ const sidebarOpenGestureIntent = (
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
 )
+// Desktop-only. A static import would let Rollup build a shared chunk with the
+// lazy local-chat surface and move ConnectorChat.css out of the app stylesheet,
+// reordering the web cascade.
+const DesktopChatSync = lazy(() =>
+  import("@/desktop/chat-sync").then((module) => ({
+    default: module.DesktopChatSync,
+  }))
+)
 
 interface ShellProps {
   chatFeed: JSX.Element
@@ -168,7 +175,6 @@ export default function Shell(props: ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
-  initializeDesktopChatSync(user)
   const activeKgID = useActiveGraphKgID()
   createEffect(
     () => [user()?.uid, activeKgID(), isDesktop()] as const,
@@ -721,6 +727,11 @@ export default function Shell(props: ShellProps) {
         setContactContext,
       }}
     >
+      <Show when={window.dittoDesktop?.channels}>
+        <Loading fallback={null}>
+          <DesktopChatSync user={user} />
+        </Loading>
+      </Show>
       <div
         ref={(element) => {
           shellRef = element

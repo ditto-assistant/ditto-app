@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "9cd092f61e56182b5926c2b296405168eb08627b3a29ac47089f32d77ddcd581",
+    "destinationSha256": "430a1f97d624acd9e373c26fb90bbe72046ae1a564af3fb5b4f6649547209db2",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584)."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584). ChatFeed passes the connector chat surface in, so this lazy chunk never imports it and Rollup keeps ConnectorChat.css in the app stylesheet (pre-merge scroll gate on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -25,9 +25,9 @@
     "source": "apps/desktop/renderer/chat-sync.tsx",
     "destination": "src/desktop/chat-sync.tsx",
     "sourceSha256": "146c41b8b83d6fabec0b4afa38ef7a9a18f313ed936dda5c45188e3f6cf73e1e",
-    "destinationSha256": "f8dddfe635fcd0403ee1fee5e045b07fca685cabe1a472421a7c866ec35b6e6e",
+    "destinationSha256": "ba95960a2620a3d69265299af4f79f169ccae05527c162f99dbbf3ed640cb05b",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697)."
+    "adaptation": "Use typed bounded bridge; guard initialization on native presence; retain captured Firebase principal/consent and exact receipt handling. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Exports a DesktopChatSync component the shell mounts lazily inside Electron, instead of a static shell import (pre-merge scroll gate on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

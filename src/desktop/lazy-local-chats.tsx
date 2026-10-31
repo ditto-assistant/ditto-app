@@ -36,11 +36,13 @@ export function LocalChatRow(props: Parameters<typeof Local.LocalChatRow>[0]) {
     </Show>
   )
 }
-export function LocalChatSurface() {
+export function LocalChatSurface(
+  props: Parameters<typeof Local.LocalChatSurface>[0]
+) {
   return (
     <Show when={window.dittoDesktop?.channels}>
       <Loading>
-        <Surface />
+        <Surface {...props} />
       </Loading>
     </Show>
   )

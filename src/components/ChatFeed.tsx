@@ -1759,7 +1759,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             }
           >
             <Loading fallback={<ConnectorChatSkeleton />}>
-              <LocalChatSurface />
+              <LocalChatSurface surface={ConnectorChatSurface} />
             </Loading>
           </Match>
           {/*
