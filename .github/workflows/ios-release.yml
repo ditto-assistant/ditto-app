@@ -1,197 +1,56 @@
-name: iOS Release
+name: iOS Release Artifact
 
-# Activation requires IOS_RELEASE_ENABLED=true. See docs/ios-release.md.
+# Manual artifact-only preparation. No upload or automatic release triggers.
 on:
-  workflow_run:
-    workflows: ["Deploy to Firebase Hosting on merge"]
-    types: [completed]
   workflow_dispatch:
-    inputs:
-      publish:
-        description: "Upload the build to TestFlight"
-        type: boolean
-        default: false
-      ref:
-        description: "Git ref to build (defaults to main)"
-        default: main
-        required: false
 
 permissions:
   contents: read
 
 jobs:
-  # Decides build/publish before anything is queued. Deliberately outside the
-  # concurrency group: GitHub keeps only one *pending* run per group, so if
-  # every deploy's run entered it, a no-op merge could replace (cancel) a
-  # waiting release build and that release would never reach TestFlight.
-  # Runs whatever the deploy's conclusion: the release job can push a tag and
-  # the web build or Firebase deploy fail afterwards, and that release still
-  # belongs on TestFlight. The tag check below is what decides whether there is
-  # anything to ship.
-  gate:
-    if: >-
-      ${{ vars.IOS_RELEASE_ENABLED == 'true' &&
-          (github.event_name == 'workflow_dispatch' ||
-           (vars.IOS_RELEASE_AUTO_ENABLED == 'true' && github.event.workflow_run.head_branch == 'main')) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      build: ${{ steps.gate.outputs.build }}
-      publish: ${{ steps.gate.outputs.publish }}
-      version: ${{ steps.gate.outputs.version }}
-      sha: ${{ steps.gate.outputs.sha }}
-      artifact_suffix: ${{ steps.gate.outputs.artifact_suffix }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
-        with:
-          clean: true
-          # workflow_run checks out the workflow file's default-branch SHA, not
-          # necessarily the release commit semantic-release just pushed. Read
-          # current main and its full tag history so the gate below is accurate.
-          ref: ${{ github.event.inputs.ref || 'main' }}
-          fetch-depth: 0
-          fetch-tags: true
-          # Dependencies install and run in this job; keep the write-scoped
-          # token out of .git/config. Only the claim step uses it, from env.
-          persist-credentials: false
-
-      # Decides build/publish before spending time on the build, so a
-      # misconfigured release fails in seconds rather than after a full compile.
-      - name: Resolve version and publish gate
-        id: gate
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          # The merge commit the deploy (and its release job) ran for.
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
-          # Passed through env, never interpolated into the script: a dispatch
-          # input is caller-controlled text.
-          INPUT_REF: ${{ inputs.ref }}
-          INPUT_PUBLISH: ${{ inputs.publish }}
-        run: |
-          set -euo pipefail
-          strict='^v[0-9]+\.[0-9]+\.[0-9]+$'
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            # Manual builds take the newest release tag reachable from the ref.
-            tag="$(git tag --merged HEAD --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
-          else
-            # The release job tags the merge commit it ran on, so this run
-            # ships exactly that release even if later ones exist already
-            # (each later release's own run ships it).
-            tag="$(git tag --points-at "$RELEASE_SHA" --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)"
-          fi
-          version="${tag#v}"
-          if [ -z "$version" ]; then
-            version="$(jq -r '.version' package.json)"
-            echo "No release tag found; using package.json version $version"
-          fi
-          # Every later step reads this value, so refuse anything but x.y.z.
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Version '$version' is not a plain x.y.z semver"
-            exit 1
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          # The exact commit the build job checks out: the release tag's
-          # commit for automatic runs, the dispatched ref's commit otherwise.
-          if [ "$EVENT_NAME" != "workflow_dispatch" ] && [ -n "$tag" ]; then
-            echo "sha=$(git rev-parse "$tag^{commit}")" >> "$GITHUB_OUTPUT"
-          else
-            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
-
-          shipped=false
-          if git rev-parse -q --verify "refs/tags/ios/v$version" >/dev/null; then
-            shipped=true
-          fi
-          # TestFlight only moves forward: never publish below the newest version
-          # already shipped (e.g. a manual run of an old tag, or a delayed
-          # run for a release that a later one has overtaken).
-          newest_shipped="$(git tag --list 'ios/v*' | sed 's#^ios/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
-          if [ "$shipped" = false ] && [ -n "$newest_shipped" ] && \
-             [ "$(printf '%s\n%s\n' "$version" "$newest_shipped" | sort -V | tail -n 1)" = "$newest_shipped" ]; then
-            shipped=true
-            echo "v$version is older than v$newest_shipped, which already shipped."
-          fi
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            # Manual artifacts carry the commit so they can never be mistaken
-            # for a release build of the same version.
-            echo "artifact_suffix=-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
-            publish="$INPUT_PUBLISH"
-            if [ "$publish" = true ] && [ "$shipped" = true ]; then
-              # TestFlight rejects a second upload of the same versionCode.
-              publish=false
-              echo "::warning::v$version is already shipped or older than the newest shipped version (v${newest_shipped:-none}); building artifact only."
-            elif [ "$publish" = true ] && { [ -z "$tag" ] || [ "$(git rev-parse HEAD)" != "$(git rev-parse "$tag^{commit}")" ]; }; then
-              # Publishing ships under the release's version, so the build
-              # must be exactly that release's commit.
-              publish=false
-              echo "::warning::${INPUT_REF:-main} is not exactly a release tag; building artifact only."
-            fi
-            echo "publish=$publish" >> "$GITHUB_OUTPUT"
-            echo "Manual run of ${INPUT_REF:-main} as $version; publish=$publish"
-            exit 0
-          fi
-
-          # Publish only when this merge produced a release, and only once per
-          # version: the ios/v<version> marker tag makes that idempotent.
-          if [ -z "$tag" ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "This merge cut no release; nothing to ship."
-          elif [ "$shipped" = true ]; then
-            echo "build=false" >> "$GITHUB_OUTPUT"
-            echo "v$version already shipped to TestFlight; nothing to do."
-          else
-            echo "build=true" >> "$GITHUB_OUTPUT"
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-            echo "v$version is a new release; will publish to the internal track."
-          fi
-
   build:
-    needs: gate
-    if: needs.gate.outputs.build == 'true'
+    if: vars.IOS_RELEASE_ENABLED == 'true'
     concurrency:
       group: ios-release
       cancel-in-progress: false
     runs-on: macos-15
     timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     permissions:
-      contents: write
+      contents: read
     steps:
       - name: Checkout release commit
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ needs.gate.outputs.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Resolve version
+        id: version
+        run: |
+          set -euo pipefail
+          version=$(ios/App/scripts/app-version.sh | sed -n 's/^versionName=//p')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Check signing configuration
         env:
           CERT: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
           PASS: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
           APP_PROFILE: ${{ secrets.IOS_APP_PROFILE_BASE64 }}
           EXT_PROFILE: ${{ secrets.IOS_EXTENSION_PROFILE_BASE64 }}
-          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          PUBLISH: ${{ needs.gate.outputs.publish }}
         run: |
           set -euo pipefail
           for name in CERT PASS APP_PROFILE EXT_PROFILE; do
             if [ -z "${!name}" ]; then echo "::error::Missing $name; see docs/ios-release.md"; exit 1; fi
           done
-          if [ "$PUBLISH" = true ]; then
-            for name in API_KEY KEY_ID ISSUER; do
-              if [ -z "${!name}" ]; then echo "::error::Missing $name; see docs/ios-release.md"; exit 1; fi
-            done
-          fi
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: 1.3.14
       - name: Install dependencies and build web assets
         env:
-          VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
+          VITE_APP_VERSION: ${{ steps.version.outputs.version }}
         run: |
           bun install --frozen-lockfile
           bun run cap:check
@@ -222,43 +81,12 @@ jobs:
           done
       - name: Archive and export signed IPA
         env:
-          DITTO_APP_VERSION: ${{ needs.gate.outputs.version }}
+          DITTO_APP_VERSION: ${{ steps.version.outputs.version }}
         run: bash scripts/ios-release/archive.sh
       - name: Save IPA
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: ios-${{ needs.gate.outputs.version }}${{ needs.gate.outputs.artifact_suffix }}
+          name: ios-${{ steps.version.outputs.version }}-${{ github.run_id }}
           path: ${{ runner.temp }}/ios-export/*.ipa
           if-no-files-found: error
           retention-days: 30
-      - name: Claim release before upload
-        if: needs.gate.outputs.publish == 'true'
-        env:
-          VERSION: ${{ needs.gate.outputs.version }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2016 # token is expanded by the credential helper
-          git -c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' fetch "https://github.com/$REPO.git" '+refs/tags/ios/v*:refs/tags/ios/v*'
-          newest=$(git tag --list 'ios/v*' | sed 's#^ios/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-          if [ -n "$newest" ] && [ "$(printf '%s\n%s\n' "$VERSION" "$newest" | sort -V | tail -n 1)" = "$newest" ]; then
-            echo "::error::Version $VERSION already claimed or overtaken by $newest"; exit 1
-          fi
-          git tag "ios/v$VERSION" HEAD
-          # shellcheck disable=SC2016 # token is expanded by the credential helper
-          git -c credential.helper= -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' push "https://github.com/$REPO.git" "refs/tags/ios/v$VERSION"
-      - name: Upload to App Store Connect
-        if: needs.gate.outputs.publish == 'true'
-        env:
-          API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
-          KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
-          ISSUER: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-        run: |
-          set -euo pipefail
-          mkdir -p "$HOME/.appstoreconnect/private_keys"
-          printf '%s' "$API_KEY" | base64 -D > "$HOME/.appstoreconnect/private_keys/AuthKey_$KEY_ID.p8"
-          shopt -s nullglob
-          ipas=("$RUNNER_TEMP"/ios-export/*.ipa)
-          [ "${#ipas[@]}" -eq 1 ] || { echo "::error::Expected exactly one IPA"; exit 1; }
-          xcrun altool --upload-app -f "${ipas[0]}" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
