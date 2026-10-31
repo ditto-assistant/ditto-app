@@ -142,4 +142,34 @@ describe("memory deletion feedback", () => {
       feedback: { status: "error" },
     })
   })
+
+  // A menu item's tap handler runs with no reactive owner. Building the
+  // confirmation's JSX there made <T> read context and create a memo without
+  // one: production Solid throws NoOwnerError, so on the Android PWA Delete
+  // buzzed and then nothing opened. Dev Solid only warns, which is why the
+  // simulator never showed it — the warning is the signal this test reads.
+  it("asks for confirmation from an ownerless event handler", () => {
+    const memory = deletion()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    memory.confirmMemoryDeletion("saved-memory", { kgID: "graph-a" })
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    expect(ownerless).toEqual([])
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+
+    // The provider renders the content under its own owner.
+    const { content } = mocks.confirm.mock.calls[0][0] as {
+      content: () => unknown
+    }
+    const host = document.createElement("div")
+    createRoot((cleanup) => {
+      for (const node of [content()].flat(Infinity)) {
+        if (node instanceof Node) host.append(node)
+      }
+      flush()
+      cleanup()
+    })
+    expect(host.textContent).toContain("saved-memory")
+  })
 })
