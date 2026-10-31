@@ -43,8 +43,17 @@ vi.mock("@/lib/toast", () => ({
   },
 }))
 
+const mockNotifyError = vi.hoisted(() =>
+  vi.fn(() => ({ message: "Ditto couldn't reach the server. Try again." }))
+)
+
+vi.mock("@/lib/errors", () => ({ notifyError: mockNotifyError }))
+
 vi.mock("@/api/agentJobs", () => ({
+  AGENT_JOB_START_TIMEOUT_MS: 45_000,
   createAgentJob: vi.fn(),
+  isAgentJobStartTimeout: (error: unknown) =>
+    error instanceof DOMException && error.name === "TimeoutError",
 }))
 
 vi.mock("@/api/agentWorkflows", () => ({
@@ -162,6 +171,7 @@ describe("NewAgentModal", () => {
     mockAgentTaskScope.invalidate.mockReset()
     mockAgentTaskScope.request.mockReset()
     vi.mocked(createAgentJob).mockReset()
+    mockNotifyError.mockClear()
     Object.assign(mockActiveGraph.state, {
       alias: "main",
       kgID: "",
@@ -279,7 +289,8 @@ describe("NewAgentModal", () => {
     flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "app_a_owner" })
+      expect.objectContaining({ kgID: "app_a_owner" }),
+      { timeoutMs: 45_000 }
     )
     Object.assign(mockActiveGraph.state, {
       alias: "space-b",
@@ -318,7 +329,8 @@ describe("NewAgentModal", () => {
     flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "" })
+      expect.objectContaining({ kgID: "" }),
+      { timeoutMs: 45_000 }
     )
     flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
@@ -332,6 +344,62 @@ describe("NewAgentModal", () => {
       userId: "user-123",
       kgID: "",
     })
+  })
+
+  // backend#2929: a slow start must end in copy the user can act on, without
+  // offering a second Run that could start the task twice.
+  it("explains a start that timed out instead of failing it", async () => {
+    vi.mocked(createAgentJob).mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    )
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+
+    expect(
+      await screen.findByText(/taking longer than usual to start this task/i)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/signal timed out/)).not.toBeInTheDocument()
+    expect(mockNotifyError).not.toHaveBeenCalled()
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith("user-123", "")
+    expect(close).not.toHaveBeenCalled()
+
+    // Run stays off for the prompt that may have started; an edit is a new request.
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+    expect(createAgentJob).toHaveBeenCalledTimes(1)
+    // (Workspace keying: startTimeoutGuard.test.ts; this mock is not reactive.)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests again" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: "Run task" })).toBeEnabled()
+  })
+
+  it("never renders a start error's raw text", async () => {
+    vi.mocked(createAgentJob).mockRejectedValue(
+      new TypeError("Failed to fetch")
+    )
+    render(() => <SingleAgentTab close={vi.fn()} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+
+    expect(
+      await screen.findByText("Ditto couldn't reach the server. Try again.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument()
   })
 
   it("keeps the captured company scope through dispatch", async () => {
@@ -359,7 +427,8 @@ describe("NewAgentModal", () => {
     flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "app_acme_company-owner" })
+      expect.objectContaining({ kgID: "app_acme_company-owner" }),
+      { timeoutMs: 45_000 }
     )
     flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(

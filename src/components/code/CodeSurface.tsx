@@ -2,7 +2,12 @@ import "./Code.css"
 import { createEffect, onCleanup, onSettled, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
-import { type AgentJob, createAgentJob } from "@/api/agentJobs"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  type AgentJob,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
@@ -40,6 +45,7 @@ import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
 import { repoRefFromUrl } from "./codeTasks"
 import { CodeGateCard, useCodeGate } from "./CodeGateCard"
 import { CodeSidebarPanel } from "./CodeSidebarPanel"
+import { createStartTimeoutGuard } from "./startTimeoutGuard"
 import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
 import type { JSX } from "@solidjs/web"
 
@@ -176,6 +182,16 @@ export function CodeSurface(props: {
     if (codeComposerFocusRequest() && isDesktop()) focusComposer()
   })
 
+  const startTimeout = createStartTimeoutGuard()
+  const slowStartNotice = () =>
+    toast.info(
+      t(
+        msg(
+          "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before trying again."
+        )
+      )
+    )
+
   /**
    * Start a task from the composer: in the picked workspace, with the
    * prompt's mentions. The composer keeps its draft unless this resolves
@@ -194,6 +210,12 @@ export function CodeSurface(props: {
         status: "blocked",
         reason: t(msg("Choose a writable workspace to start a task.")),
       }
+    }
+    // The same request timed out a moment ago and may have started; sending it
+    // again could run the task twice. An edited prompt is a new request.
+    if (startTimeout.holds(account.uid, target.kgID, input.prompt)) {
+      slowStartNotice()
+      return { status: "blocked", reason: "The task may already be starting." }
     }
     const picked = codeWorkspace(account.uid)
     const workspace = picked.repos
@@ -216,7 +238,8 @@ export function CodeSurface(props: {
           projectId: picked.projectId,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
-        })
+        }),
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
       )
       for (const url of repos) {
         addRecentRepo(
@@ -232,6 +255,14 @@ export function CodeSurface(props: {
       }
       return { status: "started", jobId: created.id }
     } catch (err) {
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already: starting it again could run it twice.
+        // Refresh the scope it was created in, which may no longer be active.
+        startTimeout.hold(account.uid, target.kgID, input.prompt)
+        invalidateAgentJobScope(account.uid, target.kgID)
+        slowStartNotice()
+        return { status: "failed", reason: "The task is taking long to start." }
+      }
       notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
       return { status: "failed", reason: "The task could not start." }
     }
