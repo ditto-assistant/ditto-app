@@ -3072,6 +3072,94 @@ describe("compact assistant transcript", () => {
     ).toHaveLength(1)
   })
 
+  // DITTO-1510. The persisted shape of a Claude agent loop (backend
+  // stream_claude.go appends each turn's text, then its tool_use blocks, then
+  // the executor's results) and the simulator's `tools` stream: prose between
+  // tool calls. Sonnet 5.5 narrates every step this way.
+  const narratedTurn = (finalAnswer: boolean): ContentV2[] => [
+    { type: "text", content: "I'll start with memory." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_memory",
+        name: "search_memories",
+        args: '{"query":"hub planning"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_memory", output: '{"results":[]}' },
+    },
+    { type: "text", content: "The skill text was cut off." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_code",
+        name: "run_code",
+        args: '{"code":"return 1"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_code", output: '{"result":1}' },
+    },
+    ...(finalAnswer
+      ? [{ type: "text" as const, content: "Here is the plan." }]
+      : []),
+  ]
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it.each([false, true])(
+    "keeps inter-tool prose in stream order inside Details (streaming=%s)",
+    async (isMessageStreaming) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={narratedTurn(true)}
+          keyPrefix={`narrated-${isMessageStreaming}`}
+          compactAssistant
+          isMessageStreaming={isMessageStreaming}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^(Details|Working)(?:\s|$)/ })
+      )
+      flush()
+      const details = screen.getByTestId("details-scroll")
+      const first = screen.getByText("I'll start with memory.")
+      const memory = screen.getByText(/Searched memories|Searching memories/)
+      const second = screen.getByText("The skill text was cut off.")
+      const code = screen.getByText(/Ran code|Running code/)
+      const answer = screen.getByText("Here is the plan.")
+      for (const narration of [first, second, memory, code]) {
+        expect(details.contains(narration)).toBe(true)
+      }
+      expect(follows(first, memory)).toBe(true)
+      expect(follows(memory, second)).toBe(true)
+      expect(follows(second, code)).toBe(true)
+      // Only the prose after the last step is the answer, below Details.
+      expect(details.contains(answer)).toBe(false)
+      expect(follows(details, answer)).toBe(true)
+    }
+  )
+
+  it("keeps a finished turn's last prose as the answer when it ended on a step", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={narratedTurn(false)}
+        keyPrefix="narrated-no-answer"
+        compactAssistant
+      />
+    ))
+    const kept = screen.getByText("The skill text was cut off.")
+    expect(kept.closest(".chat-response-details")).toBeNull()
+    expect(screen.queryByText("I'll start with memory.")).toBeNull()
+  })
+
   it("opens Details into a bounded box of its own", async () => {
     render(() => (
       <MessagePartsRenderer

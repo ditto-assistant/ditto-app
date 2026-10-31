@@ -1103,6 +1103,43 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       }
     }
+    // Prose written before a later Details step narrates that work ("I'll
+    // check memory first..."). Left in the answer it stacks below the Details
+    // row out of stream order, so it goes into Details beside the steps it
+    // narrates; only prose after the last step stays below as the answer. A
+    // finished turn that ended on a step keeps its last prose as the answer
+    // rather than showing nothing outside Details.
+    const lastDetailAt = detailParts.reduce(
+      (latest, detail) => Math.max(latest, detail.index),
+      -1
+    )
+    const textParts = primary.filter(
+      (item) => item.type === "part" && item.part.type === "text"
+    )
+    const keptAnswer =
+      !props.isMessageStreaming &&
+      !textParts.some(
+        (item) => item.type === "part" && item.index > lastDetailAt
+      )
+        ? textParts.at(-1)
+        : undefined
+    const narration = new Set(
+      textParts.filter(
+        (item) =>
+          item !== keptAnswer &&
+          item.type === "part" &&
+          item.index < lastDetailAt
+      )
+    )
+    if (narration.size > 0) {
+      for (let i = primary.length - 1; i >= 0; i--) {
+        const item = primary[i]
+        if (!narration.has(item) || item.type !== "part") continue
+        primary.splice(i, 1)
+        detailParts.push({ part: item.part, index: item.index })
+      }
+      detailParts.sort((a, b) => a.index - b.index)
+    }
     if (detailParts.length > 0) {
       primary.unshift({
         type: "activity",
