@@ -216,8 +216,24 @@ function classify(
     }
   }
 
+  // Funds held by in-flight work are not spent: waiting releases them, and
+  // telling the person to buy credits would be wrong (DITTO-1912).
+  if (code === "wallet_funds_reserved") {
+    return {
+      title: t(msg("Credits are in use")),
+      message: t(
+        msg(
+          "Some of your credits are held for work that's still finishing. Try again in a moment."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
+    code === "wallet_funds_exhausted" ||
     isUsageAccessError(error) ||
     code === "payment_required" ||
     code === "provider_insufficient_credits"

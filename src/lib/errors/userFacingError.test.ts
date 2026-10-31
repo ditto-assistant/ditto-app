@@ -42,6 +42,38 @@ describe("toUserFacingError", () => {
       toUserFacingError({ code: "live_connection_failed", status: 402 }).action
     ).toBe("add_credits")
   })
+  // DITTO-1912: the Live Mode websocket frame names which wallet state
+  // refused the call; the copy must not send a held wallet to billing.
+  it("tells a held wallet to wait and an empty one to add credits", () => {
+    const reserved = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_reserved",
+      status: 409,
+      action: "wait",
+      retryable: true,
+      retryAfterMs: 30000,
+      ref: "ref-held",
+      message: RAW,
+    })
+    expect(reserved.action).toBe("wait")
+    expect(reserved.message).toContain("Try again in a moment")
+    expect(reserved.message).not.toMatch(/out of credits|add credits/i)
+    expect(reserved.reportable).toBe(false)
+    expect(reserved.referenceId).toBe("ref-held")
+
+    const exhausted = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_exhausted",
+      status: 402,
+      action: "add_credits",
+      ref: "ref-empty",
+      message: RAW,
+    })
+    expect(exhausted.action).toBe("add_credits")
+    expect(exhausted.title).toBe("You're out of credits")
+    expect(exhausted.message).not.toContain("billing_ledger")
+  })
+
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
     const ue = toUserFacingError(
       new DittoBackendError({
