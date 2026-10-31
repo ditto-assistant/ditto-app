@@ -13,6 +13,7 @@ import {
 
 const onboardingMocks = vi.hoisted(() => ({
   navigate: vi.fn(),
+  pathname: "/",
 }))
 const threadState = vi.hoisted(() => ({
   activeThreadId: null as string | null,
@@ -47,6 +48,11 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => onboardingMocks.navigate,
+  useLocation: () => ({
+    get pathname() {
+      return onboardingMocks.pathname
+    },
+  }),
 }))
 const appsMocks = vi.hoisted(() => ({
   connected: true as boolean | undefined,
@@ -158,6 +164,7 @@ describe("ThreadEmptyState", () => {
     vi.clearAllMocks()
     setMainSurface("new-chat")
     flush()
+    onboardingMocks.pathname = "/"
     welcomeMocks.pending = false
     starterMocks.recommendation = undefined
     appsMocks.connected = true
@@ -293,6 +300,7 @@ describe("ThreadEmptyState", () => {
 
 describe("HomeSurface task navigation", () => {
   beforeEach(() => {
+    onboardingMocks.pathname = "/"
     clearPendingAgentThread()
     setTestFlags({})
     appsMocks.connected = true
@@ -389,6 +397,19 @@ describe("HomeSurface task navigation", () => {
     mocks.activeThreadId = "explicit-thread"
     render(() => <HomeSurface />)
     expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  // DITTO-1937: an app-connection popup is 560px wide, so its cold load of
+  // /settings/apps?composio_connection=complete mounts the narrow home before
+  // the route applies. Entering the draft there sent the popup to chat home,
+  // and the Apps callback that tells the opener never ran.
+  it("leaves a narrow deep link on its own page while the route hydrates", () => {
+    mocks.desktop = false
+    onboardingMocks.pathname = "/settings/apps"
+    clearPendingAgentThread()
+    render(() => <HomeSurface />)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(pendingAgentThread()).toBeFalsy()
   })
 
   it("waits for auth hydration and does not re-enter after a refresh", () => {

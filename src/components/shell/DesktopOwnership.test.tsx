@@ -25,6 +25,7 @@ import FilesSurface, {
 } from "../files/FilesSurface"
 import FriendsSurface from "./FriendsSurface"
 import HomeSurface from "./HomeSurface"
+import { TestRouter } from "@/test/renderWithRouter"
 import Shell from "./Shell"
 import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import MemoriesSurface from "@/components/MemoriesSurface"
@@ -1561,7 +1562,10 @@ describe("V2 desktop content ownership", () => {
   it("lets the mobile shell own the workspace selector above Chats", () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    render(() => <HomeSurface />)
+    // The phone home enters its draft only on the home URL (DITTO-1937).
+    render(() => (
+      <TestRouter url="/" routes={[{ path: "*", component: HomeSurface }]} />
+    ))
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(

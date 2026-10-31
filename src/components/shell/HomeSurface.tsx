@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { useLocation } from "@solidjs/router"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
@@ -71,11 +72,17 @@ export default function HomeSurface() {
 function NarrowChatHome() {
   const surfaces = useSurfaceCoordinator()
   const auth = useAuth()
+  const location = useLocation()
   // Only an empty home entry mounts this adapter. Opening the drawer, changing
   // filters, or refreshing auth cannot replace an existing chat/draft target.
+  // Home is also the default surface while a cold load hydrates its route, so
+  // a deep link (a 560px-wide app-connection popup returning to
+  // /settings/apps) mounts this before the route applies. Enter only when the
+  // URL itself is home, or the draft would replace the requested page.
   let entered = false
   createEffect(
     () =>
+      location.pathname === "/" &&
       !auth.isLoading() &&
       canAccessAuthenticatedRoutes(auth.user()) &&
       !surfaces.activeThreadId() &&
