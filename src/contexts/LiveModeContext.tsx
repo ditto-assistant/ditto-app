@@ -12,6 +12,7 @@ import {
 import { toast } from "@/lib/toast"
 import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, useT } from "@/i18n"
@@ -69,6 +70,7 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 
@@ -709,6 +711,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function scheduleLiveModeReconnect(): void {
     if (!currentConnection || !isActive()) return
+    if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+      failConnection({ code: "live_connection_failed" }, "retry_limit")
+      return
+    }
 
     resetInterruptedPlayback()
     setState("reconnecting")
@@ -720,7 +726,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     const attempt = reconnectAttempts
     const delayMs = liveModeReconnectDelayMs(attempt)
-    reconnectAttempts += 1
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
@@ -729,7 +734,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       void connectLiveModeWebSocket(true)
     }, delayMs)
     track("Live Mode Reconnect Scheduled", {
-      attempt: reconnectAttempts,
+      attempt: reconnectAttempts + 1,
       delayMs,
     })
   }
@@ -748,6 +753,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       connectingGeneration === generation
     ) {
       return
+    }
+    // Count dials here so online/foreground events cannot bypass the limit.
+    // Only session_started resets it; opening a socket is not admission.
+    if (isReconnect) {
+      if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+        failConnection({ code: "live_connection_failed" }, "retry_limit")
+        return
+      }
+      reconnectAttempts += 1
     }
     connectingGeneration = generation
 
@@ -829,6 +843,53 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         connectingGeneration = null
       }
     }
+  }
+
+  function failConnection(
+    error: Record<string, unknown>,
+    reason: "server_error" | "retry_limit"
+  ): void {
+    const retryMode = mode()
+    const retryUser = auth.user()?.uid
+    const retryThread = activeThreadId()
+    track("Live Mode Connection Failed", {
+      reason,
+      attempt: reconnectAttempts,
+      sessionEstablished,
+      mode: retryMode,
+    })
+    // A server error is a failed session, including on older backends that
+    // send only message text. Detach close handlers before releasing capture
+    // so a following close cannot start a new admission attempt.
+    cleanupSession()
+    flush()
+    notifyError(
+      {
+        ...error,
+        code:
+          typeof error.code === "string"
+            ? error.code
+            : "live_connection_failed",
+      },
+      t,
+      {
+        operation:
+          retryMode === "meeting"
+            ? t(msg("Meeting mode disconnected"))
+            : t(msg("Live Mode disconnected")),
+        where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
+        onRetry: () => {
+          // Drawer actions can outlive the call or its account/thread.
+          if (
+            providerDisposed ||
+            auth.user()?.uid !== retryUser ||
+            activeThreadId() !== retryThread
+          )
+            return
+          void startSession(retryMode)
+        },
+      }
+    )
   }
 
   function markResumeUnavailable(message: string): void {
@@ -1174,13 +1235,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "error": {
-        const errorMsg =
-          (data.message as string) ?? t(msg("An error occurred in live mode"))
-        toast.error(errorMsg)
-        // Auto-end session if balance depleted
-        if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
-          cleanupSession()
-        }
+        failConnection(data, "server_error")
         break
       }
 

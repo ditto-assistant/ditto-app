@@ -3,6 +3,7 @@ import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "@solidjs/web"
 import { toast } from "@/lib/toast"
+import { notifyError } from "@/lib/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CameraCaptureError } from "@/lib/cameraErrors"
@@ -75,6 +76,8 @@ vi.mock("@/lib/toast", () => ({
     dismiss: vi.fn(),
   },
 }))
+
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -250,6 +253,7 @@ beforeEach(() => {
   mocks.openNativeAppSettings.mockReset()
   mocks.openNativeAppSettings.mockResolvedValue(true)
   Object.values(toast).forEach((method) => vi.mocked(method).mockClear())
+  vi.mocked(notifyError).mockReset()
 })
 
 afterEach(() => {
@@ -2870,7 +2874,7 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("keeps retrying after more than three consecutive failed dials", async () => {
+  it("stops after five failed reconnect dials and ignores foreground retry triggers", async () => {
     vi.useFakeTimers()
 
     try {
@@ -2893,22 +2897,207 @@ describe("LiveModeProvider websocket setup", () => {
         closeSocket(socket, 1006)
       }
 
+      window.dispatchEvent(new Event("online"))
+      document.dispatchEvent(new Event("visibilitychange"))
       await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
       flush()
 
-      openSocket(webSockets.length - 1, true)
-
-      flush()
-      expect(webSockets.length).toBeGreaterThan(4)
-
-      flush()
-      expect(liveMode().state()).toBe("listening")
-
-      flush()
-      expect(liveMode().isActive()).toBe(true)
+      expect(webSockets).toHaveLength(6)
+      expect(liveMode().state()).toBe("idle")
+      expect(liveMode().isActive()).toBe(false)
+      expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+      expect(notifyError).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each(["live", "meeting"] as const)(
+    "stops a legacy %s setup error before close can redial and recovers only on explicit retry",
+    async (mode) => {
+      vi.useFakeTimers()
+      try {
+        const live = renderLiveModeProvider()
+        await (mode === "live"
+          ? live().startLiveMode()
+          : live().startMeetingMode())
+        const socket = webSockets[0]
+        socket.readyState = MockWebSocket.OPEN
+        socket.onopen?.()
+        const lateClose = socket.onclose!
+        receiveMessage(socket, {
+          type: "error",
+          message: "failed to connect to voice service",
+        })
+        lateClose({ code: 1000 } as CloseEvent)
+        window.dispatchEvent(new Event("online"))
+        document.dispatchEvent(new Event("visibilitychange"))
+        await vi.advanceTimersByTimeAsync(30 * 60 * 1000)
+        flush()
+
+        expect(webSockets).toHaveLength(1)
+        expect(live().isActive()).toBe(false)
+        expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+        expect(mocks.camera.stopCamera).toHaveBeenCalledOnce()
+        expect(socket.close).toHaveBeenCalledOnce()
+        expect(notifyError).toHaveBeenCalledOnce()
+        expect(toast.error).not.toHaveBeenCalled()
+
+        // Simulate funds/service becoming available; a user gesture starts a
+        // fresh session, without replaying audio or a resume token.
+        const options = vi.mocked(notifyError).mock.calls[0][2]!
+        options.onRetry!()
+        await vi.advanceTimersByTimeAsync(0)
+        flush()
+        expect(webSockets).toHaveLength(2)
+        expect(
+          new URL(webSockets[1].url).searchParams.has("resume_token")
+        ).toBe(false)
+        expect(new URL(webSockets[1].url).searchParams.get("mode")).toBe(
+          mode === "meeting" ? "meeting" : null
+        )
+        openSocket(1)
+        expect(live().state()).toBe("listening")
+        expect(webSockets[1].send).not.toHaveBeenCalledWith(
+          expect.stringContaining('"type":"audio"')
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("preserves machine error fields and transcripts without displaying raw server errors", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "user",
+      text: "Keep this transcript",
+    })
+    const failure = {
+      type: "error",
+      code: "payment_required",
+      action: "add_credits",
+      retryable: false,
+      ref: "live-error-ref",
+      message: "PRIVATE SQLSTATE DQ001 reserved or exhausted",
+    }
+    receiveMessage(socket, failure)
+    expect(live().isActive()).toBe(false)
+    expect(live().transcripts()[0].text).toBe("Keep this transcript")
+    expect(notifyError).toHaveBeenCalledWith(
+      expect.objectContaining(failure),
+      expect.any(Function),
+      expect.objectContaining({ onRetry: expect.any(Function) })
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("keeps a coalesced retry action usable after a second failed attempt", async () => {
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      receiveMessage(webSockets[0], { type: "error" })
+      const retry = vi.mocked(notifyError).mock.calls[0][2]!.onRetry!
+      retry()
+      await vi.advanceTimersByTimeAsync(0)
+      receiveMessage(webSockets[1], { type: "error" })
+      // The inbox coalesces matching failures for 30 seconds, retaining the
+      // first action. It must still work after this second rejection.
+      retry()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(webSockets).toHaveLength(3)
+      openSocket(2)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("files safe recovery copy in the real drawer and retries through its action", async () => {
+    const { notifyError: realNotifyError } = await vi.importActual<
+      typeof import("@/lib/errors/notifyError")
+    >("@/lib/errors/notifyError")
+    const {
+      notificationList,
+      resetNotificationsForTest,
+      runNotificationAction,
+    } = await import("@/components/notifications/notificationList")
+    resetNotificationsForTest()
+    vi.mocked(notifyError).mockImplementation(realNotifyError)
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      receiveMessage(webSockets[0], {
+        type: "error",
+        ref: "live-drawer-test",
+        message: "PRIVATE SQLSTATE DQ001 reserved or exhausted",
+      })
+      flush()
+      const [entry] = notificationList()
+      expect(entry.title).toBe("Live Mode disconnected")
+      expect(entry.body).toContain("Automatic retries have stopped")
+      expect(entry.body).not.toMatch(/PRIVATE|SQLSTATE|exhausted/)
+      expect(entry.error?.ref).toBe("live-drawer-test")
+      expect(entry.feedback?.actions).toContainEqual(
+        expect.objectContaining({ id: "primary", label: "Try again" })
+      )
+      await runNotificationAction(entry.id, "primary")
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(webSockets).toHaveLength(2)
+      openSocket(1)
+      expect(live().state()).toBe("listening")
+    } finally {
+      resetNotificationsForTest()
+      flush()
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not restart from a failure notification in a different thread or after disposal", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    receiveMessage(webSockets[0], { type: "error" })
+    const retry = vi.mocked(notifyError).mock.calls[0][2]!.onRetry!
+    mocks.activeThreadId.mockReturnValue("another-thread")
+    retry()
+    expect(webSockets).toHaveLength(1)
+    mocks.activeThreadId.mockReturnValue("thread-42")
+    cleanup()
+    flush()
+    retry()
+    expect(webSockets).toHaveLength(1)
+  })
+
+  it("counts foreground dials and resets the retry budget only on session admission", async () => {
+    const live = renderLiveModeProvider()
+    await live().startLiveMode()
+    closeSocket(openSocket(), 1006)
+    // Visibility/online retries can skip backoff, but never the dial limit.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      window.dispatchEvent(new Event("online"))
+      await Promise.resolve()
+      flush()
+      const socket = webSockets.at(-1)!
+      socket.readyState = MockWebSocket.OPEN
+      socket.onopen?.()
+      closeSocket(socket, 1006)
+    }
+    window.dispatchEvent(new Event("online"))
+    await Promise.resolve()
+    flush()
+    closeSocket(openSocket(5, true), 1006)
+    window.dispatchEvent(new Event("online"))
+    await Promise.resolve()
+    flush()
+    expect(webSockets).toHaveLength(7)
+    expect(live().isActive()).toBe(true)
+    expect(notifyError).not.toHaveBeenCalled()
   })
 
   it("retries a normal close when no terminal session message was received", async () => {
