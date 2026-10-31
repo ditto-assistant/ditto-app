@@ -16,6 +16,7 @@ const [view, setView] = createSignal<"orb" | "expanded">("orb")
 const [state, setState] = createSignal<LiveModeFaceState>("listening")
 const [muted, setMuted] = createSignal(false)
 const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+const [recoveryNeedsInput, setRecoveryNeedsInput] = createSignal(false)
 const [toolCall, setToolCall] = createSignal<{
   id: string
   name: string
@@ -84,6 +85,7 @@ const liveModeMock = () => ({
   transcripts,
   activeToolCall: toolCall,
   pendingApproval: () => null,
+  recoveryNeedsInput,
   recoveryNeedsUnmute: () => false,
   startLiveMode: mocks.startLiveMode,
   stopLiveMode: mocks.stopLiveMode,
@@ -109,6 +111,8 @@ beforeEach(() => {
   setMuted(false)
   flush()
   setActionCaption(null)
+  flush()
+  setRecoveryNeedsInput(false)
   flush()
   setToolCall(null)
   flush()
@@ -389,6 +393,37 @@ describe("LiveModeDock", () => {
     flush()
     expect(caption()).toHaveTextContent("Opening Memory settings…")
     expect(caption()).not.toHaveTextContent("navigate_app")
+  })
+
+  it("asks for the next request after a recovered connection instead of showing the cut-off reply", () => {
+    setActive(true)
+    flush()
+    render(() => <LiveModeDock />)
+    const caption = () => screen.getByTestId("live-orb-caption")
+
+    setTranscripts([
+      {
+        role: "user",
+        text: "tell me a story about a lighthouse",
+        timestamp: 1,
+      },
+    ])
+    flush()
+    setRecoveryNeedsInput(true)
+    flush()
+    expect(caption()).toHaveTextContent(
+      "Connection recovered. Please tell me what you’d like to do next."
+    )
+    expect(caption()).not.toHaveTextContent("lighthouse")
+
+    // A genuine new reply clears the recovery state and the transcript returns.
+    setRecoveryNeedsInput(false)
+    setTranscripts((prev) => [
+      ...prev,
+      { role: "assistant", text: "Here is a new answer.", timestamp: 2 },
+    ])
+    flush()
+    expect(caption()).toHaveTextContent("Here is a new answer.")
   })
 
   it("keeps status, agent and caption as separate elements for screen readers", () => {
