@@ -14249,6 +14249,17 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  /* The summary height above leaves the draft one control row. A wrapped draft
+     (the Live button beside Send narrows the field) would push the drawer past
+     the keyboard, so it scrolls inside that row while a summary is open. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-v2-composer-layout="summary"]
+    .composer-message-box-row
+    textarea {
+    max-height: var(--v2-composer-control) !important;
+  }
+
   .product-shell
     .mobile-command-region
     .composer-context-deck:is(

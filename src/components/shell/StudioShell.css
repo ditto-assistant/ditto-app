@@ -601,14 +601,14 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .studio-group-label .studio-group-actions,
-  .agent-row-menu {
+  .studio-agent-head .agent-row-menu {
     opacity: 0;
     transition: opacity 120ms ease-out;
   }
   .studio-group-label:is(:hover, :focus-within) .studio-group-actions,
   .studio-group-actions:has([data-expanded]),
   .studio-agent-head:is(:hover, :focus-within) .agent-row-menu,
-  .agent-row-menu[data-expanded] {
+  .studio-agent-head .agent-row-menu[data-expanded] {
     opacity: 1;
   }
 }
@@ -1708,6 +1708,16 @@ html .product-shell.studio-shell .settings-header-trigger {
     .studio-shell .studio-mobile-overlay .mobile-sidebar.is-app-menu {
       transform: translateX(-100%);
     }
+  }
+}
+/* Below 360px six 44px header controls leave the chat title no room. The
+   Temporary chat toggle is also in the Launcher and sidebar; keep it while
+   pressed, because it is then the way back to Chats. */
+@media (max-width: 359px) {
+  .studio-shell
+    .shell-header
+    > .header-temporary-toggle:not([data-active="true"]) {
+    display: none;
   }
 }
 @media (max-width: 700px) {
