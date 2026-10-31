@@ -1,5 +1,6 @@
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
+import { localHeaderSession } from "@/desktop/local-chat-state"
 import {
   createEffect,
   createMemo,
@@ -136,6 +137,14 @@ const sidebarOpenGestureIntent = (
 
 const ContextRightPane = lazy(
   () => import("@/components/shell/ContextRightPane")
+)
+// Desktop-only. A static import would let Rollup build a shared chunk with the
+// lazy local-chat surface and move ConnectorChat.css out of the app stylesheet,
+// reordering the web cascade.
+const DesktopChatSync = lazy(() =>
+  import("@/desktop/chat-sync").then((module) => ({
+    default: module.DesktopChatSync,
+  }))
 )
 
 interface ShellProps {
@@ -718,6 +727,11 @@ export default function Shell(props: ShellProps) {
         setContactContext,
       }}
     >
+      <Show when={window.dittoDesktop?.channels}>
+        <Loading fallback={null}>
+          <DesktopChatSync user={user} />
+        </Loading>
+      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -1108,6 +1122,7 @@ function ShellHeader(props: {
     return sessions().find((entry) => entry.id === id) ?? null
   })
   const connectorSession = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()
     const session = activeSession()
     return session?.type === "external" && session.metadata?.provider
       ? session
@@ -1121,6 +1136,7 @@ function ShellHeader(props: {
       : undefined
   )
   const headerTitle = createMemo(() => {
+    if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
     if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
     // The memory list and graph live under /files but are what the Launcher
@@ -1298,7 +1314,7 @@ function ShellHeader(props: {
         </Show>
         <div class="studio-breadcrumbs">
           <h1 data-header-page-title>
-            <Show when={isThread()}>
+            <Show when={isThread() || localHeaderSession()}>
               <span class="studio-chat-logo" aria-hidden="true">
                 <Show
                   when={connectorSession()}
@@ -1334,7 +1350,12 @@ function ShellHeader(props: {
             <Show
               when={props.isDesktop && configurationSpace()}
               fallback={
-                <span class="studio-header-title">{headerTitle()}</span>
+                <>
+                  <span class="studio-header-title">{headerTitle()}</span>
+                  <Show when={localHeaderSession()}>
+                    <span class="ditto-local-badge">Local</span>
+                  </Show>
+                </>
               }
             >
               {(space) => (

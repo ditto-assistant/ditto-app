@@ -1,0 +1,263 @@
+import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
+import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
+export type DittoDesktopCommand = "new-chat" | "settings"
+
+export type DittoDesktopOpenExternalResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export type DittoDesktopSmokeHookResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export type DittoDesktopAuthSessionClearResult =
+  | { ok: true }
+  | { error: string; ok: false }
+
+export interface DittoDesktopAPI {
+  platform: "electron"
+  capabilities?: DesktopCapabilitiesBridge
+  channels?: DesktopChannelBridge & DesktopSyncBridge
+  local?: DittoDesktopLocalAPI
+  legacyImport?: DittoDesktopLegacyImportAPI
+  identity?: DittoDesktopIdentityAPI
+  computerLive?: DittoDesktopComputerLiveAPI
+  clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
+  openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
+  persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
+  onCommand(callback: (command: DittoDesktopCommand) => void): () => void
+}
+
+export interface DesktopLocalRun {
+  id: number
+  workspace: string
+  prompt: string
+  response: string
+  status: string
+  provider: string
+  session_id: string | null
+}
+
+export interface DesktopLocalStatus {
+  workspace: string | null
+  /** The saved project was removed or replaced while Ditto was closed. */
+  workspaceReplaced?: boolean
+  providers: { id: string; name: string; available: boolean; detail: string }[]
+  runs: DesktopLocalRun[]
+  active: number[]
+}
+
+export type DesktopLocalResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DittoDesktopLocalAPI {
+  networkStatus(): Promise<
+    DesktopLocalResult<{
+      magicDnsName: string | null
+      tailnetIpv4Addresses: readonly string[]
+      httpsServeEnabled: boolean | null
+    }>
+  >
+  status(): Promise<DesktopLocalResult<DesktopLocalStatus>>
+  chooseWorkspace(): Promise<DesktopLocalResult<DesktopLocalStatus>>
+  run(
+    provider: string,
+    prompt: string,
+    sessionId?: string
+  ): Promise<DesktopLocalResult<{ id: number; sessionId: string }>>
+  cancel(id: number): Promise<DesktopLocalResult<boolean>>
+  onEvent(
+    callback: (event: { id: number; type: string; text?: string }) => void
+  ): () => void
+}
+
+export interface DesktopLegacyImportFailure {
+  reason: string
+  failedAt: string
+}
+
+export type DesktopLegacyImportStatus =
+  | { state: "absent"; lastFailure?: DesktopLegacyImportFailure }
+  | {
+      state: "blocked"
+      reason: string
+      lastFailure?: DesktopLegacyImportFailure
+    }
+  | { state: "pending" }
+  | { state: "imported"; importedAt: string }
+  | {
+      state: "ready"
+      reviewID: string
+      bytes: number
+      files: { relative: string; bytes: number }[]
+      unhandled: string[]
+      excluded: string[]
+      setAside: string[]
+      lastFailure?: DesktopLegacyImportFailure
+    }
+
+export interface DittoDesktopLegacyImportAPI {
+  inspect(uid: string): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
+  schedule(
+    uid: string,
+    reviewID: string
+  ): Promise<DesktopLocalResult<DesktopLegacyImportStatus>>
+  restart(): Promise<DesktopLocalResult<undefined>>
+}
+
+export type DesktopIdentityResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string; message?: string }
+
+/** What the desktop shell reports; it never includes a key, token or device code. */
+export interface DesktopIdentityStatus {
+  account: "none" | "signed-in"
+  linked: boolean
+  link: {
+    userCode: string
+    verificationUrl: string
+    intervalSeconds: number
+    expiresAt: number
+  } | null
+  deviceNetworkEnabled: boolean
+  tailnet: {
+    enrolled: boolean
+    servePort: number
+    peers: { id: string; label: string; pairedAt: string }[]
+    grants: { id: string; label: string; pairedAt: string }[]
+  }
+}
+
+export interface DesktopDeviceStatus {
+  online?: boolean
+  enabled?: boolean
+  detail?: string
+  hostId?: string | null
+  pairedCount?: number
+}
+
+export interface DesktopRemoteStatus {
+  running?: boolean
+  provider?: string
+  detail?: string
+  available?: boolean
+}
+
+export interface DesktopTailnetNetwork {
+  magicDnsName: string | null
+  tailnetIpv4Addresses: readonly string[]
+  httpsServeEnabled: boolean | null
+}
+
+export type DesktopIdentityEvent =
+  | { type: "status"; status: DesktopIdentityStatus }
+  | { type: "devices"; status: DesktopDeviceStatus }
+  | { type: "remote"; status: DesktopRemoteStatus }
+  | { type: "teleport-progress"; progress: string }
+
+type IdentityCall<T> = Promise<DesktopIdentityResult<T>>
+
+export interface DittoDesktopIdentityAPI {
+  setActiveAccount(uid: string | null): IdentityCall<DesktopIdentityStatus>
+  status(): IdentityCall<DesktopIdentityStatus>
+  signOut(uid: string): IdentityCall<DesktopIdentityStatus>
+  unlink(): IdentityCall<DesktopIdentityStatus>
+  startLink(): IdentityCall<DesktopIdentityStatus>
+  pollLink(): IdentityCall<{
+    kind: "linked" | "pending" | "slow-down" | "expired" | "denied"
+  }>
+  cancelLink(): IdentityCall<DesktopIdentityStatus>
+  openLinkInBrowser(): IdentityCall<boolean>
+  devicesStatus(): IdentityCall<DesktopDeviceStatus>
+  startDevices(): IdentityCall<DesktopDeviceStatus>
+  stopDevices(): IdentityCall<DesktopDeviceStatus>
+  listDevices(): IdentityCall<
+    { id: string; name?: string; online?: boolean; paired?: boolean }[]
+  >
+  devicePairCode(): IdentityCall<{ code?: string; expiresAt?: string }>
+  claimDevice(code: string): IdentityCall<unknown>
+  unpairDevice(peer: string): IdentityCall<unknown>
+  requestDevice(
+    peer: string,
+    method: string,
+    params?: unknown
+  ): IdentityCall<unknown>
+  remoteStatus(): IdentityCall<DesktopRemoteStatus>
+  startRemote(
+    provider: string,
+    endpoint?: string
+  ): IdentityCall<DesktopRemoteStatus>
+  stopRemote(): IdentityCall<DesktopRemoteStatus>
+  remoteEndpoints(): IdentityCall<
+    { id?: string; slug?: string; name?: string }[]
+  >
+  teleportPlan(): IdentityCall<unknown>
+  teleportList(): IdentityCall<unknown>
+  teleportPush(launchCloud: boolean, endpoint?: string): IdentityCall<unknown>
+  tailnetStatus(): IdentityCall<DesktopTailnetNetwork>
+  enrollTailnet(consent: string): IdentityCall<DesktopIdentityStatus>
+  disenrollTailnet(): IdentityCall<DesktopIdentityStatus>
+  tailnetPairingLink(): IdentityCall<{
+    pairingUrl: string
+    expiresInSeconds: number
+  }>
+  pairTailnet(pairingUrl: string): IdentityCall<DesktopIdentityStatus>
+  unpairTailnet(peerId: string): IdentityCall<DesktopIdentityStatus>
+  revokeTailnet(peerId: string): IdentityCall<DesktopIdentityStatus>
+  reconnectTailnet(
+    peerId: string
+  ): IdentityCall<{ online: boolean; status?: unknown }>
+  requestTailnet(
+    peerId: string,
+    method: string,
+    params?: unknown
+  ): IdentityCall<unknown>
+  onEvent(callback: (event: DesktopIdentityEvent) => void): () => void
+}
+
+export type DesktopComputerLiveResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; code: string }
+
+export interface DesktopComputerLiveStatus {
+  available: boolean
+  computer: {
+    enabled: boolean
+    running: boolean
+    accessibility: boolean
+    screenRecording: boolean
+  }
+  live: { active: boolean }
+}
+
+export type DesktopComputerLiveEvent =
+  | { type: "computer-enabled"; enabled: boolean }
+  | { type: "live-active"; active: boolean }
+  | { type: "live-state"; state: string }
+  | { type: "live-token-request"; id: string }
+
+/** Computer Use and Live (desktop/preloadComputerLive.ts). */
+export interface DittoDesktopComputerLiveAPI {
+  status(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
+  setAvailable(
+    available: boolean
+  ): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
+  openSetup(): Promise<DesktopComputerLiveResult<boolean>>
+  revoke(): Promise<DesktopComputerLiveResult<DesktopComputerLiveStatus>>
+  liveToggle(): Promise<DesktopComputerLiveResult<boolean>>
+  liveStatus(): Promise<DesktopComputerLiveResult<{ active: boolean }>>
+  liveStop(): Promise<DesktopComputerLiveResult<boolean>>
+  liveTokenReply(
+    id: string,
+    reply: { token?: string; error?: string }
+  ): Promise<DesktopComputerLiveResult<boolean>>
+  liveClientContext(message: unknown): void
+  onEvent(callback: (event: DesktopComputerLiveEvent) => void): () => void
+}
+
+declare global {
+  interface Window {
+    dittoDesktop?: DittoDesktopAPI
+  }
+}

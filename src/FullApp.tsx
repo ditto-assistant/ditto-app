@@ -49,6 +49,7 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
@@ -60,6 +61,11 @@ import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
 import type { JSX } from "@solidjs/web"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes it.
+const DesktopComputerController = lazy(
+  () => import("@/desktop/DesktopComputerController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -614,6 +620,12 @@ const FullApp = () => {
                           <ModalProvider registry={modalRegistry}>
                             <BookmarkProvider>
                               <SimulatorSnapshotController />
+                              <DesktopCommandController />
+                              <Show when={window.dittoDesktop?.computerLive}>
+                                <Loading fallback={null}>
+                                  <DesktopComputerController />
+                                </Loading>
+                              </Show>
                               <NativeNotificationsController />
                               <WebPushNotificationsController />
                               <TimezoneSync />
@@ -651,5 +663,11 @@ function SimulatorSnapshotController() {
     installSimulatorSnapshotController(threads)
   })
 
+  return null
+}
+
+function DesktopCommandController() {
+  const { setActiveThreadId } = useThreads()
+  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

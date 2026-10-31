@@ -12,7 +12,15 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useNavigate } from "@solidjs/router"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import {
   formatTeleportBytes,
   isMirrorVerified,
@@ -61,6 +69,11 @@ import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes identity.
+const DesktopTeleport = lazy(
+  () => import("@/components/desktop/DesktopTeleport")
+)
 
 const HARNESSES: { value: TeleportHarness; label: string }[] = [
   { value: "claude-code", label: "Claude Code" },
@@ -376,6 +389,11 @@ const TeleportTabContent: Component = () => {
 
   return (
     <SettingsPage class="teleport-settings-page grid-cols-1">
+      <Show when={window.dittoDesktop?.identity}>
+        <Loading fallback={null}>
+          <DesktopTeleport />
+        </Loading>
+      </Show>
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />
