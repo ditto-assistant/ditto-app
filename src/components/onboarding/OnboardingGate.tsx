@@ -87,8 +87,10 @@ export default function OnboardingGate() {
       const uid = user()?.uid ?? ""
       if (!uid) return
       // Which first run to show depends on chat_onboarding; never decide
-      // before the flags answer (a failed fetch settles as "off").
-      if (features.isPending) return
+      // before the flags answer (a failed fetch settles as "off"). A map
+      // restored from the persisted cache is last session's answer: wait for
+      // its refetch too.
+      if (features.isPending || features.isFetching) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
       const effective = effectiveOnboardingProfile(

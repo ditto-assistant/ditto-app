@@ -169,6 +169,16 @@ export default function OnboardingScreen() {
   // Ditto did next, and connecting apps does.
   const features = useFeatures()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // The step list depends on chat_onboarding, so the flow waits for a current
+  // answer (not one restored from last session's cache) and then never again:
+  // a background refetch must not unmount a step someone is on.
+  const [flagsSettled, setFlagsSettled] = createSignal(false)
+  createEffect(
+    () => !features.isPending && !features.isFetching,
+    (settled) => {
+      if (settled) setFlagsSettled(true)
+    }
+  )
   const codingAgent = () =>
     wantsCodingAgentStep(effective().role, {
       ...effective().acquisition,
@@ -223,9 +233,7 @@ export default function OnboardingScreen() {
     !tos.statusLoading &&
     !tos.tosLoading &&
     !userQuery.isPending &&
-    // The step list depends on chat_onboarding; wait for the flags so the
-    // counter does not change once they land.
-    !features.isPending
+    flagsSettled()
 
   const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const [finishing, setFinishing] = createSignal(false)

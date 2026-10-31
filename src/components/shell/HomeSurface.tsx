@@ -98,13 +98,15 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       threads.sidebarAgents?.() ?? []
     )
   )
+  // The connect greeting is Ditto's own, so it wins over the generic heading
+  // a pending Main chat passes in (the phone layout always opens one).
   const heading = () =>
-    props.heading ??
-    (bot()
-      ? t(msg("Message {{name}}"), { name: bot()!.name })
-      : greetToConnect()
-        ? t(msg("Hey, I'm Ditto"))
-        : t(msg("What can I help with?")))
+    greetToConnect()
+      ? t(msg("Hey, I'm Ditto"))
+      : (props.heading ??
+        (bot()
+          ? t(msg("Message {{name}}"), { name: bot()!.name })
+          : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
   // Ditto's own chat pushes setup until the first app is connected. Unknown
