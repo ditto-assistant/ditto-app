@@ -729,7 +729,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const activateSelectedResult = () => {
     const selectedResult =
       navigationResults()[selectedResultIndex()] ?? navigationResults()[0]
-    if (!selectedResult) return
+    if (!selectedResult) {
+      // With nothing else to open, Enter means the one action on screen:
+      // look inside saved memories for the typed words (DITTO-1772).
+      if (canEnableMemoryContentSearch()) enableMemoryContentSearch()
+      return
+    }
 
     if (selectedResult.type === "thread") {
       handleThreadClick(selectedResult.thread)
@@ -940,8 +945,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 !hasResults()
               }
             >
-              <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                <T>No results found</T>
+              <div
+                class="px-4 py-8 text-center text-sm text-muted-foreground"
+                data-testid="quick-search-empty"
+              >
+                {/* Memory content has not been searched yet, so "No results"
+                    would be a claim about the user's memories that nobody
+                    checked (DITTO-1772). Say what was searched instead. */}
+                <Show
+                  when={canEnableMemoryContentSearch()}
+                  fallback={<T>No results found</T>}
+                >
+                  {t(
+                    msg(
+                      "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+                    )
+                  )}
+                </Show>
               </div>
             </Show>
 

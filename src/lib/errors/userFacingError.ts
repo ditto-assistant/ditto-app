@@ -276,6 +276,43 @@ function classify(
       reportable: false,
     }
   }
+  // Handle refusals (PUT /api/v4/users/{uid}/username). The message is a full
+  // sentence so the handle field can show it inline (handleRefusalMessage).
+  if (code === "username_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_invalid") {
+    return {
+      title: t(msg("Check your handle")),
+      message: t(msg("Use 3-20 letters, numbers, or underscores.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_cooldown") {
+    return {
+      title: t(msg("You can't change your handle yet")),
+      message: t(msg("You can change your handle once every 30 days.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "generation_failed" || code === "response_not_saved") {
     return {
       title: t(msg("Ditto couldn't respond")),
@@ -541,6 +578,27 @@ function classify(
     retryable: true,
     reportable: true,
   }
+}
+
+const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "username_reserved",
+  "username_taken",
+  "username_invalid",
+  "username_cooldown",
+])
+
+/**
+ * The app's copy for a handle the backend refused, for the handle field to
+ * show inline. Picked from the error's `code`, never its text. Anything else
+ * (network, server fault) returns undefined and goes through notifyError.
+ */
+export function handleRefusalMessage(
+  error: unknown,
+  t: TranslateFn = identity
+): string | undefined {
+  const code = getErrorCode(error)
+  if (!code || !HANDLE_REFUSAL_CODES.has(code)) return undefined
+  return toUserFacingError(error, t).message
 }
 
 /**

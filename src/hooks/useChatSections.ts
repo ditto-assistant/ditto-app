@@ -9,22 +9,27 @@ import {
   chatSectionsPath,
   createChatSection,
   deleteChatSection,
+  fileAgentInSection,
   fileChatInSection,
   normalizeChatSectionName,
+  removeAgentFromSections,
   removeChatFromSections,
   updateChatSection,
 } from "@/api/chatSections"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { notifyError } from "@/lib/errors"
+import { msg, useT } from "@/i18n"
 
-const EMPTY: ChatSectionList = { sections: [] }
+const EMPTY: ChatSectionList = { sections: [], supportsAgentSections: false }
 
 export interface ChatSectionsController {
   /** Sections in display order; empty until the account answers. */
   sections: Accessor<ChatSection[]>
   /** False on a backend without the sections API, so nothing offers them. */
   available: Accessor<boolean>
+  agentsAvailable: Accessor<boolean>
   /** Which section a chat is filed in, if any. */
   sectionOf: (threadId: string) => ChatSection | undefined
   create: (name: string) => Promise<ChatSection | null>
@@ -32,6 +37,9 @@ export interface ChatSectionsController {
   remove: (sectionId: string) => Promise<void>
   file: (sectionId: string, threadId: string) => Promise<void>
   unfile: (threadId: string) => Promise<void>
+  createForAgent: (name: string, agentId: string) => Promise<ChatSection | null>
+  fileAgent: (sectionId: string, agentId: string) => Promise<void>
+  unfileAgent: (agentId: string) => Promise<void>
 }
 
 /**
@@ -46,6 +54,7 @@ export function useChatSections(): ChatSectionsController {
   const { user } = useAuth()
   const kgID = useActiveGraphKgID()
   const client = useQueryClient()
+  const t = useT()
   const key = () => ["chat-sections", kgID() ?? "", user()?.uid ?? ""] as const
   const query = useQuery(() => ({
     queryKey: key(),
@@ -82,20 +91,116 @@ export function useChatSections(): ChatSectionsController {
     return () => client.setQueryData<ChatSectionList>(key(), previous)
   }
   const settle = () => void client.invalidateQueries({ queryKey: key() })
+  const settleScope = (scope: ReturnType<typeof key>) =>
+    void client.invalidateQueries({ queryKey: scope })
   const kg = () => kgID() || undefined
 
   /** Every chat lives in at most one section, mirroring the server. */
   const withoutThread = (list: ChatSectionList, threadId: string) => ({
+    ...list,
     sections: list.sections.map((section) => ({
       ...section,
       threadIds: section.threadIds.filter((id) => id !== threadId),
     })),
   })
 
+  const withoutAgent = (list: ChatSectionList, agentId: string) => ({
+    ...list,
+    sections: list.sections.map((section) => ({
+      ...section,
+      agentIds: section.agentIds.filter((id) => id !== agentId),
+    })),
+  })
+  const isCurrentScope = (scope: ReturnType<typeof key>) =>
+    key()[1] === scope[1] && key()[2] === scope[2]
+
   return {
     sections,
     available,
+    agentsAvailable: () =>
+      available() && (queryData(query)?.supportsAgentSections ?? false),
     sectionOf: (threadId) => owner().get(threadId),
+    createForAgent: async (name, agentId) => {
+      const normalized = normalizeChatSectionName(name)
+      if (!normalized) return null
+      const scope = key()
+      const result = await createChatSection(
+        normalized,
+        scope[1] || undefined,
+        agentId
+      )
+      if (result.err) {
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t create the section")),
+          where: "Chats › sections",
+        })
+        settleScope(scope)
+        return null
+      }
+      if (!isCurrentScope(scope)) {
+        settleScope(scope)
+        return null
+      }
+      write((list) => {
+        const cleared = withoutAgent(list, agentId)
+        return {
+          ...cleared,
+          sections: [
+            ...cleared.sections.filter(
+              (section) => section.id !== result.ok.id
+            ),
+            result.ok,
+          ],
+        }
+      })
+      settleScope(scope)
+      return result.ok
+    },
+    fileAgent: async (sectionId, agentId) => {
+      const scope = key()
+      const result = await fileAgentInSection(
+        sectionId,
+        agentId,
+        scope[1] || undefined
+      )
+      if (result.err) {
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t move the agent")),
+          where: "Chats › sections",
+        })
+      } else if (isCurrentScope(scope)) {
+        write((list) => {
+          if (!list.sections.some((section) => section.id === sectionId))
+            return list
+          const cleared = withoutAgent(list, agentId)
+          return {
+            ...cleared,
+            sections: cleared.sections.map((section) =>
+              section.id === sectionId
+                ? { ...section, agentIds: [...section.agentIds, agentId] }
+                : section
+            ),
+          }
+        })
+      }
+      settleScope(scope)
+    },
+    unfileAgent: async (agentId) => {
+      const scope = key()
+      const result = await removeAgentFromSections(
+        agentId,
+        scope[1] || undefined
+      )
+      if (result.err) {
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t move the agent")),
+          where: "Chats › sections",
+        })
+      } else if (isCurrentScope(scope)) {
+        write((list) => withoutAgent(list, agentId))
+      }
+      settleScope(scope)
+    },
     create: async (name) => {
       const normalized = normalizeChatSectionName(name)
       if (!normalized) return null
@@ -104,7 +209,7 @@ export function useChatSections(): ChatSectionsController {
         toast.error("Couldn’t create the section")
         return null
       }
-      write((list) => ({ sections: [...list.sections, result.ok] }))
+      write((list) => ({ ...list, sections: [...list.sections, result.ok] }))
       settle()
       return result.ok
     },
@@ -112,6 +217,7 @@ export function useChatSections(): ChatSectionsController {
       const normalized = normalizeChatSectionName(name)
       if (!normalized) return
       const rollback = write((list) => ({
+        ...list,
         sections: list.sections.map((section) =>
           section.id === sectionId ? { ...section, name: normalized } : section
         ),
@@ -129,6 +235,7 @@ export function useChatSections(): ChatSectionsController {
     },
     remove: async (sectionId) => {
       const rollback = write((list) => ({
+        ...list,
         sections: list.sections.filter((section) => section.id !== sectionId),
       }))
       const result = await deleteChatSection(sectionId, kg())
@@ -142,6 +249,7 @@ export function useChatSections(): ChatSectionsController {
       const rollback = write((list) => {
         const cleared = withoutThread(list, threadId)
         return {
+          ...cleared,
           sections: cleared.sections.map((section) =>
             section.id === sectionId
               ? { ...section, threadIds: [...section.threadIds, threadId] }

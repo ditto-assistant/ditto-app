@@ -47,6 +47,32 @@ export function handleMockChatSections(
     for (const section of sections)
       section.threadIds = section.threadIds.filter((id) => id !== threadId)
   }
+  const releaseAgent = (agentId: string) => {
+    for (const section of sections)
+      section.agentIds = section.agentIds.filter((id) => id !== agentId)
+  }
+
+  const unfileAgent = url.pathname.match(
+    /^\/api\/v5\/chat-section-agents\/([^/]+)$/
+  )
+  if (unfileAgent && method === "DELETE") {
+    releaseAgent(decodeURIComponent(unfileAgent[1]))
+    return reply(204, null)
+  }
+
+  const fileAgent = url.pathname.match(
+    /^\/api\/v5\/chat-sections\/([^/]+)\/agents\/([^/]+)$/
+  )
+  if (fileAgent && method === "PUT") {
+    const section = sections.find(
+      (entry) => entry.id === decodeURIComponent(fileAgent[1])
+    )
+    if (!section) return reply(404, { error: "section not found" })
+    const agentId = decodeURIComponent(fileAgent[2])
+    releaseAgent(agentId)
+    section.agentIds.push(agentId)
+    return reply(204, null)
+  }
 
   const unfile = url.pathname.match(
     /^\/api\/v5\/chat-section-threads\/([^/]+)$/
@@ -67,6 +93,7 @@ export function handleMockChatSections(
     if (method === "GET")
       return reply(200, {
         sections: [...sections].sort((a, b) => a.position - b.position),
+        supportsAgentSections: true,
       })
     if (method === "POST") {
       const name = String(body.name ?? "").trim()
@@ -77,7 +104,12 @@ export function handleMockChatSections(
         name,
         position: sections.length,
         threadIds: [],
+        agentIds:
+          typeof body.agentId === "string" && body.agentId
+            ? [body.agentId]
+            : [],
       }
+      if (section.agentIds.length) releaseAgent(section.agentIds[0])
       sections.push(section)
       return reply(201, section)
     }

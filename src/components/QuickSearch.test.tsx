@@ -564,6 +564,60 @@ describe("QuickSearch keyboard navigation", () => {
     )
   })
 
+  // DITTO-1772: the palette said "No results found" for a word the user had
+  // just sent, because memory content had not been searched at all.
+  it("does not claim no results before memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+
+    expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
+    expect(screen.queryByText("No results found")).not.toBeInTheDocument()
+    expect(screen.getByTestId("quick-search-empty")).toHaveTextContent(
+      "Press Enter or choose Search memories"
+    )
+  })
+
+  it("searches memory content when Enter has nothing else to open", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    flush()
+
+    expect(mockUnifiedSearchState.search).toHaveBeenCalledWith("zqteal")
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("reports no results once memory content was searched", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "zqteal" } })
+    flush()
+    // Past the file-search debounce, so the empty state is allowed to render.
+    vi.advanceTimersByTime(350)
+    flush()
+    mockUnifiedSearchState.searchTerm = "zqteal"
+    fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+    flush()
+
+    expect(screen.getByText("No results found")).toBeInTheDocument()
+  })
+
   it("runs memory content search for explicit memory search mode", async () => {
     vi.useFakeTimers()
     render(() => (

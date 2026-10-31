@@ -39925,6 +39925,186 @@
     "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations.": {
       "hash": "7cb1d5a95501922b",
       "source": "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations."
+    },
+    "Before connecting Slack, you can now see that Ditto may read your conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before you authorize access.": {
+      "hash": "316a76a3228033cf",
+      "source": "Before connecting Slack, you can now see that Ditto may read your conversations and files, send messages and upload files as you, and manage conversations. Review the requested permissions in Slack before you authorize access."
+    },
+    "Clearer Slack connections": {
+      "hash": "9872c5970e784fa0",
+      "source": "Clearer Slack connections"
+    },
+    "Review Slack permissions before connecting": {
+      "hash": "58a67fd47a6d305b",
+      "source": "Review Slack permissions before connecting"
+    },
+    "Ditto opens your main conversation": {
+      "hash": "caeb7ddf50f33a88",
+      "source": "Ditto opens your main conversation"
+    },
+    "Keep your main conversation together": {
+      "hash": "ad4fb405ebdff555",
+      "source": "Keep your main conversation together"
+    },
+    "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one.": {
+      "hash": "4775a440854c00ab",
+      "source": "Selecting Ditto in the agents pane opens your Main conversation. Sending a message continues that conversation; choose New Thread when you want to start a separate one."
+    },
+    "A smoother Settings experience": {
+      "hash": "54c576405b2bbfbd",
+      "source": "A smoother Settings experience"
+    },
+    "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start.": {
+      "hash": "559698c9d4d6fd83",
+      "source": "Connections, Workflows, and Usage no longer stay stuck on a loading screen when you open Settings after a fresh start."
+    },
+    "Memory is easier to find": {
+      "hash": "643e10a67852c891",
+      "source": "Memory is easier to find"
+    },
+    "Settings panels load after a fresh start": {
+      "hash": "e55c1035ec9b14b5",
+      "source": "Settings panels load after a fresh start"
+    },
+    "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app.": {
+      "hash": "0a8154110ec2e362",
+      "source": "The top bar now says Memory when you’re viewing your memories or memory graph, matching the name used elsewhere in the app."
+    },
+    "Check your handle": {
+      "hash": "03be184add7dfe23",
+      "source": "Check your handle"
+    },
+    "Choose a different handle": {
+      "hash": "b572c163f51abd83",
+      "source": "Choose a different handle"
+    },
+    "Clearer handle setup": {
+      "hash": "f47cc9827f957051",
+      "source": "Clearer handle setup"
+    },
+    "Couldn't claim your handle": {
+      "hash": "21d6eace2d1488a1",
+      "source": "Couldn't claim your handle"
+    },
+    "Couldn't update your handle": {
+      "hash": "4f8d4e2b9eb88646",
+      "source": "Couldn't update your handle"
+    },
+    "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters.": {
+      "hash": "7e28c0cbd2fc2c46",
+      "source": "If your handle is reserved, already in use, invalid, or still in its change cooldown, Settings and onboarding explain why you can’t use it. The profile field also limits handles to 20 characters."
+    },
+    "That handle is already taken. Try another one.": {
+      "hash": "81ee68aa4a587173",
+      "source": "That handle is already taken. Try another one."
+    },
+    "That handle is reserved. Try another one.": {
+      "hash": "6cc5737606174e5a",
+      "source": "That handle is reserved. Try another one."
+    },
+    "Understand handle restrictions": {
+      "hash": "f3b3a05fb7b9bb81",
+      "source": "Understand handle restrictions"
+    },
+    "You can change your handle once every 30 days.": {
+      "hash": "170017f91b9e5dd0",
+      "source": "You can change your handle once every 30 days."
+    },
+    "You can't change your handle yet": {
+      "hash": "89f531534dbfd7c8",
+      "source": "You can't change your handle yet"
+    },
+    "Accurate terms update message": {
+      "hash": "f3fdf811fbd25e04",
+      "source": "Accurate terms update message"
+    },
+    "Add {{field}}": {
+      "hash": "9f36a06b0ea916eb",
+      "source": "Add {{field}}"
+    },
+    "Choose {{field}}": {
+      "hash": "58b2b8851b038a2c",
+      "source": "Choose {{field}}"
+    },
+    "Clearer terms acceptance": {
+      "hash": "7a04dc6cdaad49b0",
+      "source": "Clearer terms acceptance"
+    },
+    "Clearer workflow setup": {
+      "hash": "fba09d3cb1c13302",
+      "source": "Clearer workflow setup"
+    },
+    "Find what’s missing before saving": {
+      "hash": "17c5e5afe17e2005",
+      "source": "Find what’s missing before saving"
+    },
+    "Fix {{field}}": {
+      "hash": "495780241ffde51a",
+      "source": "Fix {{field}}"
+    },
+    "Setup complete. You can save this workflow.": {
+      "hash": "5724ead800394043",
+      "source": "Setup complete. You can save this workflow."
+    },
+    "Setup incomplete. To save this workflow:": {
+      "hash": "290501d79c5a0da5",
+      "source": "Setup incomplete. To save this workflow:"
+    },
+    "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again.": {
+      "hash": "50df870e98b10012",
+      "source": "The terms screen now says the Terms changed only when you still need to accept the current version. Going back after accepting no longer makes it sound as though you need to consent again."
+    },
+    "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available.": {
+      "hash": "a8ead58405a08119",
+      "source": "When a workflow needs more setup, the proposal explains why you can’t save it and lists each missing or invalid value, including apps you need to connect. Choose an item to jump to the field that needs attention; once setup is complete, the card confirms that saving is available."
+    },
+    "A smoother composer": {
+      "hash": "05c4d8b72c36e1c1",
+      "source": "A smoother composer"
+    },
+    "Attachments upload as you compose": {
+      "hash": "657579b43b31e3e1",
+      "source": "Attachments upload as you compose"
+    },
+    "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments.": {
+      "hash": "bba65a040190c945",
+      "source": "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments."
+    },
+    "Retrying upload of {{name}}": {
+      "hash": "5bed422a064d38a8",
+      "source": "Retrying upload of {{name}}"
+    },
+    "Upload failed. Retry {{name}}": {
+      "hash": "5dc9be253e086c85",
+      "source": "Upload failed. Retry {{name}}"
+    },
+    "Upload failed. Tap to retry.": {
+      "hash": "9bdc192ca3134490",
+      "source": "Upload failed. Tap to retry."
+    },
+    "Uploading {{name}}": {
+      "hash": "b04fbba630800e74",
+      "source": "Uploading {{name}}"
+    },
+    "Waiting for network to upload {{name}}": {
+      "hash": "f6f1dd59c88b2b84",
+      "source": "Waiting for network to upload {{name}}"
+    },
+    "You're offline. Your attachments will finish uploading when you reconnect; send again then.": {
+      "hash": "0e1483a4842d076c",
+      "source": "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+    },
+    "Clearer partner tools": {
+      "hash": "3b8673a22430b2b3",
+      "source": "Clearer partner tools"
+    },
+    "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available.": {
+      "hash": "f5956023b5daf338",
+      "source": "Partner tools that are no longer available are clearly distinguished in agent settings and the tool picker, so you can tell which tools remain available."
+    },
+    "Unavailable tools are easier to identify": {
+      "hash": "ecf8aa497055d628",
+      "source": "Unavailable tools are easier to identify"
     }
   }
 }

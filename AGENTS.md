@@ -547,8 +547,11 @@ The app uses Solid 2.0 RC and TanStack Solid Query v6 RC, not Solid 1 resources.
   retains stale data on refetch errors. Show explicit error UI when needed.
   Fix hidden accessors in their defining hook, not at every consumer.
 - **Required data:** raw `.data` reads belong under intentional local `Loading`
-  and `Errored` boundaries. Disabled/no-cache queries can suspend indefinitely;
-  optional chaining and `??` do not prevent suspension. `isPending`,
+  and `Errored` boundaries. A cold enabled query suspends until it loads;
+  optional chaining and `??` do not prevent that. A disabled query with an
+  empty cache reads as `undefined` rather than suspending, because the
+  solid-query patch stops its data node waiting on a promise that never
+  settles (DITTO-1789); it still reports `isPending`. `isPending`,
   `isSuccess`, `status`, and `error` are safe status reads. `isFetching`,
   `isLoading`, `isRefetching`, and `isFetchingNextPage` are safe only because
   `patches/@tanstack%2Fsolid-query@6.0.0-rc.5.patch` stops them suspending on

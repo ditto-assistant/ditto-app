@@ -1,12 +1,15 @@
 import { queryData } from "@/lib/queryData"
 import { createEffect, createMemo, For, Show } from "solid-js"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
+import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
@@ -15,10 +18,15 @@ import { msg, useT } from "@/i18n"
 import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
-import { botStarters, connectAppsStarters } from "./botStarters"
+import {
+  botStarters,
+  CHAT_ONBOARDING_APPS,
+  connectAppsStarters,
+} from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
 export default function HomeSurface() {
@@ -91,20 +99,39 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
       threads.sidebarAgents?.() ?? []
     )
   )
+  // The connect greeting is Ditto's own, so it wins over the generic heading
+  // a pending Main chat passes in (the phone layout always opens one).
   const heading = () =>
-    props.heading ??
-    (bot()
-      ? t(msg("Message {{name}}"), { name: bot()!.name })
-      : t(msg("What can I help with?")))
+    greetToConnect()
+      ? t(msg("Hey, I'm Ditto"))
+      : (props.heading ??
+        (bot()
+          ? t(msg("Message {{name}}"), { name: bot()!.name })
+          : t(msg("What can I help with?"))))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
   // Ditto's own chat pushes setup until the first app is connected. Unknown
   // (still loading) is not "none": the nudge never flashes at an account that
   // already has apps.
   const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
+  // Chat-first onboarding: the greeting asks what to connect and carries the
+  // connect tiles; Ditto replies in this chat once one is connected.
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // Only Main's own chat: a pending draft for another agent keeps that
+  // agent's heading and gets no connect tiles.
+  const greetToConnect = () =>
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
+    nudgeConnectApps() &&
+    chatOnboarding()
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
+    if (greetToConnect())
+      return t(
+        msg(
+          "I'm Ditto, your main agent. What do you want to connect first? Pick one and I'll take a look as soon as it's connected."
+        )
+      )
     return nudgeConnectApps()
       ? t(
           msg(
@@ -150,9 +177,14 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     >
       <section class="thread-zero" aria-label="Start a conversation">
         <div class="thread-zero-compact">
+          {/* The connect greeting is Ditto speaking, so it carries Ditto's
+              mark in a Space Main too; otherwise only the personal Main
+              draft does, as before. */}
           <Show
             when={
-              !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+              !pendingAgentThread() ||
+              pendingAgentThread()?.agentId === "main" ||
+              greetToConnect()
             }
           >
             <Show
@@ -168,6 +200,15 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <h2>{heading()}</h2>
             <Show when={botDescription()}>
               <p class="thread-zero-bot">{botDescription()}</p>
+            </Show>
+            <Show when={greetToConnect()}>
+              <div class="thread-zero-connect" data-chat-onboarding-apps>
+                <ChatAppConnectionsCard
+                  apps={CHAT_ONBOARDING_APPS}
+                  flag={FLAG_CHAT_ONBOARDING}
+                  title={t(msg("Connect an app"))}
+                />
+              </div>
             </Show>
             {/* Starters step aside while a draft exists but keep their space,
               so the greeting does not jump on the first keystroke. */}
@@ -187,7 +228,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                   onClick={() => surfaces.openSettings("apps")}
                 >
                   <BrandIcon name="plug" size={16} />
-                  <span>{t(msg("Connect apps"))}</span>
+                  <span>
+                    {greetToConnect()
+                      ? t(msg("More apps"))
+                      : t(msg("Connect apps"))}
+                  </span>
                 </button>
               </Show>
               <For each={starters()}>

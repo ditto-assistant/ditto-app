@@ -21,6 +21,122 @@ const memberCatalog: AgentToolsResponse = {
 }
 
 describe("AgentToolPicker company MCP access", () => {
+  it("lets a partner select a catalogued partner tool", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          workspaceKind: "personal",
+          personalConnectionPolicy: "allow_all",
+          companyId: "",
+          companyRole: "",
+          connections: [],
+          tools: [
+            {
+              name: "get_partner_guide",
+              label: "Get Partner Guide",
+              description: "Read the guide",
+              group: "partner",
+              connectionId: "partner",
+              connectionName: "Partner tools",
+              personalConnection: false,
+              available: true,
+              blockedReason: "",
+              access: "read_only",
+            },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /Partner tools/ }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enable Get Partner Guide" })
+    )
+    expect(selected).toHaveBeenCalledWith(["get_partner_guide"])
+  })
+
+  it("keeps a revoked partner selection removable without naming the tool", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["get_partner_guide"]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(screen.queryByText(/partner guide/i)).not.toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Disable Unavailable" })
+    )
+    expect(selected).toHaveBeenCalledWith([])
+  })
+
+  it("preserves the name of an unrelated unavailable MCP tool", async () => {
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["example__list_partner_invoices"]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(
+      await screen.findByRole("button", {
+        name: /Disable example\s+list partner invoices/,
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("distinguishes multiple unavailable partner selections", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[
+          "get_partner_guide",
+          "example__list_partner_invoices",
+          "get_partner_pipeline",
+        ]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(
+      await screen.findByRole("button", { name: "Disable Unavailable (1)" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable Unavailable (2)" })
+    )
+    expect(selected).toHaveBeenCalledWith([
+      "get_partner_guide",
+      "example__list_partner_invoices",
+    ])
+    expect(
+      screen.queryByText(/partner guide|partner pipeline/i)
+    ).not.toBeInTheDocument()
+  })
+
   it("lets a company member request a personal MCP connection", () => {
     const request = vi.fn()
     render(() => (

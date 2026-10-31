@@ -77,6 +77,11 @@ const APP_LOGOS = ["slack", "googlemessages", "telegram", "google"]
 export default function WelcomeModal(props: {
   open: boolean
   needsTerms: boolean
+  /**
+   * Chat-first onboarding: the overview and the Connect apps button move into
+   * Ditto's chat, so this screen is only the consent with one Continue.
+   */
+  chat?: boolean
   onDone: (choice: WelcomeChoice) => void
 }) {
   const t = useT()
@@ -140,50 +145,62 @@ export default function WelcomeModal(props: {
               <T>Meet Ditto</T>
             </DialogTitle>
             <DialogDescription class="max-w-sm text-center text-sm leading-6">
-              <T>
-                One assistant that remembers you, works with your other agents
-                and plugs into the apps you use.
-              </T>
+              <Show
+                when={props.chat}
+                fallback={
+                  <T>
+                    One assistant that remembers you, works with your other
+                    agents and plugs into the apps you use.
+                  </T>
+                }
+              >
+                <T>
+                  One assistant that remembers you and works in the apps you
+                  use. Agree below and Ditto will help you connect them.
+                </T>
+              </Show>
             </DialogDescription>
           </DialogHeader>
 
-          <ul class="mt-7 space-y-5" role="list">
-            <For each={POINTS}>
-              {(point) => (
-                <li class="flex gap-4">
-                  <span
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
-                    aria-hidden="true"
-                  >
-                    <point.icon class="h-5 w-5 text-foreground" />
-                  </span>
-                  <span class="min-w-0">
-                    <span class="block text-sm font-semibold">
-                      {t(point.title)}
+          <Show when={!props.chat}>
+            <ul class="mt-7 space-y-5" role="list">
+              <For each={POINTS}>
+                {(point) => (
+                  <li class="flex gap-4">
+                    <span
+                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
+                      aria-hidden="true"
+                    >
+                      <point.icon class="h-5 w-5 text-foreground" />
                     </span>
-                    <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
-                      {t(point.body)}
-                    </span>
-                    <Show when={point.id === "apps"}>
-                      <span class="mt-2 flex gap-1.5" aria-hidden="true">
-                        <For each={APP_LOGOS}>
-                          {(provider) => (
-                            <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
-                              <ConnectorLogo
-                                provider={provider}
-                                size={14}
-                                decorative
-                              />
-                            </span>
-                          )}
-                        </For>
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold">
+                        {t(point.title)}
                       </span>
-                    </Show>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
+                      <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
+                        {t(point.body)}
+                      </span>
+                      <Show when={point.id === "apps"}>
+                        <span class="mt-2 flex gap-1.5" aria-hidden="true">
+                          <For each={APP_LOGOS}>
+                            {(provider) => (
+                              <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
+                                <ConnectorLogo
+                                  provider={provider}
+                                  size={14}
+                                  decorative
+                                />
+                              </span>
+                            )}
+                          </For>
+                        </span>
+                      </Show>
+                    </span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
 
           <Show when={props.needsTerms}>
             <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
@@ -287,27 +304,43 @@ export default function WelcomeModal(props: {
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          <Button
-            type="button"
-            size="lg"
-            class="w-full"
-            disabled={blocked()}
-            data-testid="welcome-connect-apps"
-            onClick={() => void choose("apps")}
+          <Show
+            when={!props.chat}
+            fallback={
+              <Button
+                type="button"
+                size="lg"
+                class="w-full"
+                disabled={blocked()}
+                data-testid="welcome-continue"
+                onClick={() => void choose("chat")}
+              >
+                <T>Continue</T>
+              </Button>
+            }
           >
-            <T>Connect apps</T>
-          </Button>
-          <Button
-            type="button"
-            size="lg"
-            variant="secondary"
-            class="w-full"
-            disabled={blocked()}
-            data-testid="welcome-start-chatting"
-            onClick={() => void choose("chat")}
-          >
-            <T>Start chatting</T>
-          </Button>
+            <Button
+              type="button"
+              size="lg"
+              class="w-full"
+              disabled={blocked()}
+              data-testid="welcome-connect-apps"
+              onClick={() => void choose("apps")}
+            >
+              <T>Connect apps</T>
+            </Button>
+            <Button
+              type="button"
+              size="lg"
+              variant="secondary"
+              class="w-full"
+              disabled={blocked()}
+              data-testid="welcome-start-chatting"
+              onClick={() => void choose("chat")}
+            >
+              <T>Start chatting</T>
+            </Button>
+          </Show>
           <Show when={props.needsTerms}>
             <button
               type="button"
@@ -330,6 +363,8 @@ export default function WelcomeModal(props: {
  */
 export function WelcomeGateModal(props: {
   needsTerms: boolean
+  /** Chat-first onboarding: see WelcomeModal's `chat`. */
+  chat?: boolean
   onClosed: () => void
 }) {
   const patch = usePatchOnboardingProfile()
@@ -358,7 +393,19 @@ export function WelcomeGateModal(props: {
     props.onClosed()
   }
 
+  // With nothing to consent to, chat-first onboarding has no screen at all:
+  // the person lands in Ditto's chat, which asks what to connect.
+  if (props.chat && !props.needsTerms) {
+    queueMicrotask(() => done("chat"))
+    return null
+  }
+
   return (
-    <WelcomeModal open={open()} needsTerms={props.needsTerms} onDone={done} />
+    <WelcomeModal
+      open={open()}
+      needsTerms={props.needsTerms}
+      chat={props.chat}
+      onDone={done}
+    />
   )
 }

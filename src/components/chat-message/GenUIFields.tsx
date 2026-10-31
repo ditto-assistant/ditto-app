@@ -37,6 +37,9 @@ type FieldProps = {
   /** Text typed into the "Other…" box, kept separate from the selection. */
   otherText: string
   error?: string
+  /** Marks the answer as needed (aria-invalid) without an error line: a
+   *  required question left blank, named by the summary beside Save. */
+  invalid?: boolean
   disabled?: boolean
   onChange: (next: string[]) => void
   onOtherChange: (next: string) => void
@@ -163,7 +166,7 @@ const GenUIComboBox: Component<
           aria-expanded={open() ? "true" : "false"}
           aria-controls={listId}
           aria-autocomplete="list"
-          aria-invalid={props.error ? "true" : undefined}
+          aria-invalid={props.error || props.invalid ? "true" : undefined}
           aria-describedby={props.describedBy}
           value={text()}
           placeholder={props.input.placeholder || "Type to filter…"}
@@ -302,7 +305,10 @@ export const GenUIField: Component<FieldProps> = (props) => {
   }
 
   return (
-    <div class="gen-ui-field" data-invalid={props.error ? "true" : undefined}>
+    <div
+      class="gen-ui-field"
+      data-invalid={props.error || props.invalid ? "true" : undefined}
+    >
       {/* A group of buttons is labelled by its own legend-like label, not by
           a `for` that points at nothing clickable. */}
       <Show
@@ -345,7 +351,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             min={props.input.min}
             max={props.input.max}
             step={props.input.step}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onInput={(event) =>
               props.onChange(
@@ -363,7 +369,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             placeholder={props.input.placeholder}
             required={props.input.required}
             disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onInput={(event) =>
               props.onChange(
@@ -377,6 +383,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
           <div
             class="gen-ui-options-inline"
             role="radiogroup"
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-labelledby={`${fieldId()}-label`}
             aria-describedby={describedBy()}
           >
@@ -401,6 +408,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
           <div
             class="gen-ui-options"
             role="radiogroup"
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-labelledby={`${fieldId()}-label`}
             aria-describedby={describedBy()}
           >
@@ -473,7 +481,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
             value={first(props.values)}
             required={props.input.required}
             disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
+            aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
             onChange={(event) => {
               // Not `pickOne`: that toggles, and a <select> change is always

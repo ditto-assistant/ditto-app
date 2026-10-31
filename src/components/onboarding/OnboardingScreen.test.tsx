@@ -51,15 +51,20 @@ const mocks = vi.hoisted(() => ({
   profile: null as unknown as OnboardingProfile,
   handle: "",
   openAgent: vi.fn(),
+  uid: (() => "fresh") as () => string,
 }))
 
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params, vi.fn()],
   useNavigate: () => mocks.navigate,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "fresh", email: "fresh@example.com" }),
+    user: () => ({ uid: mocks.uid(), email: `${mocks.uid()}@example.com` }),
     signOut: mocks.signOut,
   }),
 }))
@@ -197,6 +202,7 @@ vi.mock("./steps/DoneStep", () => ({
   ),
 }))
 
+import { setTestFlags } from "@/test/featureFlags"
 import OnboardingScreen from "./OnboardingScreen"
 
 const click = (name: string) => {
@@ -209,10 +215,13 @@ describe("OnboardingScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    setTestFlags({})
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
     mocks.tosStatus = { has_accepted: false }
+    const [uid] = createSignal("fresh")
+    mocks.uid = uid
     const [accepted, setAccepted] = createSignal(false)
     mocks.tosAccepted = accepted
     mocks.setTosAccepted = setAccepted
@@ -254,6 +263,43 @@ describe("OnboardingScreen", () => {
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
     )
+  })
+
+  it("never asks for a role under chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.queryByTestId("step-role")).toBeNull()
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("keeps an open role step when chat-first onboarding turns on mid-flow", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    setTestFlags({ chat_onboarding: true })
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    click("role-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
+  it("starts a newly signed-in account at its own first step", () => {
+    const [uid, setUid] = createSignal("fresh")
+    mocks.uid = uid
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+
+    // A different account without chat-first onboarding is asked its role.
+    setTestFlags({})
+    setUid("second")
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
   })
 
   it("offers developers the coding-agent step", () => {

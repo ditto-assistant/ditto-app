@@ -134,6 +134,10 @@ export default function TermsStep(props: {
 
   const toggle = (panel: "terms" | "ai") =>
     setOpenPanel((current) => (current === panel ? null : panel))
+  // "We've updated our Terms" is only true while a version is still owed. Once
+  // the current one is accepted, ever_accepted is true for a brand-new account
+  // too, so revisiting this step (Back) must not read it as a re-consent.
+  const revised = () => props.updateOnly && !props.accepted
 
   const accept = async () => {
     if (await terms.accept(emailChoices())) props.onAccepted()
@@ -143,14 +147,10 @@ export default function TermsStep(props: {
     <StepFrame
       eyebrow={props.eyebrow}
       title={
-        props.updateOnly ? (
-          <T>We've updated our Terms</T>
-        ) : (
-          <T>Welcome to Ditto</T>
-        )
+        revised() ? <T>We've updated our Terms</T> : <T>Welcome to Ditto</T>
       }
       lede={
-        props.updateOnly ? (
+        revised() ? (
           <T>
             Here's what they mean in plain words. Agree to keep using Ditto.
           </T>

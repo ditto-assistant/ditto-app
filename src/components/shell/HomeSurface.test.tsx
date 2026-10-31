@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
+import { setTestFlags } from "@/test/featureFlags"
 import { setMainSurface } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
@@ -17,6 +18,25 @@ const threadState = vi.hoisted(() => ({
   activeThreadId: null as string | null,
   sessions: [] as { id: string; agentId?: string }[],
   agents: [] as Record<string, unknown>[],
+}))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
+  ChatAppConnectionsCard: (props: {
+    apps: { slug: string }[]
+    flag?: string
+    title?: string
+  }) => (
+    <section
+      data-testid="chat-onboarding-tiles"
+      data-flag={props.flag}
+      aria-label={props.title}
+    >
+      {props.apps.map((app) => app.slug).join(",")}
+    </section>
+  ),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -134,6 +154,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 describe("ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
+    setTestFlags({})
     vi.clearAllMocks()
     setMainSurface("new-chat")
     flush()
@@ -223,6 +244,33 @@ describe("ThreadEmptyState", () => {
     )
   })
 
+  it("greets a fresh account in chat with connect tiles under chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+
+    expect(screen.getByText("Hey, I'm Ditto")).toBeInTheDocument()
+    expect(
+      screen.getByText(/What do you want to connect first\?/)
+    ).toBeInTheDocument()
+    const tiles = screen.getByTestId("chat-onboarding-tiles")
+    expect(tiles).toHaveTextContent(
+      "gmail,googlecalendar,slack,googlemessages,telegram"
+    )
+    expect(tiles).toHaveAttribute("data-flag", "chat_onboarding")
+    expect(
+      screen.getByRole("button", { name: "More apps" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the ordinary empty chat once an app is connected, even with chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = true
+    render(() => <ThreadEmptyState />)
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+    expect(screen.getByText("What can I help with?")).toBeInTheDocument()
+  })
+
   it("never flashes the apps nudge before the connection lists answer", () => {
     appsMocks.connected = undefined
     render(() => <ThreadEmptyState />)
@@ -246,6 +294,8 @@ describe("ThreadEmptyState", () => {
 describe("HomeSurface task navigation", () => {
   beforeEach(() => {
     clearPendingAgentThread()
+    setTestFlags({})
+    appsMocks.connected = true
     flush()
     mocks.desktop = true
     mocks.activeThreadId = null
@@ -300,6 +350,38 @@ describe("HomeSurface task navigation", () => {
     flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     expect(pendingAgentThread()?.agentId).toBe("research")
+  })
+
+  it("greets in Main's pending draft but keeps another agent's draft its own", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = false
+    mocks.desktop = false
+    render(() => <HomeSurface />)
+    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(
+      screen.getByRole("heading", { name: "Hey, I'm Ditto" })
+    ).toBeVisible()
+    expect(screen.getByTestId("chat-onboarding-tiles")).toBeInTheDocument()
+
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Message Research" })
+    ).toBeVisible()
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+
+    // A Space's Main is addressed by its own identity, and is still Main.
+    startNewAgentThread({
+      agentId: "main:app_design_owner",
+      agentName: "Design",
+    })
+    flush()
+    expect(screen.getByTestId("chat-onboarding-tiles")).toBeInTheDocument()
+    // The greeting is Ditto speaking, so it carries Ditto's mark there too.
+    expect(
+      screen.getByRole("heading", { name: "Hey, I'm Ditto" })
+    ).toBeVisible()
+    expect(screen.getByRole("img", { name: "Ditto" })).toBeInTheDocument()
   })
 
   it("does not replace an existing selection during narrow home hydration", () => {

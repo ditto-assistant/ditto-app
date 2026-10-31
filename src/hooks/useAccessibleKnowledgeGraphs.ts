@@ -1,5 +1,5 @@
 import { queryData } from "@/lib/queryData"
-import { type Accessor, createMemo } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
@@ -9,9 +9,11 @@ import {
   deleteAccessibleKnowledgeGraph,
 } from "@/api/accessibleKnowledgeGraphs"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
 
@@ -61,19 +63,87 @@ export function useAccessibleKnowledgeGraphs() {
   })
 }
 
+interface ResolvedAliasAnswer {
+  scope: string
+  status: "pending" | "success" | "error"
+  data?: AccessibleKnowledgeGraph
+}
+
+// Resolves an old/redirected graph path through the API. Every
+// useActiveGraphState consumer calls this, and almost always it is disabled
+// (the alias is main or already in the accessible list). It is deliberately
+// not a useQuery: a disabled solid-query v6 observer keeps a data projection
+// that never settles, and a Loading boundary that mounts one (FilePreview
+// under the Files surface) can stay on its fallback forever once anything
+// else under it goes pending. Signals carry the answer instead, and the
+// shared query cache still dedupes concurrent lookups.
 export function useResolvedAccessibleKnowledgeGraphAlias(
   alias: Accessor<string>,
   enabled: Accessor<boolean>
 ) {
-  return useDittoQuery({
-    queryKey: () => ["accessibleKnowledgeGraphAlias", alias()],
-    url: () =>
-      `/api/v5/knowledge-graphs/resolve?alias=${encodeURIComponent(alias())}`,
-    schema: AccessibleKnowledgeGraphSchema,
-    enabled,
-    cache: "no-store",
-    retry: false,
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+  const [answer, setAnswer] = createSignal<ResolvedAliasAnswer>()
+  const request = createMemo(() => {
+    const user = authUser()
+    if (!user?.uid || !enabled()) return undefined
+    const requested = alias()
+    return {
+      user,
+      alias: requested,
+      scope: JSON.stringify([requested, user.uid]),
+    }
   })
+  createEffect(request, (current) => {
+    if (!current) return
+    let stale = false
+    setAnswer({ scope: current.scope, status: "pending" })
+    queryClient
+      .fetchQuery({
+        queryKey: [
+          "accessibleKnowledgeGraphAlias",
+          current.alias,
+          current.user.uid,
+        ],
+        queryFn: () =>
+          fetchDittoAPIOrThrow(
+            `/api/v5/knowledge-graphs/resolve?alias=${encodeURIComponent(current.alias)}`,
+            AccessibleKnowledgeGraphSchema,
+            { cache: "no-store", user: current.user }
+          ),
+        retry: false,
+      })
+      .then(
+        (data) => {
+          if (!stale)
+            setAnswer({ scope: current.scope, status: "success", data })
+        },
+        () => {
+          if (!stale) setAnswer({ scope: current.scope, status: "error" })
+        }
+      )
+    return () => {
+      stale = true
+    }
+  })
+  // An answer for another alias/user never describes the current request.
+  const current = () => {
+    const scope = request()?.scope
+    const value = answer()
+    return scope && value?.scope === scope ? value : undefined
+  }
+  return {
+    get isPending() {
+      return current()?.status !== "success" && current()?.status !== "error"
+    },
+    get isSuccess() {
+      return current()?.status === "success"
+    },
+    isRefetchError: false,
+    get data() {
+      return current()?.data
+    },
+  }
 }
 
 export function findKnowledgeGraphByAlias(
