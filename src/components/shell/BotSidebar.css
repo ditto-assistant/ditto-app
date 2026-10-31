@@ -241,7 +241,7 @@
 }
 
 .bot-row__line:hover .bot-row__threads,
-.bot-row__line .bot-row__threads:focus-visible {
+.bot-row__line:focus-within .bot-row__threads {
   opacity: 1;
 }
 
