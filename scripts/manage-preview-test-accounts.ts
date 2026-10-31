@@ -47,6 +47,7 @@
  * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
  * `destroy --local` removes the accounts again.
  */
+import { provisionEncryptedScenario } from "./preview-encrypted-scenario"
 import { execFileSync } from "node:child_process"
 import { createSign, randomBytes } from "node:crypto"
 import {
@@ -593,7 +594,7 @@ async function provision(
   }
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
-  if (account.memories) body.memories = account.memories
+  if (account.memories && !account.scenario) body.memories = account.memories
   if (account.backroomRole) body.backroomRole = account.backroomRole
   if (account.orgRole) {
     body.orgRole = account.orgRole
@@ -1027,6 +1028,76 @@ async function seed() {
             ": Firebase login ready; backend branch has no preview-test-account endpoint"
         )
         return outcome
+      }
+      if (account.scenario) {
+        activeSteps.set(account.handle, "Encrypted agent scenario")
+        const scenario = await provisionEncryptedScenario({
+          api: apiURL,
+          scope,
+          uid,
+          email: account.email,
+          password: account.password,
+          idToken: session.idToken,
+          signal,
+        })
+        outcome.scenario = scenario.scenario
+        outcome.scenarioAgents = scenario.agents
+        // Seed through the canonical writer only AFTER graph enrollment.
+        if (account.memories) {
+          const seeded = await fetch(
+            `${apiURL}/api/v2/users/${encodeURIComponent(uid)}/preview-test-account`,
+            {
+              method: "POST",
+              redirect: "error",
+              signal,
+              headers: {
+                Authorization: `Bearer ${session.idToken}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify({
+                planTier: account.planTier,
+                memories: account.memories,
+              }),
+            }
+          )
+          if (!seeded.ok)
+            throw new Error(
+              "Encrypted scenario memory seed failed: " + seeded.status
+            )
+          const seedResult = (await seeded.json()) as ProvisionResponse
+          const protection = await fetch(
+            `${apiURL}/api/v5/graphs/user_memories_${uid}/encryption`,
+            {
+              redirect: "error",
+              signal,
+              headers: { Authorization: `Bearer ${session.idToken}` },
+            }
+          )
+          if (!protection.ok)
+            throw new Error("Encrypted scenario protection check failed")
+          const protectionState = (await protection.json()) as {
+            enrolled?: boolean
+            unencryptedMemories?: number
+            memoryCount?: number
+          }
+          if (
+            !protectionState.enrolled ||
+            protectionState.unencryptedMemories !== 0 ||
+            (protectionState.memoryCount ?? 0) < account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario memories are not fully protected"
+            )
+          result.memoriesInserted = seedResult.memoriesInserted
+          result.memoriesSkipped = seedResult.memoriesSkipped
+          if (
+            seedResult.memoriesInserted + seedResult.memoriesSkipped !==
+            account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario did not confirm all seeded memories"
+            )
+        }
       }
       outcome.balance = result.balance
       if (!confirmedPreviewFixture(result, account.fixtureState ?? "ready")) {

@@ -4,7 +4,13 @@ This preview pairs the first-party chat bridge in `codex/agent-to-agent-messagin
 
 ## Primary acceptance test
 
-Sign in with a staff production identity on the preview URL. The application uses an isolated, allowlisted production-snapshot database. Writes and new messages remain in that preview. The snapshot may lag current production, and the preview must still have access to the agent's configured memory and connected apps for a useful live answer.
+Use the `encrypted` persona from the PR's sticky test-account comment. The preview login screen can fill its email; the password stays in the access-controlled PR comment, never in the app bundle or URL. Production-encrypted memories intentionally cannot open in staging.
+
+The encrypted persona uses a fresh staging vault and the normal graph `/encryption/enable` API. Content, subject text and embeddings must read back as encrypted, unattended access must work, and all six seeded memories must report encrypted before provisioning advertises readiness. There are no copied production keys or provider credentials. Finance, Life Coach, and Omniaura and HeyDitto have distinct synthetic context; the company agent's connected-app snapshot is explicitly fake. Main is the fourth agent. Existing unencrypted personas remain controls.
+
+The reusable scenario is `encrypted-agents-v1` in `scripts/preview-encrypted-scenario.ts`. It refuses production, shared QA lanes, other PR lanes, non-reserved identities and foreign-environment vaults. Existing specialists are reused only after their context reads back. Isolated app previews gain this persona by default when there is capacity; explicit PR roster overrides remain authoritative and must request `{ "handle": "encrypted", "planTier": "hero", "balanceTokens": 50000000000, "memories": { "seed": 404, "count": 6 }, "scenario": "encrypted-agents-v1" }`. Required encryption and messaging flags are added to that persona automatically. Every run revalidates the scenario instead of trusting an old ready comment.
+
+Test prompt: “Ask my Omniaura and HeyDitto agent for its synthetic company briefing. Send it a direct agent message and wait for the actual reply. Do not search your own memories or invent live company information. Attribute the reply and include its thread link.” Expected marker: COMPANY_ORCHID_91. Similarly consult Finance (FINANCE_CEDAR_42) and Life Coach (COACH_WILLOW_73).
 
 Send Main Agent:
 

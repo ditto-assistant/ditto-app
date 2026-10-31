@@ -396,6 +396,7 @@ describe("Backroom staff accounts on app lanes", () => {
       "hero",
       "friend",
       "onboarding-fresh",
+      "encrypted",
       "staff-admin",
       "staff-viewer",
     ])
@@ -442,12 +443,13 @@ describe("Backroom staff accounts on app lanes", () => {
     ])
   })
 
-  it("leaves an app lane without Backroom unchanged", async () => {
+  it("adds encrypted and onboarding personas to an isolated app lane", async () => {
     const plain = await loadRoster(lookup())
     expect(handles(plain.roster)).toEqual([
       "hero",
       "friend",
       "onboarding-fresh",
+      "encrypted",
     ])
     expect(plain.roster.accounts.some((a) => a.backroomRole)).toBe(false)
   })
