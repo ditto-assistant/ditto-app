@@ -2904,6 +2904,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const isPending = createMemo(
     () => props.streamingAssistant?.pendingMessageId === props.message.id
   )
+  // A pending row whose turn the server already completed still shows the
+  // slot's output until the durable row hydrates, which can take a refetch or
+  // wait for reconnect. It is a finished reply: rendered as streaming, the
+  // compact layout keeps the answer inside Details (DITTO-1938).
+  const isLiveStreaming = createMemo(
+    () => isPending() && !props.streamingAssistant?.completed
+  )
 
   // Edit is only offered on the latest pair, and never while its assistant
   // response is still streaming in (deleting a pair mid-stream would desync
@@ -3061,7 +3068,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
                     props.inferencePresentation?.skipOutput || 0
                   )
             }
-            streaming={isPending()}
+            streaming={isLiveStreaming()}
             streamingArgs={props.streamingAssistant?.streamingArgs}
           />
         )}
@@ -3159,6 +3166,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             timestamp={props.message.timestamp}
             isUser={false}
             isOptimistic={true}
+            isStreaming={isLiveStreaming()}
             imagePartial={props.streamingAssistant!.generatedImagePartial}
             // Ditto tuning the request shows only while the reply starts; a
             // finished reply keeps the details in its ⋯ menu instead.

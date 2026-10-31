@@ -106,8 +106,12 @@ vi.mock("./MessagePartsRenderer", () => ({
     parts?: Array<{ type: string; content: string }>
     header?: JSX.Element
     footer?: JSX.Element
+    isMessageStreaming?: boolean
   }) => (
-    <div data-testid="message-parts">
+    <div
+      data-testid="message-parts"
+      data-streaming={String(!!props.isMessageStreaming)}
+    >
       {props.header}
       <span data-testid="message-parts-text">
         {props.parts
@@ -512,6 +516,44 @@ describe("ChatMessage", () => {
       />
     ))
     expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
+  // DITTO-1938: a pending row whose turn the server already completed (the
+  // slot bridging to its durable row) renders as finished, so the compact
+  // layout keeps the answer below Details. It stays optimistic: its id is not
+  // a durable pair, so it still offers no actions.
+  it("renders a completed pending reply as finished but keeps it optimistic", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        isStreaming={false}
+        outputParts={[{ type: "text", content: "Ditto QA seed page" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "false"
+    )
+    expect(screen.queryByTestId("message-actions")).toBeNull()
+  })
+
+  it("treats an optimistic reply as streaming unless told otherwise", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Ditto QA" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
   })
 
   it("shows Auto's choice before the reply's first part", () => {

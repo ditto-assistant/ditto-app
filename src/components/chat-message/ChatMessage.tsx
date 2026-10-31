@@ -69,6 +69,10 @@ interface ChatMessageProps {
   /** Server-owned delivery origin, separate from caller metadata/source. */
   messageOrigin?: string
   isOptimistic?: boolean
+  /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
+   *  pending row the server already finished is optimistic (no durable id for
+   *  its actions) but no longer streaming. */
+  isStreaming?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
   /** Server-stamped MCP attribution, separate from the caller source label. */
@@ -167,6 +171,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     },
     rawProps
   )
+  const isStreaming = () => props.isStreaming ?? props.isOptimistic
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -357,7 +362,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     assistantResponsePresentation({
       parts: props.outputParts,
       legacyText: props.content,
-      isStreaming: props.isOptimistic,
+      isStreaming: isStreaming(),
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
     })
   )
@@ -746,7 +751,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
-                                    isMessageStreaming={props.isOptimistic}
+                                    isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
@@ -755,7 +760,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     // what Ditto recalled, which stays.
                                     header={
                                       <>
-                                        <Show when={props.isOptimistic}>
+                                        <Show when={isStreaming()}>
                                           <ReplyStartLine
                                             decision={props.autoDecision}
                                             started={agentStarted()}
@@ -763,7 +768,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                         </Show>
                                         <RecalledMemories
                                           parts={props.outputParts}
-                                          starting={!!props.isOptimistic}
+                                          starting={!!isStreaming()}
                                         />
                                       </>
                                     }
@@ -907,7 +912,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
-                        isMessageStreaming={props.isOptimistic}
+                        isMessageStreaming={isStreaming()}
                       />
                     </Show>
                     <Show
@@ -950,12 +955,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
-                    isMessageStreaming={props.isOptimistic}
+                    isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={
                       <RecalledMemories
                         parts={props.outputParts}
-                        starting={!!props.isOptimistic}
+                        starting={!!isStreaming()}
                       />
                     }
                   />
