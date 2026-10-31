@@ -12,6 +12,10 @@ import {
   isVideoArtifact,
 } from "@/lib/artifactTypes"
 
+// Reuse the locale comparator: constructing it for every sort comparison is
+// expensive when the account has many agent and artifact owners.
+const agentLabelCollator = new Intl.Collator(undefined, { sensitivity: "base" })
+
 export type FilesView = "list" | "create" | "editor"
 /**
  * What the Files surface lists. The first five are the Library's tabs —
@@ -231,9 +235,7 @@ export function buildAgentFilterOptions(input: {
     .sort((left, right) => {
       if (left.id === MAIN_AGENT_ID) return -1
       if (right.id === MAIN_AGENT_ID) return 1
-      return left.label.localeCompare(right.label, undefined, {
-        sensitivity: "base",
-      })
+      return agentLabelCollator.compare(left.label, right.label)
     })
 }
 
