@@ -101,9 +101,7 @@ export function errorPrimaryAction(
   t: TranslateFn,
   options: { where?: string; when?: Date; onRetry?: () => void } = {}
 ): { label: string; onClick: () => void } | undefined {
-  // "Wait" errors clear on their own; the caller's retry is how the person
-  // tries again once they have waited.
-  if ((ue.action === "retry" || ue.action === "wait") && options.onRetry) {
+  if (ue.action === "retry" && options.onRetry) {
     return { label: t(msg("Try again")), onClick: options.onRetry }
   }
   const handler = errorActionHandler(ue.action)
