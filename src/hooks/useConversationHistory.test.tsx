@@ -3515,6 +3515,7 @@ describe("remote stream ingestion", () => {
     get().appendRemoteStream("main", "streamed answer", "", identity)
     flush()
     const pendingID = get().streamingAssistant()!.pendingMessageId
+    expect(get().streamingAssistant()!.completed).toBe(false)
     fetchMock.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -3526,6 +3527,8 @@ describe("remote stream ingestion", () => {
     flush()
 
     await vi.waitFor(() => expect(resolveHydration).toBeDefined())
+    // DITTO-1938: the bridging row is a finished reply, not a streaming one.
+    expect(get().streamingAssistant()!.completed).toBe(true)
     expect(get().hasActivePendingMessage()).toBe(false)
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
@@ -3566,6 +3569,8 @@ describe("remote stream ingestion", () => {
 
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
     expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    // Until a reconnect hydrates it, the kept row must read as finished.
+    expect(get().streamingAssistant()!.completed).toBe(true)
     expect(
       get()
         .messages()
