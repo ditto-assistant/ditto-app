@@ -383,6 +383,13 @@ export function LiveModeDock(): JSX.Element {
     if (live.recoveryNeedsUnmute()) {
       return t(msg("Connection recovered. Unmute to continue."))
     }
+    // The last transcript line is a reply the provider never finished; the
+    // orb must not present it as the answer (DITTO-296).
+    if (live.recoveryNeedsInput()) {
+      return t(
+        msg("Connection recovered. Please tell me what you’d like to do next.")
+      )
+    }
     const tool = live.activeToolCall()
     if (tool && !live.pendingApproval()) {
       return t(msg("Using {{name}}…"), { name: tool.name })
