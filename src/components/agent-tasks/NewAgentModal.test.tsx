@@ -368,6 +368,19 @@ describe("NewAgentModal", () => {
     expect(mockNotifyError).not.toHaveBeenCalled()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith("user-123", "")
     expect(close).not.toHaveBeenCalled()
+
+    // Run stays off for the prompt that may have started; an edit is a new request.
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+    expect(createAgentJob).toHaveBeenCalledTimes(1)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests again" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: "Run task" })).toBeEnabled()
   })
 
   it("never renders a start error's raw text", async () => {

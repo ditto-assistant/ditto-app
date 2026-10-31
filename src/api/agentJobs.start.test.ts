@@ -37,6 +37,24 @@ describe("createAgentJob start timeout", () => {
     expect(isAgentJobStartTimeout(outcome)).toBe(true)
   })
 
+  it("still sends the start where AbortSignal.timeout is missing", async () => {
+    const timeout = AbortSignal.timeout
+    Reflect.deleteProperty(AbortSignal, "timeout")
+    try {
+      mocks.fetch.mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "job-1" }), { status: 201 })
+      )
+      await createAgentJob(
+        "qa-owner",
+        { prompt: "Run tests", billingMode: "ditto_tokens" },
+        { timeoutMs: 50 }
+      ).catch(() => undefined)
+      expect(mocks.fetch).toHaveBeenCalledOnce()
+    } finally {
+      AbortSignal.timeout = timeout
+    }
+  })
+
   it("does not classify other failures as a timeout", () => {
     expect(isAgentJobStartTimeout(new TypeError("Failed to fetch"))).toBe(false)
     expect(isAgentJobStartTimeout(new DOMException("x", "AbortError"))).toBe(

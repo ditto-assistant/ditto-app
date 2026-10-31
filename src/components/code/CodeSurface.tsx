@@ -240,7 +240,8 @@ export function CodeSurface(props: {
     } catch (err) {
       if (isAgentJobStartTimeout(err)) {
         // The task may exist already: starting it again could run it twice.
-        list.refetch()
+        // Refresh the scope it was created in, which may no longer be active.
+        invalidateAgentJobScope(account.uid, target.kgID)
         toast.info(
           t(
             msg(

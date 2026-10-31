@@ -309,8 +309,11 @@ export async function createAgentJob(
     {
       method: "POST",
       body: payload,
+      // AbortSignal.timeout is missing from older WebViews; there the start
+      // stays unbounded rather than failing before it is sent.
       signal:
-        options.timeoutMs === undefined
+        options.timeoutMs === undefined ||
+        typeof AbortSignal.timeout !== "function"
           ? undefined
           : AbortSignal.timeout(options.timeoutMs),
     }

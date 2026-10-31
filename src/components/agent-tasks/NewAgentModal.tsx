@@ -146,8 +146,15 @@ export function SingleAgentTab(props: {
   const graphBlockedReason = () =>
     activeGraphWriteBlockedReason(activeGraph(), t)
 
+  // The prompt whose start timed out. The task may exist already, so Run stays
+  // off for that exact prompt; editing it is a deliberate new request.
+  const [timedOutPrompt, setTimedOutPrompt] = createSignal<string | null>(null)
+
   const canSubmit = () =>
-    prompt().trim().length > 0 && !!props.userId && !graphBlockedReason()
+    prompt().trim().length > 0 &&
+    prompt().trim() !== timedOutPrompt() &&
+    !!props.userId &&
+    !graphBlockedReason()
 
   const onSubmit = async () => {
     if (!canSubmit() || submitting()) return
@@ -206,6 +213,7 @@ export function SingleAgentTab(props: {
     } catch (err) {
       if (isAgentJobStartTimeout(err)) {
         // The task may exist already; another Run could start it twice.
+        setTimedOutPrompt(prompt().trim())
         invalidateAgentJobScope(props.userId!, target.kgID)
         setErrorMsg(
           t(
