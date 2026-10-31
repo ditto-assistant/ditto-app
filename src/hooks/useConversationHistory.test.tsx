@@ -3217,6 +3217,29 @@ describe("remote stream ingestion", () => {
     }
   })
 
+  it("opens distinct anonymous streams without randomUUID even with a fixed clock and random value", () => {
+    const originalCrypto = globalThis.crypto
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    const random = vi.spyOn(Math, "random").mockReturnValue(0.5)
+    vi.stubGlobal("crypto", { randomUUID: undefined })
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      expect(firstID).toBeTruthy()
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      vi.stubGlobal("crypto", originalCrypto)
+      clock.mockRestore()
+      random.mockRestore()
+    }
+  })
+
   it.each([
     ["identified", { turnID: "repeated-start" }],
     ["legacy", {}],

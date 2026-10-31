@@ -455,6 +455,45 @@ describe("Backroom staff accounts on app lanes", () => {
     expect(plain.roster.accounts.some((a) => a.backroomRole)).toBe(false)
   })
 
+  it.each([
+    [
+      "both staff handles already present",
+      ["staff-admin", "staff-viewer"],
+      backroomRoster,
+    ],
+    [
+      "only the available staff handle already present",
+      ["staff-admin"],
+      { accounts: [{ handle: "staff-admin", backroomRole: "admin" }] },
+    ],
+  ])(
+    "uses available capacity with %s",
+    async (_, existingStaff, staffRoster) => {
+      const accounts = [
+        ...existingStaff.map((handle) => ({
+          handle,
+          planTier: 1,
+          memories: [],
+        })),
+        ...Array.from({ length: 10 - existingStaff.length }, (_, i) => ({
+          handle: `persona-${i}`,
+          planTier: 1,
+          memories: [],
+        })),
+      ]
+      const minted = await loadRoster(
+        lookup({
+          fetchImpl: async () => new Response(JSON.stringify({ accounts })),
+          backroomStaffRoster: () => staffRoster,
+        })
+      )
+      expect(handles(minted.roster)).toContain("onboarding-fresh")
+      expect(handles(minted.roster)).toContain("encrypted")
+      expect(minted.roster.accounts).toHaveLength(12)
+      expect(new Set(handles(minted.roster)).size).toBe(12)
+    }
+  )
+
   it("leaves a br lane on its own staff roster", async () => {
     const br = await loadRoster(
       lookup({

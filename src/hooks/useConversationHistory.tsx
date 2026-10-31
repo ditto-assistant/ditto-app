@@ -74,6 +74,7 @@ import type { JSX } from "@solidjs/web"
 const CONVERSATION_STALE_TIME_SOCKET_MS = 30 * 60 * 1000
 const CONVERSATION_STALE_TIME_POLLING_MS = 5 * 60 * 1000
 const CONVERSATION_GC_TIME_MS = 24 * 60 * 60 * 1000
+let anonymousRemoteStreamSequence = 0
 
 /** What an optimistic row carries beyond its content. */
 export interface OptimisticMessageOptions {
@@ -3731,7 +3732,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (!identity.sourceContext && !identity.messageOrigin)) &&
       remoteStreamMatches(existing, identity)
     const stableRemoteID =
-      identity.turnID || identity.streamID || crypto.randomUUID()
+      identity.turnID ||
+      identity.streamID ||
+      globalThis.crypto?.randomUUID?.() ||
+      `${Date.now()}-${++anonymousRemoteStreamSequence}-${Math.random().toString(36).slice(2)}`
     const answeredQueueTurnID = existingRemote
       ? existing.queueTurnID
       : commandTurnAnsweredByRouterTurn(existing, identity, sessionId, graphID)

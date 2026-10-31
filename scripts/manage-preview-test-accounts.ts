@@ -1032,6 +1032,9 @@ async function seed() {
               headers: {
                 Authorization: `Bearer ${session.idToken}`,
                 "Content-Type": "application/json",
+                "X-Email": account.email,
+                "X-Device-ID": DEVICE_ID,
+                "X-Platform": "ci",
               },
               body: JSON.stringify({
                 planTier: account.planTier,

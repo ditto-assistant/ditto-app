@@ -559,7 +559,11 @@ export interface RosterLookup {
 export async function loadRoster(
   lookup: RosterLookup
 ): Promise<{ roster: Roster; source: RosterSource }> {
-  const resolved = await loadBaseRoster(lookup)
+  const staffRoster =
+    lookup.backroomStaffRoster && isAppPreviewScope(lookup.scope)
+      ? parseRoster(lookup.backroomStaffRoster())
+      : undefined
+  const resolved = await loadBaseRoster(lookup, staffRoster)
   // Keep explicit overrides/disabled rosters intact. Default isolated app lanes
   // gain a real encrypted persona alongside the existing plaintext controls.
   if (
@@ -568,7 +572,8 @@ export async function loadRoster(
     resolved.source !== "pr-body" &&
     resolved.roster.accounts.length &&
     resolved.roster.accounts.length <
-      PREVIEW_ACCOUNTS_MAX - (lookup.backroomStaffRoster ? 2 : 0) &&
+      PREVIEW_ACCOUNTS_MAX -
+        missingBackroomStaffCount(resolved.roster, staffRoster) &&
     !resolved.roster.accounts.some((account) => account.handle === "encrypted")
   ) {
     resolved.roster.accounts.push({
@@ -580,19 +585,16 @@ export async function loadRoster(
       features: [...ENCRYPTED_PREVIEW_FEATURES],
     })
   }
-  if (!lookup.backroomStaffRoster || !isAppPreviewScope(lookup.scope))
-    return resolved
+  if (!staffRoster) return resolved
   return {
-    roster: withBackroomStaffAccounts(
-      resolved.roster,
-      parseRoster(lookup.backroomStaffRoster())
-    ),
+    roster: withBackroomStaffAccounts(resolved.roster, staffRoster),
     source: resolved.source,
   }
 }
 
 async function loadBaseRoster(
-  lookup: RosterLookup
+  lookup: RosterLookup,
+  staffRoster?: Roster
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(lookup.prBody)
   if (override) return { roster: override, source: "pr-body" }
@@ -602,9 +604,7 @@ async function loadBaseRoster(
       // Staff's routine personas remain intact; reserve an explicit fresh
       // onboarding fixture when the maintained roster has room for one. Staff
       // accounts for a linked Backroom take precedence over that fixture.
-      const reserved = lookup.backroomStaffRoster
-        ? BACKROOM_STAFF_HANDLES.length
-        : 0
+      const reserved = missingBackroomStaffCount(served, staffRoster)
       if (
         served.accounts.length &&
         served.accounts.length < PREVIEW_ACCOUNTS_MAX - reserved &&
@@ -627,6 +627,18 @@ async function loadBaseRoster(
 
 /** Handles an app lane borrows from the Backroom staff roster. */
 const BACKROOM_STAFF_HANDLES = ["staff-admin", "staff-viewer"] as const
+
+function missingBackroomStaffCount(
+  roster: Roster,
+  staffRoster?: Roster
+): number {
+  if (!staffRoster) return 0
+  return BACKROOM_STAFF_HANDLES.filter(
+    (handle) =>
+      !roster.accounts.some((account) => account.handle === handle) &&
+      staffRoster.accounts.some((account) => account.handle === handle)
+  ).length
+}
 
 /**
  * Add the Backroom staff accounts (`staff-admin`, `staff-viewer`) to an app
