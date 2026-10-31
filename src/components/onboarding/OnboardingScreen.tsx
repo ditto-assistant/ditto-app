@@ -170,13 +170,23 @@ export default function OnboardingScreen() {
   const features = useFeatures()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   // The step list depends on chat_onboarding, so the flow waits for a current
-  // answer (not one restored from last session's cache) and then never again:
-  // a background refetch must not unmount a step someone is on.
+  // answer (not one restored from last session's cache) and then decides once
+  // whether to ask for a role: a flag that changes mid-flow must neither pull
+  // a step out from under someone nor shift the step counter, and the recap
+  // lists exactly the questions this visit asked.
   const [flagsSettled, setFlagsSettled] = createSignal(false)
+  const [askRole, setAskRole] = createSignal(true)
+  let flagsLatched = false
   createEffect(
-    () => !features.isPending && !features.isFetching,
-    (settled) => {
-      if (settled) setFlagsSettled(true)
+    () => ({
+      settled: !features.isPending && !features.isFetching,
+      chat: chatOnboarding(),
+    }),
+    (next) => {
+      if (!next.settled || flagsLatched) return
+      flagsLatched = true
+      setAskRole(!next.chat)
+      setFlagsSettled(true)
     }
   )
   const codingAgent = () =>
@@ -193,9 +203,7 @@ export default function OnboardingScreen() {
       codingAgent: codingAgent(),
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
-      // A flag that turns on mid-flow must not pull the role step out from
-      // under someone answering it.
-      askRole: !chatOnboarding() || current() === "role",
+      askRole: askRole(),
     })
   )
 
@@ -410,7 +418,7 @@ export default function OnboardingScreen() {
 
   const summary = createMemo<DoneSummaryItem[]>(() => {
     const items: DoneSummaryItem[] = [
-      ...(chatOnboarding()
+      ...(!askRole()
         ? []
         : [
             {

@@ -116,7 +116,12 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   // Chat-first onboarding: the greeting asks what to connect and carries the
   // connect tiles; Ditto replies in this chat once one is connected.
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
-  const greetToConnect = () => nudgeConnectApps() && chatOnboarding()
+  // Only Main's own chat: a pending draft for another agent keeps that
+  // agent's heading and gets no connect tiles.
+  const greetToConnect = () =>
+    (!pendingAgentThread() || pendingAgentThread()?.agentId === "main") &&
+    nudgeConnectApps() &&
+    chatOnboarding()
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()

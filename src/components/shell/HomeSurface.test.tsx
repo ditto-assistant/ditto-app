@@ -294,6 +294,8 @@ describe("ThreadEmptyState", () => {
 describe("HomeSurface task navigation", () => {
   beforeEach(() => {
     clearPendingAgentThread()
+    setTestFlags({})
+    appsMocks.connected = true
     flush()
     mocks.desktop = true
     mocks.activeThreadId = null
@@ -348,6 +350,25 @@ describe("HomeSurface task navigation", () => {
     flush()
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     expect(pendingAgentThread()?.agentId).toBe("research")
+  })
+
+  it("greets in Main's pending draft but keeps another agent's draft its own", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = false
+    mocks.desktop = false
+    render(() => <HomeSurface />)
+    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(
+      screen.getByRole("heading", { name: "Hey, I'm Ditto" })
+    ).toBeVisible()
+    expect(screen.getByTestId("chat-onboarding-tiles")).toBeInTheDocument()
+
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Message Research" })
+    ).toBeVisible()
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
   })
 
   it("does not replace an existing selection during narrow home hydration", () => {
