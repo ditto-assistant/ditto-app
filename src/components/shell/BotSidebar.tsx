@@ -335,9 +335,13 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
       <span
         class="bot-row__count"
         role="img"
-        aria-label={t(msg("{{count}} unread messages"), {
-          count: unreadOf(row.agent),
-        })}
+        aria-label={
+          unreadOf(row.agent) === 1
+            ? t(msg("1 unread message"))
+            : t(msg("{{count}} unread messages"), {
+                count: unreadOf(row.agent),
+              })
+        }
       >
         {unreadOf(row.agent) > 99 ? "99+" : unreadOf(row.agent)}
       </span>

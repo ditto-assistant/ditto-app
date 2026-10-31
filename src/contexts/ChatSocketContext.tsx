@@ -345,6 +345,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           )
         }
       }
+      // A reply that lands outside the open chat reaches the pane here: the
+      // agent that replied sorts to the top of the directory's first page.
+      void refreshAgentDirectoryHeads(queryClient)
     }, 1500)
   }
 

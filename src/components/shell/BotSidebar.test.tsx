@@ -563,6 +563,7 @@ describe("BotSidebar", () => {
           fromSelf: false,
         },
       }),
+      agent("one", { name: "One", unreadChats: 1, unreadMessages: 1 }),
       agent("notes", {
         name: "Notes",
         unreadChats: 0,
@@ -587,6 +588,7 @@ describe("BotSidebar", () => {
     expect(notes.textContent).toContain("You: remember the milk")
     expect(notes).not.toHaveAttribute("data-unread")
     expect(notes.querySelector(".bot-row__count")).toBeNull()
+    expect(screen.getByLabelText("1 unread message")).toHaveTextContent("1")
     expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
       "99+"
     )
