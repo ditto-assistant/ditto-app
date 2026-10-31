@@ -1,5 +1,5 @@
 .context-pane {
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 .context-pane.is-narrow {
   position: relative;
@@ -18,7 +18,7 @@
 .context-pane__header {
   flex: none;
   padding: 0 20px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 .context-pane__title-row {
   display: flex;
@@ -29,7 +29,7 @@
 }
 .context-pane__title-row h2 {
   margin: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 15px;
   font-weight: 600;
 }
@@ -41,7 +41,7 @@
   min-width: 44px;
   min-height: 44px;
   border-radius: 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .context-pane__close {
   margin-right: -10px;
@@ -55,7 +55,7 @@
   scrollbar-gutter: stable;
 }
 .conversation-context {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 14px;
 }
 .contact-context-slot:has(> .conversation-context:empty) {
@@ -74,7 +74,7 @@
   line-height: 1.5;
 }
 .conversation-context h3 > span {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-weight: 400;
 }
 .context-empty,
@@ -82,7 +82,7 @@
   margin: 0;
   font-size: 13px;
   line-height: 1.6;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .context-note button {
   text-decoration: underline;
@@ -120,7 +120,7 @@
 .context-file small,
 .context-source small,
 .context-recall small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   line-height: 1.4;
 }
@@ -129,7 +129,7 @@
 .context-recall > svg,
 .context-recall__icon {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .context-recall__icon {
   display: flex;
@@ -148,7 +148,7 @@
 .context-load-more {
   min-height: 44px;
   margin-top: 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   text-align: left;
   font-size: 12px;
   text-decoration: underline;
@@ -161,15 +161,15 @@
 .context-source:hover,
 .context-recall:hover,
 .context-pane__close:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
+  background: var(--app-control-hover);
+  color: var(--app-ink);
 }
 .context-load-more:hover {
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .context-pane button:focus-visible,
 .context-pane a:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
 .context-pane [hidden] {
@@ -185,6 +185,6 @@
   gap: 8px;
 }
 .context-memories-label > span {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-weight: 400;
 }

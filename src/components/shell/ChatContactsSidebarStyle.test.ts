@@ -29,7 +29,7 @@ describe("Chat directory layout", () => {
       "Hover feedback must be gated to hover-capable pointers"
     ).toBe(false)
     expect(ungated).toMatch(
-      /\.chat-contact-detail\.is-embedded\s+\.chat-contact-profile__actions\s+button:active\s*\{[^}]*background: var\(--v2-control-hover\);/
+      /\.chat-contact-detail\.is-embedded\s+\.chat-contact-profile__actions\s+button:active\s*\{[^}]*background: var\(--app-control-hover\);/
     )
   })
 
@@ -53,7 +53,7 @@ describe("Chat directory layout", () => {
 
   it("presents a selected mobile contact as a full foreground surface", () => {
     expect(styles).toMatch(
-      /\.mobile-contact-surface \{[^}]*position: absolute;[^}]*inset: 0;[^}]*overflow: hidden;[^}]*background: var\(--v2-surface\);/
+      /\.mobile-contact-surface \{[^}]*position: absolute;[^}]*inset: 0;[^}]*overflow: hidden;[^}]*background: var\(--app-surface\);/
     )
     expect(styles).toMatch(
       /\.mobile-contact-surface > \.chat-contacts \{[^}]*width: min\(100%, 720px\);[^}]*margin-inline: auto;/

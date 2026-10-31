@@ -36,18 +36,18 @@ describe("V2 mobile sidebar reveal style contract", () => {
 
   it("scales and slides the mounted shell stage over a stationary sidebar", () => {
     expect(revealStyles).toContain(
-      "--v2-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px)"
+      "--app-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px)"
     )
     expect(revealStyles).toContain(
-      "--v2-mobile-sidebar-visible-edge: calc(\n      100vw - var(--v2-mobile-sidebar-reveal-width)\n    )"
+      "--app-mobile-sidebar-visible-edge: calc(\n      100vw - var(--app-mobile-sidebar-reveal-width)\n    )"
     )
-    expect(revealStyles).toContain("--v2-mobile-sidebar-stage-scale: 0.72")
+    expect(revealStyles).toContain("--app-mobile-sidebar-stage-scale: 0.72")
     expect(revealStyles).toContain("box-shadow: -8px 0 20px rgb(0 0 0 / 0.08)")
-    expect(revealStyles).toContain("var(--v2-mobile-sidebar-drag-offset, 0px)")
+    expect(revealStyles).toContain("var(--app-mobile-sidebar-drag-offset, 0px)")
     expect(revealStyles).toContain("border-radius: 24px")
     expect(revealStyles).toContain("transform-origin: left center")
     expect(revealStyles).toContain(
-      "scale(var(--v2-mobile-sidebar-stage-scale))"
+      "scale(var(--app-mobile-sidebar-stage-scale))"
     )
     expect(revealStyles).toContain("transition:\n      transform")
     expect(revealStyles).toContain("z-index: 1")
@@ -71,10 +71,10 @@ describe("V2 mobile sidebar reveal style contract", () => {
 
   it("fills the stationary viewport while keeping content on the reveal rail", () => {
     expect(revealStyles).toMatch(
-      /\.sidebar-overlay \{[\s\S]*?width: 100%;[\s\S]*?background: var\(--v2-canvas\);/
+      /\.sidebar-overlay \{[\s\S]*?width: 100%;[\s\S]*?background: var\(--app-canvas\);/
     )
     expect(revealStyles).toMatch(
-      /\.mobile-sidebar,[\s\S]*?\.mobile-sidebar\.is-utility-sidebar:has\([\s\S]*?\) \{[\s\S]*?width: var\(--v2-mobile-sidebar-reveal-width\);[\s\S]*?overflow: visible;[\s\S]*?box-shadow: none;/
+      /\.mobile-sidebar,[\s\S]*?\.mobile-sidebar\.is-utility-sidebar:has\([\s\S]*?\) \{[\s\S]*?width: var\(--app-mobile-sidebar-reveal-width\);[\s\S]*?overflow: visible;[\s\S]*?box-shadow: none;/
     )
   })
 
@@ -92,7 +92,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
       /\.mobile-sidebar-settings-entry \{[\s\S]*?width: calc\(100% - 24px\);[\s\S]*?margin: 0 12px calc\(14px \+ env\(safe-area-inset-bottom\)\);/
     )
     expect(revealStyles).toMatch(
-      /\.mobile-utility-header \{[\s\S]*?border-bottom: 0;[\s\S]*?\.mobile-utility-header::after \{[\s\S]*?position: absolute;[\s\S]*?width: 100vw;[\s\S]*?border-bottom: 1px solid var\(--v2-line\);/
+      /\.mobile-utility-header \{[\s\S]*?border-bottom: 0;[\s\S]*?\.mobile-utility-header::after \{[\s\S]*?position: absolute;[\s\S]*?width: 100vw;[\s\S]*?border-bottom: 1px solid var\(--app-line\);/
     )
   })
 
@@ -134,7 +134,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
 
   it("keeps both header controls inside the revealed safe area", () => {
     expect(revealStyles).toMatch(
-      /\.mobile-sidebar \.mobile-settings-header,\s*\.mobile-utility-header \{[^}]*max-width: var\(--v2-mobile-sidebar-reveal-width\);[^}]*padding-right: calc\(12px \+ env\(safe-area-inset-right\)\);/
+      /\.mobile-sidebar \.mobile-settings-header,\s*\.mobile-utility-header \{[^}]*max-width: var\(--app-mobile-sidebar-reveal-width\);[^}]*padding-right: calc\(12px \+ env\(safe-area-inset-right\)\);/
     )
     expect(revealStyles).not.toMatch(
       /\.mobile-utility-header[^{}:]*\{[^}]*width: 100vw;/

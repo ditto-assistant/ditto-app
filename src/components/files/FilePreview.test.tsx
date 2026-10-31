@@ -513,7 +513,7 @@ describe("FilePreview", () => {
       screen.getByRole("button", {
         name: "More file actions for Project brief",
       })
-    ).toHaveClass("v2-preview-overflow")
+    ).toBeInTheDocument()
   })
 
   it("closes file actions from the trigger when initial menu focus fails", async () => {

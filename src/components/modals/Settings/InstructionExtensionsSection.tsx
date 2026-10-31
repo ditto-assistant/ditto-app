@@ -342,7 +342,7 @@ export default function InstructionExtensionsSection() {
                       changed()
                     }}
                   />
-                  <details class="v2-instruction-context text-sm">
+                  <details class="text-sm">
                     <summary class="min-h-11 cursor-pointer font-medium">
                       Topic maintenance and sources
                     </summary>
@@ -511,7 +511,7 @@ export default function InstructionExtensionsSection() {
                 {message()}
               </p>
             </Show>
-            <details class="v2-instructions-keeper border-t pt-4 text-sm">
+            <details class="border-t pt-4 text-sm">
               <summary class="min-h-11 cursor-pointer font-medium">
                 Instruction keeper
               </summary>

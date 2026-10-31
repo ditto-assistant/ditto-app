@@ -265,7 +265,7 @@ describe("mobile Settings section picker", () => {
       trigger.focus()
       await fireEvent.keyDown(trigger, { key })
       const menu = await screen.findByRole("menu", { name: "Settings section" })
-      expect(menu.closest(".v2-studio-settings-disclosure")).not.toBeNull()
+      expect(menu.closest(".settings-mobile-section")).not.toBeNull()
       expect(menu.querySelectorAll('[role="group"]').length).toBeGreaterThan(1)
       expect(menu.closest('[aria-hidden="true"], [inert]')).toBeNull()
       await waitFor(() =>

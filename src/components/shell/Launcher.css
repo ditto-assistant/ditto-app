@@ -14,9 +14,9 @@
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
-  background: var(--v2-action);
+  background: var(--app-action);
   /* The action token's own text colour: legible in light and dark. */
-  color: var(--v2-action-ink);
+  color: var(--app-action-ink);
   font-size: 10px;
   font-weight: 600;
   line-height: 1;
@@ -36,7 +36,7 @@
 
 .launcher__heading {
   padding: 6px 8px 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -71,8 +71,8 @@
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 
 .launcher__label {
@@ -92,9 +92,9 @@
   height: 18px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--v2-action);
+  background: var(--app-action);
   /* The action token's own text colour: legible in light and dark. */
-  color: var(--v2-action-ink);
+  color: var(--app-action-ink);
   font-size: 10px;
   font-weight: 600;
 }

@@ -191,7 +191,7 @@ export function SettingsSectionSelector(props: {
         root = element
       }}
       class={[
-        "settings-mobile-section v2-studio-settings-disclosure",
+        "settings-mobile-section",
         { "is-page-title": props.asPageTitle },
       ]}
       onKeyDown={onKeyDown}

@@ -10,7 +10,7 @@ describe("V2 file row action geometry", () => {
       /\.file-row-menu \{[\s\S]*?height: 36px;[\s\S]*?width: 36px;/
     )
     expect(styles).toMatch(
-      /@media \(max-width: 1023px\) \{\s*\.file-row-menu \{[\s\S]*?width: var\(--v2-target-min\);[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?height: var\(--v2-target-min\);[\s\S]*?min-height: var\(--v2-target-min\);/
+      /@media \(max-width: 1023px\) \{\s*\.file-row-menu \{[\s\S]*?width: var\(--app-target-min\);[\s\S]*?min-width: var\(--app-target-min\);[\s\S]*?height: var\(--app-target-min\);[\s\S]*?min-height: var\(--app-target-min\);/
     )
   })
 })

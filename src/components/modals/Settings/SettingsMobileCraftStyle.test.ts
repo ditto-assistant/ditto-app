@@ -31,19 +31,19 @@ describe("Craft-inspired mobile Settings styles", () => {
     expect(styles).toMatch(/\.settings-section-option \{[^}]*min-height: 44px;/)
     expect(styles).toContain('.settings-section-option[aria-checked="true"]')
     expect(styles).toContain(".settings-section-option:focus-visible")
-    expect(styles).toContain("background: var(--v2-surface)")
-    expect(styles).toContain("color: var(--v2-ink)")
+    expect(styles).toContain("background: var(--app-surface)")
+    expect(styles).toContain("color: var(--app-ink)")
   })
   it("loads one shared, mobile-only Settings layer", () => {
     expect(settings).toContain('import "./SettingsMobileCraft.css"')
     expect(styles).toMatch(/@media \(max-width: 559px\)/)
-    expect(styles).toContain("--v2-settings-panel-gutter: 16px")
+    expect(styles).toContain("--app-settings-panel-gutter: 16px")
     expect(styles).toContain("calc(112px + env(safe-area-inset-bottom))")
   })
 
   it("uses calm grouped surfaces and aligned trailing rows", () => {
     expect(styles).toMatch(
-      /\.settings-group-body,[\s\S]*?border: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 16px;[\s\S]*?var\(--v2-surface\)/
+      /\.settings-group-body,[\s\S]*?border: 1px solid var\(--app-line\);[\s\S]*?border-radius: 16px;[\s\S]*?var\(--app-surface\)/
     )
     expect(styles).toMatch(
       /\.settings-row \{[\s\S]*?min-height: 72px;[\s\S]*?align-items: center;[\s\S]*?flex-wrap: nowrap;/

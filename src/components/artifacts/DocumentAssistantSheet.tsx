@@ -39,7 +39,6 @@ const assistantPreviewHTML = (html: string): string => {
     const source = image.getAttribute("data-markdown-src") ?? ""
     if (parseDittoLink(source)) continue
     const placeholder = previewDocument.createElement("span")
-    placeholder.className = "v2-document-assistant-image-placeholder"
     placeholder.setAttribute("role", "img")
     const host = (() => {
       try {

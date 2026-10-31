@@ -218,7 +218,7 @@ function StudioDesktopSidebar(props: {
         <Show when={settingsActive()}>
           <button
             type="button"
-            class="studio-nav-search v2-studio-settings-back"
+            class="studio-nav-search"
             onClick={() => navigate(surfaces.returnFromSettings)}
           >
             <BrandIcon name="back" />
@@ -403,7 +403,7 @@ function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
   const items = createMemo(() => [...ai(), ...connections()])
   return (
     <StudioSettingsNav
-      class="studio-sidebar-settings-nav v2-studio-customize-nav"
+      class="studio-sidebar-settings-nav studio-customize-nav"
       space={
         getSettingsTabSpace(settingsSurfaceTab()) === "connections"
           ? "connections"

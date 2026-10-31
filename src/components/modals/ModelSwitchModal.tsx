@@ -505,15 +505,15 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       title: t(msg("Expensive Model")),
       content: () => (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
-            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="w-5 h-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="text-sm text-[var(--v2-muted)] space-y-1">
+          <div class="text-sm text-[var(--app-muted)] space-y-1">
             <div>
               <T>Input:</T> <span class="font-mono">${inputCost}</span>{" "}
               <T>/ million tokens</T>
@@ -523,7 +523,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               <T>/ million tokens</T>
             </div>
           </div>
-          <p class="text-sm text-[var(--v2-muted)]">
+          <p class="text-sm text-[var(--app-muted)]">
             <T>
               Each message with this model will cost significantly more than
               standard options.

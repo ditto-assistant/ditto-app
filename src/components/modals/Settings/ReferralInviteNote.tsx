@@ -35,7 +35,7 @@ const ReferralInviteNote: Component = () => {
   return (
     <Show when={invite()}>
       {(referredBy) => (
-        <SettingsGroup class="v2-referral-invite-note">
+        <SettingsGroup>
           <SettingsRow
             tone="positive"
             role="note"

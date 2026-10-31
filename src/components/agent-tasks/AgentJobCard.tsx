@@ -58,7 +58,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
+          ? "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))] text-[var(--app-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
       title={t(msg("Time remaining"))}
@@ -138,7 +138,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
               type="button"
               onClick={() => handleAction(props.onCancel)}
               disabled={acting()}
-              class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-warning,var(--status-warning))]! transition-colors hover:bg-[var(--v2-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--app-warning,var(--status-warning))]! transition-colors hover:bg-[var(--app-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
               aria-label={t(msg("Stop task"))}
             >
               <StopCircle class="h-4 w-4" />
@@ -148,7 +148,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
             type="button"
             onClick={() => handleAction(props.onDelete)}
             disabled={acting()}
-            class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-danger,var(--status-danger))]! transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+            class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--app-danger,var(--status-danger))]! transition-colors hover:bg-[var(--app-danger,var(--status-danger))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
             aria-label={t(msg("Delete task"))}
           >
             <Trash2 class="h-4 w-4" />

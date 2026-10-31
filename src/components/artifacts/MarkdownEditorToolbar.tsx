@@ -136,7 +136,7 @@ export default function MarkdownEditorToolbar(props: {
       }}
     >
       <div
-        class="document-toolbar-group v2-document-toolbar-history"
+        class="document-toolbar-group"
         role="group"
         aria-label={t(msg("History"))}
       >
@@ -155,7 +155,7 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="document-toolbar-group v2-document-toolbar-paragraph">
+      <div class="document-toolbar-group">
         <select
           class="document-style document-paragraph-style"
           aria-label={t(msg("Paragraph style"))}
@@ -175,7 +175,7 @@ export default function MarkdownEditorToolbar(props: {
           <option value="blockquote">{t(msg("Quote"))}</option>
         </select>
       </div>
-      <div class="document-toolbar-group v2-document-toolbar-font">
+      <div class="document-toolbar-group">
         <select
           class="document-style document-font"
           aria-label={t(msg("Font family"))}
@@ -222,7 +222,7 @@ export default function MarkdownEditorToolbar(props: {
         </select>
       </div>
       <div
-        class="document-toolbar-group v2-document-toolbar-emphasis"
+        class="document-toolbar-group"
         role="group"
         aria-label={t(msg("Text formatting"))}
       >
@@ -244,7 +244,7 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="document-toolbar-group v2-document-toolbar-link">
+      <div class="document-toolbar-group">
         <button
           type="button"
           class="document-tool"
@@ -259,7 +259,7 @@ export default function MarkdownEditorToolbar(props: {
         </button>
       </div>
       <div
-        class="document-toolbar-group v2-document-toolbar-lists"
+        class="document-toolbar-group"
         role="group"
         aria-label={t(msg("Paragraph formatting"))}
       >
@@ -313,7 +313,7 @@ export default function MarkdownEditorToolbar(props: {
           )}
         </For>
       </div>
-      <div class="document-toolbar-group v2-document-toolbar-more">
+      <div class="document-toolbar-group">
         <DropdownMenu
           modal={false}
           onOpenChange={(open) => {
@@ -424,7 +424,6 @@ export function MarkdownEditorPopover(props: {
       >
         <DialogContent
           hideCloseButton
-          class="v2-document-insert-drawer"
           onCloseAutoFocus={(event) => event.preventDefault()}
           onKeyDown={(event: KeyboardEvent) => {
             if (event.key === "Escape") {

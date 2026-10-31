@@ -5,7 +5,7 @@
   height: 100%;
   display: flex;
   flex-direction: column;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .chat-contact-detail__topbar {
@@ -13,7 +13,7 @@
   display: flex;
   align-items: center;
   padding: 8px 10px 8px 14px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 
 .chat-contacts__directory,
@@ -53,7 +53,7 @@
   min-height: 44px;
   grid-template-columns: 16px minmax(0, 1fr);
   border: 0;
-  box-shadow: inset 0 0 0 1px var(--v2-line);
+  box-shadow: inset 0 0 0 1px var(--app-line);
 }
 
 .chat-contacts__toolbar > .chat-contacts__search:has(button) {
@@ -76,20 +76,20 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
 }
 
 .chat-contacts__icon-button:active,
 .chat-contacts__icon-button[data-expanded] {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 
 .chat-contacts__toolbar button:focus-visible,
 .chat-contacts__toolbar > .chat-contacts__search:focus-within {
   outline: none;
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
 }
 
 .chat-contacts__filter-dot {
@@ -99,7 +99,7 @@
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--v2-ink);
+  background: var(--app-ink);
 }
 
 .chat-contacts__filter-menu {
@@ -109,17 +109,17 @@
 
 .chat-contacts__filter-menu .chat-contacts__filter-option {
   min-height: 52px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .chat-contacts__filter-option[data-checked],
 .chat-contacts__filter-option[data-highlighted] {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .chat-contacts__filter-option small {
   display: block;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 400;
 }
@@ -137,7 +137,7 @@
 .chat-contacts__section-title {
   margin: 0;
   padding: 8px 9px 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.4;
@@ -150,16 +150,16 @@
   align-items: center;
   gap: 6px;
   padding: 0 8px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 10px;
-  background: var(--v2-raised);
-  color: var(--v2-muted);
+  background: var(--app-raised);
+  color: var(--app-muted);
 }
 
 .chat-contacts__search input {
   min-width: 0;
   border: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   background: transparent;
   font: inherit;
   font-size: 13px;
@@ -167,7 +167,7 @@
 }
 
 .chat-contacts__search input::placeholder {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   opacity: 1;
 }
 
@@ -183,8 +183,8 @@
 }
 
 .chat-contacts__search button:active {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 
 /* The paged-list sentinel replaced the old overflow buttons. It renders the
@@ -198,17 +198,17 @@
   width: 100%;
   /* 44px: the one control at the end of a long list on a phone. */
   min-height: 44px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 9px;
-  color: var(--v2-muted);
-  background: var(--v2-raised);
+  color: var(--app-muted);
+  background: var(--app-raised);
   font-size: 12px;
   font-weight: 600;
 }
 
 .chat-contacts__sentinel button:active {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 
 .chat-contacts__sentinel button:disabled {
@@ -234,7 +234,7 @@
 .chat-contact-row:active,
 .chat-contact-row:focus-visible,
 .chat-contact-row.is-active {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 /* Touch browsers may retain :hover after a long press/drag ends. Only real
@@ -245,8 +245,8 @@
   .chat-contacts__search button:hover,
   .chat-contacts__sentinel button:hover,
   .chat-contact-tabs button:hover {
-    color: var(--v2-ink);
-    background: var(--v2-control-hover);
+    color: var(--app-ink);
+    background: var(--app-control-hover);
   }
 
   .chat-contact-row:hover,
@@ -259,12 +259,12 @@
   .chat-contact-artifacts > button:hover,
   .chat-contact-group__toggle:hover,
   .chat-contact-linked-agents > button:hover {
-    background: var(--v2-control-hover);
+    background: var(--app-control-hover);
   }
 
   .chat-contact-group__new:hover {
-    background: var(--v2-raised);
-    color: var(--v2-ink);
+    background: var(--app-raised);
+    color: var(--app-ink);
   }
 
   .chat-contacts__first-chat button:hover {
@@ -275,7 +275,7 @@
 .chat-contact-row:focus-visible,
 .chat-contact-detail button:focus-visible {
   outline: none;
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
 }
 
 .chat-contact-row__copy {
@@ -299,7 +299,7 @@
    "Streaming" in ink with a breathing dot (shared .streaming-dot). */
 .chat-contact-row__copy small.is-streaming,
 .chat-contact-conversations small.is-streaming {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-weight: 600;
 }
 
@@ -322,11 +322,11 @@
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: var(--v2-ink);
+  background: var(--app-ink);
 }
 
 .chat-contact-row__copy small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
 }
 
@@ -344,9 +344,9 @@
 .chat-contact-mark.is-large {
   width: 64px;
   height: 64px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 20px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 
 .chat-contact-detail {
@@ -376,8 +376,8 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  background: var(--v2-surface);
-  animation: contact-surface-enter 190ms var(--v2-ease-out-quart);
+  background: var(--app-surface);
+  animation: contact-surface-enter 190ms var(--app-ease-out-quart);
 }
 
 .mobile-contact-surface > .chat-contacts {
@@ -429,7 +429,7 @@
   justify-items: center;
   gap: 10px;
   padding: 18px 12px 14px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   text-align: center;
 }
 
@@ -441,7 +441,7 @@
 
 .chat-contact-profile__identity p {
   margin: 4px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   text-transform: capitalize;
 }
@@ -458,10 +458,10 @@
   place-items: center;
   gap: 2px;
   padding: 5px 10px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 10px;
   color: inherit;
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font-size: 10px;
 }
 
@@ -469,7 +469,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   padding: 5px 6px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 
 .chat-contact-tabs button {
@@ -482,15 +482,15 @@
   padding: 3px;
   border: 0;
   border-radius: 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   font-size: 9px;
 }
 
 .chat-contact-tabs button:active,
 .chat-contact-tabs button.is-active {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 
 .chat-contact-panel {
@@ -528,7 +528,7 @@
   .chat-conversation-row
   > button:not(.thread-row-menu).is-active,
 .chat-contact-artifacts > button:active {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .chat-contact-conversations span,
@@ -555,7 +555,7 @@
 
 .chat-contact-conversations small,
 .chat-contact-artifacts small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 10px;
 }
 
@@ -565,7 +565,7 @@
 
 .chat-contact-panel__eyebrow {
   margin: 3px 6px 7px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 10px;
   font-weight: 650;
   letter-spacing: 0.04em;
@@ -582,7 +582,7 @@
   grid-template-columns: 1fr;
   align-content: start;
   padding: 5px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
 }
 
 .chat-contact-artifacts img {
@@ -590,7 +590,7 @@
   aspect-ratio: 1;
   border-radius: 7px;
   object-fit: cover;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 
 .chat-contact-empty,
@@ -599,12 +599,12 @@
   justify-items: center;
   gap: 6px;
   padding: 26px 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   text-align: center;
 }
 
 .chat-contact-empty strong {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 12px;
 }
 
@@ -635,15 +635,15 @@
   display: inline-grid;
   place-items: center;
   margin-bottom: 14px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 14px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 
 .chat-contacts__first-chat h3 {
   margin: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 15px;
   font-weight: 650;
 }
@@ -651,7 +651,7 @@
 .chat-contacts__first-chat p {
   max-width: 260px;
   margin: 8px 0 20px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -665,8 +665,8 @@
   padding: 0 18px;
   border: 0;
   border-radius: 10px;
-  background: var(--v2-ink);
-  color: var(--v2-surface);
+  background: var(--app-ink);
+  color: var(--app-surface);
   font-size: 12px;
   font-weight: 650;
   cursor: pointer;
@@ -678,7 +678,7 @@
 
 .chat-contacts__first-chat button:focus-visible {
   outline: none;
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
 }
 
 /* Agent groups: a chevron that toggles the agent's threads, next to the row
@@ -714,7 +714,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   cursor: pointer;
 }
 
@@ -725,8 +725,8 @@
 
 .chat-contact-group__new:active,
 .chat-contact-group__new:focus-visible {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 
 .chat-contact-group__toggle {
@@ -739,7 +739,7 @@
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   cursor: pointer;
 }
 
@@ -761,18 +761,18 @@
 
 .chat-contact-group__toggle:active,
 .chat-contact-group__toggle:focus-visible {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .chat-contact-group__toggle:focus-visible {
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
   outline: none;
 }
 
 .chat-contact-group__threads {
   margin-left: 13px;
   padding-left: 5px;
-  border-left: 1px solid var(--v2-line);
+  border-left: 1px solid var(--app-line);
 }
 
 .chat-contact-group__list {
@@ -793,7 +793,7 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   cursor: pointer;
   text-align: left;
 }
@@ -807,13 +807,13 @@
 .chat-contact-group__list
   .chat-conversation-row
   > button:not(.thread-row-menu).is-active {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .chat-contact-group__list
   .chat-conversation-row
   > button:not(.thread-row-menu):focus-visible {
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
   outline: none;
 }
 
@@ -823,7 +823,7 @@
   svg {
   width: 15px;
   height: 15px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 
 .chat-contact-group__list
@@ -860,7 +860,7 @@
   .chat-conversation-row
   > button:not(.thread-row-menu)
   small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 
@@ -885,7 +885,7 @@
 }
 
 .chat-contact-row.is-drop-target {
-  box-shadow: inset 0 2px 0 0 var(--v2-ink);
+  box-shadow: inset 0 2px 0 0 var(--app-ink);
 }
 
 .chat-conversation-row {
@@ -913,14 +913,14 @@
   z-index: 130;
   display: flex;
   align-items: flex-end;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .contact-sheet-scrim {
   position: absolute;
   inset: 0;
   border: 0;
-  background: var(--v2-overlay, rgb(0 0 0 / 45%));
+  background: var(--app-overlay, rgb(0 0 0 / 45%));
 }
 
 .contact-sheet {
@@ -930,7 +930,7 @@
   padding-bottom: env(safe-area-inset-bottom);
   overflow: hidden;
   border-radius: 24px 24px 0 0;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   animation: contact-sheet-enter 180ms ease-out;
 }
 
@@ -963,7 +963,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 10px;
   line-height: 1.4;
 }
@@ -983,12 +983,12 @@
   display: grid;
   gap: 6px;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
 }
 
 .chat-contact-linked-agents h3 {
   margin: 0 0 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1001,7 +1001,7 @@
   padding: 6px 8px;
   border: 0;
   border-radius: 12px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   background: transparent;
   text-align: left;
 }
@@ -1011,12 +1011,12 @@
 }
 
 .chat-contact-linked-agents > button:active {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 
 .chat-contact-linked-agents > button:focus-visible,
 .chat-conversation-reorder button:focus-visible {
-  outline: 2px solid var(--v2-accent);
+  outline: 2px solid var(--app-accent);
   outline-offset: 2px;
 }
 
@@ -1080,11 +1080,11 @@
   font-size: 11px;
 }
 .chat-contact-detail.is-embedded .chat-contact-profile__actions button:active {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 @media (hover: hover) {
   .chat-contact-detail.is-embedded .chat-contact-profile__actions button:hover {
-    background: var(--v2-control-hover);
+    background: var(--app-control-hover);
   }
 }
 .chat-contact-detail.is-embedded .chat-contact-tabs {
@@ -1111,7 +1111,7 @@
   margin: 20px 0;
 }
 .contact-resource-disclosure {
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 .contact-resource-disclosure summary {
   display: flex;
@@ -1121,7 +1121,7 @@
   gap: 12px;
   cursor: pointer;
   list-style: none;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 13px;
   font-weight: 500;
 }
@@ -1141,7 +1141,7 @@
   transform: rotate(45deg);
 }
 .contact-resource-disclosure summary:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
 .contact-resource-content {

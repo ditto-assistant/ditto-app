@@ -114,7 +114,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
+          ? "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))] text-[var(--app-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
       title={t(msg("Time remaining"))}
@@ -386,7 +386,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleDelete}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--v2-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--v2-danger,var(--status-danger))]! transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--app-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--app-danger,var(--status-danger))]! transition-colors hover:bg-[var(--app-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 class="h-3.5 w-3.5" />
               <T>Delete</T>
@@ -498,12 +498,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
-        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
             <Show when={props.job.errorCode}>
-              <span class="rounded bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
+              <span class="rounded bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
                 {t(errorCodeLabel(props.job.errorCode!))}
               </span>
             </Show>

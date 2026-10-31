@@ -41,7 +41,7 @@ describe("V2 composer context style contract", () => {
     expect(deck).toContain("border-bottom: 0")
     expect(deck).toContain("border-radius: 28px 28px 0 0")
     expect(deck).toContain("padding: 5px 7px 11px")
-    expect(deck).toContain("background: var(--v2-surface)")
+    expect(deck).toContain("background: var(--app-surface)")
     const scrollDeck = ruleBody(
       desktopStyles,
       '.product-shell .composer-context-deck[data-layout="scroll"]'
@@ -64,7 +64,7 @@ describe("V2 composer context style contract", () => {
       /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).toMatch(
-      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--v2-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--v2-target-min\);/
+      /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
     )
     expect(desktopStyles).toMatch(
       /\.composer-context-deck\[data-layout="model"\][\s\S]*?\.composer-model-drawer-panel \{[\s\S]*?grid-area: 1 \/ 1;[\s\S]*?grid-template-columns: minmax\(0, 1\.25fr\) minmax\(0, 1fr\);/
@@ -102,7 +102,7 @@ describe("V2 composer context style contract", () => {
     const contextChip = ruleBody(styles, ".composer-context-chip")
     const scrollChip = ruleBody(styles, ".product-shell .composer-scroll-chip")
 
-    expect(contextChip).toContain("min-height: var(--v2-target-min)")
+    expect(contextChip).toContain("min-height: var(--app-target-min)")
     expect(contextChip).toContain("background: transparent")
     expect(scrollChip).toContain("width: 100%")
     expect(scrollChip).toContain("max-width: none")

@@ -1461,10 +1461,10 @@ export default function A2UIDemo() {
       class="product-shell"
       style={{
         "min-height": "100vh",
-        // The --v2-* tokens are scoped to this shell, so the page background
+        // The --app-* tokens are scoped to this shell, so the page background
         // must come from here rather than from body.
-        background: "var(--v2-canvas)",
-        color: "var(--v2-ink)",
+        background: "var(--app-canvas)",
+        color: "var(--app-ink)",
       }}
     >
       <button
@@ -1479,9 +1479,9 @@ export default function A2UIDemo() {
           "min-height": "36px",
           padding: "0 14px",
           "border-radius": "999px",
-          border: "1px solid var(--v2-line)",
-          background: "var(--v2-surface)",
-          color: "var(--v2-ink)",
+          border: "1px solid var(--app-line)",
+          background: "var(--app-surface)",
+          color: "var(--app-ink)",
           font: "600 12px -apple-system, BlinkMacSystemFont, sans-serif",
           cursor: "pointer",
         }}
@@ -1491,7 +1491,7 @@ export default function A2UIDemo() {
       <header
         style={{
           padding: "32px 24px 16px",
-          color: "var(--v2-ink)",
+          color: "var(--app-ink)",
           "font-family": "-apple-system, BlinkMacSystemFont, sans-serif",
         }}
       >
@@ -1519,7 +1519,7 @@ export default function A2UIDemo() {
             <div
               style={{
                 padding: "8px 24px",
-                color: "var(--v2-ink)",
+                color: "var(--app-ink)",
                 "font-family": "-apple-system, BlinkMacSystemFont, sans-serif",
               }}
             >
@@ -1537,7 +1537,7 @@ export default function A2UIDemo() {
               <p
                 style={{
                   margin: "4px 0 0",
-                  color: "var(--v2-muted)",
+                  color: "var(--app-muted)",
                   "font-size": "0.8125rem",
                   "max-width": "80ch",
                 }}

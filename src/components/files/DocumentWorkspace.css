@@ -7,7 +7,7 @@
   position: static;
   width: 44px;
   height: 44px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .document-workspace.is-outline-open:not(.is-outline-narrow) {
   grid-template-columns: minmax(0, 1fr) 260px;
@@ -24,9 +24,9 @@
   height: auto;
   grid-column: 2;
   grid-row: 2;
-  border-left: 1px solid var(--v2-line);
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  border-left: 1px solid var(--app-line);
+  background: var(--app-surface);
+  color: var(--app-ink);
 }
 .document-workspace.is-outline-narrow.is-outline-open {
   grid-template-columns: minmax(0, 1fr) 260px;
@@ -50,9 +50,9 @@
     min-height: 0;
     grid-column: auto;
     grid-row: auto;
-    border-left: 1px solid var(--v2-line);
-    background: var(--v2-surface);
-    color: var(--v2-ink);
+    border-left: 1px solid var(--app-line);
+    background: var(--app-surface);
+    color: var(--app-ink);
     box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
   }
 }
@@ -61,8 +61,8 @@
   grid-row: 2 / -1;
   padding-top: 0;
   border-right: 0;
-  border-left: 1px solid var(--v2-line);
-  background: var(--v2-surface);
+  border-left: 1px solid var(--app-line);
+  background: var(--app-surface);
 }
 .document-outline-heading {
   display: flex;
@@ -71,7 +71,7 @@
   align-items: center;
   gap: 8px;
   padding-inline: 16px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .document-workspace .document-outline[hidden] {
   display: none;
@@ -98,8 +98,8 @@
     height: 100%;
     grid-column: auto;
     grid-row: auto;
-    border-inline-start: 1px solid var(--v2-line);
-    background: var(--v2-surface);
+    border-inline-start: 1px solid var(--app-line);
+    background: var(--app-surface);
     box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
   }
   .document-workspace.is-outline-narrow.is-outline-open .document-outline {
@@ -110,9 +110,9 @@
     height: 100%;
     grid-column: auto;
     grid-row: auto;
-    border-left: 1px solid var(--v2-line);
-    background: var(--v2-surface);
-    color: var(--v2-ink);
+    border-left: 1px solid var(--app-line);
+    background: var(--app-surface);
+    color: var(--app-ink);
     box-shadow: -12px 0 28px rgb(0 0 0 / 0.16);
   }
 }

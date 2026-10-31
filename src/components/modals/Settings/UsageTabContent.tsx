@@ -44,7 +44,7 @@ const UsageTabContent: Component = () => {
   })
 
   return (
-    <SettingsPage class="v2-usage-settings-page">
+    <SettingsPage class="usage-settings-page">
       <Show when={!isNativePlatform()}>
         <SettingsIntro
           class="usage-balance-intro"
@@ -65,7 +65,7 @@ const UsageTabContent: Component = () => {
       {/* The native billing surface renders its own balance. */}
       <BillingTabContent embedded showBalance={false} />
       <ReceiptsSection />
-      <details class="v2-usage-provider-disclosure" open={!!setup()}>
+      <details class="usage-provider-disclosure" open={!!setup()}>
         <summary class="billing-disclosure">
           <T>Your provider keys</T>
         </summary>

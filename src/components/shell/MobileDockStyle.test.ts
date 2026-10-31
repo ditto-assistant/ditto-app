@@ -7,8 +7,8 @@ const tokens = readFileSync(resolve("src/components/shell/tokens.css"), "utf8")
 
 describe("V2 mobile dock geometry", () => {
   it("sizes the dock from one token pair", () => {
-    expect(tokens).toContain("--v2-mobile-dock-height: 52px")
-    expect(tokens).toContain("--v2-mobile-dock-search: 52px")
+    expect(tokens).toContain("--app-mobile-dock-height: 52px")
+    expect(tokens).toContain("--app-mobile-dock-search: 52px")
   })
 
   // The dock used to be written three times over: two legacy mobile blocks and
@@ -48,7 +48,7 @@ describe("V2 mobile dock geometry", () => {
     )?.[1]
     expect(commandRegion).toContain("grid-template-rows: auto;")
     expect(commandRegion).toContain("row-gap: 0;")
-    expect(commandRegion).not.toContain("--v2-mobile-dock-height")
+    expect(commandRegion).not.toContain("--app-mobile-dock-height")
     const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
     expect(feed).not.toContain("MobileNavigation")
     expect(styles).toMatch(

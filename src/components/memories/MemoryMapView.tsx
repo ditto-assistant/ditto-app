@@ -1492,7 +1492,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   return (
     <div class="memory-map flex h-full min-h-0 flex-col">
       {/* Toolbar */}
-      <div class="v2-memory-view-toolbar flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2">
+      <div class="memory-view-toolbar flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-background px-3 py-2">
         <label class="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border px-3 focus-within:ring-2 focus-within:ring-ring">
           <Search
             class="h-4 w-4 shrink-0 text-muted-foreground"
@@ -1881,7 +1881,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">
+                      <span>
                         <T>Clustered</T>
                       </span>
                     </button>
@@ -1899,7 +1899,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
                       )}
                     >
                       <Workflow class="h-3 w-3" />
-                      <span class="v2-memory-layout-label">
+                      <span>
                         <T>Organic</T>
                       </span>
                     </button>

@@ -14,9 +14,9 @@
   gap: 16px;
   margin-bottom: 24px;
   padding: 16px 18px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 14px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 
 .studio-image-plan-gate p {
@@ -42,26 +42,26 @@
   width: 100%;
   min-height: 96px;
   padding: 12px 14px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
   resize: vertical;
 }
 
 .studio-image textarea:focus-visible,
 .studio-image button:focus-visible {
-  outline: 2px solid var(--v2-action);
+  outline: 2px solid var(--app-action);
   outline-offset: 2px;
 }
 
 .studio-image button {
   min-height: 44px;
   padding: 8px 16px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
   font-weight: 600;
 }
 
@@ -72,8 +72,8 @@
 
 .studio-image .studio-entry-primary {
   justify-self: start;
-  color: var(--v2-surface);
-  background: var(--v2-ink);
+  color: var(--app-surface);
+  background: var(--app-ink);
 }
 
 .studio-image-workspace {
@@ -89,9 +89,9 @@
   min-height: 320px;
   place-items: center;
   overflow: hidden;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 18px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 
 .studio-image-preview img {
@@ -103,7 +103,7 @@
 
 .studio-image-preview p {
   padding: 24px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   text-align: center;
 }
 
@@ -117,7 +117,7 @@
 .studio-image-controls p,
 .studio-image-projects p {
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 0.875rem;
 }
 
@@ -130,8 +130,8 @@
 }
 
 .studio-image-versions button[aria-pressed="true"] {
-  border-color: var(--v2-action);
-  background: var(--v2-raised);
+  border-color: var(--app-action);
+  background: var(--app-raised);
 }
 
 .studio-image-projects {
@@ -139,7 +139,7 @@
   gap: 14px;
   margin-top: 40px;
   padding-top: 24px;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 
 @media (max-width: 760px) {

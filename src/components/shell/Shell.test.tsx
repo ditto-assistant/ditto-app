@@ -677,7 +677,7 @@ describe("Shell desktop sidebar", () => {
     await firePointer(handle, "pointerdown", 360, 1)
     await firePointer(handle, "pointermove", 400, 1)
     expect(shell).toHaveClass("is-desktop-sidebar-resizing")
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "400px"
     )
     // Drag updates stay in memory until the gesture ends, including when the
@@ -706,7 +706,7 @@ describe("Shell desktop sidebar", () => {
     await firePointer(reopenedHandle, "pointerdown", 400, 2)
     await firePointer(reopenedHandle, "pointermove", 432, 2)
     expect(shell).toHaveClass("is-desktop-sidebar-resizing")
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "432px"
     )
     await firePointer(reopenedHandle, "pointerup", 432, 2)
@@ -725,7 +725,7 @@ describe("Shell desktop sidebar", () => {
       const shell = document.querySelector<HTMLElement>(".product-shell")!
       setMainSurface(surface)
       flush()
-      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
         "373px"
       )
       expect(
@@ -753,13 +753,13 @@ describe("Shell desktop sidebar", () => {
       const sidebar = screen.getByRole("complementary", {
         name: "Ditto navigation",
       })
-      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
         "373px"
       )
 
       setMainSurface(surface)
       flush()
-      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
         "288px"
       )
       expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
@@ -771,7 +771,7 @@ describe("Shell desktop sidebar", () => {
 
       setMainSurface("chat")
       flush()
-      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
         "373px"
       )
       expect(
@@ -793,7 +793,7 @@ describe("Shell desktop sidebar", () => {
       flush()
       render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
       const shell = document.querySelector<HTMLElement>(".product-shell")!
-      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
         "373px"
       )
       expect(
@@ -805,15 +805,15 @@ describe("Shell desktop sidebar", () => {
   it("returns to the default chat width after compact navigation without saving a width", () => {
     render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
     const shell = document.querySelector<HTMLElement>(".product-shell")!
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe("")
     setMainSurface("settings")
     flush()
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "288px"
     )
     setMainSurface("new-chat")
     flush()
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe("")
     expect(
       window.localStorage.getItem("ditto.v2.desktopSidebarWidth")
     ).toBeNull()
@@ -875,7 +875,7 @@ describe("Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Expand sidebar" })
     )
     expect(shell).not.toHaveClass("is-desktop-rail-only")
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "288px"
     )
     expect(
@@ -883,7 +883,7 @@ describe("Shell desktop sidebar", () => {
     ).toBeNull()
     setMainSurface("chat")
     flush()
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "373px"
     )
     expect(
@@ -914,14 +914,14 @@ describe("Shell desktop sidebar", () => {
     expect(
       screen.queryByRole("separator", { name: "Resize sidebar" })
     ).toBeNull()
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "288px"
     )
     expect(window.localStorage.getItem(storageKey)).toBe("400")
 
     setMainSurface("chat")
     flush()
-    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+    expect(shell.style.getPropertyValue("--app-desktop-sidebar-width")).toBe(
       "400px"
     )
     expect(screen.getByRole("separator", { name: "Resize sidebar" })).not.toBe(
@@ -987,7 +987,7 @@ describe("Shell desktop sidebar", () => {
     // One toggle, owned by the shell rather than the sidebar, so collapsing
     // the panel can never take the control with it.
     const toggle = screen.getByRole("button", { name: "Expand sidebar" })
-    expect(toggle).toHaveClass("v2-shell-sidebar-toggle")
+    expect(toggle).toHaveClass("shell-sidebar-toggle")
     expect(toggle.closest(".shell-sidebar-controls")).not.toBeNull()
     expect(studioSidebar).not.toContainElement(toggle)
     expect(sidebar).not.toContainElement(toggle)
@@ -2973,7 +2973,7 @@ describe("Shell desktop sidebar", () => {
     await firePointer(stageDismiss, "pointerdown", 380, 1)
     await firePointer(stageDismiss, "pointermove", 320, 1)
     expect(shell).toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -60px")
+    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -60px")
 
     await firePointer(stageDismiss, "pointerup", 320, 1)
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
@@ -3003,7 +3003,7 @@ describe("Shell desktop sidebar", () => {
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
     expect(
       screen.getByRole("dialog", {
         name: "App menu",
@@ -3026,10 +3026,10 @@ describe("Shell desktop sidebar", () => {
         const dismiss = screen.getByTestId("sidebar-stage-dismiss")
         await firePointer(dismiss, "pointerdown", 380, attempt + 20)
         await firePointer(dismiss, "pointermove", 260, attempt + 20)
-        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: -120px")
+        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: -120px")
         await firePointer(dismiss, interruption, 260, attempt + 20)
         expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-        expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+        expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       }
     }
@@ -3049,7 +3049,7 @@ describe("Shell desktop sidebar", () => {
     await firePointer(dismiss, "lostpointercapture", 360, 42)
     expect(shell).toHaveClass("is-mobile-sidebar-open")
     expect(shell).not.toHaveClass("is-mobile-sidebar-dragging")
-    expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
+    expect(shell).toHaveStyle("--app-mobile-sidebar-drag-offset: 0px")
     await fireEvent.click(dismiss)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(screen.getByRole("main")).toBe(main)

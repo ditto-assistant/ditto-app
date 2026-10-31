@@ -82,7 +82,7 @@ export interface RehearsalStatusProps {
   onCancel: () => void
 }
 
-const warningText = "text-[var(--v2-warning,var(--foreground))]"
+const warningText = "text-[var(--app-warning,var(--foreground))]"
 
 /**
  * One calm line near the top of the editor about trying the workflow once.

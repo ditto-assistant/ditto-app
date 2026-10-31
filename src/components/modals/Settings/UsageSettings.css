@@ -1,7 +1,7 @@
 /* These controls also appear outside the Studio shell. Size them to their
    available settings column rather than the window or their longest label. */
 .usage-balance {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 1.5rem;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
@@ -181,7 +181,7 @@
     content: attr(data-label);
     display: block;
     margin-bottom: 5px;
-    color: var(--v2-muted, var(--muted-foreground));
+    color: var(--app-muted, var(--muted-foreground));
     font-size: 11px;
   }
 }

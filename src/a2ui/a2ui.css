@@ -30,29 +30,29 @@
 @import "basecoat-css/styles/luma";
 
 /* The V2 shell owns the palette. A2UI surfaces are V2 portal surfaces, so
-   everything below DERIVES from `--v2-*` rather than restating hex values —
+   everything below DERIVES from `--app-*` rather than restating hex values —
    when the shell retheme lands, generated UI follows automatically. The
    fallbacks keep a standalone surface (docs, exports) rendering correctly. */
 @import "../components/shell/tokens.css";
 
 .ditto-a2ui {
   /* --- Material, from the V2 token system ------------------------------ */
-  --ditto-canvas: var(--v2-canvas, oklch(15.5% 0.008 270));
-  --ditto-surface: var(--v2-surface, oklch(20% 0.008 270));
-  --ditto-raised: var(--v2-raised, oklch(27% 0.009 270));
-  --ditto-ink: var(--v2-ink, oklch(94.5% 0.006 265));
-  --ditto-muted: var(--v2-muted, oklch(70% 0.008 265));
-  --ditto-line: var(--v2-line, oklch(31% 0.009 270));
-  --ditto-destructive: var(--v2-danger, oklch(65% 0.16 28));
-  --ditto-island-surface: var(--v2-island, oklch(12% 0.005 265));
-  --ditto-island-ink: var(--v2-island-ink, oklch(94.5% 0.006 265));
+  --ditto-canvas: var(--app-canvas, oklch(15.5% 0.008 270));
+  --ditto-surface: var(--app-surface, oklch(20% 0.008 270));
+  --ditto-raised: var(--app-raised, oklch(27% 0.009 270));
+  --ditto-ink: var(--app-ink, oklch(94.5% 0.006 265));
+  --ditto-muted: var(--app-muted, oklch(70% 0.008 265));
+  --ditto-line: var(--app-line, oklch(31% 0.009 270));
+  --ditto-destructive: var(--app-danger, oklch(65% 0.16 28));
+  --ditto-island-surface: var(--app-island, oklch(12% 0.005 265));
+  --ditto-island-ink: var(--app-island-ink, oklch(94.5% 0.006 265));
 
   /* The V2 action pair is deliberately inverted in dark mode: a light
      control with a dark glyph, subdued at rest and full contrast when ready.
      Binding `--primary` to it keeps every generated button consistent with
      the real composer's send action. */
-  --ditto-action: var(--v2-action, oklch(76% 0.006 265));
-  --ditto-action-ink: var(--v2-action-ink, oklch(18% 0.006 270));
+  --ditto-action: var(--app-action, oklch(76% 0.006 265));
+  --ditto-action-ink: var(--app-action-ink, oklch(18% 0.006 270));
 
   /* --- Bound to the tokens basecoat/luma consume ----------------------- */
   --background: var(--ditto-canvas);
@@ -111,53 +111,56 @@
   --color-sidebar-border: var(--ditto-line);
 
   /* --- Geometry, from the V2 token system ------------------------------ */
-  --radius: var(--v2-radius-control, 10px);
-  --ditto-r-control: var(--v2-radius-control, 10px);
-  --ditto-r-card: var(--v2-radius-panel, 16px);
-  --ditto-r-sheet: var(--v2-radius-shell, 22px);
-  --ditto-r-pill: var(--v2-radius-pill, 999px);
-  --ditto-r-composer: var(--v2-radius-pill, 999px);
-  --ditto-r-full: var(--v2-radius-pill, 999px);
+  --radius: var(--app-radius-control, 10px);
+  --ditto-r-control: var(--app-radius-control, 10px);
+  --ditto-r-card: var(--app-radius-panel, 16px);
+  --ditto-r-sheet: var(--app-radius-shell, 22px);
+  --ditto-r-pill: var(--app-radius-pill, 999px);
+  --ditto-r-composer: var(--app-radius-pill, 999px);
+  --ditto-r-full: var(--app-radius-pill, 999px);
   /* Rich objects rendered in chat use the V2 conversation-card radius. */
   --ditto-r-chat-card: 24px;
 
   /* --- Spacing --------------------------------------------------------- */
-  --ditto-sp-xs: var(--v2-space-1, 4px);
-  --ditto-sp-sm: var(--v2-space-2, 8px);
-  --ditto-sp-md: var(--v2-space-4, 16px);
-  --ditto-sp-lg: var(--v2-space-6, 24px);
-  --ditto-sp-xl: var(--v2-space-8, 32px);
+  --ditto-sp-xs: var(--app-space-1, 4px);
+  --ditto-sp-sm: var(--app-space-2, 8px);
+  --ditto-sp-md: var(--app-space-4, 16px);
+  --ditto-sp-lg: var(--app-space-6, 24px);
+  --ditto-sp-xl: var(--app-space-8, 32px);
 
   /* --- Type scale ------------------------------------------------------- */
-  --ditto-font-title: var(--v2-font-title, 28px);
-  --ditto-font-section: var(--v2-font-section, 20px);
-  --ditto-font-body: var(--v2-font-body, 16px);
-  --ditto-font-control: var(--v2-font-control, 14px);
-  --ditto-font-meta: var(--v2-font-meta, 12px);
+  --ditto-font-title: var(--app-font-title, 28px);
+  --ditto-font-section: var(--app-font-section, 20px);
+  --ditto-font-body: var(--app-font-body, 16px);
+  --ditto-font-control: var(--app-font-control, 14px);
+  --ditto-font-meta: var(--app-font-meta, 12px);
 
   /* --- Elevation. Shadows only when a surface truly floats. ------------ */
-  --ditto-lift-working: var(--v2-elevation-float, 0 12px 32px rgb(0 0 0 / 0.1));
+  --ditto-lift-working: var(
+    --app-elevation-float,
+    0 12px 32px rgb(0 0 0 / 0.1)
+  );
   --ditto-lift-overlay: var(
-    --v2-floating-menu-shadow,
+    --app-floating-menu-shadow,
     0 18px 48px rgb(0 0 0 / 0.28)
   );
   --ditto-focus-ring: var(
-    --v2-focus-ring,
+    --app-focus-ring,
     0 0 0 2px color-mix(in oklch, var(--ditto-ink) 58%, transparent)
   );
 
   /* --- Motion ---------------------------------------------------------- */
   --ditto-ease-out-quint: var(
-    --v2-ease-out-quint,
+    --app-ease-out-quint,
     cubic-bezier(0.22, 1, 0.36, 1)
   );
   --ditto-ease-out-quart: var(
-    --v2-ease-out-quart,
+    --app-ease-out-quart,
     cubic-bezier(0.25, 1, 0.5, 1)
   );
-  --ditto-dur-fast: var(--v2-motion-fast, 120ms);
-  --ditto-dur-state: var(--v2-motion-state, 190ms);
-  --ditto-dur-surface: var(--v2-motion-surface, 240ms);
+  --ditto-dur-fast: var(--app-motion-fast, 120ms);
+  --ditto-dur-state: var(--app-motion-state, 190ms);
+  --ditto-dur-surface: var(--app-motion-surface, 240ms);
 
   --font-ui:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
@@ -174,21 +177,21 @@
    monochrome while third-party artwork keeps its own colour. */
 .ditto-a2ui[data-chat-inline-card],
 .product-shell [data-chat-inline-card] .ditto-a2ui {
-  --ditto-surface: var(--v2-chat-card-surface, oklch(98.5% 0.002 265));
-  --ditto-raised: var(--v2-chat-card-raised, oklch(93.5% 0.002 265));
-  --ditto-ink: var(--v2-chat-card-ink, oklch(18% 0.004 265));
-  --ditto-muted: var(--v2-chat-card-muted, oklch(52% 0.004 265));
-  --ditto-line: var(--v2-chat-card-line, oklch(87% 0.003 265));
-  --ditto-canvas: var(--v2-chat-card-surface, oklch(98.5% 0.002 265));
-  --ditto-action: var(--v2-chat-card-action, oklch(19% 0.004 265));
-  --ditto-action-ink: var(--v2-chat-card-action-ink, oklch(98.5% 0.002 265));
+  --ditto-surface: var(--app-chat-card-surface, oklch(98.5% 0.002 265));
+  --ditto-raised: var(--app-chat-card-raised, oklch(93.5% 0.002 265));
+  --ditto-ink: var(--app-chat-card-ink, oklch(18% 0.004 265));
+  --ditto-muted: var(--app-chat-card-muted, oklch(52% 0.004 265));
+  --ditto-line: var(--app-chat-card-line, oklch(87% 0.003 265));
+  --ditto-canvas: var(--app-chat-card-surface, oklch(98.5% 0.002 265));
+  --ditto-action: var(--app-chat-card-action, oklch(19% 0.004 265));
+  --ditto-action-ink: var(--app-chat-card-action-ink, oklch(98.5% 0.002 265));
   /* The card is light in BOTH shell themes, so it must not inherit the dark
      shell's danger tone: oklch(65%) red on this surface measures 2.53:1,
      below the AA floor DESIGN.md requires. Use the light-mode danger. */
   --ditto-destructive: oklch(47% 0.19 28);
   --ditto-r-card: var(--ditto-r-chat-card);
   border-radius: var(--ditto-r-chat-card);
-  box-shadow: var(--v2-chat-card-shadow, 0 10px 28px rgb(0 0 0 / 0.12));
+  box-shadow: var(--app-chat-card-shadow, 0 10px 28px rgb(0 0 0 / 0.12));
 }
 
 /* V2's chat-card rule rebinds the BARE `--primary-foreground` on descendant

@@ -225,7 +225,7 @@ export default function Shell(props: ShellProps) {
         isDesktop()
           ? desktopContextPaneVisible()
             ? ".studio-panel-search"
-            : ".v2-shell-sidebar-toggle"
+            : ".shell-sidebar-toggle"
           : ".studio-header-leading .studio-icon-button"
       )
       trigger?.focus({ preventScroll: true })
@@ -323,13 +323,13 @@ export default function Shell(props: ShellProps) {
         restoreChatScrollState(snapshot, { container })
       // The toggle does not move, so focus simply stays on it.
       shellRef
-        ?.querySelector<HTMLButtonElement>(".v2-shell-sidebar-toggle")
+        ?.querySelector<HTMLButtonElement>(".shell-sidebar-toggle")
         ?.focus({ preventScroll: true })
     })
   }
 
   // Panel resizing. The handle is a `role="separator"` on the panel's trailing
-  // edge; dragging it writes `--v2-desktop-sidebar-width`, which the desktop
+  // edge; dragging it writes `--app-desktop-sidebar-width`, which the desktop
   // grid reads for its first track. Arrow keys move it too, so the split is
   // reachable without a pointer.
   let sidebarResizeStartX = 0
@@ -732,11 +732,11 @@ export default function Shell(props: ShellProps) {
           },
         ]}
         style={{
-          "--v2-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
+          "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
           ...(desktopSidebarTrackWidth() === null
             ? {}
             : {
-                "--v2-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
+                "--app-desktop-sidebar-width": `${desktopSidebarTrackWidth()}px`,
               }),
         }}
         data-app-shell="v2"
@@ -798,7 +798,7 @@ export default function Shell(props: ShellProps) {
           <div class="shell-sidebar-controls">
             <button
               type="button"
-              class="studio-icon-button v2-shell-sidebar-toggle"
+              class="studio-icon-button shell-sidebar-toggle"
               aria-label={
                 desktopSidebarCollapsed()
                   ? t(msg("Expand sidebar"))
@@ -818,7 +818,7 @@ export default function Shell(props: ShellProps) {
             <Show when={desktopSidebarCollapsed()}>
               <button
                 type="button"
-                class="studio-icon-button v2-shell-sidebar-new-chat"
+                class="studio-icon-button"
                 aria-label={t(msg("New chat"))}
                 title={t(msg("New chat"))}
                 onClick={() => shellSurfaces.openNewChat()}
@@ -1266,7 +1266,7 @@ function ShellHeader(props: {
         >
           <button
             type="button"
-            class="studio-icon-button v2-studio-back"
+            class="studio-icon-button studio-back"
             aria-label={t(msg("Back to Account"))}
             onClick={() => surfaces.openSettings("general")}
           >
@@ -1383,7 +1383,7 @@ function ShellHeader(props: {
         </button>
       </Show>
       {/* Surfaces without a composer start live mode from here. */}
-      <LiveModeHeaderButton class="studio-icon-button v2-header-live-button" />
+      <LiveModeHeaderButton class="studio-icon-button" />
       <Show when={showWorkspaceInHeader()}>
         <HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}

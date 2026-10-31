@@ -392,11 +392,11 @@ async function inspect(page) {
       }))
     const scopeRoles = Object.fromEntries(
       [
-        "--v2-canvas",
-        "--v2-ink",
-        "--v2-surface",
-        "--v2-muted",
-        "--v2-floating-menu-surface",
+        "--app-canvas",
+        "--app-ink",
+        "--app-surface",
+        "--app-muted",
+        "--app-floating-menu-surface",
       ].map((key) => [
         key,
         rgba(shellStyle.getPropertyValue(key).trim())
@@ -467,24 +467,24 @@ async function snapshot(page, viewport, theme, state) {
     JSON.stringify(actual) === JSON.stringify(expected)
   if (
     theme === "high-contrast" &&
-    (!equal(scan.scopeRoles["--v2-canvas"], [255, 255, 255]) ||
-      !equal(scan.scopeRoles["--v2-ink"], [0, 0, 0]))
+    (!equal(scan.scopeRoles["--app-canvas"], [255, 255, 255]) ||
+      !equal(scan.scopeRoles["--app-ink"], [0, 0, 0]))
   )
     semanticFailures.push(
       "High contrast must propagate white canvas and black ink into the V2 shell"
     )
   if (
     theme === "midnight" &&
-    (!equal(scan.scopeRoles["--v2-canvas"], scan.roles["--background"]) ||
-      scan.scopeRoles["--v2-canvas"].some((channel) => channel > 8))
+    (!equal(scan.scopeRoles["--app-canvas"], scan.roles["--background"]) ||
+      scan.scopeRoles["--app-canvas"].some((channel) => channel > 8))
   )
     semanticFailures.push(
       "Midnight must propagate its deeper neutral canvas into the V2 shell"
     )
   if (
     theme.startsWith("custom-") &&
-    (!equal(scan.scopeRoles["--v2-canvas"], scan.roles["--background"]) ||
-      !equal(scan.scopeRoles["--v2-ink"], scan.roles["--foreground"]))
+    (!equal(scan.scopeRoles["--app-canvas"], scan.roles["--background"]) ||
+      !equal(scan.scopeRoles["--app-ink"], scan.roles["--foreground"]))
   )
     semanticFailures.push(
       "Custom palette background/text must propagate into the V2 shell"

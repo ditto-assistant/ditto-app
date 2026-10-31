@@ -4,14 +4,14 @@
 
 .studio-shell .library,
 .library {
-  --v2-library-doc: oklch(62% 0.17 256);
-  --v2-library-sheet: oklch(63% 0.15 150);
-  --v2-library-slides: oklch(74% 0.15 75);
-  --v2-library-pdf: oklch(62% 0.2 27);
-  --v2-library-image: oklch(66% 0.14 300);
-  --v2-library-media: oklch(66% 0.12 200);
-  --v2-library-activity-width: 150px;
-  --v2-library-actions-width: 72px;
+  --app-library-doc: oklch(62% 0.17 256);
+  --app-library-sheet: oklch(63% 0.15 150);
+  --app-library-slides: oklch(74% 0.15 75);
+  --app-library-pdf: oklch(62% 0.2 27);
+  --app-library-image: oklch(66% 0.14 300);
+  --app-library-media: oklch(66% 0.12 200);
+  --app-library-activity-width: 150px;
+  --app-library-actions-width: 72px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -20,7 +20,7 @@
   min-width: 0;
   margin: 0 auto;
   padding: 28px 32px 48px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 /* ── Header ─────────────────────────────────────────────────────────── */
@@ -33,7 +33,7 @@
 }
 .library-header h1 {
   margin: 0;
-  font-size: var(--v2-font-title, 28px);
+  font-size: var(--app-font-title, 28px);
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.15;
@@ -54,15 +54,15 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
 .library .library-icon-button:hover,
 .library .library-icon-button[aria-expanded="true"],
 .library .library-icon-button[aria-pressed="true"] {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 .library .library-icon-button .brand-icon {
   width: 18px;
@@ -74,7 +74,7 @@
   gap: 2px;
   padding: 2px;
   border-radius: 9px;
-  background: color-mix(in oklch, var(--v2-raised) 55%, transparent);
+  background: color-mix(in oklch, var(--app-raised) 55%, transparent);
 }
 .library .file-layout-toggle > button {
   display: inline-grid;
@@ -84,14 +84,14 @@
   padding: 0;
   border: 0;
   border-radius: 7px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
 .library .file-layout-toggle > button[aria-pressed="true"] {
-  color: var(--v2-ink);
-  background: var(--v2-surface);
-  box-shadow: 0 0 0 1px var(--v2-line);
+  color: var(--app-ink);
+  background: var(--app-surface);
+  box-shadow: 0 0 0 1px var(--app-line);
 }
 .library .file-layout-toggle svg,
 .library .file-layout-toggle .brand-icon {
@@ -107,14 +107,14 @@
   min-width: 0;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 9px;
-  color: var(--v2-muted);
-  background: var(--v2-surface);
+  color: var(--app-muted);
+  background: var(--app-surface);
 }
 .library-search:focus-within {
-  border-color: color-mix(in oklch, var(--v2-ink) 40%, var(--v2-line));
-  box-shadow: 0 0 0 3px color-mix(in oklch, var(--v2-ink) 10%, transparent);
+  border-color: color-mix(in oklch, var(--app-ink) 40%, var(--app-line));
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--app-ink) 10%, transparent);
 }
 .library-search .brand-icon {
   width: 16px;
@@ -127,12 +127,12 @@
   height: 100%;
   border: 0;
   outline: none;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 14px;
   background: transparent;
 }
 .library-search input::placeholder {
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .library-search input::-webkit-search-cancel-button {
   display: none;
@@ -145,7 +145,7 @@
   padding: 0;
   border: 0;
   border-radius: 6px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
@@ -159,14 +159,14 @@
   padding: 0 10px 0 12px;
   border: 0;
   border-radius: 9px;
-  color: var(--v2-action-ink);
+  color: var(--app-action-ink);
   font-size: 14px;
   font-weight: 600;
-  background: var(--v2-action);
+  background: var(--app-action);
   cursor: pointer;
 }
 .library-new:hover {
-  background: color-mix(in oklch, var(--v2-action) 88%, var(--v2-ink));
+  background: color-mix(in oklch, var(--app-action) 88%, var(--app-ink));
 }
 .library-new:disabled {
   opacity: 0.6;
@@ -189,7 +189,7 @@
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
-  border-bottom: 1px solid var(--v2-line);
+  border-bottom: 1px solid var(--app-line);
   overscroll-behavior-x: contain;
 }
 .library-tabs::-webkit-scrollbar {
@@ -202,7 +202,7 @@
   padding: 8px 12px;
   border: 0;
   border-radius: 8px 8px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
@@ -210,10 +210,10 @@
   cursor: pointer;
 }
 .library-tabs > button:hover {
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .library-tabs > button.is-selected {
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .library-tabs > button.is-selected::after {
   position: absolute;
@@ -222,11 +222,11 @@
   left: 10px;
   height: 2px;
   border-radius: 2px;
-  background: var(--v2-ink);
+  background: var(--app-ink);
   content: "";
 }
 .library-tabs > button:focus-visible {
-  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
   outline-offset: -2px;
 }
 
@@ -243,29 +243,29 @@
   gap: 6px;
   min-height: 30px;
   padding: 4px 8px 4px 10px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 999px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 12px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   cursor: pointer;
 }
 .library-chip .brand-icon {
   width: 13px;
   height: 13px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .library-chip-clear {
   min-height: 30px;
   padding: 4px 8px;
   border: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   background: transparent;
   cursor: pointer;
 }
 .library-chip-clear:hover {
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .library-body {
@@ -281,37 +281,37 @@
   height: 32px;
   flex: 0 0 auto;
   border-radius: 8px;
-  color: var(--v2-muted);
-  background: color-mix(in oklch, var(--v2-raised) 70%, transparent);
+  color: var(--app-muted);
+  background: color-mix(in oklch, var(--app-raised) 70%, transparent);
 }
 .library-glyph > .brand-icon {
   width: 18px;
   height: 18px;
 }
 .library-glyph[data-file-type="document"] {
-  color: var(--v2-library-doc);
-  background: color-mix(in oklch, var(--v2-library-doc) 14%, transparent);
+  color: var(--app-library-doc);
+  background: color-mix(in oklch, var(--app-library-doc) 14%, transparent);
 }
 .library-glyph[data-file-type="spreadsheet"] {
-  color: var(--v2-library-sheet);
-  background: color-mix(in oklch, var(--v2-library-sheet) 14%, transparent);
+  color: var(--app-library-sheet);
+  background: color-mix(in oklch, var(--app-library-sheet) 14%, transparent);
 }
 .library-glyph[data-file-type="presentation"] {
-  color: var(--v2-library-slides);
-  background: color-mix(in oklch, var(--v2-library-slides) 16%, transparent);
+  color: var(--app-library-slides);
+  background: color-mix(in oklch, var(--app-library-slides) 16%, transparent);
 }
 .library-glyph[data-file-type="pdf"] {
-  color: var(--v2-library-pdf);
-  background: color-mix(in oklch, var(--v2-library-pdf) 14%, transparent);
+  color: var(--app-library-pdf);
+  background: color-mix(in oklch, var(--app-library-pdf) 14%, transparent);
 }
 .library-glyph[data-file-type="image"] {
-  color: var(--v2-library-image);
-  background: color-mix(in oklch, var(--v2-library-image) 14%, transparent);
+  color: var(--app-library-image);
+  background: color-mix(in oklch, var(--app-library-image) 14%, transparent);
 }
 .library-glyph[data-file-type="video"],
 .library-glyph[data-file-type="audio"] {
-  color: var(--v2-library-media);
-  background: color-mix(in oklch, var(--v2-library-media) 14%, transparent);
+  color: var(--app-library-media);
+  background: color-mix(in oklch, var(--app-library-media) 14%, transparent);
 }
 .library-badge {
   position: absolute;
@@ -322,8 +322,8 @@
   width: 17px;
   height: 17px;
   border-radius: 50%;
-  background: var(--v2-canvas);
-  box-shadow: 0 0 0 1px var(--v2-line);
+  background: var(--app-canvas);
+  box-shadow: 0 0 0 1px var(--app-line);
 }
 .library-glyph.is-large {
   width: 64px;
@@ -344,7 +344,7 @@
 /* ── List view ──────────────────────────────────────────────────────── */
 .library-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--v2-library-actions-width);
+  grid-template-columns: minmax(0, 1fr) var(--app-library-actions-width);
   align-items: center;
   column-gap: 8px;
 }
@@ -354,12 +354,12 @@
    gap and 72px of actions. */
 .library-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--v2-library-activity-width) calc(
-      var(--v2-library-actions-width) + 6px
+  grid-template-columns: minmax(0, 1fr) var(--app-library-activity-width) calc(
+      var(--app-library-actions-width) + 6px
     );
   column-gap: 12px;
   padding: 0 0 8px 54px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -376,7 +376,7 @@
 }
 .library-row:hover,
 .library-row:focus-within {
-  background: var(--v2-control-hover);
+  background: var(--app-control-hover);
 }
 .library-row + .library-row::before {
   position: absolute;
@@ -384,7 +384,7 @@
   right: 10px;
   left: 52px;
   height: 1px;
-  background: var(--v2-line);
+  background: var(--app-line);
   content: "";
   opacity: 0.6;
 }
@@ -396,7 +396,7 @@
 }
 .library-row-main {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) var(--v2-library-activity-width);
+  grid-template-columns: 32px minmax(0, 1fr) var(--app-library-activity-width);
   align-items: center;
   gap: 12px;
   min-width: 0;
@@ -410,7 +410,7 @@
   cursor: pointer;
 }
 .library-row-main:focus-visible {
-  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
   outline-offset: -2px;
 }
 .library-row-name {
@@ -430,13 +430,13 @@
   flex: 0 0 auto;
   padding: 1px 6px;
   border-radius: 999px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .library-row-activity {
   overflow: hidden;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -450,7 +450,7 @@
   height: 32px;
   overflow: hidden;
   border-radius: 8px;
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .library-thumb img {
   width: 100%;
@@ -473,15 +473,15 @@
   padding: 0;
   border: 0;
   border-radius: 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
 .library-favorite:hover,
 .library .file-row-menu:hover,
 .library .file-row-menu[aria-expanded="true"] {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 .library-favorite svg,
 .library .file-row-menu .brand-icon {
@@ -530,22 +530,22 @@
   height: 100%;
   min-height: 212px;
   padding: 14px 14px 12px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 14px;
   color: inherit;
   text-align: left;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   cursor: pointer;
   transition:
     border-color 120ms ease,
     background-color 120ms ease;
 }
 .library-card-main:hover {
-  border-color: color-mix(in oklch, var(--v2-ink) 22%, var(--v2-line));
-  background: color-mix(in oklch, var(--v2-raised) 40%, var(--v2-surface));
+  border-color: color-mix(in oklch, var(--app-ink) 22%, var(--app-line));
+  background: color-mix(in oklch, var(--app-raised) 40%, var(--app-surface));
 }
 .library-card-main:focus-visible {
-  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
   outline-offset: 2px;
 }
 .library-card-title {
@@ -572,7 +572,7 @@
   border-radius: 10px;
 }
 .library-card[data-file-type="image"] .library-card-art {
-  background: var(--v2-raised);
+  background: var(--app-raised);
 }
 .library-card-art > img {
   width: 100%;
@@ -586,7 +586,7 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .library-card-footer > span:first-child {
@@ -616,19 +616,19 @@
   gap: 14px;
   min-height: 148px;
   padding: 16px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 14px;
   color: inherit;
   text-align: left;
-  background: var(--v2-surface);
+  background: var(--app-surface);
   cursor: pointer;
 }
 .library-folder:hover {
-  border-color: color-mix(in oklch, var(--v2-ink) 22%, var(--v2-line));
-  background: color-mix(in oklch, var(--v2-raised) 40%, var(--v2-surface));
+  border-color: color-mix(in oklch, var(--app-ink) 22%, var(--app-line));
+  background: color-mix(in oklch, var(--app-raised) 40%, var(--app-surface));
 }
 .library-folder:focus-visible {
-  outline: 2px solid var(--v2-focus-ring, var(--v2-ink));
+  outline: 2px solid var(--app-focus-ring, var(--app-ink));
   outline-offset: 2px;
 }
 .library-folder-art {
@@ -637,8 +637,8 @@
   width: 52px;
   height: 52px;
   border-radius: 12px;
-  color: var(--v2-ink);
-  background: var(--v2-raised);
+  color: var(--app-ink);
+  background: var(--app-raised);
 }
 .library-folder-art .brand-icon {
   width: 28px;
@@ -655,7 +655,7 @@
   font-weight: 600;
 }
 .library-folder-copy small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 
@@ -689,7 +689,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
 }
 .library-breadcrumb > button {
@@ -697,13 +697,13 @@
   padding: 4px 8px;
   border: 0;
   border-radius: 7px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
 .library-breadcrumb > button:hover {
-  color: var(--v2-ink);
-  background: var(--v2-control-hover);
+  color: var(--app-ink);
+  background: var(--app-control-hover);
 }
 .library-breadcrumb .brand-icon {
   width: 14px;
@@ -711,7 +711,7 @@
 }
 .library-breadcrumb > span[aria-current] {
   padding: 4px 6px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-weight: 500;
 }
 
@@ -732,8 +732,8 @@
   height: 48px;
   margin-bottom: 4px;
   border-radius: 12px;
-  color: var(--v2-muted);
-  background: var(--v2-raised);
+  color: var(--app-muted);
+  background: var(--app-raised);
 }
 .library-empty h2 {
   margin: 0;
@@ -742,7 +742,7 @@
 }
 .library-empty p {
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 14px;
   line-height: 1.45;
 }
@@ -750,10 +750,10 @@
   margin-top: 8px;
   min-height: 44px;
   padding: 6px 14px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 9px;
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
   cursor: pointer;
 }
 .library-skeleton {
@@ -767,9 +767,9 @@
   border-radius: 10px;
   background: linear-gradient(
     90deg,
-    var(--v2-surface),
-    var(--v2-raised),
-    var(--v2-surface)
+    var(--app-surface),
+    var(--app-raised),
+    var(--app-surface)
   );
   background-size: 200% 100%;
   animation: library-shimmer 1.4s ease-in-out infinite;
@@ -792,12 +792,12 @@
 .library-menu {
   min-width: 232px;
   padding: 6px;
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
 }
 .library-menu .library-menu-label {
   padding: 8px 10px 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -807,10 +807,10 @@
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .library-menu-glyph.is-document {
-  color: var(--v2-library-doc, oklch(62% 0.17 256));
+  color: var(--app-library-doc, oklch(62% 0.17 256));
 }
 .library-menu-glyph .brand-icon {
   width: 16px;
@@ -823,11 +823,11 @@
   gap: 10px;
   width: min(320px, calc(100vw - 32px));
   padding: 12px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .library-settings h3 {
   margin: 0 0 6px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -847,8 +847,8 @@
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  color: var(--v2-muted);
-  background: var(--v2-raised);
+  color: var(--app-muted);
+  background: var(--app-raised);
 }
 .library-setting-logo .brand-icon {
   width: 16px;
@@ -865,7 +865,7 @@
   font-weight: 500;
 }
 .library-setting-copy small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .library-settings-note {
@@ -873,7 +873,7 @@
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   line-height: 1.45;
 }
@@ -890,17 +890,17 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
 }
 .library-refresh-error button {
   flex: 0 0 auto;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 8px;
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
   cursor: pointer;
 }
 
@@ -908,7 +908,7 @@
 @media (max-width: 760px) {
   .studio-shell .library,
   .library {
-    --v2-library-actions-width: 46px;
+    --app-library-actions-width: 46px;
     gap: 10px;
     padding: 16px 16px 40px;
   }
@@ -992,9 +992,9 @@
   .library-card {
     display: flex;
     flex-direction: column;
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--app-line);
     border-radius: 14px;
-    background: var(--v2-surface);
+    background: var(--app-surface);
   }
   .library-card-main {
     flex: 1;
@@ -1045,14 +1045,14 @@
     padding: 0;
   }
   .library-row:has(.library-favorite[aria-pressed="true"]) {
-    --v2-library-actions-width: 90px;
+    --app-library-actions-width: 90px;
   }
   .library-card-actions {
     position: static;
     align-self: stretch;
     min-height: 44px;
     padding: 0 4px 0 10px;
-    border-top: 1px solid var(--v2-line);
+    border-top: 1px solid var(--app-line);
   }
   .library-card-compact-activity {
     display: flex;
@@ -1060,7 +1060,7 @@
     gap: 4px;
     min-width: 0;
     margin-right: auto;
-    color: var(--v2-muted);
+    color: var(--app-muted);
     font-size: 12px;
     white-space: nowrap;
   }
