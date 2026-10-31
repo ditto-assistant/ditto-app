@@ -300,12 +300,41 @@ export interface CreateAgentJobPayload {
  */
 export async function createAgentJob(
   userId: string,
-  payload: CreateAgentJobPayload
+  payload: CreateAgentJobPayload,
+  options: { timeoutMs?: number } = {}
 ): Promise<AgentJob> {
   return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs`,
     AgentJobSchema,
-    { method: "POST", body: payload }
+    {
+      method: "POST",
+      body: payload,
+      signal:
+        options.timeoutMs === undefined
+          ? undefined
+          : AbortSignal.timeout(options.timeoutMs),
+    }
+  )
+}
+
+/**
+ * How long a start waits for the server's answer. The backend answers within
+ * about 20 seconds with the job, even while it is still handing the run off
+ * (backend#2929); a request still open well past that is stuck in transit,
+ * and the task may already exist.
+ */
+export const AGENT_JOB_START_TIMEOUT_MS = 45_000
+
+/**
+ * The start request timed out. The task may have been created, so the caller
+ * points at the task list rather than offering to start it again.
+ */
+export function isAgentJobStartTimeout(error: unknown): boolean {
+  // By name: AbortSignal.timeout's DOMException may come from another realm.
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "TimeoutError"
   )
 }
 

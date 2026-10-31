@@ -7,8 +7,13 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
-import { createAgentJob } from "@/api/agentJobs"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import {
   type AgentWorkflow,
   approveAgentWorkflow,
@@ -158,12 +163,16 @@ export function SingleAgentTab(props: {
       return
     }
     try {
-      const job = await createAgentJob(props.userId!, {
-        prompt: prompt().trim(),
-        billingMode: billingMode(),
-        repoUrl: repo || undefined,
-        kgID: target.kgID,
-      })
+      const job = await createAgentJob(
+        props.userId!,
+        {
+          prompt: prompt().trim(),
+          billingMode: billingMode(),
+          repoUrl: repo || undefined,
+          kgID: target.kgID,
+        },
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
+      )
       if (repo) {
         addRecentRepo(
           {
@@ -195,11 +204,23 @@ export function SingleAgentTab(props: {
         kgID: target.kgID,
       })
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to start agent task"))
-      )
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already; another Run could start it twice.
+        invalidateAgentJobScope(props.userId!, target.kgID)
+        setErrorMsg(
+          t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before running it again."
+            )
+          )
+        )
+        return
+      }
+      const ue = notifyError(err, t, {
+        operation: t(msg("Couldn't start the task")),
+        where: "New task",
+      })
+      setErrorMsg(ue.message)
     } finally {
       setSubmitting(false)
     }

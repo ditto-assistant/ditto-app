@@ -2,7 +2,12 @@ import "./Code.css"
 import { createEffect, onCleanup, onSettled, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
-import { type AgentJob, createAgentJob } from "@/api/agentJobs"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  type AgentJob,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
 import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
 import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
 import {
@@ -216,7 +221,8 @@ export function CodeSurface(props: {
           projectId: picked.projectId,
           kgID: target.kgID,
           repoUrlsSupported: repoUrlsSupported(),
-        })
+        }),
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
       )
       for (const url of repos) {
         addRecentRepo(
@@ -232,6 +238,18 @@ export function CodeSurface(props: {
       }
       return { status: "started", jobId: created.id }
     } catch (err) {
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already: starting it again could run it twice.
+        list.refetch()
+        toast.info(
+          t(
+            msg(
+              "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before trying again."
+            )
+          )
+        )
+        return { status: "failed", reason: "The task is taking long to start." }
+      }
       notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
       return { status: "failed", reason: "The task could not start." }
     }

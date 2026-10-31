@@ -82,6 +82,7 @@ const ERROR_CODE_LABELS: Record<string, string> = {
   RUNNER_DIED: msg("Runner stopped"),
   TIMEOUT: msg("Timed out"),
   DISPATCH_FAILED: msg("Never started"),
+  RUNNER_START_FAILED: msg("Didn't start in time"),
 }
 
 function errorCodeLabel(code: string): string {
