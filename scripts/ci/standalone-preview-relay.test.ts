@@ -421,6 +421,13 @@ test("backend: a malformed override fails the preflight before provisioning", as
 })
 
 test("backend: the relay forwards only one bounded preview-accounts block", async () => {
+  // The seeder matches the marker case-insensitively; so does the relay.
+  const upper = await handoff("<!-- PREVIEW-ACCOUNTS none -->")
+  assert.equal(upper.payload.preview_accounts, "<!-- PREVIEW-ACCOUNTS none -->")
+  const { roster } = await mintedRoster(
+    upper.env("manage-preview-test-accounts.ts seed").PR_BODY
+  )
+  assert.deepEqual(roster.accounts, [])
   await assert.rejects(handoff("free text that is not a block"))
   await assert.rejects(
     handoff(`<!-- preview-accounts ${"x".repeat(16400)} -->`)

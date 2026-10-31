@@ -74,7 +74,7 @@ jobs:
             // job validates its contents before provisioning anything.
             const previewAccounts = process.env.BACKEND_PREVIEW_ACCOUNTS || '';
             if (previewAccounts.length > 16384) throw new Error('preview_accounts must be at most 16384 characters');
-            if (previewAccounts && !/^<!--\s*preview-accounts\b[\s\S]*-->$/.test(previewAccounts)) throw new Error('preview_accounts must be one <!-- preview-accounts ... --> block');
+            if (previewAccounts && !/^<!--\s*preview-accounts\b[\s\S]*-->$/i.test(previewAccounts)) throw new Error('preview_accounts must be one <!-- preview-accounts ... --> block');
             const payload = {
               action,
               backend_pr: pr,
