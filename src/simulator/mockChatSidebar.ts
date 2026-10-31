@@ -508,7 +508,8 @@ function withDirectoryActivity(
   }
   const latest = threads[0]
   const memory = latest
-    ? simulatorConversationsBySession.get(latest.id)?.at(-1)
+    ? // Conversations are stored newest first.
+      simulatorConversationsBySession.get(latest.id)?.[0]
     : undefined
   const textOf = (parts: unknown): string =>
     (Array.isArray(parts) ? parts : [])

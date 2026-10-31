@@ -144,36 +144,52 @@ export async function refreshAgentDirectoryHeads(
     .findAll({ predicate: (query) => isAgentDirectoryKey(query.queryKey) })
   await Promise.allSettled(
     queries.map(async (query) => {
-      const key = query.queryKey
       // Nothing shows an unobserved directory (an old search, another
       // Space): mark it stale and read it if it is shown again.
       if (query.getObserversCount() === 0) {
-        await client.invalidateQueries({ queryKey: key, exact: true })
+        await client.invalidateQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
         return
       }
-      const readsBefore = localReadSeq
-      // Settled now so a failure cannot go unhandled while the merge waits.
-      const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
-      // A page read can start between the settle check and the write, and
-      // would land older pages over the merge; wait for it and merge again.
-      for (let attempt = 0; page && attempt < 3; attempt += 1) {
-        if (!(await directorySettled(client, query))) break
-        const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
-        if (!loaded?.pages.length) break
-        client.setQueryData<InfiniteData<ChatSidebarList>>(
-          key,
-          keepLocalReads(
-            mergeAgentDirectoryHead(loaded, page),
-            loaded,
-            key,
-            readsBefore
-          )
-        )
-        if (query.state.fetchStatus === "idle") return
+      headRefreshesInFlight += 1
+      try {
+        await refreshDirectoryHead(client, query)
+      } finally {
+        headRefreshesInFlight -= 1
+        if (headRefreshesInFlight === 0) localReads.clear()
       }
-      await client.invalidateQueries({ queryKey: key, exact: true })
     })
   )
+}
+
+async function refreshDirectoryHead(
+  client: QueryClient,
+  query: Query<unknown, Error, unknown, QueryKey>
+): Promise<void> {
+  const key = query.queryKey
+  const readsBefore = localReadSeq
+  // Settled now so a failure cannot go unhandled while the merge waits.
+  const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
+  // A page read can start between the settle check and the write, and would
+  // land older pages over the merge; wait for it and merge again.
+  for (let attempt = 0; page && attempt < 3; attempt += 1) {
+    if (!(await directorySettled(client, query))) break
+    const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+    if (!loaded?.pages.length) break
+    client.setQueryData<InfiniteData<ChatSidebarList>>(
+      key,
+      keepLocalReads(
+        mergeAgentDirectoryHead(loaded, page),
+        loaded,
+        key,
+        readsBefore
+      )
+    )
+    if (query.state.fetchStatus === "idle") return
+  }
+  await client.invalidateQueries({ queryKey: key, exact: true })
 }
 
 /**
@@ -193,12 +209,17 @@ export async function refreshSessionsKeepingDirectoryPages(
 }
 
 /**
- * Reads marked here, numbered in order. A head that was requested before a
- * read was marked carries the agent's counts from before it; the merge keeps
- * the lower count for that agent instead of putting the read chat back.
+ * Reads marked here while a head refresh is in flight, numbered in order,
+ * with the agent's counts from just before the read. A head requested before
+ * a read carries those same counts back; the merge then keeps the cache's
+ * read-adjusted counts. A head whose counts differ from them saw activity
+ * after the read, so its counts stand. The markers only exist while a
+ * refresh could need them: they are dropped when the last one finishes.
  */
+type LocalRead = { seq: number; unreadChats: number; unreadMessages: number }
 let localReadSeq = 0
-const localReads = new Map<string, number>()
+let headRefreshesInFlight = 0
+const localReads = new Map<string, LocalRead>()
 const localReadKey = (kgID: unknown, uid: unknown, agentId: string): string =>
   `${String(uid)}\u0000${String(kgID)}\u0000${agentId}`
 
@@ -214,22 +235,24 @@ function keepLocalReads(
       .flatMap((page) => page.agents)
       .map((agent) => [agent.id, agent])
   )
-  const lower = (a: number | undefined, b: number | undefined) =>
-    a === undefined || b === undefined ? a : Math.min(a, b)
   return {
     ...merged,
     pages: merged.pages.map((page) => ({
       ...page,
       agents: page.agents.map((agent) => {
-        const readAt = localReads.get(localReadKey(key[1], key[2], agent.id))
+        const read = localReads.get(localReadKey(key[1], key[2], agent.id))
         const prior = cached.get(agent.id)
-        if (readAt === undefined || readAt <= readsBefore || !prior)
-          return agent
-        return {
-          ...agent,
-          unreadChats: lower(agent.unreadChats, prior.unreadChats),
-          unreadMessages: lower(agent.unreadMessages, prior.unreadMessages),
-        }
+        if (!read || read.seq <= readsBefore || !prior) return agent
+        const stale =
+          (agent.unreadChats ?? 0) === read.unreadChats &&
+          (agent.unreadMessages ?? 0) === read.unreadMessages
+        return stale
+          ? {
+              ...agent,
+              unreadChats: prior.unreadChats,
+              unreadMessages: prior.unreadMessages,
+            }
+          : agent
       }),
     })),
   }
@@ -247,27 +270,33 @@ export function markAgentDirectoryChatRead(
   unreadMessages: number
 ): void {
   if (!agentId || unreadMessages <= 0) return
-  localReadSeq += 1
-  localReads.set(localReadKey(scope.kgID, scope.uid, agentId), localReadSeq)
+  const hasUnread = (agent: {
+    unreadChats?: number
+    unreadMessages?: number
+  }): boolean => (agent.unreadChats ?? 0) > 0 || (agent.unreadMessages ?? 0) > 0
   client.setQueriesData<InfiniteData<ChatSidebarList>>(
     {
       queryKey: ["sessions", scope.kgID, scope.uid, "agent-directory"],
     },
     (old) => {
-      if (
-        !old?.pages.some((page) =>
-          page.agents.some(
-            (agent) => agent.id === agentId && (agent.unreadChats ?? 0) > 0
-          )
-        )
-      )
-        return undefined
+      const target = old?.pages
+        .flatMap((page) => page.agents)
+        .find((agent) => agent.id === agentId && hasUnread(agent))
+      if (!old || !target) return undefined
+      if (headRefreshesInFlight > 0) {
+        localReadSeq += 1
+        localReads.set(localReadKey(scope.kgID, scope.uid, agentId), {
+          seq: localReadSeq,
+          unreadChats: target.unreadChats ?? 0,
+          unreadMessages: target.unreadMessages ?? 0,
+        })
+      }
       return {
         ...old,
         pages: old.pages.map((page) => ({
           ...page,
           agents: page.agents.map((agent) =>
-            agent.id === agentId && (agent.unreadChats ?? 0) > 0
+            agent.id === agentId && hasUnread(agent)
               ? {
                   ...agent,
                   unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),

@@ -55,6 +55,7 @@ import {
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
@@ -820,7 +821,7 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
-    const agentId = session.agentId || (sessionId === "main" ? "main" : "")
+    const agentId = sessionAgentId(session)
     const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
