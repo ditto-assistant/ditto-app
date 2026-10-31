@@ -44,8 +44,9 @@ vi.mock("@/lib/useDittoQuery", async () => {
       }),
   }
 })
+const confirm = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+  useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
 }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
@@ -84,6 +85,7 @@ beforeEach(() => {
   const [revision, update] = createSignal(0)
   state.revision = revision
   setRevision = update
+  confirm.mockReset()
   state.fetch.mockReset()
   state.fetch.mockImplementation(() => new Promise(() => {}))
   client.setQueryData(["storeApps", "a"], structuredClone(apps))
@@ -240,5 +242,26 @@ describe("Cross-app access query resets", () => {
         screen.queryByRole("button", { name: "Revoke One access" })
       ).toBeNull()
     })
+  })
+
+  // A click handler has no reactive owner. Building the confirmation's <T>
+  // content there throws NoOwnerError in production Solid; dev Solid only
+  // warns, so the warning is the signal (DITTO-1936).
+  it("asks to revoke or allow all from ownerless clicks", () => {
+    const { granter } = mount()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fireEvent.click(screen.getByRole("button", { name: "Revoke One access" }))
+    fireEvent.change(granter, { target: { value: "__all__" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Grant access" }))
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
+    expect(confirm).toHaveBeenCalledTimes(2)
+    for (const [config] of confirm.mock.calls) {
+      expect(config.content).toBeTypeOf("function")
+    }
   })
 })

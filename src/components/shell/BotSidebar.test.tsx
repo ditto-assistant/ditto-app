@@ -556,6 +556,29 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
   })
 
+  // Click handlers run with no reactive owner. Building the confirmation's
+  // <T> content there throws NoOwnerError in production Solid; dev Solid only
+  // warns, so the warning is the signal (DITTO-1936).
+  it("asks to archive an agent or delete a section from an ownerless click", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete section Work" }))
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
+    expect(mocks.confirm).toHaveBeenCalledTimes(2)
+    for (const [config] of mocks.confirm.mock.calls) {
+      expect(config.content).toBeTypeOf("function")
+    }
+  })
+
   it("creates an agent from the list heading", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))

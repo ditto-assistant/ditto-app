@@ -172,7 +172,7 @@ const CrossAppInterop: Component = () => {
       // Allow-all is broad and de-emphasized: confirm deliberately.
       showConfirmationDialog({
         title: t(msg("Allow access to ALL your app workspaces?")),
-        content: (
+        content: () => (
           <span>
             <span class="font-medium">{appName(grantee)}</span>{" "}
             <T>
@@ -195,7 +195,7 @@ const CrossAppInterop: Component = () => {
   const confirmRevoke = (g: CrossAppGrant) => {
     showConfirmationDialog({
       title: t(msg("Revoke cross-app access?")),
-      content: (
+      content: () => (
         <span>
           <span class="font-medium">{appName(g.granteeAppID)}</span>{" "}
           <T>will no longer be able to read</T>{" "}

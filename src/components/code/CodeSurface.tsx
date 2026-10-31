@@ -137,7 +137,7 @@ export function CodeSurface(props: {
     if (!canMutate(target)) return
     showConfirmationDialog({
       title: t(msg("Delete task?")),
-      content: (
+      content: () => (
         <T>
           This permanently removes the task and its run history. You can't undo
           this.

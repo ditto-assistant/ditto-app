@@ -209,7 +209,7 @@ export const ModelList = (props: ModelListProps) => {
   const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
     showConfirmationDialog({
       title: t(msg("Expensive Model")),
-      content: (
+      content: () => (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-[var(--v2-ink)]">
             <CircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />
