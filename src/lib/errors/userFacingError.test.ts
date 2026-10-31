@@ -60,6 +60,12 @@ describe("toUserFacingError", () => {
     expect(reserved.message).not.toMatch(/out of credits|add credits/i)
     expect(reserved.reportable).toBe(false)
     expect(reserved.referenceId).toBe("ref-held")
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "add_credits",
+      }).action
+    ).toBe("wait")
 
     const exhausted = toUserFacingError({
       type: "error",
