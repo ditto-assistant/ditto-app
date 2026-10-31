@@ -185,6 +185,7 @@ export default function OnboardingScreen() {
       ...urlAcquisition,
     })
 
+  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const steps = createMemo(() =>
     buildOnboardingSteps({
       mode: mode(),
@@ -192,7 +193,9 @@ export default function OnboardingScreen() {
       codingAgent: codingAgent(),
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
-      askRole: !chatOnboarding(),
+      // A flag that turns on mid-flow must not pull the role step out from
+      // under someone answering it.
+      askRole: !chatOnboarding() || current() === "role",
     })
   )
 
@@ -235,7 +238,6 @@ export default function OnboardingScreen() {
     !userQuery.isPending &&
     flagsSettled()
 
-  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const [finishing, setFinishing] = createSignal(false)
   const [connectedApps, setConnectedApps] = createSignal(0)
 

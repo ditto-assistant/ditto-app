@@ -98,7 +98,10 @@ import {
 } from "@/lib/workflowSuggestions"
 import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
 import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
-import { appConnectedMarker } from "@/lib/appConnectedEvent"
+import {
+  APP_CONNECTED_ORIGIN,
+  appConnectedMarker,
+} from "@/lib/appConnectedEvent"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -2904,13 +2907,17 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
   // Ditto's reply to a newly connected app: its prompt is an app event, drawn
-  // as a marker rather than as something the person said.
-  const appConnected = createMemo(() =>
-    appConnectedMarker(
-      getMemoryText(props.message).prompt,
-      props.message.messageOrigin
-    )
-  )
+  // as a marker rather than as something the person said. The text fallback
+  // (a turn still streaming, before history carries the origin) only applies
+  // to the viewer's own turns, so a shared-feed member cannot pass a message
+  // off as a system marker.
+  const appConnected = createMemo(() => {
+    const origin = props.message.messageOrigin
+    const ownTurn =
+      !props.message.authorUID || props.message.authorUID === props.actorUID
+    if (origin !== APP_CONNECTED_ORIGIN && !ownTurn) return null
+    return appConnectedMarker(getMemoryText(props.message).prompt, origin)
+  })
   // Turns recorded through an inference endpoint carry their provenance in
   // sourceContext; other pairs parse to null and render as usual.
   const inferenceContext = createMemo(() =>

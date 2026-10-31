@@ -7,9 +7,10 @@
  *
  * History rows carry the server-owned `messageOrigin`. A turn still streaming
  * in from the queue does not, so the prompt's fixed second paragraph — the
- * contract with `appConnectedPrompt` in the backend — identifies it too. Only
- * the account's own turns reach their feed, so matching on text can at worst
- * redraw one of their own messages.
+ * contract with `appConnectedPrompt` in the backend — identifies it too.
+ * Callers apply that text fallback only to the viewer's own turns (ChatFeed
+ * checks the author), so in a shared feed nobody can dress a message up as a
+ * marker; at worst a person redraws one of their own messages.
  */
 export const APP_CONNECTED_ORIGIN = "app_connected"
 

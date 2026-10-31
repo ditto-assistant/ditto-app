@@ -271,6 +271,18 @@ describe("OnboardingScreen", () => {
     expect(screen.getByTestId("step-handle")).toBeInTheDocument()
   })
 
+  it("keeps an open role step when chat-first onboarding turns on mid-flow", () => {
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    setTestFlags({ chat_onboarding: true })
+    flush()
+    expect(screen.getByTestId("step-role")).toBeInTheDocument()
+    click("role-next")
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
+  })
+
   it("offers developers the coding-agent step", () => {
     mocks.setTosAccepted(true)
     mocks.handle = "fresh"
