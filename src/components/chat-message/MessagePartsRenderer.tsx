@@ -1116,7 +1116,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const textParts = primary.filter(
       (item) => item.type === "part" && item.part.type === "text"
     )
-    // Blank text (a stray delta) is not an answer and must not stand in for one.
+    // Blank text (a stray delta) is not an answer and must not stand in for one. (DITTO-1938 baseline)
     const answerCandidates = textParts.filter(
       (item) => item.type === "part" && !!item.part.content?.trim()
     )
