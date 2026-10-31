@@ -11,7 +11,13 @@ export const OAuthAuthorizeResponseSchema = z.object({
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
 export type OAuthAuthorizeRequest = {
-  authorization_duration_seconds: number
+  /** How long the connection lasts; omitted when it lasts until revoked. */
+  authorization_duration_seconds?: number
+  /**
+   * Keep the connection until the person revokes it. Its refresh token still
+   * lapses after 90 days unused.
+   */
+  authorization_until_revoked?: true
   client_id: string
   redirect_uri: string
   code_challenge: string
@@ -55,6 +61,8 @@ export const OAuthGrantSchema = z.object({
   spentTokens: z.number().optional(),
   spendPeriod: z.literal("daily").optional(),
   authorizationExpiresAt: z.coerce.date().nullable().default(null),
+  /** No chosen end: authorizationExpiresAt is a placeholder, not a date to show. */
+  untilRevoked: z.boolean().default(false),
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().nullable().default(null),
   revokedAt: z.coerce.date().nullable().default(null),

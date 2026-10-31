@@ -171,7 +171,7 @@ const AgentConnectionsCard: Component = () => {
             agentId: grant.agentId,
             createdAt: grant.createdAt,
             lastUsedAt: grant.lastUsedAt,
-            expiresAt: grant.authorizationExpiresAt,
+            expiresAt: grant.untilRevoked ? null : grant.authorizationExpiresAt,
             editable: !isPartnerGuideScope(grant.scope),
             grant,
           })
