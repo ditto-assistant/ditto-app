@@ -119,6 +119,7 @@
     "@capacitor/clipboard": "^8.0.0",
     "@capacitor/core": "^8.4.1",
     "@capacitor/filesystem": "^8.0.0",
+    "@capacitor/haptics": "^8.0.0",
     "@capacitor/inappbrowser": "^4.0.0",
     "@capacitor/ios": "^8.4.1",
     "@codemirror/autocomplete": "^6.20.3",

@@ -14262,7 +14262,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     .composer-form-body[data-v2-composer-layout="summary"]
     .composer-message-box-row
     textarea {
-    max-height: var(--v2-composer-control) !important;
+    max-height: var(--app-composer-control) !important;
   }
 
   .product-shell
