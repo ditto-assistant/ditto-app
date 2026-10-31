@@ -3,7 +3,7 @@ import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import {
   hasAcceptedCurrentTOS,
@@ -45,7 +45,7 @@ export default function OnboardingGate() {
   const { user } = useAuth()
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
-  const features = useFeatures()
+  const flagsCurrent = useFeaturesCurrent()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   const [welcome, setWelcome] = createSignal<{
     needsTerms: boolean
@@ -87,10 +87,9 @@ export default function OnboardingGate() {
       const uid = user()?.uid ?? ""
       if (!uid) return
       // Which first run to show depends on chat_onboarding; never decide
-      // before the flags answer (a failed fetch settles as "off"). A map
-      // restored from the persisted cache is last session's answer: wait for
-      // its refetch too.
-      if (features.isPending || features.isFetching) return
+      // before the flags answer (a failed fetch settles as "off"), nor on a
+      // map restored from last session's cache (useFeaturesCurrent).
+      if (!flagsCurrent()) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
       const effective = effectiveOnboardingProfile(

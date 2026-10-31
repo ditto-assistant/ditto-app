@@ -369,6 +369,14 @@ describe("HomeSurface task navigation", () => {
       screen.getByRole("heading", { name: "Message Research" })
     ).toBeVisible()
     expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+
+    // A Space's Main is addressed by its own identity, and is still Main.
+    startNewAgentThread({
+      agentId: "main:app_design_owner",
+      agentName: "Design",
+    })
+    flush()
+    expect(screen.getByTestId("chat-onboarding-tiles")).toBeInTheDocument()
   })
 
   it("does not replace an existing selection during narrow home hydration", () => {

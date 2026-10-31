@@ -18,6 +18,7 @@ import { msg, useT } from "@/i18n"
 import { starterLabel } from "@/lib/workflowRecommendations"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
@@ -119,7 +120,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   // Only Main's own chat: a pending draft for another agent keeps that
   // agent's heading and gets no connect tiles.
   const greetToConnect = () =>
-    (!pendingAgentThread() || pendingAgentThread()?.agentId === "main") &&
+    (!pendingAgentThread() || isMainAgentID(pendingAgentThread()?.agentId)) &&
     nudgeConnectApps() &&
     chatOnboarding()
   const botDescription = () => {

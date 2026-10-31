@@ -37,7 +37,7 @@ import {
 } from "@/components/onboarding/onboardingModel"
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -167,24 +167,31 @@ export default function OnboardingScreen() {
 
   // Chat-first onboarding drops the role question: it never changed what
   // Ditto did next, and connecting apps does.
-  const features = useFeatures()
+  const flagsCurrent = useFeaturesCurrent()
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   // The step list depends on chat_onboarding, so the flow waits for a current
   // answer (not one restored from last session's cache) and then decides once
   // whether to ask for a role: a flag that changes mid-flow must neither pull
   // a step out from under someone nor shift the step counter, and the recap
   // lists exactly the questions this visit asked.
+  // The decision belongs to one account: a different signed-in account
+  // starts over and waits for its own answer.
   const [flagsSettled, setFlagsSettled] = createSignal(false)
   const [askRole, setAskRole] = createSignal(true)
-  let flagsLatched = false
+  let flagsLatchedFor: string | null = null
   createEffect(
     () => ({
-      settled: !features.isPending && !features.isFetching,
+      uid: uid(),
+      current: flagsCurrent(),
       chat: chatOnboarding(),
     }),
     (next) => {
-      if (!next.settled || flagsLatched) return
-      flagsLatched = true
+      if (flagsLatchedFor !== null && flagsLatchedFor !== next.uid) {
+        flagsLatchedFor = null
+        setFlagsSettled(false)
+      }
+      if (!next.current || flagsLatchedFor !== null) return
+      flagsLatchedFor = next.uid
       setAskRole(!next.chat)
       setFlagsSettled(true)
     }
