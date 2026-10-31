@@ -40,6 +40,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { createStartTimeoutGuard } from "@/components/code/startTimeoutGuard"
 import type { JSX } from "@solidjs/web"
 
 // Three starter templates per mode. Small set: enough to teach the
@@ -146,13 +147,21 @@ export function SingleAgentTab(props: {
   const graphBlockedReason = () =>
     activeGraphWriteBlockedReason(activeGraph(), t)
 
-  // The prompt whose start timed out. The task may exist already, so Run stays
-  // off for that exact prompt; editing it is a deliberate new request.
-  const [timedOutPrompt, setTimedOutPrompt] = createSignal<string | null>(null)
+  // The start that timed out may exist already, so Run stays off for that
+  // exact prompt in that workspace; editing either is a new request.
+  const startTimeout = createStartTimeoutGuard()
+  const [startTimeoutVersion, setStartTimeoutVersion] = createSignal(0)
+  const timedOut = () => {
+    startTimeoutVersion()
+    const target = writableActiveGraphTarget(activeGraph())
+    return (
+      !!target && startTimeout.holds(props.userId ?? "", target.kgID, prompt())
+    )
+  }
 
   const canSubmit = () =>
     prompt().trim().length > 0 &&
-    prompt().trim() !== timedOutPrompt() &&
+    !timedOut() &&
     !!props.userId &&
     !graphBlockedReason()
 
@@ -213,7 +222,8 @@ export function SingleAgentTab(props: {
     } catch (err) {
       if (isAgentJobStartTimeout(err)) {
         // The task may exist already; another Run could start it twice.
-        setTimedOutPrompt(prompt().trim())
+        startTimeout.hold(props.userId!, target.kgID, prompt())
+        setStartTimeoutVersion((v) => v + 1)
         invalidateAgentJobScope(props.userId!, target.kgID)
         setErrorMsg(
           t(

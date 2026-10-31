@@ -376,6 +376,7 @@ describe("NewAgentModal", () => {
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
     flush()
     expect(createAgentJob).toHaveBeenCalledTimes(1)
+    // (Workspace keying: startTimeoutGuard.test.ts; this mock is not reactive.)
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Run tests again" },
     })
