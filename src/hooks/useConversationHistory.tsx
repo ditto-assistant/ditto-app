@@ -3714,6 +3714,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return row ? conversationStartOf(row) : undefined
   }
 
+  let anonymousRemoteStreamSequence = 0
   const startRemoteStream = (
     sessionId: string,
     content: string,
@@ -3724,9 +3725,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
-    const existingRemote = remoteStreamMatches(existing, identity)
+    // Provenance alone cannot identify a repeated start. Keep anonymous turns
+    // separate even when they begin in the same millisecond.
+    const existingRemote =
+      !!(identity.streamID || identity.turnID) &&
+      remoteStreamMatches(existing, identity)
     const stableRemoteID =
-      identity.turnID || identity.streamID || `${Date.now()}`
+      identity.turnID ||
+      identity.streamID ||
+      `${Date.now()}-${++anonymousRemoteStreamSequence}`
     const answeredQueueTurnID = existingRemote
       ? existing.queueTurnID
       : commandTurnAnsweredByRouterTurn(existing, identity, sessionId, graphID)
