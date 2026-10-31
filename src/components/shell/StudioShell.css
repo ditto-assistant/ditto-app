@@ -1,10 +1,10 @@
 /* Approved studio layout, using the application's actual navigation and data. */
 .studio-shell.product-shell {
-  --v2-bar-border: color-mix(in srgb, var(--v2-ink) 15%, var(--v2-line));
-  --v2-header-surface: var(--v2-surface);
+  --app-bar-border: color-mix(in srgb, var(--app-ink) 15%, var(--app-line));
+  --app-header-surface: var(--app-surface);
   gap: 0;
   padding: 0;
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 .studio-shell .shell-brand-wave {
   display: none;
@@ -14,7 +14,7 @@
   padding: 0;
   border: 0;
   border-radius: 0;
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 /* At 760px and below, surface-coloured pages (Library, Friends, Agent Tasks)
    run full width directly under the header, so the header's rounded bottom
@@ -31,7 +31,7 @@
       .friends-surface,
       .main-surface-shell[data-main-surface="agent-tasks"]
     ) {
-    background: var(--v2-surface);
+    background: var(--app-surface);
   }
 }
 /* Keep the mounted conversation in the same cell as its narrow inspector. */
@@ -40,7 +40,7 @@
   grid-column: 1;
 }
 .studio-shell .main-content {
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 .studio-sidebar {
   display: flex;
@@ -49,8 +49,8 @@
   min-height: 0;
   width: 100%;
   padding: 12px 12px 8px;
-  background: var(--v2-studio-sidebar, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-sidebar, var(--app-raised));
+  color: var(--app-ink);
 }
 .studio-brand-row {
   display: flex;
@@ -67,7 +67,7 @@
   background: transparent;
   border: 0;
   min-width: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .studio-brand .wordmark {
   width: 76px;
@@ -92,18 +92,18 @@
   border: 0;
   border-radius: 8px;
   padding: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   cursor: pointer;
 }
 .studio-icon-button:hover {
-  background: var(--v2-studio-hover, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
 }
 .studio-icon-button[aria-pressed="true"],
 .studio-context-toggle[aria-expanded="true"] {
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
-  color: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent-soft, var(--app-raised));
+  color: var(--app-studio-accent, var(--app-ink));
 }
 .studio-icon-button > .brand-icon {
   width: 19px;
@@ -128,7 +128,7 @@
   border-radius: 7px;
   padding: 5px 8px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
@@ -139,7 +139,7 @@
   height: 16px;
 }
 .studio-create:hover {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 /* Shortcuts are reference, not decoration: shown when the row is pointed at. */
 .studio-sidebar .studio-shortcut {
@@ -173,7 +173,7 @@
   margin: 0;
   padding: 5px 8px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
   line-height: 1.4;
   font-weight: 500;
@@ -185,8 +185,8 @@
     :hover,
     .is-selected
   ) {
-  background: var(--v2-studio-hover, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
 }
 .studio-sidebar
   :is(.sidebar-nav-button, .studio-footer-settings).is-selected::before {
@@ -196,7 +196,7 @@
   width: 3px;
   height: 16px;
   border-radius: 0 4px 4px 0;
-  background: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent, var(--app-ink));
 }
 .studio-sidebar .sidebar-nav-button > span {
   display: block;
@@ -241,7 +241,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 0 10px 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   font-weight: 600;
 }
@@ -285,7 +285,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
   line-height: 16px;
@@ -308,7 +308,7 @@
   transform: rotate(-90deg);
 }
 .studio-section-head:is(:hover, :focus-within) .studio-section-toggle {
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .studio-section-head:is(:hover, :focus-within)
   .studio-section-toggle
@@ -346,10 +346,10 @@
   height: 24px;
   margin: 2px 0 2px -4px;
   padding: 0 4px;
-  border: 1px solid var(--v2-studio-accent, var(--v2-ink));
+  border: 1px solid var(--app-studio-accent, var(--app-ink));
   border-radius: 5px;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
   font: inherit;
   font-size: 12px;
   font-weight: 500;
@@ -358,7 +358,7 @@
 .studio-section-empty {
   margin: 0;
   padding: 6px 8px 8px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   line-height: 16px;
 }
@@ -382,7 +382,7 @@
   margin: 0 10px 7px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-group-name {
   display: inline-flex;
@@ -414,7 +414,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font: inherit;
   font-size: 13px;
   font-weight: 500;
@@ -423,14 +423,14 @@
   cursor: pointer;
 }
 .studio-app-group-toggle:is(:hover, :focus-visible) {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .studio-app-group-toggle > :is(svg, img, .app-mark) {
   width: 16px !important;
   height: 16px !important;
 }
 .studio-app-group-toggle > .brand-icon[data-v2-icon="down"] {
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-section .studio-chat-group {
   margin-bottom: 0;
@@ -473,7 +473,7 @@
   border-radius: 7px;
 }
 .studio-agent-head:is(:hover, :focus-within) {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .studio-agent-head .studio-agent-toggle:is(:hover, :focus-visible) {
   background: transparent;
@@ -489,14 +489,14 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 12px;
   font-weight: 600;
   text-align: left;
 }
 .studio-agent-toggle:hover,
 .studio-agent-toggle:focus-visible {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .studio-agent-toggle .brand-icon {
   flex: none;
@@ -535,13 +535,13 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .agent-row-menu:hover,
 .agent-row-menu:focus-visible,
 .agent-row-menu[data-expanded] {
-  background: var(--v2-studio-hover, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
 }
 .agent-row-menu .brand-icon {
   width: 16px;
@@ -576,7 +576,7 @@
   margin-left: auto;
   width: 14px;
   height: 14px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 /* With the chevron on the right, each level starts under its parent's label:
    agent names under "Ditto" (16px icon + 8px gap = 24px), thread icons under
@@ -645,7 +645,7 @@
   position: relative;
 }
 .studio-recent-row:is(:hover, :focus-within, .is-selected) {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .studio-recent {
   display: flex;
@@ -661,7 +661,7 @@
   text-align: left;
   font-size: 13px;
   line-height: 1.4;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   border-radius: inherit;
 }
 .studio-recent > span:not(.studio-unread) {
@@ -670,7 +670,7 @@
   white-space: nowrap;
 }
 .studio-recent-row.is-selected .studio-recent {
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-weight: 500;
 }
 .studio-recent > svg,
@@ -693,7 +693,7 @@
   margin-right: 3px;
   border: 0;
   border-radius: 6px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   opacity: 0;
   background: transparent;
 }
@@ -719,24 +719,24 @@
   flex: none;
   margin-left: auto;
   border-radius: 50%;
-  background: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent, var(--app-ink));
 }
 .studio-sidebar-status {
   font-size: 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   line-height: 1.6;
   margin: 5px 10px 16px;
 }
 .studio-sidebar-retry {
   margin: 0 10px 16px;
   padding: 7px 10px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 7px;
   font-size: 12px;
 }
 .studio-sidebar-footer {
   flex: none;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
   padding-top: 6px;
 }
 /* The footer is the account plus one Settings gear, Codex-style. */
@@ -750,8 +750,8 @@
   min-width: 0;
 }
 .studio-footer-settings-icon.is-selected {
-  background: var(--v2-studio-hover, var(--v2-raised));
-  color: var(--v2-ink);
+  background: var(--app-studio-hover, var(--app-raised));
+  color: var(--app-ink);
 }
 .studio-sidebar.is-collapsed .studio-sidebar-footer {
   flex-direction: column-reverse;
@@ -774,13 +774,13 @@
   font-weight: 600;
 }
 .studio-account-menu-identity small {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .studio-account-menu [role="menuitem"] > :is(svg, .brand-icon),
 .studio-more-menu [role="menuitem"] > :is(svg, .brand-icon) {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-sidebar .studio-more > span {
   display: block;
@@ -811,12 +811,12 @@
   border: 0;
   border-radius: 8px;
   padding: 6px;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   text-align: left;
   background: transparent;
 }
 .studio-account:hover {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .studio-avatar {
   display: inline-flex;
@@ -826,8 +826,8 @@
   height: 28px;
   flex: none;
   border-radius: 50%;
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
-  color: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent-soft, var(--app-raised));
+  color: var(--app-studio-accent, var(--app-ink));
   font-size: 11px;
   font-weight: 600;
 }
@@ -849,12 +849,12 @@
 .studio-account-copy small {
   margin-top: 2px;
   font-size: 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-account > .brand-icon {
   width: 14px;
   height: 14px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-account-placeholder {
   height: 44px;
@@ -912,8 +912,8 @@
 
 /* The header meets the viewport squarely; attached drawers carry its rounded lower edge. */
 .studio-shell.product-shell .shell-header[data-device] {
-  --v2-header-card-radius: 16px;
-  --v2-header-card-left-radius: var(--v2-header-card-radius);
+  --app-header-card-radius: 16px;
+  --app-header-card-left-radius: var(--app-header-card-radius);
   position: relative;
   z-index: 40;
   display: flex;
@@ -926,11 +926,11 @@
   height: 68px;
   margin: 0;
   padding: 0 28px;
-  border: 1px solid var(--v2-bar-border);
+  border: 1px solid var(--app-bar-border);
   border-top: 0;
-  border-radius: 0 0 var(--v2-header-card-radius)
-    var(--v2-header-card-left-radius);
-  background: var(--v2-header-surface);
+  border-radius: 0 0 var(--app-header-card-radius)
+    var(--app-header-card-left-radius);
+  background: var(--app-header-surface);
   box-shadow: none;
   overflow: visible;
   backdrop-filter: none;
@@ -942,7 +942,7 @@
 .studio-shell.product-shell .shell-header[data-header-drawer-layout="memory"],
 .studio-shell.product-shell
   .shell-header[data-header-drawer-layout="notifications"] {
-  background: var(--v2-header-surface);
+  background: var(--app-header-surface);
   border-bottom-color: transparent;
 }
 .studio-header-leading {
@@ -957,7 +957,7 @@
   align-items: center;
   gap: 9px;
   min-width: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 .studio-breadcrumbs > span {
@@ -968,7 +968,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-size: 12px;
   font-weight: 600;
   margin: 0;
@@ -1001,12 +1001,12 @@
 }
 .settings-header-space {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-weight: 500;
 }
 .settings-header-separator {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .settings-header-trigger {
   display: inline-flex;
@@ -1019,7 +1019,7 @@
   border: 0;
   border-radius: 7px;
   background: transparent;
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font: inherit;
   cursor: pointer;
 }
@@ -1035,18 +1035,18 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 .settings-header-trigger > .brand-icon {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   transition: transform 140ms ease;
 }
 .settings-header-trigger:hover,
 .settings-header-trigger[data-expanded] {
-  background: var(--v2-studio-hover, var(--v2-raised));
+  background: var(--app-studio-hover, var(--app-raised));
 }
 .settings-header-trigger[data-expanded] > .brand-icon {
   transform: rotate(180deg);
 }
 .settings-header-trigger:focus-visible {
-  outline: 2px solid var(--v2-studio-accent, var(--v2-ink));
+  outline: 2px solid var(--app-studio-accent, var(--app-ink));
   outline-offset: 1px;
 }
 .settings-header-menu {
@@ -1055,7 +1055,7 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 .settings-header-menu .settings-header-menu-label {
   padding: 8px 8px 4px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   font-weight: 500;
 }
@@ -1068,7 +1068,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   display: inline-flex;
   width: 16px;
   height: 16px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .settings-header-menu .studio-settings-link-icon > svg {
   width: 16px;
@@ -1116,17 +1116,17 @@ html .product-shell.studio-shell .settings-header-trigger {
   background: transparent !important;
   font-size: 12px;
   font-weight: 400;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   text-align: left;
   box-shadow: none;
 }
 .studio-shell .shell-header .workspace-trigger:hover {
   background: transparent !important;
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 .studio-shell .shell-header .workspace-trigger[aria-expanded="true"] {
   background: transparent !important;
-  color: var(--v2-studio-accent, var(--v2-ink));
+  color: var(--app-studio-accent, var(--app-ink));
 }
 .studio-shell .shell-header .workspace-trigger-icon {
   width: 19px;
@@ -1179,15 +1179,15 @@ html .product-shell.studio-shell .settings-header-trigger {
   gap: 0;
   background: transparent;
   box-shadow: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-shell .shell-header .card-indicator-toggle > svg {
   width: 19px !important;
   height: 19px !important;
 }
 .studio-shell .shell-header .card-indicator-toggle.is-active {
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
-  color: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent-soft, var(--app-raised));
+  color: var(--app-studio-accent, var(--app-ink));
 }
 .studio-shell .shell-header .card-indicator-count {
   position: absolute;
@@ -1196,10 +1196,10 @@ html .product-shell.studio-shell .settings-header-trigger {
   min-width: 6px;
   width: 6px;
   height: 6px;
-  border: 1px solid var(--v2-canvas);
+  border: 1px solid var(--app-canvas);
   border-radius: 50%;
   padding: 0;
-  background: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent, var(--app-ink));
   color: transparent;
   font-size: 0;
 }
@@ -1216,12 +1216,12 @@ html .product-shell.studio-shell .settings-header-trigger {
   width: auto;
   max-width: none;
   max-height: min(62dvh, 480px);
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-top: 0;
-  border-radius: 0 0 var(--v2-header-card-radius)
-    var(--v2-header-card-left-radius);
+  border-radius: 0 0 var(--app-header-card-radius)
+    var(--app-header-card-left-radius);
   padding: 16px 28px 22px;
-  background: var(--v2-header-surface);
+  background: var(--app-header-surface);
   box-shadow: 0 18px 28px rgb(21 37 28 / 8%);
   opacity: 0;
   visibility: hidden;
@@ -1261,7 +1261,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   height: 22px;
 }
 .studio-shell .header-memory-drawer .workspace-menu-item[aria-checked="true"] {
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
+  background: var(--app-studio-accent-soft, var(--app-raised));
 }
 .studio-shell .workspace-menu-name {
   font-size: 13px;
@@ -1272,7 +1272,7 @@ html .product-shell.studio-shell .settings-header-trigger {
 .studio-shell .workspace-menu-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-shell .header-notifications-drawer {
   display: flex;
@@ -1309,11 +1309,11 @@ html .product-shell.studio-shell .settings-header-trigger {
   top: calc(100% - 1px);
   right: -1px;
   left: -1px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-top: 0;
-  border-radius: 0 0 var(--v2-header-card-radius)
-    var(--v2-header-card-left-radius);
-  background: var(--v2-header-surface);
+  border-radius: 0 0 var(--app-header-card-radius)
+    var(--app-header-card-left-radius);
+  background: var(--app-header-surface);
 }
 .studio-shell .header-history-panel {
   padding: 0;
@@ -1323,7 +1323,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   min-height: 44px;
   font-size: 11px;
   padding: 0 8px;
-  background: var(--v2-header-surface);
+  background: var(--app-header-surface);
 }
 .studio-shell
   .shell-header.is-search-open
@@ -1351,20 +1351,23 @@ html .product-shell.studio-shell .settings-header-trigger {
   .quick-search-results.has-content {
   right: -1px;
   left: -1px;
-  border-radius: 0 0 var(--v2-header-card-radius)
-    var(--v2-header-card-left-radius);
+  border-radius: 0 0 var(--app-header-card-radius)
+    var(--app-header-card-left-radius);
 }
 @media (min-width: 1024px) {
   .studio-shell.product-shell {
-    --v2-desktop-header-height: 48px;
+    --app-desktop-header-height: 48px;
     /* No icon rail (DITTO-1753): tools live in the pane's launcher. */
-    --v2-desktop-rail-width: 0px;
-    --v2-shell-corner-radius: 16px;
-    --v2-header-join-radius: var(--v2-shell-corner-radius);
-    grid-template-columns: var(--v2-desktop-sidebar-width, 248px) minmax(0, 1fr);
+    --app-desktop-rail-width: 0px;
+    --app-shell-corner-radius: 16px;
+    --app-header-join-radius: var(--app-shell-corner-radius);
+    grid-template-columns: var(--app-desktop-sidebar-width, 248px) minmax(
+        0,
+        1fr
+      );
   }
   .studio-shell.product-shell.is-desktop-rail-only {
-    grid-template-columns: var(--v2-desktop-rail-width) minmax(0, 1fr);
+    grid-template-columns: var(--app-desktop-rail-width) minmax(0, 1fr);
   }
   /* The grid carries this edge with the sidebar. The opaque header and its
      animated backing cover it down to their moving lower border, forming one
@@ -1374,11 +1377,11 @@ html .product-shell.studio-shell .settings-header-trigger {
     position: absolute;
     z-index: 39;
     top: 0;
-    bottom: calc(var(--v2-shell-corner-radius) + 1px);
+    bottom: calc(var(--app-shell-corner-radius) + 1px);
     left: 0;
     width: 1px;
     pointer-events: none;
-    background: var(--v2-bar-border);
+    background: var(--app-bar-border);
   }
   /* Anchor the outer curve to the actual grid track, including while its
      width transitions. It extends one pixel to meet the stage's edge. */
@@ -1390,21 +1393,21 @@ html .product-shell.studio-shell .settings-header-trigger {
     right: -1px;
     bottom: 0;
     z-index: 40;
-    width: calc(var(--v2-shell-corner-radius) + 1px);
-    height: calc(var(--v2-shell-corner-radius) + 1px);
-    border-right: 1px solid var(--v2-bar-border);
-    border-bottom: 1px solid var(--v2-bar-border);
-    border-bottom-right-radius: calc(var(--v2-shell-corner-radius) + 1px);
-    background: var(--v2-studio-sidebar, var(--v2-raised));
+    width: calc(var(--app-shell-corner-radius) + 1px);
+    height: calc(var(--app-shell-corner-radius) + 1px);
+    border-right: 1px solid var(--app-bar-border);
+    border-bottom: 1px solid var(--app-bar-border);
+    border-bottom-right-radius: calc(var(--app-shell-corner-radius) + 1px);
+    background: var(--app-studio-sidebar, var(--app-raised));
     pointer-events: none;
   }
   .studio-shell .desktop-sidebar {
     display: block;
     border: 0;
-    border-radius: 0 0 var(--v2-shell-corner-radius) 0;
+    border-radius: 0 0 var(--app-shell-corner-radius) 0;
     overflow: hidden;
     margin: 0;
-    background: var(--v2-studio-sidebar, var(--v2-raised));
+    background: var(--app-studio-sidebar, var(--app-raised));
   }
   .desktop-sidebar .studio-sidebar:not(.is-collapsed) .studio-theme-toggle {
     padding-inline: 6px;
@@ -1424,7 +1427,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .desktop-sidebar .studio-brand-row {
     position: relative;
     flex-direction: row;
-    height: var(--v2-desktop-header-height);
+    height: var(--app-desktop-header-height);
     margin: -12px -6px 8px;
     align-items: center;
     justify-content: flex-start;
@@ -1439,7 +1442,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   }
   .studio-shell .desktop-sidebar .studio-brand-row .studio-sidebar-toggle {
     position: absolute;
-    top: calc((var(--v2-desktop-header-height) - 44px) / 2);
+    top: calc((var(--app-desktop-header-height) - 44px) / 2);
     left: 0;
     width: 44px;
     height: 44px;
@@ -1453,7 +1456,7 @@ html .product-shell.studio-shell .settings-header-trigger {
     .desktop-sidebar
     .studio-sidebar.is-collapsed
     .studio-brand-row {
-    height: var(--v2-desktop-header-height);
+    height: var(--app-desktop-header-height);
     margin-inline: 0;
   }
   .studio-shell
@@ -1462,9 +1465,9 @@ html .product-shell.studio-shell .settings-header-trigger {
     left: -6px;
   }
   .studio-shell.product-shell .shell-header[data-device] {
-    --v2-header-card-left-radius: 0px;
-    height: var(--v2-desktop-header-height);
-    min-height: var(--v2-desktop-header-height);
+    --app-header-card-left-radius: 0px;
+    height: var(--app-desktop-header-height);
+    min-height: var(--app-desktop-header-height);
     padding-inline: 16px;
     border-left-width: 0;
   }
@@ -1475,15 +1478,15 @@ html .product-shell.studio-shell .settings-header-trigger {
     content: "";
     position: absolute;
     left: 0;
-    bottom: calc(-1 * var(--v2-header-join-radius));
-    width: var(--v2-header-join-radius);
-    height: var(--v2-header-join-radius);
+    bottom: calc(-1 * var(--app-header-join-radius));
+    width: var(--app-header-join-radius);
+    height: var(--app-header-join-radius);
     background: radial-gradient(
       circle at 100% 100%,
-      transparent calc(var(--v2-header-join-radius) - 1px),
-      var(--v2-bar-border) calc(var(--v2-header-join-radius) - 1px),
-      var(--v2-bar-border) var(--v2-header-join-radius),
-      var(--v2-header-surface) var(--v2-header-join-radius)
+      transparent calc(var(--app-header-join-radius) - 1px),
+      var(--app-bar-border) calc(var(--app-header-join-radius) - 1px),
+      var(--app-bar-border) var(--app-header-join-radius),
+      var(--app-header-surface) var(--app-header-join-radius)
     );
     pointer-events: none;
   }
@@ -1502,8 +1505,8 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 @media (max-width: 1023px) {
   .studio-shell.product-shell {
-    --v2-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
-    --v2-mobile-sidebar-stage-scale: 1;
+    --app-mobile-sidebar-reveal-width: min(280px, calc(100vw - 48px));
+    --app-mobile-sidebar-stage-scale: 1;
   }
   .studio-shell.product-shell .shell-stage,
   .studio-shell.product-shell.is-mobile-sidebar-open .shell-stage {
@@ -1524,17 +1527,17 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .studio-mobile-overlay .mobile-sidebar.is-app-menu {
     position: absolute;
     inset: 0 auto 0 0;
-    width: var(--v2-mobile-sidebar-reveal-width);
+    width: var(--app-mobile-sidebar-reveal-width);
     min-width: 0;
     max-width: none;
     height: 100%;
     padding: 0;
     overflow: hidden;
     border: 0;
-    border-right: 1px solid var(--v2-line);
+    border-right: 1px solid var(--app-line);
     border-radius: 0;
-    background: var(--v2-studio-sidebar, var(--v2-raised));
-    transform: translateX(var(--v2-mobile-sidebar-drag-offset, 0px));
+    background: var(--app-studio-sidebar, var(--app-raised));
+    transform: translateX(var(--app-mobile-sidebar-drag-offset, 0px));
     transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
     animation: none;
   }
@@ -1554,8 +1557,8 @@ html .product-shell.studio-shell .settings-header-trigger {
     z-index: 101;
     top: 0;
     bottom: 0;
-    left: var(--v2-mobile-sidebar-reveal-width);
-    width: calc(100% - var(--v2-mobile-sidebar-reveal-width));
+    left: var(--app-mobile-sidebar-reveal-width);
+    width: calc(100% - var(--app-mobile-sidebar-reveal-width));
     background: transparent;
   }
   .studio-sidebar.is-mobile {
@@ -1619,8 +1622,8 @@ html .product-shell.studio-shell .settings-header-trigger {
     white-space: nowrap;
   }
   .studio-sidebar.is-mobile .sidebar-nav-button.is-selected {
-    background: var(--v2-surface);
-    color: var(--v2-ink);
+    background: var(--app-surface);
+    color: var(--app-ink);
   }
   .studio-sidebar.is-mobile .sidebar-nav-button.is-selected::before {
     display: none;
@@ -1658,9 +1661,9 @@ html .product-shell.studio-shell .settings-header-trigger {
     opacity: 1;
   }
   .studio-shell.product-shell .shell-header[data-device] {
-    --v2-header-card-radius: 20px;
-    border-radius: 0 0 var(--v2-header-card-radius)
-      var(--v2-header-card-left-radius);
+    --app-header-card-radius: 20px;
+    border-radius: 0 0 var(--app-header-card-radius)
+      var(--app-header-card-left-radius);
     gap: 3px;
     height: calc(60px + env(safe-area-inset-top));
     min-height: calc(60px + env(safe-area-inset-top));
@@ -1785,7 +1788,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   padding: 6px 10px;
   margin-bottom: 12px;
   font-size: 12px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-sidebar .sidebar-section {
   padding: 0;
@@ -1865,11 +1868,11 @@ html .product-shell.studio-shell .settings-header-trigger {
   z-index: 0;
   pointer-events: none;
   transform-origin: top;
-  border: 1px solid var(--v2-bar-border);
+  border: 1px solid var(--app-bar-border);
   border-top: 0;
-  border-radius: 0 0 var(--v2-header-card-radius)
-    var(--v2-header-card-left-radius);
-  background: var(--v2-header-surface);
+  border-radius: 0 0 var(--app-header-card-radius)
+    var(--app-header-card-left-radius);
+  background: var(--app-header-surface);
   box-shadow: none;
   opacity: 0;
 }
@@ -1906,11 +1909,11 @@ html .product-shell.studio-shell .settings-header-trigger {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 .studio-shell .studio-drawer-close:hover {
-  background: var(--v2-control-hover);
-  color: var(--v2-ink);
+  background: var(--app-control-hover);
+  color: var(--app-ink);
 }
 .studio-shell .studio-drawer-close .brand-icon {
   width: 18px;
@@ -1933,8 +1936,8 @@ html .product-shell.studio-shell .settings-header-trigger {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--v2-studio-accent-soft, var(--v2-raised));
-  color: var(--v2-studio-accent, var(--v2-ink));
+  background: var(--app-studio-accent-soft, var(--app-raised));
+  color: var(--app-studio-accent, var(--app-ink));
 }
 .studio-shell .notifications-empty-symbol svg {
   width: 22px;
@@ -1947,7 +1950,7 @@ html .product-shell.studio-shell .settings-header-trigger {
 }
 .studio-shell .notifications-empty-copy p {
   margin: 5px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 13px;
   line-height: 1.65;
 }
@@ -2011,7 +2014,7 @@ html[data-interface-input="keyboard"]
     .header-notifications-drawer,
     .header-context-drawer
   )[data-header-motion-panel] {
-  background: var(--v2-header-surface) !important;
+  background: var(--app-header-surface) !important;
 }
 .studio-shell .shell-header [data-header-motion-panel] .header-history-panel {
   visibility: inherit;
@@ -2058,7 +2061,7 @@ html[data-interface-input="keyboard"]
   display: grid;
   flex: 1;
   place-items: center;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 14px;
 }
 
@@ -2085,8 +2088,8 @@ html[data-interface-input="keyboard"]
   html .studio-shell.product-shell .composer-form-body,
   html .studio-shell.product-shell .composer-form-body:focus-within,
   html .studio-shell.product-shell .composer-form-body .composer-context-deck {
-    border-color: var(--v2-bar-border);
-    background: var(--v2-header-surface) !important;
+    border-color: var(--app-bar-border);
+    background: var(--app-header-surface) !important;
   }
 
   html
@@ -2102,8 +2105,8 @@ html[data-interface-input="keyboard"]
 
 @media (max-width: 1023px) {
   html .studio-shell.product-shell .mobile-command-region {
-    background: var(--v2-header-surface);
-    border: 1px solid var(--v2-bar-border);
+    background: var(--app-header-surface);
+    border: 1px solid var(--app-bar-border);
     border-bottom: 0;
     box-shadow: none;
   }
@@ -2114,7 +2117,10 @@ html[data-interface-input="keyboard"]
    top-bar sidebar button folds the whole pane; tools live in its launcher. */
 @media (min-width: 1024px) {
   .studio-shell.product-shell {
-    grid-template-columns: var(--v2-desktop-sidebar-width, 320px) minmax(0, 1fr);
+    grid-template-columns: var(--app-desktop-sidebar-width, 320px) minmax(
+        0,
+        1fr
+      );
   }
   .studio-sidebar.is-paned {
     display: flex;
@@ -2153,7 +2159,7 @@ html[data-interface-input="keyboard"]
     align-items: center;
     gap: 4px;
     flex: none;
-    height: var(--v2-desktop-header-height);
+    height: var(--app-desktop-header-height);
     padding-left: 38px;
     margin-inline-end: -4px;
   }
@@ -2162,7 +2168,7 @@ html[data-interface-input="keyboard"]
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: var(--v2-ink);
+    color: var(--app-ink);
     font-size: 15px;
     font-weight: 600;
     line-height: 20px;
@@ -2203,8 +2209,8 @@ html[data-interface-input="keyboard"]
   .shell-sidebar-controls {
     position: absolute;
     z-index: 45;
-    top: calc((var(--v2-desktop-header-height) - 36px) / 2);
-    left: calc(var(--v2-desktop-rail-width) + 6px);
+    top: calc((var(--app-desktop-header-height) - 36px) / 2);
+    left: calc(var(--app-desktop-rail-width) + 6px);
     display: flex;
     align-items: center;
     gap: 4px;
@@ -2228,23 +2234,26 @@ html[data-interface-input="keyboard"]
      48px band, so each grows by the same inset: backgrounds still reach the
      screen edge and every control keeps the band's centre line. */
   body.platform-native.platform-ios .studio-shell.product-shell {
-    --v2-desktop-safe-top: env(safe-area-inset-top, 0px);
+    --app-desktop-safe-top: env(safe-area-inset-top, 0px);
   }
   body.platform-native.platform-ios
     .studio-shell.product-shell
     .shell-header[data-device] {
-    height: calc(var(--v2-desktop-header-height) + var(--v2-desktop-safe-top));
-    min-height: calc(
-      var(--v2-desktop-header-height) + var(--v2-desktop-safe-top)
+    height: calc(
+      var(--app-desktop-header-height) + var(--app-desktop-safe-top)
     );
-    padding-top: var(--v2-desktop-safe-top);
+    min-height: calc(
+      var(--app-desktop-header-height) + var(--app-desktop-safe-top)
+    );
+    padding-top: var(--app-desktop-safe-top);
   }
   body.platform-native.platform-ios .studio-shell .studio-panel {
-    padding-top: var(--v2-desktop-safe-top);
+    padding-top: var(--app-desktop-safe-top);
   }
   body.platform-native.platform-ios .studio-shell .shell-sidebar-controls {
     top: calc(
-      (var(--v2-desktop-header-height) - 36px) / 2 + var(--v2-desktop-safe-top)
+      (var(--app-desktop-header-height) - 36px) / 2 +
+        var(--app-desktop-safe-top)
     );
   }
 }
@@ -2256,7 +2265,7 @@ html[data-interface-input="keyboard"]
     .studio-sidebar-settings-nav
     .studio-settings-nav-label {
     margin: 12px 8px 4px;
-    color: var(--v2-muted);
+    color: var(--app-muted);
     font-size: 12px;
     font-weight: 500;
     line-height: 16px;

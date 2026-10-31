@@ -19,7 +19,7 @@ describe("V2 notification dismiss layout", () => {
       ruleBody(".notification-item.is-dismissible .notification-copy strong")
     ).toContain("padding-inline-end: 44px")
     expect(ruleBody(".top-drawer-history .notification-copy strong")).toContain(
-      "padding-inline-end: var(--v2-feedback-text-inset)"
+      "padding-inline-end: var(--app-feedback-text-inset)"
     )
   })
 
@@ -45,13 +45,13 @@ describe("neutral popup content in the shared drawer", () => {
     )
     expect(buttons).toContain("min-width: 44px")
     expect(buttons).toContain("min-height: 44px")
-    expect(buttons).toContain("background: var(--v2-control-rest)")
-    expect(buttons).toContain("color: var(--v2-ink)")
+    expect(buttons).toContain("background: var(--app-control-rest)")
+    expect(buttons).toContain("color: var(--app-ink)")
     const actionRules = styles.slice(
       styles.indexOf("/* Action controls stay neutral")
     )
     expect(actionRules).toMatch(
-      /button\[data-slot="button"\]:is\([\s\S]*?\[data-variant="default"\],[\s\S]*?\[data-variant="destructive"\],[\s\S]*?\.is-primary[\s\S]*?\.message-dialog-primary \{[^}]*background: var\(--v2-ink\);[^}]*color: var\(--v2-surface\);/
+      /button\[data-slot="button"\]:is\([\s\S]*?\[data-variant="default"\],[\s\S]*?\[data-variant="destructive"\],[\s\S]*?\.is-primary[\s\S]*?\.message-dialog-primary \{[^}]*background: var\(--app-ink\);[^}]*color: var\(--app-surface\);/
     )
   })
 
@@ -59,9 +59,9 @@ describe("neutral popup content in the shared drawer", () => {
     const callout = ruleBody(
       "#v2-top-drawer-root .top-drawer-dialog .feedback-callout"
     )
-    expect(callout).toContain("border: 1px solid var(--v2-line)")
-    expect(callout).toContain("background: var(--v2-control-rest)")
-    expect(callout).toContain("color: var(--v2-ink)")
+    expect(callout).toContain("border: 1px solid var(--app-line)")
+    expect(callout).toContain("background: var(--app-control-rest)")
+    expect(callout).toContain("color: var(--app-ink)")
     const affected = [
       ["agent-tasks/NewAgentModal.tsx", 4],
       ["agents/TransferAgentDialog.tsx", 1],

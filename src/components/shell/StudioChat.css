@@ -1,7 +1,7 @@
 /* Presentation only: ChatFeed continues to own stable rows, scroll anchors,
    streaming, tools, attachments and the original composer. */
 html .product-shell.studio-shell {
-  --v2-chat-gutter: 24px;
+  --app-chat-gutter: 24px;
 }
 
 /* One reading rail for messages and the composer. Preserve the list's block
@@ -9,21 +9,21 @@ html .product-shell.studio-shell {
 html .product-shell.studio-shell .messages-list {
   width: min(
     100%,
-    calc(var(--v2-message-rail-max) + 2 * var(--v2-chat-gutter))
+    calc(var(--app-message-rail-max) + 2 * var(--app-chat-gutter))
   );
-  padding-inline: var(--v2-chat-gutter);
+  padding-inline: var(--app-chat-gutter);
 }
 html .product-shell.studio-shell .message-pair {
   padding-inline: 0;
 }
 html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
-  max-width: var(--v2-message-rail-max);
+  max-width: var(--app-message-rail-max);
 }
 @media (min-width: 1024px) {
   html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
     width: min(
-      calc(100% - 2 * var(--v2-chat-gutter)),
-      var(--v2-message-rail-max)
+      calc(100% - 2 * var(--app-chat-gutter)),
+      var(--app-message-rail-max)
     ) !important;
   }
   /* Connected threads share the composer with private Ditto replies. Match
@@ -33,16 +33,16 @@ html .product-shell.studio-shell .primary-compose-shell .composer-form-body {
     .primary-compose-shell
     .composer-form-body {
     max-width: 720px;
-    width: min(calc(100% - 2 * var(--v2-chat-gutter)), 720px) !important;
+    width: min(calc(100% - 2 * var(--app-chat-gutter)), 720px) !important;
   }
 }
 @media (max-width: 1023px) {
   html .product-shell.studio-shell {
-    --v2-chat-gutter: 16px;
+    --app-chat-gutter: 16px;
   }
   html .product-shell.studio-shell .mobile-command-region {
     /* The dock's 1px border is part of the shared inset. */
-    padding-inline: calc(var(--v2-chat-gutter) - 1px);
+    padding-inline: calc(var(--app-chat-gutter) - 1px);
   }
 }
 /* The transcript canvas continues behind the composer. Only the rounded
@@ -51,7 +51,7 @@ html .product-shell.studio-shell .chat-feed-container,
 html .product-shell.studio-shell .messages-container,
 html .product-shell.studio-shell .messages-scroll-view,
 html .product-shell.studio-shell .custom-scroll-to-bottom {
-  background: var(--v2-canvas) !important;
+  background: var(--app-canvas) !important;
 }
 html .product-shell.studio-shell .primary-compose-shell {
   background: transparent;
@@ -94,8 +94,8 @@ html
   border-radius: 24px !important;
   background: color-mix(
     in srgb,
-    var(--v2-raised) 72%,
-    var(--v2-canvas)
+    var(--app-raised) 72%,
+    var(--app-canvas)
   ) !important;
   box-shadow: none !important;
 }
@@ -197,7 +197,7 @@ html .product-shell.studio-shell .chat-message-row .markdown-content h3 {
 html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   font-size: 0.75rem;
   gap: 2px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 html .product-shell.studio-shell .chat-message-row .chat-response-utility-row {
   gap: 10px;
@@ -217,7 +217,7 @@ html .product-shell.studio-shell [data-chat-inline-card] {
   box-shadow: none !important;
 }
 html .product-shell.studio-shell .home-surface {
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 html .product-shell.studio-shell .thread-zero {
   min-height: 55dvh;
@@ -237,7 +237,7 @@ html .product-shell.studio-shell .thread-zero h2 {
   letter-spacing: -0.035em;
 }
 html .product-shell.studio-shell [data-testid="v2-context-right-pane"] {
-  background: var(--v2-canvas);
+  background: var(--app-canvas);
 }
 @media (max-width: 767px) {
   html
@@ -376,8 +376,8 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   gap: 8px;
   margin-top: 24px;
   transition:
-    opacity var(--v2-motion-state, 140ms) ease-out,
-    visibility var(--v2-motion-state, 140ms);
+    opacity var(--app-motion-state, 140ms) ease-out,
+    visibility var(--app-motion-state, 140ms);
 }
 .chat-starters[data-drafting] {
   opacity: 0;
@@ -390,26 +390,26 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   gap: 8px;
   min-height: 40px;
   padding: 10px 14px;
-  border: 1px solid var(--v2-line);
-  border-radius: var(--v2-radius-control);
-  background: var(--v2-surface);
-  color: var(--v2-ink);
-  font-size: var(--v2-font-control);
-  line-height: var(--v2-font-line-control);
+  border: 1px solid var(--app-line);
+  border-radius: var(--app-radius-control);
+  background: var(--app-surface);
+  color: var(--app-ink);
+  font-size: var(--app-font-control);
+  line-height: var(--app-font-line-control);
   transition:
     background-color 120ms,
     color 120ms;
 }
 .chat-starters button:hover {
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  background: var(--app-raised);
+  color: var(--app-ink);
 }
 /* The suggested-workflow starter: its prompt and a small × that closes it,
    drawn as one chip. */
 .chat-starters .chat-starter-dismissible {
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 9px;
 }
 .chat-starters .chat-starter-dismissible button {
@@ -465,9 +465,9 @@ html .product-shell.studio-shell .chat-message-row .chat-message-meta {
   width: auto;
   min-height: 32px;
   padding: 5px 9px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 7px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   background: transparent;
   font-size: 11px;
 }
@@ -589,8 +589,8 @@ html
   max-width: 80%;
   padding: 12px 16px;
   border-radius: 16px 16px 4px 16px;
-  background: var(--v2-raised, var(--secondary));
-  color: var(--v2-ink);
+  background: var(--app-raised, var(--secondary));
+  color: var(--app-ink);
   font-size: 1rem;
   line-height: 1.5;
   white-space: pre-wrap;

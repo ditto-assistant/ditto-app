@@ -402,7 +402,7 @@ function ContactsView(props: {
         </h2>
         <button
           type="button"
-          class="person-row v2-my-card-row"
+          class="person-row"
           aria-label={`Open ${props.myName} profile`}
           onClick={props.onOpenMyCard}
         >
@@ -437,7 +437,7 @@ function ContactsView(props: {
       </Show>
       <Show when={props.requests.length > 0}>
         <section
-          class="directory-section v2-friend-requests"
+          class="directory-section"
           aria-label={t(msg("Friend Requests"))}
         >
           <button
@@ -483,7 +483,7 @@ function ContactsView(props: {
                           <button
                             type="button"
                             class={[
-                              "v2-request-action is-accept",
+                              "is-accept",
                               { "is-pending": props.acceptPending },
                             ]}
                             disabled={
@@ -497,7 +497,7 @@ function ContactsView(props: {
                         <button
                           type="button"
                           class={[
-                            "v2-request-action is-dismiss",
+                            "is-dismiss",
                             { "is-pending": props.removePending },
                           ]}
                           disabled={props.acceptPending || props.removePending}
@@ -523,7 +523,7 @@ function ContactsView(props: {
       </Show>
 
       <section
-        class="directory-section v2-all-friends"
+        class="directory-section"
         aria-labelledby={`${props.headingIdPrefix}-all-friends-heading`}
       >
         <header class="directory-section-header">
@@ -775,7 +775,7 @@ function FriendSearch(props: {
                   <button
                     type="button"
                     class={[
-                      "v2-request-action profile-connect-action is-accept",
+                      "profile-connect-action is-accept",
                       {
                         "is-pending": isSending(),
                         "is-sent": isSent(),

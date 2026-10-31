@@ -1073,7 +1073,7 @@ export default function ChatContactsSidebar(props: {
             <div class="contact-context-slot">{props.contextContent}</div>
             <Show when={selectedContact()}>
               {(contact) => (
-                <div class="v2-contact-resources">
+                <div>
                   <For each={CONTACT_TABS.filter((tab) => tab.id !== "chats")}>
                     {(tab) => (
                       <ContactResourceDisclosure
@@ -1147,7 +1147,7 @@ export default function ChatContactsSidebar(props: {
                         newAgentTrigger = element
                       }}
                       type="button"
-                      class="chat-contacts__icon-button v2-chat-contacts__new-agent"
+                      class="chat-contacts__icon-button"
                       title={t(msg("New Ditto"))}
                       onClick={() => setNewAgentOpen(true)}
                     >
@@ -1885,7 +1885,7 @@ function ConversationList(props: {
               type="button"
               data-chat-thread-id={conversation.id ?? "main"}
               class={[
-                "v2-chat-conversation-button",
+                "chat-conversation-button",
                 {
                   "is-active":
                     !pendingAgentThread() &&

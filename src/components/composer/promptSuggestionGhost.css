@@ -53,7 +53,7 @@
   textarea[data-has-prompt-suggestion="true"] {
   min-height: var(
     --prompt-suggestion-height,
-    var(--v2-composer-control)
+    var(--app-composer-control)
   ) !important;
 }
 

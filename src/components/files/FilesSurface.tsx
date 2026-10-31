@@ -108,7 +108,7 @@ export default function FilesSurface() {
               <Show
                 when={memoriesSelected()}
                 fallback={
-                  <div class="depth-scroll v2-library-scroll">
+                  <div class="depth-scroll">
                     <Library
                       onOpenMemories={() => {
                         directory.showList()
@@ -319,11 +319,7 @@ function SelectedFilesTray(props: {
         <Show
           when={props.memoryGraphOpen}
           fallback={
-            <div
-              class="v2-memory-files-stack"
-              role="region"
-              aria-label={t(msg("Memories and subjects"))}
-            >
+            <div role="region" aria-label={t(msg("Memories and subjects"))}>
               <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
               <h3>{t(msg("Subjects"))}</h3>
               <SubjectDirectory fileTray />
@@ -336,11 +332,7 @@ function SelectedFilesTray(props: {
             aria-label={`${activeGraphTitle()} knowledge graph`}
           >
             <Loading
-              fallback={
-                <div class="v2-memory-files-graph-loading" role="status">
-                  Loading knowledge graph…
-                </div>
-              }
+              fallback={<div role="status">Loading knowledge graph…</div>}
             >
               <SidebarErrorBoundary context="files_memory_map">
                 <MemoryMapView />
@@ -731,16 +723,16 @@ function folderOrbitStyle(distance: number): string {
   const orbit = smoothCircularOrbitPosition(distance)
 
   return [
-    `--v2-folder-loop-x: calc(${orbit.xPercent}% + ${orbit.xPixels}px)`,
-    `--v2-folder-loop-y: ${orbit.y}px`,
-    `--v2-folder-loop-z: ${orbit.z}px`,
-    `--v2-folder-loop-rotation: ${orbit.rotationY}deg`,
-    `--v2-folder-loop-scale: ${orbit.scale}`,
-    `--v2-folder-loop-opacity: ${orbit.opacity}`,
-    `--v2-folder-loop-label-opacity: ${orbit.labelOpacity}`,
-    `--v2-folder-loop-label-shift: ${orbit.labelShift}px`,
-    `--v2-folder-loop-label-scale: ${orbit.labelScale}`,
-    `--v2-folder-loop-stack: ${orbit.stackOrder}`,
+    `--app-folder-loop-x: calc(${orbit.xPercent}% + ${orbit.xPixels}px)`,
+    `--app-folder-loop-y: ${orbit.y}px`,
+    `--app-folder-loop-z: ${orbit.z}px`,
+    `--app-folder-loop-rotation: ${orbit.rotationY}deg`,
+    `--app-folder-loop-scale: ${orbit.scale}`,
+    `--app-folder-loop-opacity: ${orbit.opacity}`,
+    `--app-folder-loop-label-opacity: ${orbit.labelOpacity}`,
+    `--app-folder-loop-label-shift: ${orbit.labelShift}px`,
+    `--app-folder-loop-label-scale: ${orbit.labelScale}`,
+    `--app-folder-loop-stack: ${orbit.stackOrder}`,
   ].join(";")
 }
 

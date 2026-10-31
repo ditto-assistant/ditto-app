@@ -38,9 +38,9 @@ const STEP_STYLES: Record<
   { color: string; bg: string; border: string; label: string }
 > = {
   tool: {
-    color: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
-    border: "border-[var(--v2-warning,var(--status-warning))]/20",
+    color: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[var(--app-warning,var(--status-warning))]/10",
+    border: "border-[var(--app-warning,var(--status-warning))]/20",
     label: msg("Tool"),
   },
   code: {
@@ -50,15 +50,15 @@ const STEP_STYLES: Record<
     label: msg("Code"),
   },
   output: {
-    color: "text-[var(--v2-positive,var(--status-positive))]",
-    bg: "bg-[var(--v2-positive,var(--status-positive))]/10",
-    border: "border-[var(--v2-positive,var(--status-positive))]/20",
+    color: "text-[var(--app-positive,var(--status-positive))]",
+    bg: "bg-[var(--app-positive,var(--status-positive))]/10",
+    border: "border-[var(--app-positive,var(--status-positive))]/20",
     label: msg("Output"),
   },
   status: {
-    color: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
-    border: "border-[var(--v2-warning,var(--status-warning))]/20",
+    color: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[var(--app-warning,var(--status-warning))]/10",
+    border: "border-[var(--app-warning,var(--status-warning))]/20",
     label: msg("Status"),
   },
   thinking: {
@@ -786,7 +786,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
         class="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
       >
         <div
-          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-[var(--v2-positive,var(--status-positive))] animate-pulse" : "bg-muted-foreground/40"}`}
+          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-[var(--app-positive,var(--status-positive))] animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
           {props.executionKind === "docx" ? (
@@ -796,7 +796,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
           )}
         </span>
         <Show when={props.isRunning}>
-          <span class="ml-auto text-[10px] text-[var(--v2-positive,var(--status-positive))] font-medium">
+          <span class="ml-auto text-[10px] text-[var(--app-positive,var(--status-positive))] font-medium">
             <T>LIVE</T>
           </span>
         </Show>
@@ -844,7 +844,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                     when={props.jobCreatedAt}
                     fallback={
                       <div class="flex items-center gap-2">
-                        <div class="h-1.5 w-1.5 rounded-full bg-[var(--v2-positive,var(--status-positive))] animate-pulse" />
+                        <div class="h-1.5 w-1.5 rounded-full bg-[var(--app-positive,var(--status-positive))] animate-pulse" />
                         <span class="text-sm">
                           <T>Waiting for agent output...</T>
                         </span>
@@ -864,7 +864,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                         }
                       >
                         <div class="flex items-center gap-2">
-                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--v2-positive,var(--status-positive))]" />
+                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--app-positive,var(--status-positive))]" />
                           <span class="text-sm">
                             <T>Preparing the document pipeline…</T>
                           </span>

@@ -229,7 +229,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
             dialogContent = element
           }}
           tabindex={-1}
-          class="feedback-dialog v2-confirmation-drawer"
+          class="feedback-dialog confirmation-drawer"
           aria-busy={pending()}
           hideCloseButton={pending()}
           onOpenAutoFocus={(event) => {

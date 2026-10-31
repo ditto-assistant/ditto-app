@@ -35,14 +35,14 @@
 }
 
 .studio-sidebar .files-sidebar-list .files-sidebar-folder:focus-visible {
-  outline: 2px solid var(--v2-ink);
+  outline: 2px solid var(--app-ink);
   outline-offset: -2px;
 }
 
 .studio-sidebar .files-sidebar-folder-count {
   flex: none;
   margin-inline-start: auto;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 11px;
   font-weight: 400;
   line-height: 16px;
@@ -191,16 +191,16 @@
   min-height: 52px;
   padding: 8px 10px 8px 12px;
   border: 1px solid
-    color-mix(in srgb, var(--v2-action, #4c8dff) 32%, var(--v2-line));
+    color-mix(in srgb, var(--app-action, #4c8dff) 32%, var(--app-line));
   border-radius: 14px;
-  background: color-mix(in srgb, var(--v2-action, #4c8dff) 10%, transparent);
-  color: var(--v2-ink);
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 10%, transparent);
+  color: var(--app-ink);
   text-align: left;
 }
 
 .connect-apps:hover,
 .connect-apps[aria-current="page"] {
-  background: color-mix(in srgb, var(--v2-action, #4c8dff) 16%, transparent);
+  background: color-mix(in srgb, var(--app-action, #4c8dff) 16%, transparent);
 }
 
 .connect-apps__copy {
@@ -218,7 +218,7 @@
 
 .connect-apps__copy > small {
   overflow: hidden;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   line-height: 16px;
   text-overflow: ellipsis;
@@ -235,7 +235,7 @@
   width: 20px;
   height: 20px;
   margin-left: -5px;
-  border: 2px solid var(--v2-surface);
+  border: 2px solid var(--app-surface);
   border-radius: 6px;
   background: #fff;
 }

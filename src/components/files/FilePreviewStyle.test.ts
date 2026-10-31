@@ -19,8 +19,8 @@ describe("V2 file preview responsive action ribbon", () => {
     expect(wideContainerRule).toMatch(
       /\.preview-ribbon\s*\{[\s\S]*?display:\s*flex/
     )
-    expect(styles).not.toMatch(
-      /\.v2-preview-overflow\s*\{[\s\S]*?display:\s*none/
-    )
+    // The overflow trigger is a plain .preview-action outside the ribbon,
+    // so no base rule for that class may hide it.
+    expect(styles).not.toMatch(/\.preview-action\s*\{[^}]*display:\s*none/)
   })
 })

@@ -2,21 +2,21 @@
   .product-shell {
     gap: 0;
     padding: 0;
-    background: var(--v2-surface);
+    background: var(--app-surface);
   }
 
   .desktop-sidebar {
     position: relative;
     z-index: 1;
     margin-block: 0;
-    border: 1px solid var(--v2-line);
-    border-radius: 0 var(--v2-radius-panel) var(--v2-radius-panel) 0;
+    border: 1px solid var(--app-line);
+    border-radius: 0 var(--app-radius-panel) var(--app-radius-panel) 0;
   }
 
   .shell-stage {
-    margin-left: calc(-1 * var(--v2-radius-panel));
+    margin-left: calc(-1 * var(--app-radius-panel));
     border: 0;
     border-radius: 0;
-    padding-left: var(--v2-radius-panel);
+    padding-left: var(--app-radius-panel);
   }
 }

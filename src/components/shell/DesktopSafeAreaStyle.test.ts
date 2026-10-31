@@ -12,7 +12,7 @@ describe("V2 desktop shell on native iPad", () => {
   it("adds the status inset to every column of the shared top band", () => {
     expect(styles).toMatch(
       new RegExp(
-        String.raw`${ios}\.shell-header\[data-device\]\s*\{[^}]*height: calc\(var\(--v2-desktop-header-height\) \+ var\(--v2-desktop-safe-top\)\);[^}]*padding-top: var\(--v2-desktop-safe-top\);`
+        String.raw`${ios}\.shell-header\[data-device\]\s*\{[^}]*height: calc\(\s*var\(--app-desktop-header-height\) \+ var\(--app-desktop-safe-top\)\s*\);[^}]*padding-top: var\(--app-desktop-safe-top\);`
       )
     )
     // No icon rail any more (DITTO-1753): the pane and the top-bar controls
@@ -20,12 +20,12 @@ describe("V2 desktop shell on native iPad", () => {
     expect(styles).not.toMatch(/\.v2-studio-rail\b/)
     expect(styles).toMatch(
       new RegExp(
-        String.raw`${ios}\.studio-panel\s*\{\s*padding-top: var\(--v2-desktop-safe-top\);`
+        String.raw`${ios}\.studio-panel\s*\{\s*padding-top: var\(--app-desktop-safe-top\);`
       )
     )
     expect(styles).toMatch(
       new RegExp(
-        String.raw`${ios}\.shell-sidebar-controls\s*\{[^}]*var\(--v2-desktop-safe-top\)`
+        String.raw`${ios}\.shell-sidebar-controls\s*\{[^}]*var\(--app-desktop-safe-top\)`
       )
     )
   })

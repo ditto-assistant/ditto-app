@@ -1701,7 +1701,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   // height. The page element is an ancestor, so it still holds every control
   // this scenario drives — it is just the one that actually scrolls.
   const panel = page.locator(".usage-page")
-  await panel.locator(".v2-usage-provider-disclosure > summary").click()
+  await panel.locator(".usage-provider-disclosure > summary").click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,

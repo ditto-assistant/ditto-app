@@ -311,7 +311,7 @@ afterEach(() => {
 describe("shared header card motion lifecycle", () => {
   it("keeps delayed content animations valid for short motion preferences", async () => {
     const view = fixture()
-    view.header.style.setProperty("--v2-motion-surface", "40ms")
+    view.header.style.setProperty("--app-motion-surface", "40ms")
     await flush()
 
     await view.activate("memory")

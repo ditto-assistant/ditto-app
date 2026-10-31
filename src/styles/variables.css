@@ -64,17 +64,17 @@
   --neutral-muted: oklch(40% 0.006 265);
   --neutral-quiet: oklch(54% 0.006 265);
 
-  --v2-dark-ground: oklch(13.5% 0.006 265);
-  --v2-dark-raised: oklch(17.5% 0.006 265);
-  --v2-dark-panel: oklch(20.5% 0.006 265);
-  --v2-dark-panel-strong: oklch(24% 0.006 265);
-  --v2-dark-line: oklch(32% 0.006 265);
-  --v2-dark-line-strong: oklch(46% 0.006 265);
-  --v2-dark-text: oklch(94% 0.006 265);
+  --app-dark-ground: oklch(13.5% 0.006 265);
+  --app-dark-raised: oklch(17.5% 0.006 265);
+  --app-dark-panel: oklch(20.5% 0.006 265);
+  --app-dark-panel-strong: oklch(24% 0.006 265);
+  --app-dark-line: oklch(32% 0.006 265);
+  --app-dark-line-strong: oklch(46% 0.006 265);
+  --app-dark-text: oklch(94% 0.006 265);
   /* 80% (not 69%) so muted text clears 7:1 — WCAG 1.4.6 (AAA) — on the
-     dark panels it lands on, down to 7.20:1 on --v2-dark-panel-strong. */
-  --v2-dark-muted: oklch(80% 0.006 265);
-  --v2-dark-quiet: oklch(54% 0.006 265);
+     dark panels it lands on, down to 7.20:1 on --app-dark-panel-strong. */
+  --app-dark-muted: oklch(80% 0.006 265);
+  --app-dark-quiet: oklch(54% 0.006 265);
 
   --background: var(--neutral-ground);
   --foreground: var(--neutral-text);
@@ -154,7 +154,7 @@
   --hover-element: color-mix(in oklch, var(--foreground) 6%, transparent);
   --overlay-background: oklch(13.5% 0.006 265 / 78%);
   --overlay-background-strong: oklch(13.5% 0.006 265 / 90%);
-  --overlay-foreground: var(--v2-dark-text);
+  --overlay-foreground: var(--app-dark-text);
   --interactive-normal: var(--muted-foreground);
   --interactive-hover: var(--foreground);
   --interactive-active: var(--primary);
@@ -267,53 +267,53 @@
 
 .dark {
   /* V2 monochrome dark hierarchy from the live-review reference. */
-  --background: var(--v2-dark-ground);
-  --foreground: var(--v2-dark-text);
-  --card: var(--v2-dark-raised);
-  --card-foreground: var(--v2-dark-text);
-  --popover: var(--v2-dark-panel);
-  --popover-foreground: var(--v2-dark-text);
-  --primary: var(--v2-dark-text);
+  --background: var(--app-dark-ground);
+  --foreground: var(--app-dark-text);
+  --card: var(--app-dark-raised);
+  --card-foreground: var(--app-dark-text);
+  --popover: var(--app-dark-panel);
+  --popover-foreground: var(--app-dark-text);
+  --primary: var(--app-dark-text);
   --primary-rgb: 239, 239, 240;
   --primary-hover: oklch(88% 0.006 265);
-  --primary-foreground: var(--v2-dark-ground);
-  --secondary: var(--v2-dark-panel);
-  --secondary-foreground: var(--v2-dark-text);
-  --muted: var(--v2-dark-panel-strong);
-  --more-muted: var(--v2-dark-panel);
-  --muted-foreground: var(--v2-dark-muted);
-  --accent: var(--v2-dark-panel-strong);
-  --accent-foreground: var(--v2-dark-text);
+  --primary-foreground: var(--app-dark-ground);
+  --secondary: var(--app-dark-panel);
+  --secondary-foreground: var(--app-dark-text);
+  --muted: var(--app-dark-panel-strong);
+  --more-muted: var(--app-dark-panel);
+  --muted-foreground: var(--app-dark-muted);
+  --accent: var(--app-dark-panel-strong);
+  --accent-foreground: var(--app-dark-text);
   --destructive: oklch(68% 0.13 28);
-  --destructive-foreground: var(--v2-dark-ground);
-  --border: var(--v2-dark-line);
-  --border-strong: var(--v2-dark-line-strong);
+  --destructive-foreground: var(--app-dark-ground);
+  --border: var(--app-dark-line);
+  --border-strong: var(--app-dark-line-strong);
   --border-dark: oklch(9% 0.006 265);
-  --input: var(--v2-dark-panel);
+  --input: var(--app-dark-panel);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
 
   /* Code editor syntax colors retain semantic differentiation. */
   --cm-keyword: oklch(80% 0.13 300);
   --cm-string: oklch(82% 0.14 145);
   --cm-number: oklch(84% 0.13 70);
-  --cm-comment: var(--v2-dark-muted);
+  --cm-comment: var(--app-dark-muted);
   --cm-function: oklch(82% 0.12 240);
   --cm-property: oklch(84% 0.1 205);
   --cm-operator: var(--muted-foreground);
 
   --status-positive: oklch(72% 0.11 145);
-  --status-positive-foreground: var(--v2-dark-ground);
+  --status-positive-foreground: var(--app-dark-ground);
   --status-warning: var(--primary);
-  --status-warning-foreground: var(--v2-dark-ground);
+  --status-warning-foreground: var(--app-dark-ground);
   --status-danger: var(--destructive);
   --status-danger-foreground: var(--destructive-foreground);
 
-  --sidebar: var(--v2-dark-raised);
-  --sidebar-foreground: var(--v2-dark-text);
+  --sidebar: var(--app-dark-raised);
+  --sidebar-foreground: var(--app-dark-text);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: var(--v2-dark-panel-strong);
-  --sidebar-accent-foreground: var(--v2-dark-text);
+  --sidebar-accent: var(--app-dark-panel-strong);
+  --sidebar-accent-foreground: var(--app-dark-text);
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
@@ -322,7 +322,7 @@
   --background-tertiary: var(--muted);
   --background-input: var(--input);
   --background-floating: var(--popover);
-  --background-editor: var(--v2-dark-panel);
+  --background-editor: var(--app-dark-panel);
   --background-editor-header: var(--muted);
   --background-hover: color-mix(in oklch, var(--foreground) 8%, transparent);
   --background-active: color-mix(in oklch, var(--foreground) 12%, transparent);
@@ -334,7 +334,7 @@
   --text-danger: var(--destructive);
   --text-brand: var(--primary);
   --text-white: var(--primary-foreground);
-  --text-secondary: var(--v2-dark-muted);
+  --text-secondary: var(--app-dark-muted);
   --border-color: var(--border);
   --header-background: color-mix(in oklch, var(--background) 90%, var(--card));
   --footer-background: color-mix(in oklch, var(--background) 90%, var(--card));
@@ -342,7 +342,7 @@
   --hover-element: color-mix(in oklch, var(--foreground) 8%, transparent);
   --overlay-background: oklch(9% 0.006 265 / 78%);
   --overlay-background-strong: oklch(9% 0.006 265 / 90%);
-  --overlay-foreground: var(--v2-dark-text);
+  --overlay-foreground: var(--app-dark-text);
   --interactive-normal: var(--muted-foreground);
   --interactive-hover: var(--foreground);
   --interactive-active: var(--primary);
@@ -378,8 +378,8 @@
   --construction-red: var(--destructive);
   --construction-highlight: var(--primary);
   --construction-green: var(--status-positive);
-  --construction-blue: var(--v2-dark-muted);
-  --construction-purple: var(--v2-dark-quiet);
+  --construction-blue: var(--app-dark-muted);
+  --construction-purple: var(--app-dark-quiet);
   --construction-red-text: var(--destructive);
   --construction-highlight-text: var(--primary);
   --construction-green-text: var(--status-positive);
@@ -387,10 +387,10 @@
   --construction-purple-text: var(--foreground);
   --construction-yellow: var(--primary);
   --construction-red-light: oklch(32% 0.045 28);
-  --construction-highlight-light: var(--v2-dark-panel-strong);
+  --construction-highlight-light: var(--app-dark-panel-strong);
   --construction-green-light: oklch(30% 0.04 145);
-  --construction-blue-light: var(--v2-dark-panel);
-  --construction-purple-light: var(--v2-dark-panel-strong);
+  --construction-blue-light: var(--app-dark-panel);
+  --construction-purple-light: var(--app-dark-panel-strong);
   --construction-blue-alpha: color-mix(
     in oklch,
     var(--construction-purple) 28%,
@@ -403,10 +403,10 @@
   );
 
   --chart-1: var(--primary);
-  --chart-2: var(--v2-dark-muted);
+  --chart-2: var(--app-dark-muted);
   --chart-3: var(--status-positive);
   --chart-4: var(--destructive);
-  --chart-5: var(--v2-dark-quiet);
+  --chart-5: var(--app-dark-quiet);
   --token-highlight: var(--primary);
   --token-highlight-glow: color-mix(in oklch, var(--primary) 24%, transparent);
   --token-button-gradient: var(--primary);

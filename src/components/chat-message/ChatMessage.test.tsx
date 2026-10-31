@@ -772,7 +772,7 @@ describe("gen UI provenance chip", () => {
         menuProps={{ id: "pair-echo-1" }}
       />
     ))
-    const chip = container.querySelector(".v2-gen-ui-provenance")
+    const chip = container.querySelector("[data-gen-ui-provenance]")
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("Review the launch checklist")
     expect(chip?.textContent).toContain("Hold")
@@ -794,7 +794,7 @@ describe("gen UI provenance chip", () => {
       />
     ))
     expect(
-      container.querySelector(".v2-gen-ui-provenance")?.textContent
+      container.querySelector("[data-gen-ui-provenance]")?.textContent
     ).toContain("Answered a card")
   })
 
@@ -807,7 +807,7 @@ describe("gen UI provenance chip", () => {
         menuProps={{ id: "pair-plain" }}
       />
     ))
-    expect(container.querySelector(".v2-gen-ui-provenance")).toBeNull()
+    expect(container.querySelector("[data-gen-ui-provenance]")).toBeNull()
   })
 })
 

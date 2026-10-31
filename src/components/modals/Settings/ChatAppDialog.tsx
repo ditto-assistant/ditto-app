@@ -454,7 +454,7 @@ const ConnectPanel: Component<{
             <Show when={conn().needsReconnect || conn().lastError}>
               <p
                 class="flex items-start gap-1.5 text-xs"
-                style={{ color: "var(--v2-danger, var(--destructive))" }}
+                style={{ color: "var(--app-danger, var(--destructive))" }}
                 role="alert"
               >
                 <AlertTriangle

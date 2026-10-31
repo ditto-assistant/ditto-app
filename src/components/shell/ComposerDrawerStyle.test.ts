@@ -16,7 +16,7 @@ describe("V2 mobile composer drawer styles", () => {
       /\.product-shell \.mobile-command-region \{([^}]*)\}/
     )?.[1]
     expect(commandRegion).toContain("grid-template-rows: auto;")
-    expect(commandRegion).not.toContain("--v2-mobile-dock-height")
+    expect(commandRegion).not.toContain("--app-mobile-dock-height")
     expect(commandRegion).toContain("row-gap: 0;")
   })
   it("removes bottom primary navigation without remounting the retained composer", () => {
@@ -88,13 +88,13 @@ describe("V2 mobile composer drawer styles", () => {
 
   it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {
     expect(styles).toMatch(
-      /\.mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 48px;/
+      /\.mobile-command-region \{[\s\S]*?--app-composer-plus-control: 48px;/
     )
     expect(styles).toMatch(
-      /\.mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) auto;/
+      /\.mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--app-composer-plus-control\) minmax\(0, 1fr\) auto;/
     )
     expect(styles).toMatch(
-      /\.mobile-command-region \.composer-plus-slot button \{[\s\S]*?width: var\(--v2-composer-plus-control\) !important;[\s\S]*?min-height: var\(--v2-composer-plus-control\) !important;/
+      /\.mobile-command-region \.composer-plus-slot button \{[\s\S]*?width: var\(--app-composer-plus-control\) !important;[\s\S]*?min-height: var\(--app-composer-plus-control\) !important;/
     )
   })
 
@@ -155,7 +155,7 @@ describe("V2 composer auto-grow", () => {
 
     expect(mobileComposerRule).toMatch(/overflow: visible;/)
     expect(mobileComposerRule).toMatch(
-      /border-radius: calc\(var\(--v2-composer-control\) \/ 2\);/
+      /border-radius: calc\(var\(--app-composer-control\) \/ 2\);/
     )
     expect(styles).toMatch(
       /\.mobile-command-region\s+\.composer-message-box-row:has\(\[data-repo-mention-popover\]\) \{\s*z-index: 3;/
@@ -169,7 +169,7 @@ describe("V2 composer auto-grow", () => {
 describe("V2 rich composer mentions", () => {
   it("renders mention text once while preserving the native caret", () => {
     expect(styles).toMatch(
-      /textarea\[data-has-composer-mentions="true"\] \{[\s\S]*?color: transparent !important;[\s\S]*?-webkit-text-fill-color: transparent !important;[\s\S]*?caret-color: var\(--v2-ink\) !important;/
+      /textarea\[data-has-composer-mentions="true"\] \{[\s\S]*?color: transparent !important;[\s\S]*?-webkit-text-fill-color: transparent !important;[\s\S]*?caret-color: var\(--app-ink\) !important;/
     )
   })
 

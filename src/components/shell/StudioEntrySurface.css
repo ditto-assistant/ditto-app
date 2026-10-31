@@ -2,19 +2,19 @@
   min-height: 0;
   overflow: auto;
   padding: clamp(24px, 6vw, 72px);
-  color: var(--v2-ink);
+  color: var(--app-ink);
 }
 
 .studio-entry-content {
   width: min(100%, 620px);
   margin: 64px auto 0;
   padding-top: 40px;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 
 .studio-entry-eyebrow {
   margin: 0 0 16px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.08em;
@@ -33,7 +33,7 @@
 .studio-entry-intro {
   max-width: 54ch;
   margin: 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 1rem;
   line-height: 1.6;
 }
@@ -48,19 +48,19 @@
 .studio-entry-actions button {
   min-height: 44px;
   padding: 0 18px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 12px;
   font-weight: 600;
 }
 
 .studio-entry-actions button:focus-visible {
-  outline: 2px solid var(--v2-action);
+  outline: 2px solid var(--app-action);
   outline-offset: 2px;
 }
 
 .studio-entry-primary {
-  color: var(--v2-surface);
-  background: var(--v2-ink);
+  color: var(--app-surface);
+  background: var(--app-ink);
 }
 
 .studio-entry-primary:disabled {
@@ -69,14 +69,14 @@
 }
 
 .studio-entry-secondary {
-  color: var(--v2-ink);
-  background: var(--v2-surface);
+  color: var(--app-ink);
+  background: var(--app-surface);
 }
 
 .studio-entry-access,
 .studio-entry-scope {
   margin: 14px 0 0;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 0.875rem;
   line-height: 1.5;
 }
@@ -84,7 +84,7 @@
 .studio-entry-scope {
   margin-top: 48px;
   padding-top: 16px;
-  border-top: 1px solid var(--v2-line);
+  border-top: 1px solid var(--app-line);
 }
 
 .studio-entry-recents {
@@ -99,9 +99,9 @@
 
 .studio-entry-draft {
   padding: 20px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 16px;
-  background: var(--v2-surface);
+  background: var(--app-surface);
 }
 
 .studio-entry-draft + .studio-entry-draft {
@@ -116,7 +116,7 @@
 
 .studio-entry-draft > p {
   margin: 6px 0 18px;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 0.875rem;
 }
 
@@ -130,15 +130,15 @@
 .studio-entry-draft textarea {
   min-height: 88px;
   padding: 10px 12px;
-  border: 1px solid var(--v2-line);
+  border: 1px solid var(--app-line);
   border-radius: 10px;
-  color: var(--v2-ink);
-  background: var(--v2-raised);
+  color: var(--app-ink);
+  background: var(--app-raised);
   resize: vertical;
 }
 
 .studio-entry-draft textarea:focus-visible {
-  outline: 2px solid var(--v2-action);
+  outline: 2px solid var(--app-action);
   outline-offset: 2px;
 }
 

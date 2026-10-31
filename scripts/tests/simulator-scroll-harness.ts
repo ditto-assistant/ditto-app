@@ -816,7 +816,7 @@ async function clickStudioDestination(
     if (label === "Connections") {
       // Desktop lists both halves of Customize in the sidebar panel; the
       // mobile section picker lists them too.
-      const panelNav = page.locator(".v2-studio-customize-nav")
+      const panelNav = page.locator(".studio-customize-nav")
       if (await panelNav.isVisible().catch(() => false))
         await panelNav
           .getByRole("tab", { name: "Connectors", exact: true })
@@ -2707,11 +2707,11 @@ async function main() {
                   identity.main === document.querySelector("#main-content"),
                 mainRemoved: identity.mainRemoved,
                 fetchedUnread: !!document.querySelector(
-                  ".chat-contact-conversations .v2-chat-conversation-button .chat-contact-row__unread"
+                  ".chat-contact-conversations .chat-conversation-button .chat-contact-row__unread"
                 ),
                 unreadGeometry: (() => {
                   const dot = document.querySelector<HTMLElement>(
-                    ".chat-contact-conversations .v2-chat-conversation-button .chat-contact-row__unread"
+                    ".chat-contact-conversations .chat-conversation-button .chat-contact-row__unread"
                   )
                   const row = dot?.closest("button")
                   const copy = row?.querySelector("strong")?.parentElement
@@ -3324,7 +3324,7 @@ async function main() {
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
                 outerCorner: {
                   radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--v2-shell-corner-radius")
+                    shellStyle.getPropertyValue("--app-shell-corner-radius")
                   ),
                   sidebarRadius: Number.parseFloat(
                     getComputedStyle(sidebar).borderBottomRightRadius
@@ -7504,7 +7504,7 @@ async function main() {
           )
             throw new Error("Chat navigation returned inside the inspector")
           const context = overview.locator(
-            ".conversation-context:not(.v2-context-memories)"
+            ".conversation-context:not(.context-memories)"
           )
           await context.waitFor({ state: "visible" })
           const contextNode = await context.elementHandle()
@@ -8643,7 +8643,7 @@ async function main() {
                   '.shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-studio-back[aria-label^="Back to "][aria-label$=" chats"]'
+                  '.studio-back[aria-label^="Back to "][aria-label$=" chats"]'
                 )
                 const appMenu = header?.querySelector<HTMLElement>(
                   '.studio-header-leading button[aria-label="Open app menu"]'

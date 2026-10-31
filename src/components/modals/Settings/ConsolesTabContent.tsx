@@ -26,7 +26,7 @@ export default function ConsolesTabContent() {
   const developerURL = () => serviceURL("platform")
 
   return (
-    <SettingsPage class="v2-settings-consoles-page">
+    <SettingsPage>
       <SettingsIntro
         description={
           <T>

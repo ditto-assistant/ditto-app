@@ -245,12 +245,12 @@ export function AppMark(props: {
         cx="512"
         cy="512"
         r="512"
-        fill="var(--ditto-paper, var(--v2-ink))"
+        fill="var(--ditto-paper, var(--app-ink))"
       />
       <g transform="translate(203.24865460092354 184.32) scale(7.502535928286919) translate(-11.861496430176308 -6.8)">
         <path
           data-original-d="true"
-          fill="var(--ditto-paper-ink, var(--v2-canvas))"
+          fill="var(--ditto-paper-ink, var(--app-canvas))"
           fill-rule="evenodd"
           d="M 12 26 C 10 10 30 4 50 8 C 80 14 96 30 94 54 C 92 78 70 96 46 94 C 24 92 14 80 14 62 Z M 78 52 A 22 22 0 1 0 34 52 A 22 22 0 1 0 78 52 Z"
         />

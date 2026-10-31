@@ -7,13 +7,13 @@ const tokens = readFileSync(resolve("src/components/shell/tokens.css"), "utf8")
 
 describe("V2 dark mode style contract", () => {
   it("uses theme-aware transcripts and flat composer icon controls", () => {
-    expect(tokens).toContain("--v2-message-received: oklch(")
-    expect(tokens).toContain("--v2-message-received-ink: var(--v2-ink)")
-    expect(styles).toContain("border: 1px solid var(--v2-message-line)")
-    expect(styles).toContain("box-shadow: var(--v2-message-shadow)")
-    expect(styles).toContain("--foreground: var(--v2-message-received-ink)")
+    expect(tokens).toContain("--app-message-received: oklch(")
+    expect(tokens).toContain("--app-message-received-ink: var(--app-ink)")
+    expect(styles).toContain("border: 1px solid var(--app-message-line)")
+    expect(styles).toContain("box-shadow: var(--app-message-shadow)")
+    expect(styles).toContain("--foreground: var(--app-message-received-ink)")
     expect(styles).toMatch(
-      /html\.dark[\s\S]*?\[data-testid="agent-memory-banner"\][\s\S]*?color: var\(--v2-muted\) !important;/
+      /html\.dark[\s\S]*?\[data-testid="agent-memory-banner"\][\s\S]*?color: var\(--app-muted\) !important;/
     )
     expect(styles).toMatch(
       /\.product-shell \.composer-plus-slot button,[\s\S]*?\.product-shell \.composer-send-slot button \{[\s\S]*?background: transparent !important;/
@@ -57,22 +57,22 @@ describe("V2 dark mode style contract", () => {
   }
 
   it("gives transcript cards a material per theme, not one white card", () => {
-    expect(lightnessOf(DARK, "--v2-chat-card-surface")).toBeLessThan(40)
-    expect(lightnessOf(DARK, "--v2-chat-card-ink")).toBeGreaterThan(80)
-    expect(lightnessOf(LIGHT, "--v2-chat-card-surface")).toBeGreaterThan(90)
-    expect(lightnessOf(SEPIA, "--v2-chat-card-surface")).toBeGreaterThan(90)
+    expect(lightnessOf(DARK, "--app-chat-card-surface")).toBeLessThan(40)
+    expect(lightnessOf(DARK, "--app-chat-card-ink")).toBeGreaterThan(80)
+    expect(lightnessOf(LIGHT, "--app-chat-card-surface")).toBeGreaterThan(90)
+    expect(lightnessOf(SEPIA, "--app-chat-card-surface")).toBeGreaterThan(90)
   })
 
   it("uses flat dark chrome with distinct panel hairlines", () => {
-    expect(tokens).toContain("--v2-selected-shadow: none")
-    expect(tokens).toContain("--v2-panel-surface: var(--v2-surface)")
-    expect(tokens).toContain("--v2-panel-line: var(--v2-line)")
-    expect(tokens).toContain("--v2-ambient-canvas: var(--v2-canvas)")
+    expect(tokens).toContain("--app-selected-shadow: none")
+    expect(tokens).toContain("--app-panel-surface: var(--app-surface)")
+    expect(tokens).toContain("--app-panel-line: var(--app-line)")
+    expect(tokens).toContain("--app-ambient-canvas: var(--app-canvas)")
     expect(styles).toMatch(
       /html\.dark\s+:is\(\.product-shell, \.portal-scope\)[\s\S]*?box-shadow: none !important;/
     )
     expect(styles).toMatch(
-      /html\.dark \.product-shell \{\s*background: var\(--v2-canvas\);/
+      /html\.dark \.product-shell \{\s*background: var\(--app-canvas\);/
     )
   })
 
@@ -86,6 +86,6 @@ describe("V2 dark mode style contract", () => {
     // Dark-mode work is material only. The drawer's resting geometry is pinned
     // by the scroll harness (v2-composer-controls-share-centerline) and comes
     // from one token, so light and dark can never drift apart.
-    expect(tokens).toContain("--v2-mobile-dock-height: 52px")
+    expect(tokens).toContain("--app-mobile-dock-height: 52px")
   })
 })

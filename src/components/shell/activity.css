@@ -1,18 +1,18 @@
 .activity-summary {
   width: 100%;
   overflow: hidden;
-  border: 1px solid var(--v2-line, var(--border));
+  border: 1px solid var(--app-line, var(--border));
   border-radius: 14px;
-  background: var(--v2-raised, var(--muted));
-  color: var(--v2-ink, var(--foreground));
+  background: var(--app-raised, var(--muted));
+  color: var(--app-ink, var(--foreground));
 }
 
 .activity-summary-trigger {
   display: grid;
   width: 100%;
-  min-height: var(--v2-directory-row-min, 58px);
-  grid-template-columns: var(--v2-target-min, 44px) minmax(0, 1fr) var(
-      --v2-target-min,
+  min-height: var(--app-directory-row-min, 58px);
+  grid-template-columns: var(--app-target-min, 44px) minmax(0, 1fr) var(
+      --app-target-min,
       44px
     );
   align-items: center;
@@ -37,12 +37,12 @@
 
 .activity-summary-icon {
   display: grid;
-  width: var(--v2-target-min, 44px);
-  height: var(--v2-target-min, 44px);
+  width: var(--app-target-min, 44px);
+  height: var(--app-target-min, 44px);
   place-items: center;
-  border: 1px solid var(--v2-line, var(--border));
+  border: 1px solid var(--app-line, var(--border));
   border-radius: 50%;
-  background: var(--v2-surface, var(--background));
+  background: var(--app-surface, var(--background));
 }
 
 .activity-summary-copy {
@@ -64,7 +64,7 @@
 }
 
 .activity-summary-copy small {
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   font-size: 11px;
 }
 
@@ -72,7 +72,7 @@
   width: 18px;
   height: 18px;
   justify-self: center;
-  transition: transform var(--v2-motion-state, 190ms) ease;
+  transition: transform var(--app-motion-state, 190ms) ease;
 }
 
 .activity-summary-chevron.is-open {
@@ -81,7 +81,7 @@
 
 .activity-summary-content {
   padding: 2px 14px 14px;
-  border-top: 1px solid var(--v2-line, var(--border));
+  border-top: 1px solid var(--app-line, var(--border));
 }
 
 .activity-summary-content .prose,

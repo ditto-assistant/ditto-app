@@ -2018,10 +2018,10 @@ export interface A2UISurfaceProps {
    */
   presentation?: "review" | "choice" | "status" | "receipt"
   /**
-   * The surface renders inside the V2 shell, which already supplies the --v2-*
+   * The surface renders inside the V2 shell, which already supplies the --app-*
    * tokens. The portal scope is then left off: under a brand-kit theme it
-   * makes `--v2-ink` read `--ditto-ink` on the same element where this
-   * surface defines `--ditto-ink` from `--v2-ink`, a cycle that empties every
+   * makes `--app-ink` read `--ditto-ink` on the same element where this
+   * surface defines `--ditto-ink` from `--app-ink`, a cycle that empties every
    * token derived from them (foreground, muted, chip fills).
    */
   inShell?: boolean
@@ -2033,7 +2033,7 @@ export function A2UISurface(props: A2UISurfaceProps) {
   // tree must be built INSIDE the provider below to see the file host.
   const content = () => (
     <div
-      // `portal-scope` resolves the --v2-* tokens when this renders
+      // `portal-scope` resolves the --app-* tokens when this renders
       // outside the shell (portals, docs, exports).
       class={cn(
         "ditto-a2ui",

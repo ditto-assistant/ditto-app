@@ -5005,12 +5005,12 @@ describe("SendMessage", () => {
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
         expect(
-          frame.style.getPropertyValue("--v2-picker-viewport-height")
+          frame.style.getPropertyValue("--app-picker-viewport-height")
         ).toBe("444px")
         viewport.height = 380
         viewport.dispatchEvent(new Event("resize"))
         expect(
-          frame.style.getPropertyValue("--v2-picker-viewport-height")
+          frame.style.getPropertyValue("--app-picker-viewport-height")
         ).toBe("380px")
         const summary = within(deck).getByRole("region", {
           name: "Conversation summary",
@@ -5041,7 +5041,7 @@ describe("SendMessage", () => {
           within(deck).getByRole("button", { name: "Conversation summary" })
         )
         expect(
-          frame.style.getPropertyValue("--v2-picker-viewport-height")
+          frame.style.getPropertyValue("--app-picker-viewport-height")
         ).toBe("600px")
         const close = within(deck).getByRole("button", { name: "Close" })
         close.focus()

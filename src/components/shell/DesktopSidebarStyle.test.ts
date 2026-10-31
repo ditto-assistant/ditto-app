@@ -59,7 +59,7 @@ describe("V2 desktop sidebar style contract", () => {
       /\.mobile-primary-navigation \.tab-button \{[^}]*min-height: 56px;/
     )
     expect(styles).toMatch(
-      /\.mobile-app-menu__header,\s*\.mobile-app-menu__footer \{[^}]*var\(--v2-canvas\)/
+      /\.mobile-app-menu__header,\s*\.mobile-app-menu__footer \{[^}]*var\(--app-canvas\)/
     )
     expect(mobileMenuSource).not.toContain("WorkspaceStrip")
     expect(styles).not.toContain(".mobile-app-menu__spaces")
@@ -77,8 +77,8 @@ describe("V2 desktop sidebar style contract", () => {
   })
 
   it("uses flat theme surfaces instead of decorative gradients", () => {
-    expect(finalDesktopStyles).toContain("background: var(--v2-canvas)")
-    expect(finalDesktopStyles).toContain("background: var(--v2-surface)")
+    expect(finalDesktopStyles).toContain("background: var(--app-canvas)")
+    expect(finalDesktopStyles).toContain("background: var(--app-surface)")
     expect(finalDesktopStyles).toContain("background-image: none")
     expect(finalDesktopStyles).toContain("box-shadow: none !important")
     expect(finalDesktopStyles).toContain("backdrop-filter: none")
@@ -114,8 +114,8 @@ describe("V2 desktop sidebar style contract", () => {
     expect(studioSidebarSource).toContain('"studio-sidebar is-paned"')
     expect(studioSidebarSource).toContain("<Launcher")
     expect(shellSource).toContain("<Launcher")
-    expect(studioStyles).toMatch(/--v2-desktop-rail-width: 0px;/)
-    expect(studioStyles).not.toMatch(/--v2-desktop-rail-width: [1-9]/)
+    expect(studioStyles).toMatch(/--app-desktop-rail-width: 0px;/)
+    expect(studioStyles).not.toMatch(/--app-desktop-rail-width: [1-9]/)
     expect(studioStyles).not.toContain(".v2-studio-rail")
     expect(studioStyles).not.toContain(".is-railed")
     expect(studioStyles).toMatch(

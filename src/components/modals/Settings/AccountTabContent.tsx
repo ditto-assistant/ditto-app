@@ -812,7 +812,7 @@ export const AccountProfileEditor: Component<{
       <div
         class={
           props.embedded
-            ? "v2-studio-profile-editor-content"
+            ? undefined
             : "settings-surface-scroll native-bottom-reachability-scroll h-full min-h-0 overflow-auto"
         }
         data-settings-tab="general"
