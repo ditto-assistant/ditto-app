@@ -46,6 +46,7 @@ import {
   PrimaryAction,
   SecondaryAction,
   sectionHeading,
+  TextAction,
 } from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { inputToText, parseInput } from "./workflowInputs"
@@ -562,6 +563,65 @@ export const RecipeApprovalCard: Component<{
   const blocked = () =>
     missing().length > 0 || missingInputs().length > 0 || invalidInputs()
 
+  // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
+  // alone left people asking the assistant what was wrong. Each thing still
+  // needed is named and is a button that takes the person to it.
+  const saveHelpId = createUniqueId()
+  const inputFields = new Map<string, HTMLElement>()
+  let connectBox: HTMLDivElement | undefined
+  const isMissingInput = (p: InputParam) =>
+    missingInputs().some((m) => m.name === p.name)
+  type SetupNeed = { key: string; label: string; go: () => void }
+  const focusWithin = (el: HTMLElement | undefined) => {
+    if (!el) return
+    const target = el.querySelector<HTMLElement>(
+      "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
+    )
+    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    target?.focus({ preventScroll: true })
+  }
+  const setupNeeds = createMemo<SetupNeed[]>(() => {
+    const needs: SetupNeed[] = missing().map((r) => ({
+      key: `app:${r.app}`,
+      label: t(msg("Connect {{app}}"), { app: r.app }),
+      go: () => focusWithin(connectBox),
+    }))
+    const missingNames = new Set<string>()
+    for (const p of missingInputs()) {
+      missingNames.add(p.name)
+      needs.push({
+        key: `input:${p.name}`,
+        label: isTypedInput(p)
+          ? t(msg("Choose {{field}}"), { field: inputLabel(p) })
+          : t(msg("Add {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    for (const p of baseSpec().inputSchema ?? []) {
+      if (missingNames.has(p.name)) continue
+      if (!isTypedInput(p) || typedError(p) === undefined) continue
+      needs.push({
+        key: `fix:${p.name}`,
+        label: t(msg("Fix {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    return needs
+  })
+  // Shown while the person can still act on it; Save points at it only then,
+  // so its aria-describedby never names a node that is not there.
+  const showSetupGuidance = () =>
+    setupNeeds().length > 0 && (state() === "pending" || state() === "error")
+  // Once something was missing, say plainly when it no longer is, so the
+  // now-enabled Save does not have to be noticed by its colour alone.
+  const [wasBlocked, setWasBlocked] = createSignal(false)
+  createEffect(
+    () => setupNeeds().length > 0,
+    (needsSetup) => {
+      if (needsSetup) setWasBlocked(true)
+    }
+  )
+
   const spec = () => {
     const base = baseSpec()
     const values = inputValues()
@@ -1022,8 +1082,16 @@ export const RecipeApprovalCard: Component<{
 
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
-            <Show when={missing().length > 0 && state() === "pending"}>
-              <div class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+            <Show
+              when={
+                missing().length > 0 &&
+                (state() === "pending" || state() === "error")
+              }
+            >
+              <div
+                ref={(el) => (connectBox = el)}
+                class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+              >
                 <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
                   <T>Connect to use this workflow</T>
                 </p>
@@ -1061,12 +1129,16 @@ export const RecipeApprovalCard: Component<{
                     <Show
                       when={!isTypedInput(p)}
                       fallback={
-                        <div class="sm:col-span-2">
+                        <div
+                          class="sm:col-span-2"
+                          ref={(el) => inputFields.set(p.name, el)}
+                        >
                           <GenUIField
                             input={toGenUIInput(p)}
                             values={draftFor(p).values}
                             otherText={draftFor(p).otherText}
                             error={typedError(p)}
+                            invalid={isMissingInput(p)}
                             disabled={state() === "applying"}
                             onChange={(values) => setDraft(p, { values })}
                             onOtherChange={(otherText) =>
@@ -1076,7 +1148,10 @@ export const RecipeApprovalCard: Component<{
                         </div>
                       }
                     >
-                      <label class={fieldStack}>
+                      <label
+                        class={fieldStack}
+                        ref={(el) => inputFields.set(p.name, el)}
+                      >
                         <span class={cn(fieldLabel, "text-foreground")}>
                           {inputLabel(p)}
                           <Show when={p.required}>
@@ -1094,6 +1169,8 @@ export const RecipeApprovalCard: Component<{
                           value={textFor(p)}
                           placeholder={p.description || undefined}
                           disabled={state() === "applying"}
+                          aria-required={p.required ? "true" : undefined}
+                          aria-invalid={isMissingInput(p) ? "true" : undefined}
                           onInput={(e) =>
                             setInputText((prev) => ({
                               ...prev,
@@ -1325,6 +1402,48 @@ export const RecipeApprovalCard: Component<{
               </p>
             </Show>
 
+            {/* Why Save is unavailable, beside it, and the way to each thing
+                still needed. Kept in one live region so a field becoming
+                needed or filled is announced. */}
+            <div aria-live="polite" data-save-guidance>
+              <Show
+                when={showSetupGuidance()}
+                fallback={
+                  <Show when={wasBlocked() && state() === "pending"}>
+                    <p
+                      class="mt-3 flex items-center gap-1 text-sm text-muted-foreground"
+                      data-save-ready
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      <T>Setup complete. You can save this workflow.</T>
+                    </p>
+                  </Show>
+                }
+              >
+                <div
+                  id={saveHelpId}
+                  data-save-blocked
+                  class={cn(insetBox, "mt-3")}
+                >
+                  <p class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <T>Setup incomplete. To save this workflow:</T>
+                  </p>
+                  <ul class="mt-2 flex flex-wrap gap-2">
+                    <For each={setupNeeds()} keyed={(n) => n.key}>
+                      {(need) => (
+                        <li>
+                          <TextAction onClick={() => need().go()}>
+                            {need().label}
+                          </TextAction>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+            </div>
+
             <ActionRow class="mt-3" aria-live="polite">
               <Show
                 when={
@@ -1376,6 +1495,9 @@ export const RecipeApprovalCard: Component<{
                 <PrimaryAction
                   onClick={() => void onApply()}
                   disabled={state() === "applying" || blocked()}
+                  aria-describedby={
+                    showSetupGuidance() ? saveHelpId : undefined
+                  }
                 >
                   <Show
                     when={state() === "applying"}

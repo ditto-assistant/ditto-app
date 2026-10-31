@@ -46,13 +46,15 @@ export function buildOnboardingSteps(input: {
   template: boolean
   codingAgent: boolean
   native: boolean
+  /** False under chat-first onboarding, which no longer asks for a role. */
+  askRole?: boolean
 }): OnboardingStepMeta[] {
   const ids: OnboardingStepID[] =
     input.mode === "terms-only"
       ? ["terms"]
       : [
           "terms",
-          "role",
+          ...(input.askRole === false ? [] : (["role"] as const)),
           "handle",
           input.template ? "template" : "apps",
           ...(input.codingAgent ? (["agent"] as const) : []),

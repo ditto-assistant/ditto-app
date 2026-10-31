@@ -423,14 +423,23 @@ describe("PreferencesTabContent", () => {
   it("confirms before resetting and announces the completed reset", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
+    // The click handler has no reactive owner; content built there with <T>
+    // throws NoOwnerError in production Solid and only warns in dev.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset appearance and layout" })
     )
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
     expect(mocks.resetAppearance).not.toHaveBeenCalled()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
 
     const config = mocks.showConfirmationDialog.mock.calls[0][0]
     expect(config.title).toBe("Reset appearance and layout?")
+    expect(config.content).toBeTypeOf("function")
     config.onConfirm()
 
     expect(mocks.resetAppearance).toHaveBeenCalledTimes(1)

@@ -29,6 +29,10 @@ export const FLAG_MULTI_HARNESS = "multi_harness"
 // these events raise stay toasts, and the existing file-share path is
 // untouched — it predates this flag and is deliberately not gated by it).
 export const FLAG_NOTIFICATIONS = "notifications"
+// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
+// carries consent, Ditto's own empty chat asks what to connect with connect
+// tiles, and the backend has Ditto reply in Main as soon as an app connects.
+export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"

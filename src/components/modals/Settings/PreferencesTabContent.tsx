@@ -746,7 +746,7 @@ const PreferencesTabContent: Component<{
   const confirmReset = (): void => {
     showConfirmationDialog({
       title: t(msg("Reset appearance and layout?")),
-      content: (
+      content: () => (
         <p class="text-sm text-muted-foreground">
           <T>
             Theme, layout, type, and custom colors will return to their

@@ -7,14 +7,80 @@ import { useAuth } from "@/hooks/useAuth"
 // useFeatures fetches the caller's resolved feature-flag map. uid-scoped (via
 // useDittoQuery) so it re-keys cleanly on logout/login as a different account.
 // Short staleTime so an admin toggle / override propagates quickly.
+const FEATURES_STALE_TIME = 30 * 1000
+
 export function useFeatures() {
   return useDittoQuery({
     queryKey: "features",
     url: "/api/v5/features",
     schema: FeaturesResponseSchema,
     fallback: { features: {} as Record<string, boolean> },
-    staleTime: 30 * 1000,
+    staleTime: FEATURES_STALE_TIME,
   })
+}
+
+/**
+ * Whether the flags this component sees are a current answer: fetched since
+ * it mounted, or still fresh enough that no refetch will run. A map restored
+ * from the persisted cache is last session's answer, and an idle query holding
+ * it reads as settled, so a one-time decision taken on `!isPending` alone can
+ * latch a stale flag. Fail-safe both ways: stale data waits for its mount
+ * refetch, and fresh data (which gets no refetch) is accepted at once instead
+ * of waiting forever.
+ *
+ * It is a point-in-time answer for a decision taken once (the onboarding gate
+ * and step list latch on its first `true`): it does not turn back to `false`
+ * as the clock passes staleTime, and nothing should rely on that.
+ */
+export function useFeaturesCurrent(): Accessor<boolean> {
+  const q = useFeatures()
+  const client = useQueryClient()
+  const { user: authUser } = useAuth()
+  const mountedAt = Date.now()
+  // dataUpdatedAt is a plain cache read; a write to this uid's flags (a
+  // refetch or a setQueryData) must re-evaluate it, as useFeature does.
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "updated" &&
+        event.type !== "added" &&
+        event.type !== "removed"
+      )
+        return
+      const eventKey = event.query?.queryKey
+      if (!Array.isArray(eventKey)) return
+      if (eventKey[0] !== FEATURES_QUERY_KEY) return
+      if (eventKey[1] !== authUser()?.uid) return
+      setRevision((n) => n + 1)
+    })
+  )
+  return () => {
+    void revision()
+    const uid = authUser()?.uid
+    return featuresAnswerCurrent({
+      busy: q.isPending || q.isFetching || !uid,
+      updatedAt: uid
+        ? (client.getQueryState(featuresQueryKey(uid))?.dataUpdatedAt ?? 0)
+        : 0,
+      mountedAt,
+      now: Date.now(),
+    })
+  }
+}
+
+/** useFeaturesCurrent's rule, without the query plumbing. */
+export function featuresAnswerCurrent(input: {
+  busy: boolean
+  updatedAt: number
+  mountedAt: number
+  now: number
+}): boolean {
+  if (input.busy) return false
+  return (
+    input.updatedAt >= input.mountedAt ||
+    input.now - input.updatedAt < FEATURES_STALE_TIME
+  )
 }
 
 /**

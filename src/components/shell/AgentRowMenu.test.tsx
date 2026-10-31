@@ -70,6 +70,19 @@ afterEach(() => {
 })
 
 describe("AgentRowMenu", () => {
+  it("does not offer unassigning when moving is unavailable", async () => {
+    render(() => (
+      <AgentRowMenu agentId="research" agentName="Research" sectionId="work" />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Research" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menuitem", { name: "New Thread" })
+    expect(
+      screen.queryByRole("menuitem", { name: "Move to unassigned" })
+    ).toBeNull()
+  })
   it.each(["main", "research"])(
     "starts a new thread owned by %s and closes the mobile drawer",
     async (agentId) => {

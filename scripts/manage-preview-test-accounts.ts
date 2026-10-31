@@ -65,7 +65,6 @@ import {
   Resolver,
 } from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
-import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 import { dirname, join } from "node:path"
 import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
 import {
@@ -81,7 +80,6 @@ import {
   COMMENT_MARKER,
   confirmedPreviewFixture,
   decodeCommentState,
-  defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
   featuresNotGrantedMessage,
@@ -92,6 +90,7 @@ import {
   missingGrantedFeatures,
   missingRequiredFeatures,
   type ProvisionOutcome,
+  provisionRequestBody,
   prScope,
   publicProvisionFailure,
   renderComment,
@@ -584,29 +583,9 @@ async function provision(
   scope: string,
   signal: AbortSignal
 ): Promise<ProvisionResponse | "unsupported"> {
-  const body: Record<string, unknown> = {
-    fixtureState: account.fixtureState ?? "ready",
-    aiConsentVersion: AI_DATA_CONSENT_VERSION,
-    scope,
-    planTier: account.planTier,
-    firstName: account.firstName,
-    lastName: account.lastName,
-  }
-  if (account.balanceTokens !== undefined)
-    body.balanceTokens = account.balanceTokens
-  if (account.memories && !account.scenario) body.memories = account.memories
-  if (account.backroomRole) body.backroomRole = account.backroomRole
-  if (account.orgRole) {
-    body.orgRole = account.orgRole
-    // Every account of one scope joins the same default org unless the roster
-    // names one, so owner and members of a PR land in one organization.
-    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
-    if (!account.orgSlug) body.orgName = "Preview QA " + scope
-    // The backend verifies the scope against this account's uid and email and
-    // requires orgSlug to start with it, so previews cannot share an org.
-    body.scope = scope
-  }
-  if (account.features?.length) body.features = account.features
+  // The backend verifies `scope` against this account's uid and email and
+  // requires orgSlug to start with it, so previews cannot share an org.
+  const body = provisionRequestBody(account, scope)
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +

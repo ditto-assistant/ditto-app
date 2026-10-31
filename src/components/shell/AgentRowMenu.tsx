@@ -2,6 +2,7 @@ import {
   type Accessor,
   createEffect,
   createSignal,
+  For,
   getOwner,
   onCleanup,
   runWithOwner,
@@ -41,6 +42,10 @@ export default function AgentRowMenu(props: {
   onShowHistory?: () => void
   /** Offer "Archive agent" (never for Ditto, the main agent). */
   onArchive?: () => void
+  sections?: { id: string; name: string }[]
+  sectionId?: string
+  onNewSection?: () => void
+  onMoveSection?: (id: string | null) => void
 }) {
   const t = useT()
   const { user } = useAuth()
@@ -175,6 +180,32 @@ export default function AgentRowMenu(props: {
               <T>All chats</T>
             </DropdownMenuItem>
           )}
+        </Show>
+        <Show when={props.onNewSection}>
+          {(create) => (
+            <DropdownMenuItem onSelect={() => create()()}>
+              <BrandIcon name="folder" aria-hidden="true" />
+              <T>Move to new section</T>
+            </DropdownMenuItem>
+          )}
+        </Show>
+        <For each={props.onMoveSection ? (props.sections ?? []) : []}>
+          {(section) => (
+            <Show when={section.id !== props.sectionId}>
+              <DropdownMenuItem
+                onSelect={() => props.onMoveSection?.(section.id)}
+              >
+                <BrandIcon name="folder" aria-hidden="true" />
+                {t(msg("Move to {{name}}"), { name: section.name })}
+              </DropdownMenuItem>
+            </Show>
+          )}
+        </For>
+        <Show when={props.sectionId && props.onMoveSection}>
+          <DropdownMenuItem onSelect={() => props.onMoveSection?.(null)}>
+            <BrandIcon name="folder" aria-hidden="true" />
+            <T>Move to unassigned</T>
+          </DropdownMenuItem>
         </Show>
         {/* onSelect, not onClick: the menu selects on pointer up and closes,
             so a click event never reaches the item with a real mouse. */}

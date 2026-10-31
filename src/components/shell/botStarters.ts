@@ -1,5 +1,6 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { WelcomeSuggestion } from "@/api/welcomeSuggestions"
+import type { ChatAppDiscoveryApp } from "@/components/chat-message/ChatAppConnectionsCard"
 import { msg, type TranslateFn } from "@/i18n"
 
 /**
@@ -86,3 +87,50 @@ export function connectAppsStarters(
     ...everyday.slice(0, 1),
   ]
 }
+
+const connectURL = (slug: string, source: "ditto" | "composio") =>
+  `/connections/apps?connect=${encodeURIComponent(slug)}&connectSource=${source}`
+
+/**
+ * The apps chat-first onboarding offers in Ditto's greeting. Gmail, Calendar
+ * and Slack connect in one tap (Composio); Google Messages and Telegram open
+ * their Ditto connector in Settings › Apps. Each tile reads its live status,
+ * so one that is already connected shows as a receipt.
+ */
+export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
+  {
+    slug: "gmail",
+    name: "Gmail",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: connectURL("gmail", "composio"),
+  },
+  {
+    slug: "googlecalendar",
+    name: "Google Calendar",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: connectURL("googlecalendar", "composio"),
+  },
+  {
+    slug: "slack",
+    name: "Slack",
+    source: "composio",
+    connectionStatus: "available",
+    connectUrl: connectURL("slack", "composio"),
+  },
+  {
+    slug: "googlemessages",
+    name: "Google Messages",
+    source: "ditto",
+    connectionStatus: "available",
+    connectUrl: connectURL("googlemessages", "ditto"),
+  },
+  {
+    slug: "telegram",
+    name: "Telegram",
+    source: "ditto",
+    connectionStatus: "available",
+    connectUrl: connectURL("telegram", "ditto"),
+  },
+]

@@ -195,6 +195,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
+          ever_accepted: true,
           tos_version: tosVersion ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })

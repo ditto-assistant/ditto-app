@@ -1542,10 +1542,12 @@ vi.mock("lucide-solid", () => ({
   Pencil: () => <span data-testid="icon-pencil" />,
   PhoneCall: () => <span data-testid="icon-phone-call" />,
   Plus: () => <span data-testid="icon-plus" />,
+  RotateCw: () => <span data-testid="icon-rotate-cw" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   Trash2: () => <span data-testid="icon-trash" />,
+  WifiOff: () => <span data-testid="icon-wifi-off" />,
   X: () => <span data-testid="icon-x" />,
 }))
 
@@ -1553,6 +1555,7 @@ vi.mock("lucide-solid", () => ({
 // Import the component AFTER all mocks are set up
 // ============================================================================
 
+import { composerAttachmentUploads } from "@/lib/composerAttachmentUploads"
 import { toast } from "@/lib/toast"
 import {
   getNotification,
@@ -1672,6 +1675,8 @@ function filedErrors() {
 }
 
 beforeEach(() => {
+  // Uploads live in a module-level queue so they survive composer remounts.
+  composerAttachmentUploads.clear()
   mockPromptAutocomplete[1](false)
   mockPromptSuggestionStream.mockReset().mockResolvedValue(true)
   resetNotificationsForTest()
@@ -7376,8 +7381,17 @@ describe("SendMessage", () => {
         consent.resolve(true)
         await consent.promise
         await new Promise((done) => setTimeout(done, 0))
-        expect(mockUploadImage).not.toHaveBeenCalled()
-        expect(mockUploadFile).not.toHaveBeenCalled()
+        // Files upload when attached (DITTO-835), under the account that
+        // attached them. Nothing is uploaded for the queued turn in the
+        // replacement scope, and nothing is sent.
+        const uploadCalls = [
+          ...mockUploadImage.mock.calls,
+          ...mockUploadFile.mock.calls,
+        ] as unknown as Array<[File, ...Array<{ user?: { uid: string } }>]>
+        for (const [file, ...rest] of uploadCalls) {
+          if (!file.name.startsWith("original")) continue
+          expect(rest.at(-1)?.user?.uid).toBe("test-user-123")
+        }
         expect(mockSocketEnqueue).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Current scope draft")
         expect(mockDocuments[0]()).toEqual([currentFile])
@@ -7400,16 +7414,24 @@ describe("SendMessage", () => {
         fireEvent.click(
           screen.getByLabelText(queued ? "Queue message" : "Send message")
         )
-        await waitFor(() => expect(mockUploadFile).toHaveBeenCalledTimes(2))
+        await waitFor(() =>
+          expect(queued ? mockSocketEnqueue : mockPrompt).toHaveBeenCalled()
+        )
+        // Started on attach and reused by the send: one upload per file.
+        expect(mockUploadImage).toHaveBeenCalledOnce()
+        expect(mockUploadFile).toHaveBeenCalledTimes(2)
         expect(mockUploadImage).toHaveBeenCalledWith(image, {
           sessionId: "main",
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
         expect(mockUploadFile).toHaveBeenCalledWith(document, "gallery", {
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
         expect(mockUploadFile).toHaveBeenCalledWith(audio, "audio", {
           user: capturedUser,
+          signal: expect.any(AbortSignal),
         })
       }
     )
@@ -10618,7 +10640,42 @@ describe("SendMessage", () => {
       expect(mockUploadFile).not.toHaveBeenCalled()
     })
 
-    it("passes the target thread id to image uploads", async () => {
+    it("offers no Retry for a failed file once the composer switches to Temporary Chat", async () => {
+      const previousSurface = mainSurface()
+      try {
+        mockUploadFile.mockImplementation(
+          async () => new Error("Failed to upload file: HTTP 403 - nope")
+        )
+        const { container } = renderSendMessage()
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList([
+            createTestFile("private.pdf", "application/pdf"),
+          ]),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+        await screen.findByLabelText("Upload failed. Retry private.pdf")
+        const uploads = mockUploadFile.mock.calls.length
+
+        setMainSurface("temporary")
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Upload failed. Retry private.pdf")
+          ).not.toBeInTheDocument()
+        )
+        expect(mockUploadFile).toHaveBeenCalledTimes(uploads)
+      } finally {
+        setMainSurface(previousSurface)
+      }
+    })
+
+    it("passes the target thread id to image uploads made at Send", async () => {
+      // Without AI-processing consent nothing uploads on attach; the upload
+      // waits for the send, which knows the new thread.
+      mockAIDataConsentAccepted.mockReturnValue(false)
       mockBeforeSubmit.mockReturnValue("agent-thread-123")
       const { container } = renderSendMessage()
       const imageInput = container.querySelector(
@@ -10642,20 +10699,123 @@ describe("SendMessage", () => {
       expect(mockUploadImage).toHaveBeenCalledWith(file, {
         sessionId: "agent-thread-123",
         user: mockAuthUser[0](),
+        signal: expect.any(AbortSignal),
       })
     })
 
-    it("continues with successful uploads and warns for failed files", async () => {
+    it("starts uploading on attach and Send reuses the finished upload", async () => {
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      const { container } = renderSendMessage()
+      const imageInput = container.querySelector(
+        'input[aria-label="Upload image"]'
+      ) as HTMLInputElement
+      const file = createTestFile("photo.jpg", "image/jpeg")
+      Object.defineProperty(imageInput, "files", {
+        value: createMockFileList([file]),
+        writable: true,
+      })
+      fireEvent.input(imageInput)
+
+      // Before Send is pressed.
+      await vi.waitFor(() => expect(mockUploadImage).toHaveBeenCalledOnce())
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalled())
+      expect(mockUploadImage).toHaveBeenCalledOnce()
+      const promptCall = mockPrompt.mock.calls[0]![0] as {
+        input: Array<{ type: string; content: string }>
+      }
+      expect(promptCall.input).toContainEqual({
+        type: "image",
+        content: "https://example.com/uploaded-image.png",
+      })
+    })
+
+    it("recovers an upload interrupted by going offline and sends it once", async () => {
+      let online = false
+      const onLine = vi
+        .spyOn(window.navigator, "onLine", "get")
+        .mockImplementation(() => online)
+      try {
+        mockUploadFile.mockImplementation(async (file: File) =>
+          online
+            ? {
+                downloadURL: `https://example.com/${file.name}`,
+                filename: file.name,
+                contentType: file.type,
+              }
+            : new Error("Failed to fetch")
+        )
+        mockMessage[1]("Here is the trip")
+        const { container } = renderSendMessage()
+        const pdfInput = container.querySelector(
+          'input[aria-label="Upload document"]'
+        ) as HTMLInputElement
+        const file = createTestFile("trip.pdf", "application/pdf")
+        Object.defineProperty(pdfInput, "files", {
+          value: createMockFileList([file]),
+          writable: true,
+        })
+        fireEvent.input(pdfInput)
+
+        await vi.waitFor(() =>
+          expect(
+            screen.getByLabelText("Waiting for network to upload trip.pdf")
+          ).toBeInTheDocument()
+        )
+        expect(mockUploadFile).not.toHaveBeenCalled()
+
+        // Send while offline does not wait out the outage: it hands the
+        // draft back and says why, and the file keeps waiting.
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You're offline. Your attachments will finish uploading when you reconnect; send again then."
+          )
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockMessage[0]()).toBe("Here is the trip")
+        expect(mockDocuments[0]()).toEqual([file])
+
+        online = true
+        window.dispatchEvent(new Event("online"))
+        await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+        await vi.waitFor(() =>
+          expect(
+            screen.queryByLabelText("Waiting for network to upload trip.pdf")
+          ).not.toBeInTheDocument()
+        )
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        expect(mockUploadFile).toHaveBeenCalledOnce()
+        const promptCall = mockPrompt.mock.calls[0]![0] as {
+          input: Array<{ type: string; content: string }>
+        }
+        expect(promptCall.input).toContainEqual({
+          type: "application/pdf",
+          content: "https://example.com/trip.pdf",
+          originalFilename: "trip.pdf",
+        })
+      } finally {
+        onLine.mockRestore()
+      }
+    })
+
+    it("blocks the send, keeps a failed file retryable, and never re-uploads the good one", async () => {
       const { container } = renderSendMessage()
       const pdfInput = container.querySelector(
         'input[aria-label="Upload document"]'
       ) as HTMLInputElement
       const goodFile = createTestFile("good.pdf", "application/pdf")
       const badFile = createTestFile("bad.pdf", "application/pdf")
+      let rejectBad = true
 
       mockUploadFile.mockImplementation(async (file: File) => {
-        if (file.name === "bad.pdf") {
-          return new Error("Failed to fetch")
+        if (file.name === "bad.pdf" && rejectBad) {
+          // Permanent (4xx) so the queue does not back off in real time.
+          return new Error("Failed to upload file: HTTP 403 - nope")
         }
 
         return {
@@ -10671,17 +10831,38 @@ describe("SendMessage", () => {
       })
       fireEvent.input(pdfInput)
 
-      const sendBtn = screen.getByLabelText("Send message")
-      fireEvent.click(sendBtn)
+      const retry = await screen.findByLabelText("Upload failed. Retry bad.pdf")
 
-      await vi.waitFor(() => {
-        expect(mockPrompt).toHaveBeenCalled()
-      })
+      // Send gives the failed file one more round, then refuses to send
+      // without it rather than silently dropping it from the message.
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "1 file failed to upload: bad.pdf (permission denied)"
+        )
+      )
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockDocuments[0]()).toEqual([goodFile, badFile])
+      expect(
+        await screen.findByLabelText("Upload failed. Retry bad.pdf")
+      ).toBeInTheDocument()
 
-      expect(toast.warning).toHaveBeenCalledWith(
-        "1 file failed to upload: bad.pdf (network connection lost)"
+      rejectBad = false
+      fireEvent.click(
+        screen.getByLabelText("Upload failed. Retry bad.pdf") ?? retry
+      )
+      await vi.waitFor(() =>
+        expect(
+          screen.queryByLabelText("Upload failed. Retry bad.pdf")
+        ).not.toBeInTheDocument()
       )
 
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      const goodUploads = mockUploadFile.mock.calls.filter(
+        ([file]) => (file as File).name === "good.pdf"
+      )
+      expect(goodUploads).toHaveLength(1)
       const promptCall = mockPrompt.mock.calls[0]![0] as {
         input: Array<{
           type: string
@@ -10699,8 +10880,12 @@ describe("SendMessage", () => {
           content: "https://example.com/good.pdf",
           originalFilename: "good.pdf",
         },
+        {
+          type: "application/pdf",
+          content: "https://example.com/bad.pdf",
+          originalFilename: "bad.pdf",
+        },
       ])
-      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
     it("sends Markdown documents with the markdown content type", async () => {
@@ -10816,7 +11001,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByRole("status")).toHaveTextContent("progress.pdf")
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("progress.pdf"))
+        ).toBe(true)
       })
 
       deferred.resolve({
@@ -10857,7 +11046,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByRole("status")).toHaveTextContent("cancel-me.pdf")
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("cancel-me.pdf"))
+        ).toBe(true)
         expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
       })
 
@@ -10876,7 +11069,11 @@ describe("SendMessage", () => {
       })
 
       await vi.waitFor(() => {
-        expect(screen.queryByRole("status")).not.toBeInTheDocument()
+        expect(
+          screen
+            .queryAllByRole("status")
+            .some((status) => status.textContent?.includes("cancel-me.pdf"))
+        ).toBe(false)
         expect(mockPrompt).not.toHaveBeenCalled()
       })
     })
@@ -10914,6 +11111,14 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      // The upload starts on attach; wait until the send is awaiting it.
+      await vi.waitFor(() =>
+        expect(
+          screen
+            .getAllByRole("status")
+            .some((status) => status.textContent?.includes("race.pdf"))
+        ).toBe(true)
+      )
       Object.assign(mockActiveGraph.state, {
         alias: "workspace-b",
         kgID: "app_b_owner",
@@ -12006,9 +12211,12 @@ describe("local card submission", () => {
             kgID
           )
           expect(agentThreads.create).not.toHaveBeenCalled()
-          expect(mockUploadImage).toHaveBeenCalledWith(file, {
-            sessionId: mainID,
+          // Uploaded once, when attached; the send reuses it. The image is
+          // presigned under the thread active at attach time (DITTO-835).
+          expect(mockUploadImage).toHaveBeenCalledExactlyOnceWith(file, {
+            sessionId: "main",
             user: mockAuthUser[0](),
+            signal: expect.any(AbortSignal),
           })
           expect(mockSetActiveThreadId).toHaveBeenCalledWith(mainID, {
             invalidateConversations: false,
@@ -12084,7 +12292,8 @@ describe("local card submission", () => {
       await waitFor(() => expect(filedErrors()).not.toHaveLength(0))
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-      expect(mockUploadImage).not.toHaveBeenCalled()
+      // Only the upload begun on attach; the failed send adds none.
+      expect(mockUploadImage.mock.calls.length).toBeLessThanOrEqual(1)
       expect(mockMessage[0]()).toBe("Keep this workflow request")
       expect(mockImages[0]()).toEqual([file])
     })
@@ -12154,7 +12363,14 @@ describe("local card submission", () => {
         expect((await submission).status).toBe("blocked")
         expect(mockPrompt).not.toHaveBeenCalled()
         expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-        expect(mockUploadImage).not.toHaveBeenCalled()
+        // Only the upload begun on attach, under the account that attached
+        // it; nothing is uploaded for the abandoned send or another account.
+        expect(mockUploadImage.mock.calls.length).toBeLessThanOrEqual(1)
+        for (const call of mockUploadImage.mock.calls) {
+          expect(
+            (call[1] as { user?: { uid: string } } | undefined)?.user?.uid
+          ).toBe("test-user-123")
+        }
         expect(mockSetActiveThreadId).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe("Newer draft")
       }

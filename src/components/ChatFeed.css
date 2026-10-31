@@ -515,6 +515,29 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   border-radius: 6px;
 }
 
+/* Ditto's reply to a newly connected app opens with this marker in place of
+   a user bubble: the prompt was an app event, not something they typed. */
+.app-connected-marker {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 4px 0 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.app-connected-marker svg {
+  flex-shrink: 0;
+  color: var(--status-positive);
+}
+
 .message-pair {
   display: flex;
   flex-direction: column;
