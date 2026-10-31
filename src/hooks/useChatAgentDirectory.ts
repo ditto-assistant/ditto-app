@@ -210,13 +210,37 @@ export async function refreshSessionsKeepingDirectoryPages(
 
 /**
  * Reads marked here while a head refresh is in flight, numbered in order,
- * with the agent's counts from just before the read. A head requested before
- * a read carries those same counts back; the merge then keeps the cache's
- * read-adjusted counts. A head whose counts differ from them saw activity
- * after the read, so its counts stand. The markers only exist while a
- * refresh could need them: they are dropped when the last one finishes.
+ * with what the agent looked like just before the first of them: its counts
+ * and when it was last active. A head requested before the reads carries
+ * that same agent back; the merge then keeps the cache's read-adjusted
+ * counts. A head that differs in any of it (new activity moves the times
+ * even when counts happen to match) saw activity after the read, so its
+ * counts stand. The markers only exist while a refresh could need them:
+ * they are dropped when the last one finishes.
  */
-type LocalRead = { seq: number; unreadChats: number; unreadMessages: number }
+type AgentSnapshot = {
+  unreadChats: number
+  unreadMessages: number
+  lastActivityAt: number | null
+  lastMessageAt: number | null
+}
+type LocalRead = AgentSnapshot & { seq: number }
+const snapshotOf = (agent: {
+  unreadChats?: number
+  unreadMessages?: number
+  lastActivityAt?: Date | null
+  lastMessage?: { at: Date }
+}): AgentSnapshot => ({
+  unreadChats: agent.unreadChats ?? 0,
+  unreadMessages: agent.unreadMessages ?? 0,
+  lastActivityAt: agent.lastActivityAt?.getTime() ?? null,
+  lastMessageAt: agent.lastMessage?.at.getTime() ?? null,
+})
+const sameSnapshot = (a: AgentSnapshot, b: AgentSnapshot): boolean =>
+  a.unreadChats === b.unreadChats &&
+  a.unreadMessages === b.unreadMessages &&
+  a.lastActivityAt === b.lastActivityAt &&
+  a.lastMessageAt === b.lastMessageAt
 let localReadSeq = 0
 let headRefreshesInFlight = 0
 const localReads = new Map<string, LocalRead>()
@@ -243,10 +267,7 @@ function keepLocalReads(
         const read = localReads.get(localReadKey(key[1], key[2], agent.id))
         const prior = cached.get(agent.id)
         if (!read || read.seq <= readsBefore || !prior) return agent
-        const stale =
-          (agent.unreadChats ?? 0) === read.unreadChats &&
-          (agent.unreadMessages ?? 0) === read.unreadMessages
-        return stale
+        return sameSnapshot(snapshotOf(agent), read)
           ? {
               ...agent,
               unreadChats: prior.unreadChats,
@@ -285,10 +306,13 @@ export function markAgentDirectoryChatRead(
       if (!old || !target) return undefined
       if (headRefreshesInFlight > 0) {
         localReadSeq += 1
-        localReads.set(localReadKey(scope.kgID, scope.uid, agentId), {
+        const readKey = localReadKey(scope.kgID, scope.uid, agentId)
+        // A second read keeps the first one's snapshot: the head in flight
+        // was requested before both.
+        const first = localReads.get(readKey)
+        localReads.set(readKey, {
+          ...(first ?? snapshotOf(target)),
           seq: localReadSeq,
-          unreadChats: target.unreadChats ?? 0,
-          unreadMessages: target.unreadMessages ?? 0,
         })
       }
       return {

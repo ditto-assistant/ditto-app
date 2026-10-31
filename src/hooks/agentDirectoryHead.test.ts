@@ -19,7 +19,13 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 
 type AgentSeed =
   | string
-  | { id: string; unreadChats?: number; unreadMessages?: number }
+  | {
+      id: string
+      unreadChats?: number
+      unreadMessages?: number
+      lastActivityAt?: string
+      lastMessage?: { at: string; text: string }
+    }
 const page = (agents: AgentSeed[], cursor = ""): ChatSidebarList =>
   ChatSidebarListSchema.parse({
     agents: agents.map((agent) =>
@@ -237,6 +243,65 @@ describe("a head requested before a chat was marked read", () => {
         .agents[0]
     expect(helper?.unreadChats).toBe(1)
     expect(helper?.unreadMessages).toBe(1)
+  })
+
+  it("keeps a head's counts when new activity happens to leave the totals unchanged", async () => {
+    const before = {
+      id: "helper",
+      unreadChats: 2,
+      unreadMessages: 4,
+      lastActivityAt: "2026-10-31T10:00:00Z",
+      lastMessage: { at: "2026-10-31T10:00:00Z", text: "old" },
+    }
+    client.setQueryData(directoryKey, data(page([before], "")))
+    observeDirectory()
+    let release!: (value: ChatSidebarList) => void
+    mocks.fetch.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const done = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    // One chat (2 messages) is read; another chat gets 2 new messages, so
+    // the head's totals equal the counts from before the read.
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 2)
+    release(
+      page(
+        [
+          {
+            ...before,
+            lastActivityAt: "2026-10-31T10:05:00Z",
+            lastMessage: { at: "2026-10-31T10:05:00Z", text: "new" },
+          },
+        ],
+        ""
+      )
+    )
+    await done
+    const helper =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(helper?.unreadChats).toBe(2)
+    expect(helper?.unreadMessages).toBe(4)
+  })
+
+  it("keeps both reads when an agent's chats are read one after another", async () => {
+    client.setQueryData(
+      directoryKey,
+      data(page([{ id: "helper", unreadChats: 2, unreadMessages: 4 }], ""))
+    )
+    observeDirectory()
+    let release!: (value: ChatSidebarList) => void
+    mocks.fetch.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const done = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 2)
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 2)
+    // The head was requested before both reads.
+    release(page([{ id: "helper", unreadChats: 2, unreadMessages: 4 }], ""))
+    await done
+    const helper =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(helper?.unreadChats).toBe(0)
+    expect(helper?.unreadMessages).toBe(0)
   })
 
   it("merges again when a page read starts right after the merge is written", async () => {
