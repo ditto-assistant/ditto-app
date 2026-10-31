@@ -271,6 +271,8 @@ export type CreateSessionParams = {
   /** Client-generated idempotency key for double-click/retry-safe creation. */
   clientRequestID?: string
   allowedTools?: string[]
+  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  welcome?: boolean
 }
 
 export type UpdateSessionParams = {

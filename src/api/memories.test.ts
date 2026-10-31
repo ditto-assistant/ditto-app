@@ -101,8 +101,8 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
 // ============================================================================
 
 describe("MemorySchema", () => {
-  it("preserves app-connected provenance alongside MCP provenance", () => {
-    for (const messageOrigin of ["mcp", "app_connected"]) {
+  it("preserves app-event provenance alongside MCP provenance", () => {
+    for (const messageOrigin of ["mcp", "app_connected", "agent_welcome"]) {
       expect(
         MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
       ).toBe(messageOrigin)
