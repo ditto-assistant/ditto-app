@@ -32,23 +32,23 @@ describe("V2 material style contract", () => {
       )
     )
     expect(vermilionDark).toMatch(
-      /--v2-header-surface:\s*var\(--ditto-action\);/
+      /--app-header-surface:\s*var\(--ditto-action\);/
     )
     // Studio resolves this alias on the shell; rebind it for expanded
     // header controls so they retain contrast on the coral surface.
     expect(vermilionDark).toMatch(
-      /--v2-header-surface:\s*var\(--ditto-action\);[^}]*--v2-studio-accent:\s*var\(--ditto-action-ink\);/
+      /--app-header-surface:\s*var\(--ditto-action\);[^}]*--app-studio-accent:\s*var\(--ditto-action-ink\);/
     )
     expect(vermilionDark).toMatch(
-      /--v2-header-surface:\s*var\(--ditto-surface\);[^}]*--v2-studio-accent:\s*var\(--ditto-action\);/
+      /--app-header-surface:\s*var\(--ditto-surface\);[^}]*--app-studio-accent:\s*var\(--ditto-action\);/
     )
     expect(vermilionDark).toMatch(
-      /--v2-header-surface:\s*var\(--ditto-surface\);[^}]*--v2-studio-accent-soft:\s*color-mix\(\s*in oklch,\s*var\(--ditto-action\) 16%,\s*var\(--ditto-surface\)\s*\);/
+      /--app-header-surface:\s*var\(--ditto-surface\);[^}]*--app-studio-accent-soft:\s*color-mix\(\s*in oklch,\s*var\(--ditto-action\) 16%,\s*var\(--ditto-surface\)\s*\);/
     )
     // Every attached drawer restores dark roles instead of inheriting
     // the coral chrome palette.
     expect(vermilionDark).toMatch(
-      /\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\s*\{[^}]*--v2-header-surface:\s*var\(--ditto-surface\);/
+      /\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\s*\{[^}]*--app-header-surface:\s*var\(--ditto-surface\);/
     )
   })
   it("reserves active backdrop blur for the paired mobile edge cards", () => {
@@ -65,14 +65,14 @@ describe("V2 material style contract", () => {
 
   it("uses flat theme tokens for ordinary chrome", () => {
     const ordinaryMaterialTokens = [
-      "--v2-control-rest",
-      "--v2-control-selected",
-      "--v2-control-hover",
-      "--v2-control-border",
-      "--v2-glass-surface",
-      "--v2-panel-surface",
-      "--v2-ambient-canvas",
-      "--v2-floating-menu-surface",
+      "--app-control-rest",
+      "--app-control-selected",
+      "--app-control-hover",
+      "--app-control-border",
+      "--app-glass-surface",
+      "--app-panel-surface",
+      "--app-ambient-canvas",
+      "--app-floating-menu-surface",
     ]
 
     for (const name of ordinaryMaterialTokens) {
@@ -94,10 +94,10 @@ describe("V2 material style contract", () => {
 
   it("replaces the black activity capsule with the checked-card indicator", () => {
     expect(styles).toMatch(
-      /\.card-indicator-toggle \{[\s\S]*?width: var\(--v2-target-min\);[\s\S]*?background: transparent;/
+      /\.card-indicator-toggle \{[\s\S]*?width: var\(--app-target-min\);[\s\S]*?background: transparent;/
     )
     expect(styles).toMatch(
-      /\.card-indicator-toggle\.has-count \{[\s\S]*?width: auto;[\s\S]*?background: var\(--v2-raised\);/
+      /\.card-indicator-toggle\.has-count \{[\s\S]*?width: auto;[\s\S]*?background: var\(--app-raised\);/
     )
     expect(styles).not.toContain(".v2-island-toggle")
     expect(styles).not.toContain(".v2-live-header-action")
@@ -136,10 +136,10 @@ describe("V2 material style contract", () => {
 
   it("grows Load older messages from the matching header shelf", () => {
     expect(styles).toMatch(
-      /\.shell-header \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 0px;[\s\S]*?row-gap: 0;/
+      /\.shell-header \{[\s\S]*?grid-template-rows: minmax\(var\(--app-target-min\), 1fr\) 0px;[\s\S]*?row-gap: 0;/
     )
     expect(styles).toMatch(
-      /\.shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--v2-target-min\), 1fr\) 60px;/
+      /\.shell-header\[data-history-layout="history"\] \{[\s\S]*?grid-template-rows: minmax\(var\(--app-target-min\), 1fr\) 60px;/
     )
     expect(styles).toMatch(
       /\.header-history-deck \{[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;/
@@ -158,7 +158,7 @@ describe("V2 material style contract", () => {
 
   it("attaches memory options to the full header card on mobile and desktop", () => {
     expect(styles).toMatch(
-      /\.shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
+      /\.shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--app-surface\);/
     )
     expect(styles).toMatch(
       /:is\(\.header-memory-drawer, \.header-notifications-drawer\) \{[\s\S]*?top: calc\(100% - 10px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
@@ -182,7 +182,7 @@ describe("V2 material style contract", () => {
       /\.studio-shell\s*\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\s*\{\s*position: absolute;\s*inset: calc\(100% - 1px\) -1px auto;\s*top: calc\(100% - 5px\);/
     )
     expect(studioStyles).toMatch(
-      /\.studio-shell\s*\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\[data-header-motion-panel\]\s*\{\s*background: var\(--v2-header-surface\) !important;/
+      /\.studio-shell\s*\.shell-header\s*:is\(\s*\.header-memory-drawer,\s*\.header-notifications-drawer,\s*\.header-context-drawer\s*\)\[data-header-motion-panel\]\s*\{\s*background: var\(--app-header-surface\) !important;/
     )
   })
 
@@ -198,7 +198,7 @@ describe("V2 material style contract", () => {
     )
     // Normal-motion opening/closing keeps its existing animated transition.
     expect(styles).toMatch(
-      /:is\(\.header-memory-drawer, \.header-notifications-drawer\) \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
+      /:is\(\.header-memory-drawer, \.header-notifications-drawer\) \{[^}]*transition:\s*opacity var\(--app-motion-state\) var\(--app-ease-out-quart\),\s*transform var\(--app-motion-surface\) var\(--app-ease-out-expo\),\s*visibility 0s linear var\(--app-motion-state\);/
     )
   })
 
@@ -211,12 +211,12 @@ describe("V2 material style contract", () => {
     expect(end).toBeGreaterThan(start)
     expect(desktopComposer).toContain("@media (min-width: 1024px)")
     expect(desktopComposer).toMatch(
-      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-chat-rail\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--app-chat-rail\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--app-surface\) !important;/
     )
     // Add | field | Live + Send: the send slot carries the live button, and
     // Temporary chat moved to the header.
     expect(desktopComposer).toMatch(
-      /grid-template-columns: var\(--v2-composer-control\) minmax\(0, 1fr\) auto;/
+      /grid-template-columns: var\(--app-composer-control\) minmax\(0, 1fr\) auto;/
     )
     expect(desktopComposer).not.toContain("v2-composer-temporary-slot")
     expect(desktopComposer).toMatch(/\.composer-send-slot \{\s*grid-column: 3;/)
@@ -227,13 +227,13 @@ describe("V2 material style contract", () => {
       /\.composer-form-body,[\s\S]*?box-shadow: none !important;/
     )
     expect(desktopComposer).toMatch(
-      /\.composer-form-body:focus-within[\s\S]*?\.composer-form-body:focus-within[\s\S]*?\.composer-context-deck \{[\s\S]*?border-color: color-mix\(in srgb, var\(--v2-ink\) 42%, var\(--v2-line\)\);/
+      /\.composer-form-body:focus-within[\s\S]*?\.composer-form-body:focus-within[\s\S]*?\.composer-context-deck \{[\s\S]*?border-color: color-mix\(in srgb, var\(--app-ink\) 42%, var\(--app-line\)\);/
     )
   })
 
   it("renders icon controls without grey padding across V2 surfaces", () => {
-    expect(styles).toContain("--v2-icon-control-size: 24px")
-    expect(styles).toContain("--v2-icon-control-emphasis-size: 28px")
+    expect(styles).toContain("--app-icon-control-size: 24px")
+    expect(styles).toContain("--app-icon-control-emphasis-size: 28px")
     expect(styles).toMatch(
       /\.product-shell \.composer-plus-slot button,[\s\S]*?\.product-shell \.composer-send-slot button \{[\s\S]*?padding: 0 !important;[\s\S]*?background: transparent !important;/
     )
@@ -247,7 +247,7 @@ describe("V2 material style contract", () => {
       /\.file-kind:not\(\.has-preview\) \{[\s\S]*?padding: 0 !important;[\s\S]*?background: transparent !important;/
     )
     expect(styles).toMatch(
-      /\[data-button-size="icon"\],[\s\S]{0,120}\[data-icon-only="true"\][\s\S]{0,40}\) \{[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?background: transparent !important;/
+      /\[data-button-size="icon"\],[\s\S]{0,120}\[data-icon-only="true"\][\s\S]{0,40}\) \{[\s\S]*?min-width: var\(--app-target-min\);[\s\S]*?background: transparent !important;/
     )
     expect(styles).not.toContain(
       "button:has(> :is(.brand-icon, svg):only-child)"
@@ -259,10 +259,10 @@ describe("V2 material style contract", () => {
 
   it("keeps touch targets and focus feedback after flattening icon chrome", () => {
     expect(styles).toMatch(
-      /\.product-shell \.composer-plus-slot button,[\s\S]*?width: var\(--v2-composer-control\) !important;[\s\S]*?min-height: var\(--v2-composer-control\) !important;/
+      /\.product-shell \.composer-plus-slot button,[\s\S]*?width: var\(--app-composer-control\) !important;[\s\S]*?min-height: var\(--app-composer-control\) !important;/
     )
     expect(styles).toMatch(
-      /\.product-shell \.composer-plus-slot button:focus-visible,[\s\S]*?box-shadow: var\(--v2-focus-ring\) !important;/
+      /\.product-shell \.composer-plus-slot button:focus-visible,[\s\S]*?box-shadow: var\(--app-focus-ring\) !important;/
     )
   })
 
@@ -280,10 +280,10 @@ describe("V2 material style contract", () => {
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
     expect(exception).toMatch(
-      /\.mobile-command-region[\s\S]*?\.dock-cluster \{[\s\S]*?padding: 2px 4px !important;[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.mobile-command-region[\s\S]*?\.dock-cluster \{[\s\S]*?padding: 2px 4px !important;[\s\S]*?background: var\(--app-raised\) !important;/
     )
     expect(exception).toMatch(
-      /\.mobile-command-region[\s\S]*?\.tab-button\.is-detached-temporary \{[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.mobile-command-region[\s\S]*?\.tab-button\.is-detached-temporary \{[\s\S]*?background: var\(--app-raised\) !important;/
     )
     expect(exception).not.toContain(".sidebar-navigation")
   })
@@ -301,9 +301,9 @@ describe("V2 material style contract", () => {
     expect(exceptionStart).toBeGreaterThan(-1)
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
-    expect(styles).toContain("--v2-composer-control: 48px;")
+    expect(styles).toContain("--app-composer-control: 48px;")
     expect(exception).toMatch(
-      /\.composer-plus-slot button,[\s\S]*?\.composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.composer-stop-button\)[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.composer-plus-slot button,[\s\S]*?\.composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.composer-stop-button\)[\s\S]*?background: var\(--app-raised\) !important;/
     )
     expect(exception).toMatch(
       /:is\(\.composer-plus-slot, \.composer-send-slot\)[\s\S]*?> svg \{[\s\S]*?width: 28px !important;[\s\S]*?height: 28px !important;/

@@ -328,7 +328,7 @@ export function AgentJobsList(
       (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
       title: t(msg("Delete task?")),
-      content: (
+      content: () => (
         <div>
           <div>
             <T>
@@ -337,7 +337,7 @@ export function AgentJobsList(
             </T>
           </div>
           <Show when={prompt}>
-            <p class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]">
+            <p class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--app-muted)]">
               {prompt}
             </p>
           </Show>

@@ -57,8 +57,8 @@
 .product-shell
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button {
-  background: var(--v2-raised) !important;
-  color: var(--v2-ink) !important;
+  background: var(--app-raised) !important;
+  color: var(--app-ink) !important;
   opacity: 1 !important;
 }
 
@@ -72,8 +72,8 @@
   .composer-send-slot
   .live-mode-button.live-mode-button.live-mode-button[data-active="true"],
 .live-mode-button.studio-icon-button[data-active="true"] {
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface, var(--v2-bg)) !important;
+  background: var(--app-ink) !important;
+  color: var(--app-surface, var(--app-bg)) !important;
 }
 
 .live-dock-kbd {

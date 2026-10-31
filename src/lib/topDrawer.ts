@@ -64,7 +64,7 @@ export function observeTopDrawerGeometry(): () => void {
   // Header-specific palettes (for example Vermilion's coral chrome) must not
   // become the notification/dialog surface palette.
   for (const property of Array.from(root.style)) {
-    if (property.startsWith("--v2-") || property.startsWith("--ditto-"))
+    if (property.startsWith("--app-") || property.startsWith("--ditto-"))
       root.style.removeProperty(property)
   }
   let header: HTMLElement | null = null

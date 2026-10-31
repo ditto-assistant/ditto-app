@@ -4804,18 +4804,18 @@ describe("GroupMe custom reaction picker", () => {
     Object.assign(viewport, { height: 380, offsetTop: 50 })
     viewport.dispatchEvent(new Event("resize"))
     const picker = screen.getByTestId("reaction-picker")
-    expect(picker.style.getPropertyValue("--v2-connector-picker-bottom")).toBe(
+    expect(picker.style.getPropertyValue("--app-connector-picker-bottom")).toBe(
       "426px"
     )
     expect(
-      picker.style.getPropertyValue("--v2-connector-picker-max-height")
+      picker.style.getPropertyValue("--app-connector-picker-max-height")
     ).toBe("182px")
     Object.assign(viewport, { width: 320, offsetLeft: 20, offsetTop: 70 })
     viewport.dispatchEvent(new Event("scroll"))
-    expect(picker.style.getPropertyValue("--v2-connector-picker-left")).toBe(
+    expect(picker.style.getPropertyValue("--app-connector-picker-left")).toBe(
       "180px"
     )
-    expect(picker.style.getPropertyValue("--v2-connector-picker-width")).toBe(
+    expect(picker.style.getPropertyValue("--app-connector-picker-width")).toBe(
       "296px"
     )
     expect(search).toHaveValue("brown bottle")

@@ -84,7 +84,7 @@ export const secondaryActionClass = cn(
 
 // On the icon and label, not the button: the shell's `color: inherit` on
 // buttons is unlayered and beats a utility class.
-const DANGER = "text-[var(--v2-danger,var(--destructive))]"
+const DANGER = "text-[var(--app-danger,var(--destructive))]"
 
 /**
  * Delete or remove: a trash icon in the danger colour, never filled. With no

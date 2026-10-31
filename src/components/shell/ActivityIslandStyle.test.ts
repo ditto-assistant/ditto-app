@@ -16,7 +16,7 @@ describe("V2 activity island styles", () => {
       /\.shell-header \{[\s\S]*?padding: env\(safe-area-inset-top\) 16px 0;/
     )
     expect(styles).toMatch(
-      /\.card-indicator-anchor \{[\s\S]*?min-width: var\(--v2-target-min\);[\s\S]*?height: var\(--v2-target-min\);/
+      /\.card-indicator-anchor \{[\s\S]*?min-width: var\(--app-target-min\);[\s\S]*?height: var\(--app-target-min\);/
     )
     expect(styles).toMatch(
       /\.shell-header > \.card-indicator-anchor \{[\s\S]*?grid-column: 3;[\s\S]*?justify-self: end;/
@@ -47,16 +47,16 @@ describe("V2 activity island styles", () => {
 
   it("matches the system pill and molds compact task shoulders behind it", () => {
     expect(styles).toMatch(
-      /\.island-anchor\.is-physical \{[\s\S]*?--v2-island: #000;/
+      /\.island-anchor\.is-physical \{[\s\S]*?--app-island: #000;/
     )
     expect(styles).not.toMatch(
-      /\.island-task-activity:not\(\.is-expanded\) \{[\s\S]*?--v2-island-neck-width:/
+      /\.island-task-activity:not\(\.is-expanded\) \{[\s\S]*?--app-island-neck-width:/
     )
     expect(styles).toMatch(
-      /\.island-task-activity \{[^}]*--v2-island-compact-shoulder-inset: 0px;/
+      /\.island-task-activity \{[^}]*--app-island-compact-shoulder-inset: 0px;/
     )
     expect(styles).toMatch(
-      /\.island-task-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?height: 37px;[\s\S]*?fill: var\(--v2-island\);/
+      /\.island-task-compact-ink \{[\s\S]*?top: -24px;[\s\S]*?width: min\(var\(--app-island-task-compact-width\), 100%\);[\s\S]*?height: 37px;[\s\S]*?fill: var\(--app-island\);/
     )
     expect(activityIsland).toMatch(
       /const COMPACT_TASK_INK_PATH =\s*"M19 0C19 8 0 10 0 22C0 30\.3 6\.7 37 15 37H145C153\.3 37 160 30\.3 160 22C160 10 141 8 141 0Z"/
@@ -77,7 +77,7 @@ describe("V2 activity island styles", () => {
       /\.island-task-activity:not\(\.is-expanded\) \.island-live-dot \{[\s\S]*?position: static;[\s\S]*?flex: 0 0 auto;/
     )
     expect(styles).toMatch(
-      /\.island-task-preview \{[\s\S]*?width: min\(var\(--v2-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
+      /\.island-task-preview \{[\s\S]*?width: min\(var\(--app-island-task-compact-width\), 100%\);[\s\S]*?min-height: 44px;/
     )
   })
 
@@ -86,7 +86,7 @@ describe("V2 activity island styles", () => {
       /\.shell-header:has\(\.island-anchor\.has-foreground-activity\) \{[\s\S]*?overflow: visible;/
     )
     expect(styles).toMatch(
-      /\.island-task-expanded-ink \{[\s\S]*?top: -24px;[\s\S]*?width: 100%;[\s\S]*?height: 150px;[\s\S]*?fill: var\(--v2-island\);[\s\S]*?animation: island-task-ink-expand/
+      /\.island-task-expanded-ink \{[\s\S]*?top: -24px;[\s\S]*?width: 100%;[\s\S]*?height: 150px;[\s\S]*?fill: var\(--app-island\);[\s\S]*?animation: island-task-ink-expand/
     )
     expect(styles).toMatch(
       /@keyframes island-task-ink-expand \{[\s\S]*?transform: translate3d\(-50%, -8px, 0\) scale\(0\.82, 0\.46\);[\s\S]*?transform: translate3d\(-50%, 0, 0\) scale\(1\);/

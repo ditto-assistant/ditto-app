@@ -166,12 +166,14 @@ describe("FriendsSurface", () => {
     mocks.myAuthPhotoURL = "/assets/brand-kit/svg/ditto-app-icon-dark.svg"
     mocks.friendAvatarURLs.maya =
       "https://heydittobot.com/assets/brand-kit/svg/ditto-face.svg?cached=1"
-    const { container } = render(() => <FriendsSurface />)
+    render(() => <FriendsSurface />)
 
-    const mine = container.querySelector(".v2-my-card-row .person-avatar")
-    const friend = container.querySelector(
-      ".v2-all-friends .person-row .person-avatar"
-    )
+    const mine = screen
+      .getByRole("region", { name: "My Card" })
+      .querySelector(".person-avatar")
+    const friend = screen
+      .getByRole("region", { name: "All Friends" })
+      .querySelector(".person-row .person-avatar")
     expect(mine?.querySelector("img")).toBeNull()
     expect(mine).toHaveTextContent("AG")
     expect(friend?.querySelector("img")).toBeNull()
@@ -180,26 +182,30 @@ describe("FriendsSurface", () => {
 
   it("uses a real auth photo when a stale profile image points to Ditto's face", () => {
     mocks.myProfileAvatarURL = "/assets/brand-kit/svg/ditto-face.svg"
-    const { container } = render(() => <FriendsSurface />)
+    render(() => <FriendsSurface />)
 
     expect(
-      container.querySelector(".v2-my-card-row .person-avatar img")
+      screen
+        .getByRole("region", { name: "My Card" })
+        .querySelector(".person-avatar img")
     ).toHaveAttribute("src", "https://cdn.example.com/auth/alan.png")
   })
 
   it("shows one Friends page without the For You tab", async () => {
-    const { container } = render(() => <FriendsSurface />)
+    render(() => <FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Alan Gothard/ })
     ).toBeInTheDocument()
     expect(
-      container.querySelector(".v2-my-card-row .person-avatar img")
+      screen
+        .getByRole("region", { name: "My Card" })
+        .querySelector(".person-avatar img")
     ).toHaveAttribute("src", "https://cdn.example.com/profiles/alan.png")
-    const friendAvatar = container.querySelector(
-      ".v2-all-friends .person-row .person-avatar"
-    )
+    const friendAvatar = screen
+      .getByRole("region", { name: "All Friends" })
+      .querySelector(".person-row .person-avatar")
     const friendAvatarImage = friendAvatar?.querySelector("img")
     expect(friendAvatarImage).toHaveAttribute(
       "src",
@@ -527,14 +533,14 @@ describe("FriendsSurface", () => {
     )?.[0]
 
     expect(phoneTargetRule).toBeDefined()
-    expect(phoneTargetRule).toContain("width: max(100%, var(--v2-target-min))")
-    expect(phoneTargetRule).toContain("height: var(--v2-target-min)")
-    expect(tokens).toContain("--v2-target-min: 44px")
+    expect(phoneTargetRule).toContain("width: max(100%, var(--app-target-min))")
+    expect(phoneTargetRule).toContain("height: var(--app-target-min)")
+    expect(tokens).toContain("--app-target-min: 44px")
   })
 
   it("styles the Sent state with a positive semantic color", () => {
     expect(styles).toMatch(
-      /\.profile-connect-action\.is-sent\s*\{[^}]*color: var\(--v2-positive\)/s
+      /\.profile-connect-action\.is-sent\s*\{[^}]*color: var\(--app-positive\)/s
     )
   })
 })

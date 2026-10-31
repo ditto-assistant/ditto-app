@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
   writable: (): boolean => true,
   jobsQuery: null as null | (() => unknown),
   openNewAgent: vi.fn(),
+  confirm: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -42,7 +43,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => mocks.writable(),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newAgent: "new-agent" },
@@ -124,10 +125,19 @@ vi.mock("./AgentWorkflowDetail", () => ({
   ),
 }))
 vi.mock("./AgentJobCard", () => ({
-  AgentJobCard: (props: { job: AgentJob; onClick: () => void }) => (
-    <button type="button" onClick={props.onClick}>
-      Open job {props.job.id}
-    </button>
+  AgentJobCard: (props: {
+    job: AgentJob
+    onClick: () => void
+    onDelete: (jobId: string) => Promise<void>
+  }) => (
+    <>
+      <button type="button" onClick={props.onClick}>
+        Open job {props.job.id}
+      </button>
+      <button type="button" onClick={() => void props.onDelete(props.job.id)}>
+        Delete job {props.job.id}
+      </button>
+    </>
   ),
 }))
 vi.mock("./AgentWorkflowCard", () => ({
@@ -183,6 +193,7 @@ describe("task detail dismissal across surface lifecycles", () => {
     mocks.writable = () => true
     mocks.jobsQuery = null
     mocks.openNewAgent.mockReset()
+    mocks.confirm.mockReset()
     requestAgentTasks()
     flush()
   })
@@ -739,5 +750,31 @@ describe("task detail dismissal across surface lifecycles", () => {
     expect(
       screen.queryByRole("region", { name: "Workflow other-workflow" })
     ).toBeNull()
+  })
+
+  // A click handler has no reactive owner. Building the confirmation's <T>
+  // and <Show> content there throws NoOwnerError in production Solid; dev
+  // Solid only warns, so the warning is the signal (DITTO-1936).
+  it("asks to delete a task from an ownerless click", async () => {
+    mocks.jobs = () => [
+      {
+        id: "job-done",
+        status: "completed",
+        kgId: "kg-a",
+        prompt: "Summarize the week",
+      } as AgentJob,
+    ]
+    renderLifecycle()
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete job job-done" })
+    )
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(mocks.confirm.mock.calls[0]![0].content).toBeTypeOf("function")
   })
 })

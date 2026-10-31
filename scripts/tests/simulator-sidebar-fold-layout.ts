@@ -16,7 +16,7 @@ import type { Page } from "playwright"
  */
 export async function runSidebarFoldLayout(page: Page, viewport: string) {
   if (viewport !== "desktop") return { skipped: "desktop sidebar panel" }
-  const toggle = page.locator(".v2-shell-sidebar-toggle")
+  const toggle = page.locator(".shell-sidebar-toggle")
   const launch = async (item: string) => {
     await page.locator(".studio-panel-head .launcher__trigger").click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()

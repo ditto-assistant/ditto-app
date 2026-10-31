@@ -563,7 +563,9 @@ export function FileDirectoryRow(props: {
         },
       ]}
       style={
-        props.depth ? { "--v2-file-row-depth": String(props.depth) } : undefined
+        props.depth
+          ? { "--app-file-row-depth": String(props.depth) }
+          : undefined
       }
       disabled={props.disabled}
       aria-current={props.selected ? "true" : undefined}

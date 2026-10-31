@@ -270,7 +270,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const archiveAgent = (agent: ChatAgent): void => {
     confirm.showConfirmationDialog({
       title: t(msg("Archive {{name}}?"), { name: agent.name }),
-      content: (
+      content: () => (
         <p>
           <T>
             It leaves your agents. Its chats stay in Archive, and you can undo
@@ -556,7 +556,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               title: t(msg("Delete section {{name}}?"), {
                                 name: group().name,
                               }),
-                              content: (
+                              content: () => (
                                 <p>
                                   <T>
                                     Agents and chats stay available after the

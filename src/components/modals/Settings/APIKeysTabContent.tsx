@@ -117,7 +117,7 @@ const ProviderRow: Component<{
         class={cn(
           "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
           props.status?.enabled
-            ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+            ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
             : "border-border bg-muted text-muted-foreground"
         )}
       >
@@ -281,7 +281,7 @@ const APIKeysTabContent: Component<{
           focusedProviderID = requested
           requestAnimationFrame(() => {
             detailHeading
-              ?.closest(".v2-usage-provider-disclosure")
+              ?.closest(".usage-provider-disclosure")
               ?.scrollIntoView({ block: "start" })
             detailHeading?.focus({ preventScroll: true })
           })
@@ -572,7 +572,7 @@ const APIKeysTabContent: Component<{
         )
       }
     >
-      <div class="v2-usage-provider-toolbar settings-toolbar min-w-0 overflow-x-auto">
+      <div class="settings-toolbar min-w-0 overflow-x-auto">
         <div
           class="usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"
@@ -688,7 +688,7 @@ const APIKeysTabContent: Component<{
                           class={cn(
                             "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                             selectedStatus()?.enabled
-                              ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
+                              ? "border-[var(--app-positive,var(--status-positive))]/30 bg-card text-[var(--app-positive,var(--status-positive))]"
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >

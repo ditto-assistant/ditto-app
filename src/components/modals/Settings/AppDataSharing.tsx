@@ -219,7 +219,7 @@ const ConnectedAppCard: Component<{
   const confirmRevokeAll = () => {
     showConfirmationDialog({
       title: t(msg("Disconnect {{name}}?"), { name: displayName() }),
-      content: (
+      content: () => (
         <span>
           <T>This revokes all of</T>{" "}
           <span class="font-mono">{displayName()}</span>

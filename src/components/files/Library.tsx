@@ -624,10 +624,7 @@ function LibraryEntries() {
       ref={(element) => {
         listRef = element
       }}
-      class={[
-        "v2-library-entries",
-        { "is-grid": isGrid(), "is-list": !isGrid() },
-      ]}
+      class={["library-entries", { "is-grid": isGrid(), "is-list": !isGrid() }]}
       aria-busy={directory.categoryPending() ? "true" : "false"}
     >
       <Switch>

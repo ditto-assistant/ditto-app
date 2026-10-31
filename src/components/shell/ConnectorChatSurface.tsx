@@ -313,18 +313,20 @@ function connectorMenuViewport(): {
   const offsetTop = visual?.offsetTop ?? 0
   return {
     left:
-      offsetLeft + safeAreaInset("--v2-connector-safe-left") + MENU_EDGE_GAP_PX,
+      offsetLeft +
+      safeAreaInset("--app-connector-safe-left") +
+      MENU_EDGE_GAP_PX,
     top:
-      offsetTop + safeAreaInset("--v2-connector-safe-top") + MENU_EDGE_GAP_PX,
+      offsetTop + safeAreaInset("--app-connector-safe-top") + MENU_EDGE_GAP_PX,
     right:
       offsetLeft +
       width -
-      safeAreaInset("--v2-connector-safe-right") -
+      safeAreaInset("--app-connector-safe-right") -
       MENU_EDGE_GAP_PX,
     bottom:
       offsetTop +
       height -
-      safeAreaInset("--v2-connector-safe-bottom") -
+      safeAreaInset("--app-connector-safe-bottom") -
       MENU_EDGE_GAP_PX,
   }
 }
@@ -1123,19 +1125,19 @@ const MessageActions: Component<{
         const viewport = connectorMenuViewport()
         const height = Math.max(1, viewport.bottom - viewport.top)
         picker.style.setProperty(
-          "--v2-connector-picker-left",
+          "--app-connector-picker-left",
           `${(viewport.left + viewport.right) / 2}px`
         )
         picker.style.setProperty(
-          "--v2-connector-picker-bottom",
+          "--app-connector-picker-bottom",
           `${Math.max(12, window.innerHeight - viewport.bottom + 4)}px`
         )
         picker.style.setProperty(
-          "--v2-connector-picker-width",
+          "--app-connector-picker-width",
           `${Math.max(1, viewport.right - viewport.left - 8)}px`
         )
         picker.style.setProperty(
-          "--v2-connector-picker-max-height",
+          "--app-connector-picker-max-height",
           `${Math.min(420, Math.max(120, height / 2), height)}px`
         )
       }
@@ -2086,8 +2088,8 @@ const PlatformMessageRow: Component<{
 
   const clearSwipeStyle = (): void => {
     row?.classList.remove("is-swiping", "is-swipe-armed", "is-swipe-settling")
-    row?.style.removeProperty("--v2-connector-swipe-x")
-    row?.style.removeProperty("--v2-connector-swipe-progress")
+    row?.style.removeProperty("--app-connector-swipe-x")
+    row?.style.removeProperty("--app-connector-swipe-progress")
   }
 
   const swipe = createConnectorSwipeRecognizer({
@@ -2097,9 +2099,9 @@ const PlatformMessageRow: Component<{
       row.classList.remove("is-swipe-settling")
       row.classList.add("is-swiping")
       row.classList.toggle("is-swipe-armed", armed)
-      row.style.setProperty("--v2-connector-swipe-x", `${-offset}px`)
+      row.style.setProperty("--app-connector-swipe-x", `${-offset}px`)
       row.style.setProperty(
-        "--v2-connector-swipe-progress",
+        "--app-connector-swipe-progress",
         String(Math.min(offset / CONNECTOR_SWIPE_COMMIT_PX, 1))
       )
     },
@@ -2114,8 +2116,8 @@ const PlatformMessageRow: Component<{
       if (!row) return
       row.classList.remove("is-swiping", "is-swipe-armed")
       row.classList.add("is-swipe-settling")
-      row.style.setProperty("--v2-connector-swipe-x", "0px")
-      row.style.setProperty("--v2-connector-swipe-progress", "0")
+      row.style.setProperty("--app-connector-swipe-x", "0px")
+      row.style.setProperty("--app-connector-swipe-progress", "0")
       window.clearTimeout(swipeSettleTimer)
       swipeSettleTimer = window.setTimeout(clearSwipeStyle, SWIPE_SETTLE_MS)
     },
@@ -5091,9 +5093,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                         completeMention(participant)
                       }}
                     >
-                      <span class="v2-connector-mention-name">
-                        {participant.name}
-                      </span>
+                      <span>{participant.name}</span>
                       <Show when={participant.username}>
                         <span class="connector-mention-handle">
                           @{participant.username}

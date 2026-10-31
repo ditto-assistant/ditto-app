@@ -1550,7 +1550,7 @@ export default function FilePreview(props: {
           </Show>
           <button
             type="button"
-            class="preview-action v2-preview-overflow"
+            class="preview-action"
             ref={(element) => {
               actionsTrigger = element
             }}

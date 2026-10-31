@@ -100,7 +100,7 @@ const PASSPORT_CONTENTS: { file: string; desc: string }[] = [
 
 export default function PassportTabContent() {
   return (
-    <SettingsPage class="v2-settings-passport-page">
+    <SettingsPage class="settings-passport-page">
       <SettingsIntro
         title={<T>Export & backup</T>}
         description={<T>Download a portable copy of your Ditto memory.</T>}

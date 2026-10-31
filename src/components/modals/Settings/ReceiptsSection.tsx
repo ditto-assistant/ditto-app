@@ -93,7 +93,7 @@ const ReceiptsSection: Component = () => {
   })
 
   return (
-    <section class="v2-receipts-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
+    <section class="receipts-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
       <div class="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
         <div>
           <h3 class="flex items-center gap-2 text-base font-semibold">

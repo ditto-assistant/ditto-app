@@ -19,7 +19,7 @@ describe("native iOS V2 shell geometry", () => {
 
   it("paints the selected V2 canvas behind the transparent iOS status bar", () => {
     expect(styles).toMatch(
-      /\.product-shell\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?inset:\s*0;[\s\S]*?background:\s*var\(--v2-canvas\);/
+      /\.product-shell\s*\{[\s\S]*?position:\s*fixed;[\s\S]*?inset:\s*0;[\s\S]*?background:\s*var\(--app-canvas\);/
     )
   })
 

@@ -206,7 +206,7 @@ export default function TemporaryChatSurface() {
               <BrandIcon name="temporary-chat" />
             </span>
             <span class="temporary-heading">
-              <p class="v2-files-eyebrow">Temporary chat</p>
+              <p>Temporary chat</p>
               <h1>{chat()?.title || "New temporary chat"}</h1>
               <p class="temporary-meta" role="status">
                 <strong>Not saved to memory.</strong>{" "}

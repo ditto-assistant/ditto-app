@@ -219,8 +219,8 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Error */}
       <Show when={props.workflow.errorMessage}>
-        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
           </div>

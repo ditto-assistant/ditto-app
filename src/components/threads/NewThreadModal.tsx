@@ -503,9 +503,9 @@ export function NewThreadModal() {
     >
       <fieldset
         disabled={isSaving()}
-        class="v2-agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
+        class="agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
       >
-        <div class="v2-agent-editor-body flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
+        <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
           {/* Title */}
           <div class="space-y-1.5">
             <label for="thread-editor-name" class="text-sm font-medium">
@@ -1082,7 +1082,7 @@ export function NewThreadModal() {
         {/* Footer */}
         <div
           data-slot="dialog-footer"
-          class="v2-agent-editor-footer flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
+          class="flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
         >
           <Button
             variant="outline"

@@ -18,7 +18,7 @@ export function AgentTasksSurface() {
 
   return (
     <section
-      class="depth-surface files-surface v2-tasks-surface"
+      class="depth-surface files-surface"
       aria-label={t(msg("Tasks"))}
       data-main-surface="agent-tasks"
     >
@@ -61,7 +61,7 @@ export function AgentTasksSurface() {
                   </Show>
                 </div>
               </header>
-              <div class="v2-tasks-folder-content">
+              <div>
                 {/* Keep task content mounted while its creation action moves
                     between the desktop header and the mobile list. */}
                 <AgentJobsList

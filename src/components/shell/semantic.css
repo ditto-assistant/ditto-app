@@ -2,28 +2,28 @@
 
 .product-shell,
 .portal-scope {
-  --v2-island-capsule-width: 126px;
-  --background: var(--v2-surface);
-  --foreground: var(--v2-ink);
-  --card: var(--v2-surface);
-  --card-foreground: var(--v2-ink);
-  --popover: var(--v2-surface);
-  --popover-foreground: var(--v2-ink);
-  --primary: var(--v2-ink);
-  --primary-foreground: var(--v2-surface);
-  --secondary: var(--v2-raised);
-  --secondary-foreground: var(--v2-ink);
-  --muted: var(--v2-raised);
-  --muted-foreground: var(--v2-muted);
-  --accent: var(--v2-raised);
-  --accent-foreground: var(--v2-ink);
-  --border: var(--v2-line);
-  --input: var(--v2-line);
-  --ring: var(--v2-ink);
-  --footer-background: var(--v2-surface);
-  --v2-strong-line: color-mix(in srgb, var(--v2-line) 60%, var(--v2-ink));
+  --app-island-capsule-width: 126px;
+  --background: var(--app-surface);
+  --foreground: var(--app-ink);
+  --card: var(--app-surface);
+  --card-foreground: var(--app-ink);
+  --popover: var(--app-surface);
+  --popover-foreground: var(--app-ink);
+  --primary: var(--app-ink);
+  --primary-foreground: var(--app-surface);
+  --secondary: var(--app-raised);
+  --secondary-foreground: var(--app-ink);
+  --muted: var(--app-raised);
+  --muted-foreground: var(--app-muted);
+  --accent: var(--app-raised);
+  --accent-foreground: var(--app-ink);
+  --border: var(--app-line);
+  --input: var(--app-line);
+  --ring: var(--app-ink);
+  --footer-background: var(--app-surface);
+  --app-strong-line: color-mix(in srgb, var(--app-line) 60%, var(--app-ink));
 
-  color: var(--v2-ink);
+  color: var(--app-ink);
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   line-height: var(--line-height-base, 1.6);

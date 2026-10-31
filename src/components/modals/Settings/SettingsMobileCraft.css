@@ -7,7 +7,7 @@
 }
 
 .settings-mobile-section label {
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
 }
 
@@ -24,7 +24,7 @@
   border-radius: 8px;
   padding: 8px 0;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font: inherit;
   font-size: 0.875rem;
   text-align: start;
@@ -37,12 +37,12 @@
 
 .settings-section-trigger > svg {
   flex: none;
-  color: var(--v2-muted);
+  color: var(--app-muted);
 }
 
 .settings-section-trigger:focus-visible {
   outline: none;
-  box-shadow: var(--v2-focus-ring);
+  box-shadow: var(--app-focus-ring);
 }
 
 .settings-section-menu {
@@ -52,8 +52,8 @@
   max-height: min(60dvh, var(--kb-popper-content-available-height, 60dvh));
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--v2-surface);
-  color: var(--v2-ink);
+  background: var(--app-surface);
+  color: var(--app-ink);
 }
 
 .settings-section-option {
@@ -63,14 +63,14 @@
 }
 
 .settings-section-option[aria-checked="true"] {
-  background: var(--v2-raised);
+  background: var(--app-raised);
   font-weight: 600;
 }
 
 .settings-section-option[data-highlighted],
 .settings-section-option:focus-visible {
-  background: var(--v2-raised);
-  outline: 1px solid var(--v2-ink);
+  background: var(--app-raised);
+  outline: 1px solid var(--app-ink);
   outline-offset: -2px;
 }
 
@@ -80,12 +80,12 @@
    control vocabulary while preserving the existing components and behavior. */
 @media (max-width: 559px) {
   .settings-panel-system {
-    --v2-settings-panel-gutter: 16px;
+    --app-settings-panel-gutter: 16px;
   }
 
   .settings-panel-system .settings-page {
     gap: 24px;
-    padding: 20px var(--v2-settings-panel-gutter)
+    padding: 20px var(--app-settings-panel-gutter)
       calc(32px + env(safe-area-inset-bottom));
   }
 
@@ -143,9 +143,9 @@
     .personalization-settings
     .interface-settings-group-body {
     overflow: hidden;
-    border: 1px solid var(--v2-line);
+    border: 1px solid var(--app-line);
     border-radius: 16px;
-    background: color-mix(in srgb, var(--v2-raised) 20%, var(--v2-surface));
+    background: color-mix(in srgb, var(--app-raised) 20%, var(--app-surface));
   }
 
   .settings-panel-system .settings-group-body > [data-slot="card"] {
@@ -333,23 +333,23 @@
   .settings-panel-system div[role="group"] > input[role="switch"] + div {
     width: 46px !important;
     height: 28px !important;
-    border: 1px solid var(--v2-line) !important;
-    background: var(--v2-raised) !important;
+    border: 1px solid var(--app-line) !important;
+    background: var(--app-raised) !important;
   }
 
   .settings-panel-system
     div[role="group"]
     > input[role="switch"]
     + div[data-checked] {
-    border-color: var(--v2-ink) !important;
-    background: var(--v2-ink) !important;
+    border-color: var(--app-ink) !important;
+    background: var(--app-ink) !important;
   }
 
   .settings-panel-system
     div[role="group"]
     > input[role="switch"]:focus-visible
     + div {
-    box-shadow: var(--v2-focus-ring) !important;
+    box-shadow: var(--app-focus-ring) !important;
   }
 
   .settings-panel-system div[role="group"] > input[role="switch"] + div > div {
@@ -374,7 +374,7 @@
   .settings-panel-system
     .settings-surface-scroll[data-settings-tab="preferences"]
     .personalization-settings {
-    padding: 24px var(--v2-settings-panel-gutter)
+    padding: 24px var(--app-settings-panel-gutter)
       calc(112px + env(safe-area-inset-bottom));
   }
 
@@ -485,7 +485,7 @@
 
   :is(.mobile-utility-directory, .mobile-settings-directory)
     .sidebar-settings-link.is-active {
-    background: color-mix(in srgb, var(--v2-raised) 72%, transparent);
+    background: color-mix(in srgb, var(--app-raised) 72%, transparent);
   }
 }
 

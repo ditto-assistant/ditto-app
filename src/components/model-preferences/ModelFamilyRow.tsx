@@ -483,7 +483,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             class={cn(
               "h-4 w-4",
               props.isStarred(displayModel()) &&
-                "fill-current text-[var(--v2-warning,var(--status-warning))]"
+                "fill-current text-[var(--app-warning,var(--status-warning))]"
             )}
           />
         </button>

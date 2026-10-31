@@ -402,7 +402,6 @@ export default function DocumentEditorToolbar(
               {(style) => (
                 <DropdownMenuRadioItem
                   value={String(style.level)}
-                  class={`v2-doc-style-option v2-doc-style-${style.level}`}
                   onSelect={() =>
                     run((chain) =>
                       style.level === 0
@@ -418,7 +417,7 @@ export default function DocumentEditorToolbar(
           </DropdownMenuRadioGroup>
         </Menu>
       </div>
-      <div class="doc-group v2-doc-typeface">
+      <div class="doc-group">
         <Menu
           label={t(msg("Font family"))}
           class="doc-font"
@@ -499,7 +498,7 @@ export default function DocumentEditorToolbar(
           />
         </div>
       </div>
-      <div class="doc-group v2-doc-emphasis">
+      <div class="doc-group">
         <Tool
           label={t(msg("Bold"))}
           icon={Bold}
@@ -519,7 +518,7 @@ export default function DocumentEditorToolbar(
           onClick={() => run((chain) => chain.toggleUnderline())}
         />
       </div>
-      <div class="doc-group v2-doc-link doc-secondary">
+      <div class="doc-group doc-secondary">
         <Popover
           modal={false}
           open={linkOpen()}
@@ -550,7 +549,6 @@ export default function DocumentEditorToolbar(
               }}
             >
               <form
-                class="v2-doc-link-form"
                 onSubmit={(event) => {
                   event.preventDefault()
                   applyLink()
@@ -587,11 +585,7 @@ export default function DocumentEditorToolbar(
                   />
                 </label>
                 <Show when={linkError()}>
-                  <p
-                    class="v2-doc-link-error"
-                    id={`${fieldId}-error`}
-                    role="alert"
-                  >
+                  <p id={`${fieldId}-error`} role="alert">
                     {t(msg("Enter a valid link."))}
                   </p>
                 </Show>
@@ -599,7 +593,6 @@ export default function DocumentEditorToolbar(
                   <Show when={editingLink()}>
                     <button
                       type="button"
-                      class="v2-doc-link-remove"
                       onClick={() => {
                         if (!linkSelection) return
                         const selection = linkSelection
@@ -616,23 +609,20 @@ export default function DocumentEditorToolbar(
                   <button type="button" onClick={() => setLinkOpen(false)}>
                     {t(msg("Cancel"))}
                   </button>
-                  <button type="submit" class="v2-doc-link-apply">
-                    {t(msg("Apply"))}
-                  </button>
+                  <button type="submit">{t(msg("Apply"))}</button>
                 </div>
               </form>
             </PopoverContent>
           </PopoverPortal>
         </Popover>
       </div>
-      <div class="doc-group v2-doc-lists doc-secondary">
+      <div class="doc-group doc-secondary">
         <Menu
           label={
             formatting()?.alignment === "mixed"
               ? t(msg("Text alignment: mixed"))
               : t(msg("Text alignment"))
           }
-          class="v2-doc-alignment"
           trigger={
             <Show when={alignment()} fallback={<span>{t(msg("Mixed"))}</span>}>
               <Dynamic
@@ -672,7 +662,7 @@ export default function DocumentEditorToolbar(
           onClick={() => run((chain) => chain.toggleBulletList())}
         />
       </div>
-      <div class="doc-group v2-doc-spacing">
+      <div class="doc-group">
         <Menu
           label={t(msg("Line spacing"))}
           trigger={<span>{t(msg("Spacing"))}</span>}
@@ -702,7 +692,7 @@ export default function DocumentEditorToolbar(
           </DropdownMenuRadioGroup>
         </Menu>
       </div>
-      <div class="doc-group v2-doc-advanced">
+      <div class="doc-group">
         <Tool
           label={t(msg("Strikethrough"))}
           icon={Strikethrough}
@@ -784,7 +774,7 @@ export default function DocumentEditorToolbar(
       <Show when={!narrow()}>
         <Popover>
           <PopoverTrigger
-            class="doc-tool v2-doc-shortcuts-trigger"
+            class="doc-tool"
             aria-label={t(msg("Keyboard shortcuts"))}
             title={t(msg("Keyboard shortcuts"))}
           >
@@ -882,7 +872,7 @@ export default function DocumentEditorToolbar(
               controlBounds.right - toolbarBounds.right
         }}
       >
-        <div class="doc-group v2-doc-history">
+        <div class="doc-group">
           <Tool
             label={t(msg("Undo"))}
             icon={Undo2}

@@ -132,12 +132,12 @@ export default function StudioHeaderCard() {
 
       const tokens = getComputedStyle(header)
       const enterDuration =
-        parseFloat(tokens.getPropertyValue("--v2-motion-surface")) || 240
+        parseFloat(tokens.getPropertyValue("--app-motion-surface")) || 240
       const exitDuration =
-        parseFloat(tokens.getPropertyValue("--v2-motion-state")) || 190
+        parseFloat(tokens.getPropertyValue("--app-motion-state")) || 190
       const duration = active ? enterDuration : exitDuration
       const easing =
-        tokens.getPropertyValue("--v2-ease-out-expo").trim() ||
+        tokens.getPropertyValue("--app-ease-out-expo").trim() ||
         "cubic-bezier(0.16, 1, 0.3, 1)"
       header.style.marginBottom = `${historyClearance}px`
       if (Math.abs(currentClearance - historyClearance) >= 0.5) {
@@ -155,7 +155,7 @@ export default function StudioHeaderCard() {
       // interrupted exits. Mobile has no protruding corner.
       const edge = (extent: number): Keyframe => ({
         transform: `translateY(${extent - physicalHeight}px)`,
-        clipPath: `inset(${Math.max(0, physicalHeight - extent)}px 0 calc(-1 * var(--v2-header-join-radius, 0px)) 0)`,
+        clipPath: `inset(${Math.max(0, physicalHeight - extent)}px 0 calc(-1 * var(--app-header-join-radius, 0px)) 0)`,
       })
       backing.style.height = `${physicalHeight}px`
       backing.style.opacity = "1"
@@ -173,7 +173,7 @@ export default function StudioHeaderCard() {
         }
         const panelHeight = panel.getBoundingClientRect().height
         const clip = (extent: number) =>
-          `inset(0 0 ${Math.max(0, panelHeight - extent)}px 0 round 0 0 var(--v2-header-card-radius) var(--v2-header-card-radius))`
+          `inset(0 0 ${Math.max(0, panelHeight - extent)}px 0 round 0 0 var(--app-header-card-radius) var(--app-header-card-radius))`
         panel.style.visibility = "visible"
         panel.style.opacity = entering ? "1" : "0"
         panel.style.clipPath = clip(height)

@@ -227,7 +227,7 @@ describe("BrandIcon", () => {
     expect(icon).toHaveAttribute("data-v2-provided-icon", "chat-plus-bubble")
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     expect(icon.querySelector("g")).toHaveAttribute("stroke-width", "1.5")
-    expect(icon.querySelector(".v2-chat-plus-bubble")).not.toBeNull()
+    expect(icon.querySelector('[data-part="bubble"]')).not.toBeNull()
     expect(icon.querySelector(".chat-plus-mark")).not.toBeNull()
   })
 
@@ -443,15 +443,15 @@ describe("BrandIcon", () => {
       "transform",
       "translate(24 0) scale(-1 1)"
     )
-    expect(files?.querySelector(".v2-folder-stack-front")).toHaveAttribute(
+    expect(files?.querySelector('[data-part="front"]')).toHaveAttribute(
       "d",
       expect.stringContaining("M16.2627 9.25H10.75L9.5 10.5")
     )
-    expect(files?.querySelector(".v2-folder-stack-middle")).toHaveAttribute(
+    expect(files?.querySelector('[data-part="middle"]')).toHaveAttribute(
       "d",
       expect.stringContaining("H9.25L10.5 4.75")
     )
-    expect(files?.querySelector(".v2-folder-stack-rear")).toHaveAttribute(
+    expect(files?.querySelector('[data-part="rear"]')).toHaveAttribute(
       "d",
       expect.stringContaining("H10.5L11.5 1.5")
     )

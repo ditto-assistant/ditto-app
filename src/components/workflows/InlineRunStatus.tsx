@@ -159,7 +159,7 @@ export const InlineRunStatus: Component<{
                   >
                     <AlertTriangle
                       size={14}
-                      class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+                      class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
                     />
                     <span class="truncate" data-run-outcome="empty">
                       <T>Finished, but found nothing</T>

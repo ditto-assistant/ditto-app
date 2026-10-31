@@ -43,9 +43,9 @@ describe("V2 mobile chat density style contract", () => {
     expect(mobileStyles).toMatch(
       /\.mobile-command-region \{[\s\S]*?row-gap: 6px;[\s\S]*?padding: 6px 14px calc\(8px \+ env\(safe-area-inset-bottom\)\);/
     )
-    expect(mobileStyles).not.toContain("--v2-composer-control")
+    expect(mobileStyles).not.toContain("--app-composer-control")
     expect(styles).toMatch(
-      /\.product-shell \.mobile-command-region \{[\s\S]*?--v2-composer-control: 48px;/
+      /\.product-shell \.mobile-command-region \{[\s\S]*?--app-composer-control: 48px;/
     )
   })
 })

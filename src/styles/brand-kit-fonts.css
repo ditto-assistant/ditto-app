@@ -42,7 +42,7 @@
   --font-brand:
     "Ditto Brand Local", -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
-  --v2-font: var(--font-brand);
+  --app-font: var(--font-brand);
 }
 
 /* The V2 sheets load with lazy surfaces, so the html qualifier keeps those

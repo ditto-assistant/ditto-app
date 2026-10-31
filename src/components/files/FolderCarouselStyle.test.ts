@@ -66,13 +66,17 @@ describe("V2 folder carousel style contract", () => {
       /\.storage-folder-rail\.is-circular\s+\.storage-folder:is\(:hover, :focus-visible\)\s+\.storage-folder-portrait\s*\{[^}]+\}/s
     )?.[0]
 
-    expect(railRule).toContain("--v2-folder-loop-axis: 50% 50%")
-    expect(railRule).toContain("perspective-origin: var(--v2-folder-loop-axis)")
+    expect(railRule).toContain("--app-folder-loop-axis: 50% 50%")
+    expect(railRule).toContain(
+      "perspective-origin: var(--app-folder-loop-axis)"
+    )
     expect(railRule).toContain("overflow: hidden")
     expect(railRule).toContain("touch-action: pan-y")
     expect(folderRule).toContain("position: absolute")
     expect(folderRule).toContain("inset-inline-start: 50%")
-    expect(folderRule).toContain("transform-origin: var(--v2-folder-loop-axis)")
+    expect(folderRule).toContain(
+      "transform-origin: var(--app-folder-loop-axis)"
+    )
     expect(folderRule).not.toContain("filter:")
     expect(folderRule).toContain("will-change: transform, opacity")
     expect(directManipulationRule).toContain("transition: none")

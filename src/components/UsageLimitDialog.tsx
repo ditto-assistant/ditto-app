@@ -30,16 +30,16 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
         class="message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"
         hideCloseButton
         style={{
-          background: "var(--v2-surface, var(--background))",
-          "border-color": "var(--v2-line, var(--border))",
+          background: "var(--app-surface, var(--background))",
+          "border-color": "var(--app-line, var(--border))",
         }}
       >
         <div class="flex items-start gap-4 px-6 pb-5 pt-6">
           <div
             class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border"
             style={{
-              background: "var(--v2-raised, var(--card))",
-              "border-color": "var(--v2-line, var(--border))",
+              background: "var(--app-raised, var(--card))",
+              "border-color": "var(--app-line, var(--border))",
             }}
             aria-hidden="true"
           >
@@ -62,7 +62,7 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
 
         <ul
           class="border-y"
-          style={{ "border-color": "var(--v2-line, var(--border))" }}
+          style={{ "border-color": "var(--app-line, var(--border))" }}
           aria-label="Usage options"
         >
           <li>
