@@ -324,6 +324,9 @@ export interface StreamingAssistant {
   sourceContext?: string
   /** A `remote-*` slot this device's own command send started. */
   localSend?: boolean
+  /** The server finished this turn; the slot only bridges until its durable
+   *  row hydrates, so it renders as a finished reply, not a streaming one. */
+  completed?: boolean
 }
 
 export interface RemoteStreamIdentity {
@@ -1229,6 +1232,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
       autoDecision: slot.autoDecision,
+      completed: slot.durableCompletionRecoveryID !== undefined,
       streamingArgs: isRemote
         ? () => remoteStreamingArgs().get(streamKey) ?? emptyStreamingArgs
         : streamingArgs,
