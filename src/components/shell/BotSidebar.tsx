@@ -11,6 +11,9 @@ import { ChevronLeft } from "lucide-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { localServiceName } from "@/desktop/local-chat-state"
+import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
@@ -384,6 +387,20 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   return (
     <div class="bot-sidebar">
       <Switch>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            return current?.kind === "local" ? current.service : undefined
+          })()}
+        >
+          {(service) => (
+            <LocalChatPane
+              service={service()}
+              onBack={() => setSidebarDrill(null)}
+              onNavigate={props.onNavigate}
+            />
+          )}
+        </Match>
         <Match when={sidebarDrill()}>
           {(current) => (
             <BotThreads
@@ -701,6 +718,49 @@ function BotSkeleton() {
  * the person drills in. Adapted from Alan Gothard's AgentThreadsPanel
  * (ditto-app#3519).
  */
+/**
+ * A desktop service's chats on this computer, opened from the launcher. The
+ * rows, sign-in and Manage controls are the lazily loaded native feature and
+ * render nothing outside the Electron app.
+ */
+function LocalChatPane(props: {
+  service: LocalService
+  onBack: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const title = () =>
+    t(msg("{{service}} on this Mac"), {
+      service: localServiceName(props.service),
+    })
+  return (
+    <section class="bot-threads" aria-label={title()}>
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider={props.service} size={28} />
+        <span>{title()}</span>
+      </div>
+      <LocalChatRows
+        provider={props.service}
+        showSetup
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
 function BotThreads(props: {
   drill: SidebarDrill
   onBack: () => void

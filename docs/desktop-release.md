@@ -1,0 +1,63 @@
+# Desktop release (macOS)
+
+The desktop app ships from this repository. The web app, PWA and Capacitor
+builds are unaffected: desktop code only runs inside Electron, behind the
+`window.dittoDesktop` bridge, and desktop-only UI is loaded lazily behind that
+gate.
+
+## Build locally
+
+```sh
+bun run desktop:pack   # unpacked Ditto.app for smokes (release/desktop/mac-arm64)
+bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
+```
+
+`desktop:build` needs Go 1.25 or newer, because the channel helpers pin
+`GOTOOLCHAIN=local`. Both commands package from an immutable snapshot
+(`scripts/stage-desktop-package.mjs`). Only the bundled desktop runtime and
+helpers go into the app, never the web app's `node_modules`, which keeps the
+DMG near 125 MB.
+
+`desktop:dist` signs and notarizes only when credentials are in the
+environment:
+
+| Variable                                                | Purpose                                                                           |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `CSC_LINK`, `CSC_KEY_PASSWORD`                          | Developer ID Application certificate (.p12, base64)                               |
+| `APPLE_API_KEY`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER` | App Store Connect API key for notarization (`APPLE_API_KEY` is a path to the .p8) |
+| `DITTO_DESKTOP_REQUIRE_SIGNING=true`                    | Fail instead of producing an unsigned build                                       |
+
+Signed builds use the hardened runtime with `desktop/entitlements.mac.plist`.
+The entitlements file contains only the exceptions Electron and the native
+addons need, plus microphone access for Live mode.
+
+## Release
+
+1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
+   true.
+2. The workflow builds, signs, notarizes, staples and verifies the app. It then
+   runs the packaged default-deny smoke and creates a **draft** release named
+   `desktop-v<version>-<sha>` on the public
+   [ditto-desktop-releases](https://github.com/ditto-assistant/ditto-desktop-releases)
+   repository. The DMG, ZIP and `SHA256SUMS.txt` are attached.
+3. Review the draft, then publish it. Publishing is what makes it downloadable.
+4. Update the landing page download data (`src/site/data/desktop-download.ts`
+   in landing-astro) to the published tag and asset name.
+
+ditto-app is private, so its own release assets cannot be downloaded
+anonymously. That is why the download host is a separate public repository.
+
+## One-time owner setup
+
+Add these repository secrets to ditto-app:
+
+- `MAC_CSC_LINK`: `base64 -i DeveloperIDApplication.p12`
+- `MAC_CSC_KEY_PASSWORD`
+- `APPLE_API_KEY_P8`: the contents of the App Store Connect `.p8` key
+- `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
+- `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
+  `ditto-assistant/ditto-desktop-releases` only
+
+Not configured yet: the passkey platform-authenticator entitlement
+(`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), auto-update, Intel/universal builds
+(the native helpers are built for the host architecture), and Windows/Linux.

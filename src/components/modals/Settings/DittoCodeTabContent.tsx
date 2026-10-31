@@ -17,6 +17,8 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
+  Loading,
   Show,
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
@@ -44,6 +46,21 @@ import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
+
+// Desktop-only panels; each renders only behind its Electron bridge gate, so
+// web and mobile builds never download them.
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopLocalTasks = lazy(
+  () => import("@/components/desktop/DesktopLocalTasks")
+)
+const DesktopCapabilities = lazy(
+  () => import("@/components/desktop/DesktopCapabilities")
+)
+const DesktopDevicesPanel = lazy(
+  () => import("@/components/desktop/DesktopDevicesPanel")
+)
 
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
@@ -393,6 +410,20 @@ const DittoCodeTabContent: Component = () => {
   return (
     <SettingsPage>
       <div class="settings-stack">
+        <Loading fallback={null}>
+          <Show when={window.dittoDesktop?.legacyImport}>
+            <DesktopLegacyImport />
+          </Show>
+          <Show when={window.dittoDesktop?.local}>
+            <DesktopLocalTasks />
+          </Show>
+          <Show when={window.dittoDesktop?.capabilities}>
+            <DesktopCapabilities />
+          </Show>
+          <Show when={window.dittoDesktop?.identity}>
+            <DesktopDevicesPanel />
+          </Show>
+        </Loading>
         <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection

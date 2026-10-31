@@ -6,6 +6,7 @@ import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { isDittoCodeAgent, isDittoCodeSession } from "./dittoCodeFilter"
+import type { LocalService } from "@/desktop/local-chat-model"
 
 // The agents-only pane (DITTO-1753, version A of ditto-app#3579). The pane
 // lists Ditto agents and nothing else; messaging apps and coding clients
@@ -59,6 +60,8 @@ export function isCodingClient(agent: ChatAgent): boolean {
 export type SidebarDrill =
   | { kind: "agent"; agent: ChatAgent }
   | { kind: "app"; provider: string }
+  // Desktop only: chats from a service signed in on this computer.
+  | { kind: "local"; service: LocalService }
 
 // One drill-in for the whole pane, so the launcher (in the panel header) can
 // open an app's or a coding client's chats in the pane below it.

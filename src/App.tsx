@@ -16,10 +16,11 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import {
   applyPlatformClasses,
   getPlatformInfo,
+  isDesktopApp,
   isNativePlatform,
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
-import { initUpdateService } from "@/lib/updateService"
+import { bootstrapUpdateService } from "@/lib/updateBootstrap"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
@@ -30,32 +31,11 @@ import {
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
-// Defer service worker registration to avoid blocking Firebase auth
-// Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
-// from service worker registration can delay auth resolution by 20+ seconds
-if (typeof window !== "undefined") {
-  // Clear any existing service workers that might be causing cache loops in dev
-  if ("serviceWorker" in navigator && import.meta.env.DEV) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister()
-        console.log("Unregistered service worker to break cache loop")
-      }
-    })
-  } else {
-    // Use requestIdleCallback to defer until browser is idle.
-    // Falls back to setTimeout for browsers without requestIdleCallback.
-    const deferInit =
-      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-    deferInit(() => {
-      initUpdateService()
-    })
-  }
-}
+bootstrapUpdateService()
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated()) {
+  if (isOutdated() && !isDesktopApp()) {
     return <UpdateNotification />
   }
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
@@ -77,6 +57,7 @@ const ToasterWrapper = () => {
 }
 
 const UpdateNotificationWrapper = () => {
+  if (isDesktopApp()) return null
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
       <UpdateNotification />
