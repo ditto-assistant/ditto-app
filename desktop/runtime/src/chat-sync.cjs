@@ -191,9 +191,20 @@ class DesktopChatSync {
           currentStatus.user?.id !== source.accountId
         )
           continue;
-        const messages = rows
-          .filter((m) => m.content?.trim() || m.attachments?.length)
-          .map((m) => normalizedMessage(conversation, m));
+        let messages;
+        try {
+          messages = rows
+            .filter((m) => m.content?.trim() || m.attachments?.length)
+            .map((m) => normalizedMessage(conversation, m));
+        } catch (error) {
+          // A message that can never sync is not an outage: say why, and move
+          // on to the next chat instead of retrying this one forever.
+          current.lastAttempt = Date.now();
+          current.next = (source.next || 0) + 1;
+          current.error = error.message;
+          this.save(current);
+          continue;
+        }
         const changed = messages.filter(
           (m) =>
             this.db

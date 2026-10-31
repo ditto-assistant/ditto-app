@@ -853,8 +853,12 @@ function registerLiveBridge({
     watched = null;
   }
   const onClientContext = (event, message) => {
-    const main = usable(getMainWindow?.())?.webContents;
+    const window = usable(getMainWindow?.());
+    const main = window?.webContents;
     if (!active || !main || event?.sender !== main || event.senderFrame !== main.mainFrame) return;
+    // A recreated Ditto window reports its first context here; follow it so
+    // its route changes keep reaching the aura.
+    if (watched !== window) watchMainWindow();
     if (message && typeof message === "object" && typeof message.route === "string")
       send({ type: "client_context", message });
   };

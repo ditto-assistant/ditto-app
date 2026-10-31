@@ -65,10 +65,13 @@ func (o *output) write(value any) {
 }
 
 type sidecar struct {
-	ctx            context.Context
-	out            *output
-	mu             sync.RWMutex
-	connectMu      sync.Mutex
+	ctx       context.Context
+	out       *output
+	mu        sync.RWMutex
+	connectMu sync.Mutex
+	// credMu orders keyring reads and writes with logout, so a restore or a
+	// finishing login can never resurrect a credential logout just removed.
+	credMu         sync.Mutex
 	session        *discordgo.Session
 	self           *discordgo.User
 	loginStop      context.CancelFunc
@@ -196,6 +199,8 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 		s.mu.Unlock()
 		return map[string]bool{"cancelled": true}, nil
 	case "logout":
+		s.credMu.Lock()
+		defer s.credMu.Unlock()
 		s.closeSession()
 		if err := keyring.Delete(keyringService, keyringAccount); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 			return nil, fmt.Errorf("remove Discord credential: %w", err)
@@ -274,10 +279,14 @@ func (s *sidecar) restore() statusResult {
 	if s.status().Connected {
 		return s.status()
 	}
+	// Read the generation and the credential together: a logout either
+	// precedes both (no credential) or follows both (stale generation).
+	s.credMu.Lock()
 	s.mu.RLock()
 	generation := s.authGeneration
 	s.mu.RUnlock()
 	token, err := keyring.Get(keyringService, keyringAccount)
+	s.credMu.Unlock()
 	if err != nil {
 		if !errors.Is(err, keyring.ErrNotFound) {
 			s.setConnectionError("Could not read the saved Discord credential.")
@@ -357,13 +366,19 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 		s.failLogin(generation, message)
 		return
 	}
+	s.credMu.Lock()
 	s.mu.RLock()
 	current := s.authGeneration == generation
 	s.mu.RUnlock()
+	var saveErr error
+	if current {
+		saveErr = keyring.Set(keyringService, keyringAccount, result.user.Token)
+	}
+	s.credMu.Unlock()
 	if !current {
 		return
 	}
-	if err := keyring.Set(keyringService, keyringAccount, result.user.Token); err != nil {
+	if err := saveErr; err != nil {
 		message := "Could not save the Discord credential in the system credential store."
 		s.failLogin(generation, message)
 		return

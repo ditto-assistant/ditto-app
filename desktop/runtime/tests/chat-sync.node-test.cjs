@@ -268,3 +268,19 @@ for (const provider of ["discord"]) {
     assert.equal(f.queue.status("owner")[0].queued, false);
   });
 }
+test("a message that can never sync names the reason instead of a service outage", async (t) => {
+  const f = fixture(t);
+  await f.queue.select("owner", "discord", "room", true);
+  const registration = await f.queue.prepare("owner");
+  f.queue.registered("owner", registration.key, { sourceId, cursor: "" });
+  f.setRows([
+    {
+      id: "2",
+      timestamp: "2026-10-01T12:00:00Z",
+      content: "Has an insecure attachment",
+      attachments: [{ filename: "a.png", contentType: "image/png", url: "http://example.test/a.png" }],
+    },
+  ]);
+  assert.equal(await f.queue.prepare("owner"), null);
+  assert.match(f.queue.status("owner")[0].error, /cannot yet sync securely/);
+});

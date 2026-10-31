@@ -35,8 +35,8 @@
     "destination": "desktop/runtime/src/chat-sync.cjs",
     "sha256": "4c18a646a3f9a1d2c496f29cef868e3fde6bcf98c44f6bf05ebd59620bfa88d1",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "4e77a34514e669921134433bbcd5f54a761dae67bb53d6eec1116b685045cdb3",
-    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
+    "destinationSha256": "7611696878856e4c0353411cabd244502f804cfea6f694b1e84c1a319b082b3c",
+    "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). A message that can never sync advances to the next chat and records its reason instead of the generic outage (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -55,8 +55,8 @@
     "destination": "desktop/runtime/src/computer-relay.cjs",
     "sha256": "15e789f0c98b2c3dc9673a32b07e22bf0efd62bbcadc792d34c94964aa4ad50d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "0cc2993d1194aab83b8bcfdcdbc824266833c6b6bdd3aa032674aa6586156c93",
-    "adaptation": "The 4 MiB result guard measures UTF-8 bytes rather than UTF-16 code units (Ditto Review on ditto-app#3594)."
+    "destinationSha256": "547be0306f980ae7841b9619b4033901f69035c800a72a529bdaa54a8ac6a9d3",
+    "adaptation": "The 4 MiB result guard measures UTF-8 bytes, and a link superseded by a newer link() rejects as a local cancellation (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -149,8 +149,8 @@
     "destination": "desktop/runtime/src/live/live-bridge.cjs",
     "sha256": "bd9be0e06b8e5b17a2fcc6ecfd467ebbf913960f7aa800d61c84ef2826f0079c",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "ed54feffcea0b9eac16d1ad2ed633117fc9d084134c3fe117964961b393a1034",
-    "adaptation": "The native tool catch tolerates a non-Error rejection when checking for an ended session (Ditto Review on ditto-app#3594)."
+    "destinationSha256": "757687e8e579e7b29358d8b4c674f893cfc6fb9df975ee24e1a8447e469d0b25",
+    "adaptation": "The native tool catch tolerates a non-Error rejection, and a recreated main window is re-watched for route changes on its first client context (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -290,7 +290,7 @@
     "destination": "desktop/runtime/tests/chat-sync.node-test.cjs",
     "sha256": "823cc2b1120b22f600ea876c9ae691b97be573448e7cdd6fee3fd2faf6987705",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "d02a13424da86ce1565a5d9a464d1e2c338b924a300f24d56d71490cb48d1172",
+    "destinationSha256": "4e9c373f36d7067a95fbb1b998a178726409e2da702893ae6cedff20b5696d96",
     "adaptation": "Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {

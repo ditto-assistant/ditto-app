@@ -72,12 +72,17 @@ class ComputerRelay {
       }, 15000);
       const disconnected = () => {
         clearTimeout(timer);
-        if (this.socket === socket)
+        // A newer link() replaced this socket; that is a local cancellation,
+        // not evidence about the backend.
+        const current = this.socket === socket;
+        if (current)
           this.stop("Cloud computer tools are disconnected. Local Ditto Code remains available.");
         if (!ready)
           reject(
             new Error(
-              "Cloud computer tools need the updated Ditto backend. Local Ditto Code remains available.",
+              current
+                ? "Cloud computer tools need the updated Ditto backend. Local Ditto Code remains available."
+                : "A newer cloud computer link replaced this one.",
             ),
           );
       };

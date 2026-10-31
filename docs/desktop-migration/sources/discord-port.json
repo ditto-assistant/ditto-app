@@ -66,7 +66,7 @@
     "source": "apps/desktop/native/local-channels/discord-sidecar/main.go",
     "destination": "desktop/runtime/native-src/discord-sidecar/main.go",
     "sourceSha256": "be337b4da36f0ed029bcf38929e1f3971bdb27324bbe512b132164c8005edb98",
-    "destinationSha256": "3530087f655dd882a8579bd9c2cbb1c24a2cdbe0bf2853f122d3f330e5cec927",
+    "destinationSha256": "3026eb3e4f45e0db65a88e61f4149b44a427c173fc6332dd7d8c684d1d459b0d",
     "disposition": "Peyton requires local Discord parity; credential/session and live account activation remain gated.",
     "supersedes": {
       "source": "native/discord-sidecar/main.go",
