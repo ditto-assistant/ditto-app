@@ -31,9 +31,17 @@ import { readdirSync, readFileSync } from "node:fs"
 import { join, relative } from "node:path"
 
 const [beforeDir, afterDir, mapFile] = process.argv.slice(2)
-if (!beforeDir || !afterDir || !mapFile) {
+const reviewedIndex = process.argv.indexOf("--reviewed")
+const reviewedFile =
+  reviewedIndex > 0 ? process.argv[reviewedIndex + 1] : undefined
+if (
+  !beforeDir ||
+  !afterDir ||
+  !mapFile ||
+  (reviewedIndex > 0 && (!reviewedFile || reviewedFile.startsWith("--")))
+) {
   console.error(
-    "usage: unv2-props-diff.ts <before/build> <after/build> <map.json>"
+    "usage: unv2-props-diff.ts <before/build> <after/build> <map.json> [--reviewed <file>]"
   )
   process.exit(2)
 }
@@ -242,8 +250,14 @@ for (const [key, css] of before) {
  */
 const classOf = (rule: string) => {
   const selector = rule.split(" > ").at(-1)!
-  const m = selector.match(/^\.((?:\\.|[\w-])+)/)
-  return m ? m[1].replace(/\\(.)/g, "$1") : undefined
+  // CSS escapes: a hex code point with an optional space (`\32 xl` for a
+  // leading digit), or any single escaped character (`\[`, `\:`).
+  const m = selector.match(/^\.((?:\\[0-9a-fA-F]{1,6}\s?|\\.|[\w-])+)/)
+  return m
+    ? m[1].replace(/\\([0-9a-fA-F]{1,6})\s?|\\(.)/g, (_, hex, ch) =>
+        hex ? String.fromCodePoint(parseInt(hex, 16)) : ch
+      )
+    : undefined
 }
 const sources = execFileSync("git", ["ls-files", "src", "index.html"], {
   encoding: "utf8",
@@ -253,10 +267,9 @@ const sources = execFileSync("git", ["ls-files", "src", "index.html"], {
   .map((f) => readFileSync(f, "utf8"))
 // Pairs that share a file but were checked by hand to sit on different
 // elements: `<a> <-> <b>  # reason`, one per line.
-const reviewedIndex = process.argv.indexOf("--reviewed")
 const reviewed = new Set(
-  reviewedIndex > 0
-    ? readFileSync(process.argv[reviewedIndex + 1], "utf8")
+  reviewedFile
+    ? readFileSync(reviewedFile, "utf8")
         .split("\n")
         .map((l) => l.replace(/#.*/, "").trim())
         .filter(Boolean)
