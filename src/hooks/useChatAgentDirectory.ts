@@ -245,6 +245,7 @@ const sameSnapshot = (a: AgentSnapshot, b: AgentSnapshot): boolean =>
 let localReadSeq = 0
 let headRefreshesInFlight = 0
 const localReads = new Map<string, LocalRead[]>()
+const LOCAL_READS_PER_AGENT = 20
 const localReadKey = (kgID: unknown, uid: unknown, agentId: string): string =>
   `${String(uid)}\u0000${String(kgID)}\u0000${agentId}`
 
@@ -310,10 +311,15 @@ export function markAgentDirectoryChatRead(
       if (headRefreshesInFlight > 0) {
         localReadSeq += 1
         const readKey = localReadKey(scope.kgID, scope.uid, agentId)
-        localReads.set(readKey, [
-          ...(localReads.get(readKey) ?? []),
-          { ...snapshotOf(target), seq: localReadSeq },
-        ])
+        // Bounded per agent: a refresh that never settles must not let one
+        // agent's markers grow for the life of the tab.
+        localReads.set(
+          readKey,
+          [
+            ...(localReads.get(readKey) ?? []),
+            { ...snapshotOf(target), seq: localReadSeq },
+          ].slice(-LOCAL_READS_PER_AGENT)
+        )
       }
       return {
         ...old,
