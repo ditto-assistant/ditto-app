@@ -133,8 +133,8 @@ function directorySettled(
  * flight (the first page, or the pane paging in the rest) may have started
  * before it, so the merge waits for that read to land and goes on top of it;
  * merging earlier would be overwritten by its older pages. A directory with
- * nothing loaded, one nothing observes, or a read that fails or never
- * settles, is invalidated instead.
+ * nothing loaded, one nothing observes, or a read that fails, never settles
+ * or keeps restarting, is invalidated instead.
  */
 export async function refreshAgentDirectoryHeads(
   client: QueryClient
@@ -151,23 +151,27 @@ export async function refreshAgentDirectoryHeads(
         await client.invalidateQueries({ queryKey: key, exact: true })
         return
       }
+      const readsBefore = localReadSeq
       // Settled now so a failure cannot go unhandled while the merge waits.
-      const head = fetchAgentDirectoryPage(key, "").catch(() => undefined)
-      const settled = await directorySettled(client, query)
-      const page = await head
-      if (!page || !settled || !(await directorySettled(client, query))) {
-        await client.invalidateQueries({ queryKey: key, exact: true })
-        return
+      const page = await fetchAgentDirectoryPage(key, "").catch(() => undefined)
+      // A page read can start between the settle check and the write, and
+      // would land older pages over the merge; wait for it and merge again.
+      for (let attempt = 0; page && attempt < 3; attempt += 1) {
+        if (!(await directorySettled(client, query))) break
+        const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+        if (!loaded?.pages.length) break
+        client.setQueryData<InfiniteData<ChatSidebarList>>(
+          key,
+          keepLocalReads(
+            mergeAgentDirectoryHead(loaded, page),
+            loaded,
+            key,
+            readsBefore
+          )
+        )
+        if (query.state.fetchStatus === "idle") return
       }
-      const loaded = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
-      if (!loaded?.pages.length) {
-        await client.invalidateQueries({ queryKey: key, exact: true })
-        return
-      }
-      client.setQueryData<InfiniteData<ChatSidebarList>>(
-        key,
-        mergeAgentDirectoryHead(loaded, page)
-      )
+      await client.invalidateQueries({ queryKey: key, exact: true })
     })
   )
 }
@@ -189,8 +193,52 @@ export async function refreshSessionsKeepingDirectoryPages(
 }
 
 /**
- * Clear an agent's unread count by what one chat just stopped contributing,
- * when that chat is marked read. The directory is not refetched for this.
+ * Reads marked here, numbered in order. A head that was requested before a
+ * read was marked carries the agent's counts from before it; the merge keeps
+ * the lower count for that agent instead of putting the read chat back.
+ */
+let localReadSeq = 0
+const localReads = new Map<string, number>()
+const localReadKey = (kgID: unknown, uid: unknown, agentId: string): string =>
+  `${String(uid)}\u0000${String(kgID)}\u0000${agentId}`
+
+function keepLocalReads(
+  merged: InfiniteData<ChatSidebarList>,
+  before: InfiniteData<ChatSidebarList>,
+  key: QueryKey,
+  readsBefore: number
+): InfiniteData<ChatSidebarList> {
+  if (localReadSeq === readsBefore) return merged
+  const cached = new Map(
+    before.pages
+      .flatMap((page) => page.agents)
+      .map((agent) => [agent.id, agent])
+  )
+  const lower = (a: number | undefined, b: number | undefined) =>
+    a === undefined || b === undefined ? a : Math.min(a, b)
+  return {
+    ...merged,
+    pages: merged.pages.map((page) => ({
+      ...page,
+      agents: page.agents.map((agent) => {
+        const readAt = localReads.get(localReadKey(key[1], key[2], agent.id))
+        const prior = cached.get(agent.id)
+        if (readAt === undefined || readAt <= readsBefore || !prior)
+          return agent
+        return {
+          ...agent,
+          unreadChats: lower(agent.unreadChats, prior.unreadChats),
+          unreadMessages: lower(agent.unreadMessages, prior.unreadMessages),
+        }
+      }),
+    })),
+  }
+}
+
+/**
+ * Take one chat's unread messages off its agent's count, when that chat is
+ * marked read. The directory is not refetched for this. A chat that carried
+ * no unread messages changes nothing.
  */
 export function markAgentDirectoryChatRead(
   client: QueryClient,
@@ -198,7 +246,9 @@ export function markAgentDirectoryChatRead(
   agentId: string,
   unreadMessages: number
 ): void {
-  if (!agentId) return
+  if (!agentId || unreadMessages <= 0) return
+  localReadSeq += 1
+  localReads.set(localReadKey(scope.kgID, scope.uid, agentId), localReadSeq)
   client.setQueriesData<InfiniteData<ChatSidebarList>>(
     {
       queryKey: ["sessions", scope.kgID, scope.uid, "agent-directory"],
@@ -223,7 +273,7 @@ export function markAgentDirectoryChatRead(
                   unreadChats: Math.max(0, (agent.unreadChats ?? 0) - 1),
                   unreadMessages: Math.max(
                     0,
-                    (agent.unreadMessages ?? 0) - Math.max(1, unreadMessages)
+                    (agent.unreadMessages ?? 0) - unreadMessages
                   ),
                 }
               : agent

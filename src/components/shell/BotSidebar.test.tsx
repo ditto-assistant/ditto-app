@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   pending: false,
   error: false,
   hasMore: false,
+  fetching: (() => false) as () => boolean,
   counts: null as null | {
     providers: { provider: string; total: number; unread?: number }[]
   },
@@ -89,7 +90,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
     agents: () => mocks.agents(),
     isPending: () => mocks.pending,
     isError: () => mocks.error,
-    isFetching: () => false,
+    isFetching: () => mocks.fetching(),
     hasNextPage: () => mocks.hasMore,
     fetchNextPage: mocks.fetchNextPage,
     refetch: mocks.refetch,
@@ -227,6 +228,7 @@ describe("BotSidebar", () => {
     mocks.pending = false
     mocks.error = false
     mocks.hasMore = false
+    mocks.fetching = () => false
     mocks.counts = null
     mocks.sessions = []
     mocks.laneOptions = []
@@ -502,6 +504,42 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     flush()
     expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("stops paging by itself after a bounded number of requests that add no agents", () => {
+    const [busy, setBusy] = createSignal(false)
+    mocks.fetching = busy
+    mocks.hasMore = true
+    mocks.agents = () => [
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+    ]
+    render(() => <BotSidebar />)
+    for (let i = 0; i < 12; i += 1) {
+      flush()
+      setBusy(true)
+      flush()
+      setBusy(false)
+      flush()
+    }
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+  })
+
+  it("falls back to the description when the newest message is blank", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        metadata: { description: "Keeps the lights on" },
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "   ",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(screen.getByText("Keeps the lights on")).toBeVisible()
   })
 
   it("shows an agent's newest message and unread count from the directory", () => {

@@ -57,10 +57,12 @@ const agentDescription = (agent: ChatAgent): string => {
  * and Ditto may sort later), so the pane keeps reading until the directory
  * ends rather than showing a "Load older" button. Bounded so a huge directory
  * cannot download forever; search still reaches the rest. Counted in agents,
- * not pages: the current backend sends 50 then 500 (two requests), and an
- * older one that clamps pages to 100 still stops at the same size.
+ * so an older backend that clamps pages to 100 stops at the same size as the
+ * current one (50, then 500), and in requests, so pages that add no listable
+ * agents cannot keep the pane reading.
  */
 const AUTO_DIRECTORY_AGENTS = 550
+const AUTO_DIRECTORY_REQUESTS = 6
 
 /** Agents whose recent threads the person folded, remembered per browser. */
 const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
@@ -180,6 +182,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     writeCollapsed(next)
   }
 
+  let autoRequests = 0
   createEffect(
     () => ({
       more: directory.hasNextPage(),
@@ -190,6 +193,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     (state) => {
       if (!state.more || state.busy || state.failed) return
       if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
+      if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
+      autoRequests += 1
       void directory.fetchNextPage()
     }
   )
@@ -312,7 +317,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   // agent is for, or how many chats it has.
   const lastMessageLine = (agent: ChatAgent): string => {
     const last = agent.lastMessage
-    if (!last?.text) return ""
+    if (!last?.text.trim()) return ""
     return last.fromSelf
       ? t(msg("You: {{text}}"), { text: last.text })
       : last.text
@@ -329,6 +334,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     <Show when={unreadOf(row.agent) > 0}>
       <span
         class="bot-row__count"
+        role="img"
         aria-label={t(msg("{{count}} unread messages"), {
           count: unreadOf(row.agent),
         })}

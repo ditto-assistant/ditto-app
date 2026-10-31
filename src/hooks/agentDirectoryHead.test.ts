@@ -169,11 +169,74 @@ describe("markAgentDirectoryChatRead", () => {
         .agents[0]
     expect(helper?.unreadChats).toBe(1)
     expect(helper?.unreadMessages).toBe(2)
+    // A chat that carried no unread messages changes nothing.
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 0)
+    const unchanged =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(unchanged?.unreadChats).toBe(1)
+    expect(unchanged?.unreadMessages).toBe(2)
     markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 9)
     const cleared =
       client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
         .agents[0]
     expect(cleared?.unreadChats).toBe(0)
     expect(cleared?.unreadMessages).toBe(0)
+  })
+})
+
+describe("a head requested before a chat was marked read", () => {
+  it("does not put the read chat's count back", async () => {
+    client.setQueryData(
+      directoryKey,
+      data(page([{ id: "helper", unreadChats: 1, unreadMessages: 4 }], ""))
+    )
+    observeDirectory()
+    let release!: (value: ChatSidebarList) => void
+    mocks.fetch.mockReturnValue(new Promise((resolve) => (release = resolve)))
+    const done = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    // The read lands while the head is in flight...
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 4)
+    // ...and the head, read before it, still has the old count.
+    release(page([{ id: "helper", unreadChats: 1, unreadMessages: 4 }], ""))
+    await done
+    const helper =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(helper?.unreadChats).toBe(0)
+    expect(helper?.unreadMessages).toBe(0)
+  })
+
+  it("merges again when a page read starts right after the merge is written", async () => {
+    client.setQueryData(directoryKey, data(page(["a"], "c1"), page(["b"])))
+    observeDirectory()
+    const query = client.getQueryCache().find({ queryKey: directoryKey })!
+    mocks.fetch.mockResolvedValue(page(["new", "a"], "c1"))
+    // The pane starts paging the moment the first merge is written, from the
+    // pages it held before it, and that read lands those older pages.
+    const write = client.setQueryData.bind(client)
+    let writes = 0
+    vi.spyOn(client, "setQueryData").mockImplementation(((
+      ...args: Parameters<typeof write>
+    ) => {
+      const result = write(...args)
+      writes += 1
+      if (writes === 1) {
+        query.setState({ fetchStatus: "fetching" })
+        queueMicrotask(() => {
+          write(directoryKey, data(page(["a"], "c1"), page(["b"])))
+          query.setState({ fetchStatus: "idle" })
+        })
+      }
+      return result
+    }) as typeof client.setQueryData)
+    await refreshAgentDirectoryHeads(client)
+    expect(writes).toBe(2)
+    expect(ids(client.getQueryData(directoryKey))).toEqual([
+      ["new", "a"],
+      ["b"],
+    ])
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
   })
 })

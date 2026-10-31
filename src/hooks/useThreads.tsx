@@ -50,7 +50,10 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { markAgentDirectoryChatRead } from "@/hooks/useChatAgentDirectory"
+import {
+  markAgentDirectoryChatRead,
+  refreshAgentDirectoryHeads,
+} from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -848,6 +851,10 @@ export function ThreadProvider(props: {
       // quick return cannot show the stale unread state again.
       const latest = cachedSessionById(sessionId)
       if (latest?.readToken !== readToken) {
+        // The chat moved on during the request, so how much of it is still
+        // unread is the server's to say: re-read the directory's head rather
+        // than subtract the count captured before it.
+        void refreshAgentDirectoryHeads(queryClient)
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })

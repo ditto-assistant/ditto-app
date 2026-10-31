@@ -95,7 +95,10 @@ import {
   SESSIONS_HEAD_REFRESH,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
-import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
+import {
+  refreshAgentDirectoryHeads,
+  refreshSessionsKeepingDirectoryPages,
+} from "@/hooks/useChatAgentDirectory"
 import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
@@ -300,6 +303,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           })
         }
       }
+      // The agent pane's unread counts and latest messages: the agent that
+      // just replied sorts to the top, so its first page is enough.
+      void refreshAgentDirectoryHeads(queryClient)
     }, 1500)
   }
 
