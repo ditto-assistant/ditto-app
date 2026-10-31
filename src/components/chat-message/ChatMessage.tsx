@@ -28,6 +28,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -65,6 +66,8 @@ interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageOrigin?: string
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
@@ -594,6 +597,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           "has-compact-message-meta": usesCompactMessageMeta(),
           "is-assistant": !props.isUser,
           "is-agent-memory": isAgentMemory(),
+          "is-agent-message": props.isUser && props.messageOrigin === "mcp",
           "is-onboarding-message": isOnboardingMessage(),
           "is-onboarding-card": isOnboardingCard(),
           "has-response-layout": !props.isUser && !connectorSource(),
@@ -603,6 +607,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -626,6 +637,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <AgentMessageLabel />
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
