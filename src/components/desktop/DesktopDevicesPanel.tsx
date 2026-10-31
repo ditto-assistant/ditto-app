@@ -102,8 +102,10 @@ export default function DesktopDevicesPanel() {
       if (!api) return
       const result = await unwrapIdentity(api.pollLink()).catch(() => null)
       const link = status()?.link
-      if (result?.kind === "pending" || result?.kind === "slow-down")
-        poll(link?.intervalSeconds ?? intervalSeconds)
+      const interval = Math.max(link?.intervalSeconds ?? 0, intervalSeconds)
+      // RFC 8628: each slow_down adds five seconds to the polling interval.
+      if (result?.kind === "pending") poll(interval)
+      else if (result?.kind === "slow-down") poll(interval + 5)
       else void refresh()
     }, intervalSeconds * 1000)
   }
@@ -465,8 +467,18 @@ export default function DesktopDevicesPanel() {
                     <Button
                       variant="outline"
                       onClick={() =>
-                        void copyTextToClipboard(pairingLink()!).then(() =>
-                          setPairingLink(undefined)
+                        void copyTextToClipboard(pairingLink()!).then(
+                          (copied) => {
+                            if (copied) setPairingLink(undefined)
+                            else
+                              setProblem(
+                                t(
+                                  msg(
+                                    "Couldn't copy the link. Select it and copy it yourself."
+                                  )
+                                )
+                              )
+                          }
                         )
                       }
                     >

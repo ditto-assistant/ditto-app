@@ -700,12 +700,17 @@ export class DesktopIdentity {
     if (!network.magicDnsName)
       throw new IdentityError("Sign in to Tailscale on this computer first.")
     const servePort = DEFAULT_TAILNET_SERVE_PORT
+    // A re-enrollment reuses the endpoint already serving; only an endpoint
+    // this call opened is closed when publishing fails.
+    const opened = !this.endpoint
     const port = await this.listenTailnet(uid)
     try {
       await this.deps.tailscale.serve(port, servePort)
     } catch (error) {
-      await this.endpoint?.close()
-      this.endpoint = null
+      if (opened) {
+        await this.endpoint?.close()
+        this.endpoint = null
+      }
       throw error
     }
     this.deps.vault.updateSettings(uid, {

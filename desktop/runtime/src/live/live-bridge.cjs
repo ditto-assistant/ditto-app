@@ -473,7 +473,7 @@ function registerLiveBridge({
       return result;
     } catch (error) {
       diagnoseTool("native_tool", name, "error", result);
-      if (owner === generation && /session has ended/.test(error.message)) {
+      if (owner === generation && /session has ended/.test(String(error?.message ?? error ?? ""))) {
         if (session) closeSession();
         if (!computer.enabled) stopSession("computer-use-disabled");
       }

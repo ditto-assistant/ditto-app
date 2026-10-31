@@ -132,7 +132,8 @@
     "destination": "desktop/runtime/src/live/client/session.js",
     "sha256": "76373f545eababb53b453ad8cc0ac83e14da68f82bc7f9e7ec106e76da618021",
     "disposition": "Computer Use / Live activation (DITTO-1606, DITTO-1001, DITTO-1420).",
-    "destinationSha256": "76373f545eababb53b453ad8cc0ac83e14da68f82bc7f9e7ec106e76da618021"
+    "destinationSha256": "eb0a1925dfd4fe414489291fbcaf92c63b204c2f52b5b9d36bbcbaee1afe4960",
+    "adaptation": "flashError clears the previous error timer, so a repeated server error keeps the full flash (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

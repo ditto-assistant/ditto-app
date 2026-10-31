@@ -227,7 +227,7 @@ class LocalChannels {
       const current = await client.request("status");
       return current.connected || current.loginPending
         ? current
-        : client.request("connection.restore", undefined, 30000);
+        : client.request("connection.restore", undefined, 30000).catch(() => current);
     }
     const current = await client.request("status");
     // A replacement component starts disconnected even when its saved session remains valid.

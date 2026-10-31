@@ -494,8 +494,12 @@ class CapabilityRuntime {
   scan(context) {
     if (this.scans.has(context.key)) return this.scans.get(context.key)
     const scan = (async () => {
+      // A scan can outlive an account switch; only the active account hears it.
+      const emit = (event) => {
+        if (this.active === context) this.emit(event)
+      }
       const progress = (message) =>
-        this.emit({ scope: "memory", type: "progress", message })
+        emit({ scope: "memory", type: "progress", message })
       const result = await context.store.scan({
         roots: this.roots(context),
         progress,
@@ -505,7 +509,7 @@ class CapabilityRuntime {
         progress("Turning trajectories into local memories…")
         result.memoriesAdded = await context.store.syncHarness(engine, progress)
       }
-      this.emit({ scope: "memory", type: "done" })
+      emit({ scope: "memory", type: "done" })
       return { ...result, stats: context.store.stats() }
     })().finally(() => this.scans.delete(context.key))
     this.scans.set(context.key, scan)

@@ -17,7 +17,7 @@
     "upstreamSha256": "67c7b98089a8300a7100b01cc60c798ba4dbcef3a498f67546d417ec3c2fc3a8",
     "vendoredSha256": "a623bb82f32629bae27c1e679be0d19b1694208cf158eb70e40c46791c955844",
     "adaptation": "Extract standalone transport/shared module; relative HostProcess imports and Vitest test API where needed; no UI dependency.",
-    "destinationSha256": "a623bb82f32629bae27c1e679be0d19b1694208cf158eb70e40c46791c955844"
+    "destinationSha256": "f2d9d4d5cd40a43a68b637b813778791e5e2140b1094f36ac8fb5f446cf9e404"
   },
   {
     "repository": "pingdotgg/t3code",

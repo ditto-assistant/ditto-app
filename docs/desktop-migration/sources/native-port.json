@@ -25,7 +25,7 @@
     "destination": "desktop/runtime/src/channels.cjs",
     "sha256": "6b690939baf469bb0341ad0b443668b20111ccd8a7dd6b9325514e436960f403",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "ba32f1b2beb4a8c1b35554dbe0148e27ac3dc6266a0e4e9f690212b56db76396",
+    "destinationSha256": "c89a21a3c333789bed959eb1f6c308f429d2d8d0a4e93f9d811e854dc3f77408",
     "adaptation": "Carry stable UI intent through native sends; prevent helper restart after closure. Original service/receipt behavior otherwise retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29)."
   },
   {
@@ -148,7 +148,8 @@
     "destination": "desktop/runtime/src/live/live-bridge.cjs",
     "sha256": "bd9be0e06b8e5b17a2fcc6ecfd467ebbf913960f7aa800d61c84ef2826f0079c",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "bd9be0e06b8e5b17a2fcc6ecfd467ebbf913960f7aa800d61c84ef2826f0079c"
+    "destinationSha256": "ed54feffcea0b9eac16d1ad2ed633117fc9d084134c3fe117964961b393a1034",
+    "adaptation": "The native tool catch tolerates a non-Error rejection when checking for an ended session (Ditto Review on ditto-app#3594)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

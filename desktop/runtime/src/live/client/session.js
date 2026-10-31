@@ -182,6 +182,7 @@ export function createLiveSession({
 
   function flashError() {
     if (stopping) return;
+    if (errorTimer) timers.clearTimeout(errorTimer);
     setState("error");
     errorTimer = timers.setTimeout(() => {
       errorTimer = null;

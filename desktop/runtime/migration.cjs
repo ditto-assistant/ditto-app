@@ -234,14 +234,15 @@ async function copyReviewedMigration(plan) {
       const work = fs.mkdtempSync(
         path.join(plan.destination, ".sqlite-snapshot-")
       )
-      for (const part of file.parts)
-        copyPart(
-          plan.source,
-          part,
-          path.join(work, path.basename(part.relative))
-        )
-      const db = new DatabaseSync(path.join(work, file.relative))
+      let db
       try {
+        for (const part of file.parts)
+          copyPart(
+            plan.source,
+            part,
+            path.join(work, path.basename(part.relative))
+          )
+        db = new DatabaseSync(path.join(work, file.relative))
         db.exec("PRAGMA trusted_schema=OFF")
         const integrity = db.prepare("PRAGMA quick_check").all()
         if (integrity.length !== 1 || integrity[0].quick_check !== "ok")
@@ -250,9 +251,10 @@ async function copyReviewedMigration(plan) {
           throw new Error("Destination already exists; preserve it.")
         await backup(db, target)
       } finally {
-        db.close()
+        db?.close()
+        // Only this function's private scratch cohort, on success or failure.
+        fs.rmSync(work, { recursive: true, force: true })
       }
-      fs.rmSync(work, { recursive: true }) // only this function's private scratch cohort
     } else copyPart(plan.source, file.parts[0], target)
     fs.chmodSync(target, 0o600)
     copied.push({
