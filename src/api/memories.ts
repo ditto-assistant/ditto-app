@@ -91,7 +91,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   agentSaved: z.boolean().optional(),
   // Server-owned delivery provenance ("mcp", "app_connected"); see
   // Memory.messageOrigin.
-  messageOrigin: z.string().optional(),
+  messageOrigin: z.enum(["mcp", "app_connected"]).optional().catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),

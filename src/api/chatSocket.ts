@@ -146,6 +146,7 @@ export const ChatSocketEventSchema = z.object({
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
+  messageOrigin: z.literal("mcp").optional().catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),

@@ -1010,3 +1010,74 @@ describe("compact conversation metadata", () => {
     }
   )
 })
+
+describe("MCP message delivery provenance", () => {
+  it("labels an agent artifact-edit turn exactly once", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        source="artifact_edit"
+        messageOrigin="mcp"
+        content="Update the draft"
+        timestamp={new Date()}
+        menuProps={{ id: "agent-artifact-edit" }}
+      />
+    ))
+    expect(screen.getAllByTestId("agent-message-label")).toHaveLength(1)
+  })
+
+  it("labels a server-attributed agent turn before its text, independent of branding flags", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "mcp-turn" }}
+        inputParts={[{ type: "text", content: "First line\nSecond line" }]}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "is-agent-message"
+    )
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("First line Second line")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  })
+  it("does not infer origin from text, source, client names or caller metadata", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        timestamp={new Date()}
+        menuProps={{ id: "human" }}
+        content="[Agent message] via MCP"
+        source="mcp"
+        memoryMetadata={{
+          messageOrigin: "mcp",
+          sentFrom: { surface: "mcp", client: "Codex" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-agent-message"
+    )
+  })
+  it("does not label Ditto's reply as an external agent message", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "reply" }}
+        content="Reply"
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+  })
+})

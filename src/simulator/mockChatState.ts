@@ -502,6 +502,18 @@ export const simulatorSessions: Session[] = [
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
   {
+    id: "sim-agent-message-origin",
+    type: "chat",
+    title: "Agent Message QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "main",
+    threadKind: "normal",
+    createdAt: "2026-04-30T01:16:00.000Z",
+    updatedAt: "2026-04-30T01:19:00.000Z",
+  },
+  {
     id: "sim-usage-footer-race",
     type: "chat",
     title: "Usage Footer Race QA",
@@ -1351,6 +1363,49 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         automationProposalParts,
         "2026-04-30T01:20:00.000Z"
       ),
+    ],
+  ],
+  [
+    "sim-agent-message-origin",
+    [
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-long",
+          "I checked the release.\nThe provider model list now retains its last successful refresh through upstream failures.\nPlease review the remaining follow-up.",
+          "Thanks. The follow-up stays in this conversation.",
+          "2026-04-30T01:19:00Z"
+        ),
+        messageOrigin: "mcp",
+      },
+      makeSimulatorMemory(
+        "origin-human-after",
+        "Keep this in the same conversation.",
+        "Understood.",
+        "2026-04-30T01:18:00Z"
+      ),
+      {
+        ...makeSimulatorMemory(
+          "origin-agent-short",
+          "The release is ready.",
+          "I will review it.",
+          "2026-04-30T01:17:00Z"
+        ),
+        messageOrigin: "mcp",
+      },
+      {
+        ...makeSimulatorMemory(
+          "origin-human-before",
+          "[Agent message] via MCP is just text I typed.",
+          "Text does not establish sender origin.",
+          "2026-04-30T01:16:00Z"
+        ),
+        // Intentionally forged caller metadata: only the top-level server
+        // field establishes delivery origin. This human row must stay plain.
+        metadata: {
+          sentFrom: { surface: "mcp", client: "Codex" },
+          messageOrigin: "mcp",
+        },
+      },
     ],
   ],
   [
