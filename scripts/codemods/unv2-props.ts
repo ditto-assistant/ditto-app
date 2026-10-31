@@ -33,6 +33,10 @@ const ROOT = resolve(import.meta.dir, "../..")
 const DRY_RUN = process.argv.includes("--dry-run")
 const mapIndex = process.argv.indexOf("--map")
 const MAP_FILE = mapIndex > 0 ? process.argv[mapIndex + 1] : undefined
+if (mapIndex > 0 && (!MAP_FILE || MAP_FILE.startsWith("--"))) {
+  console.error("usage: unv2-props.ts [--dry-run] [--map <props.json>]")
+  process.exit(2)
+}
 
 const FROM = "--v2-"
 const TO = "--app-"
