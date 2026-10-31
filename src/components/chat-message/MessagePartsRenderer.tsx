@@ -3337,9 +3337,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         ? props.saveAsWorkflow
         : undefined
     )
-    const timelineItems = createMemo(() => groupProps.items.slice(-8))
+    // The dots are steps; narration prose inside Details is not one.
+    const timelineSteps = createMemo(() =>
+      groupProps.items.filter((item) => item.part.type !== "text")
+    )
+    const timelineItems = createMemo(() => timelineSteps().slice(-8))
     const hiddenTimelineCount = createMemo(() =>
-      Math.max(0, groupProps.items.length - timelineItems().length)
+      Math.max(0, timelineSteps().length - timelineItems().length)
     )
     const getTimelineDotClass = (item: ActivityPartItem) =>
       cn(
