@@ -24,7 +24,13 @@ import type { JSX } from "@solidjs/web"
 
 export interface ConfirmationDialogConfig {
   title: string
-  content: JSX.Element
+  /**
+   * Pass a function when the content uses components (`<T>`, `<Var>`, ...)
+   * and the dialog is requested from an event handler. Handlers run with no
+   * reactive owner, and production Solid throws NoOwnerError when a component
+   * reads context there; a function is rendered later, under this provider.
+   */
+  content: JSX.Element | (() => JSX.Element)
   confirmLabel?: string
   pendingLabel?: string
   cancelLabel?: string
