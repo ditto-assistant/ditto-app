@@ -52,6 +52,7 @@ vi.mock("@solidjs/router", () => ({
     get pathname() {
       return onboardingMocks.pathname
     },
+    search: "",
   }),
 }))
 const appsMocks = vi.hoisted(() => ({
@@ -410,6 +411,13 @@ describe("HomeSurface task navigation", () => {
     render(() => <HomeSurface />)
     expect(mocks.openNewChat).not.toHaveBeenCalled()
     expect(pendingAgentThread()).toBeFalsy()
+  })
+
+  it("still enters from a legacy home alias", () => {
+    mocks.desktop = false
+    onboardingMocks.pathname = "/chats"
+    render(() => <HomeSurface />)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
   })
 
   it("waits for auth hydration and does not re-enter after a refresh", () => {

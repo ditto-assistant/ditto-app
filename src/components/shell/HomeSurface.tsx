@@ -21,6 +21,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { parsePathToView } from "@/lib/viewRoutes"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import {
@@ -78,11 +79,12 @@ function NarrowChatHome() {
   // Home is also the default surface while a cold load hydrates its route, so
   // a deep link (a 560px-wide app-connection popup returning to
   // /settings/apps) mounts this before the route applies. Enter only when the
-  // URL itself is home, or the draft would replace the requested page.
+  // URL itself resolves home, or the draft would replace the requested page.
   let entered = false
   createEffect(
     () =>
-      location.pathname === "/" &&
+      parsePathToView(location.pathname, location.search).surface ===
+        "new-chat" &&
       !auth.isLoading() &&
       canAccessAuthenticatedRoutes(auth.user()) &&
       !surfaces.activeThreadId() &&
