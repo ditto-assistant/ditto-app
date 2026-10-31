@@ -84,7 +84,6 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Author attribution for shared (company) group-chat feeds — the UID of the
   // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
   authorUID: z.string().optional(),
-  messageOrigin: z.literal("mcp").optional().catch(undefined),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
@@ -92,7 +91,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   agentSaved: z.boolean().optional(),
   // Server-owned delivery provenance ("mcp", "app_connected"); see
   // Memory.messageOrigin.
-  messageOrigin: z.string().optional(),
+  messageOrigin: z.enum(["mcp", "app_connected"]).optional().catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),

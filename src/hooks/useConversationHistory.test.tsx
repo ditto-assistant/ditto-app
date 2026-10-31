@@ -3057,7 +3057,6 @@ describe("remote stream ingestion", () => {
   it.each([
     ["origin", { messageOrigin: "mcp" as const }],
     ["context", { sourceContext: "preview agent" }],
-    ["empty", {}],
   ])("isolates remote starts with only %s metadata", async (_, identity) => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))
@@ -3201,30 +3200,52 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it("preserves an identified remote slot when a later stream.start has no prompt text", () => {
-    const get = renderProvider()
-    const identity = { turnID: "repeated-start" }
-
-    get().startRemoteStream("main", "Queued question", "", identity)
-    flush()
-    const pendingId = get().streamingAssistant()!.pendingMessageId
-    get().appendRemoteStream("main", "Hello")
-    flush()
-
-    get().startRemoteStream("main", "", "", identity)
-    flush()
-
-    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
-    expect(get().streamingAssistant()!.output).toEqual([
-      { type: "text", content: "Hello" },
-    ])
-    const syntheticRow = get()
-      .messages()
-      .find((m) => m.id === pendingId)
-    expect(syntheticRow!.input).toEqual([
-      { type: "text", content: "Queued question" },
-    ])
+  it("does not reuse anonymous row IDs after a provider remount", () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(1792780000000)
+    try {
+      const first = renderProvider()
+      first().startRemoteStream("main", "First", "", { messageOrigin: "mcp" })
+      flush()
+      const firstID = first().streamingAssistant()!.pendingMessageId
+      cleanup()
+      const second = renderProvider()
+      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      flush()
+      expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
+    } finally {
+      clock.mockRestore()
+    }
   })
+
+  it.each([
+    ["identified", { turnID: "repeated-start" }],
+    ["legacy", {}],
+  ])(
+    "preserves a %s remote slot when a later start has no prompt text",
+    (_, identity) => {
+      const get = renderProvider()
+
+      get().startRemoteStream("main", "Queued question", "", identity)
+      flush()
+      const pendingId = get().streamingAssistant()!.pendingMessageId
+      get().appendRemoteStream("main", "Hello")
+      flush()
+
+      get().startRemoteStream("main", "", "", identity)
+      flush()
+
+      expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+      expect(get().streamingAssistant()!.output).toEqual([
+        { type: "text", content: "Hello" },
+      ])
+      const syntheticRow = get()
+        .messages()
+        .find((m) => m.id === pendingId)
+      expect(syntheticRow!.input).toEqual([
+        { type: "text", content: "Queued question" },
+      ])
+    }
+  )
 
   it("keeps optimistic attachments when the stream.start echo only has text", () => {
     const get = renderProvider()

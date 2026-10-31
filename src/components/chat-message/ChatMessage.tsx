@@ -67,7 +67,7 @@ interface ChatMessageProps {
   timestamp: number | Date
   isUser: boolean
   /** Server-owned delivery origin, separate from caller metadata/source. */
-  messageOrigin?: "mcp"
+  messageOrigin?: string
   isOptimistic?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
@@ -607,6 +607,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={

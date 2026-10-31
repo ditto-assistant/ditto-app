@@ -48,19 +48,22 @@ describe("encrypted preview scenario boundaries", () => {
     ).not.toThrow()
   })
 
-  it("refuses a production vault instead of changing its keys", async () => {
-    const paths: string[] = []
-    await expect(
-      provisionEncryptedScenario({
-        ...identity,
-        fetchImpl: async (url) => {
-          paths.push(String(url))
-          return Response.json({ configured: true, envTag: "prod" })
-        },
-      })
-    ).rejects.toThrow("foreign-environment")
-    expect(paths).toHaveLength(1)
-  })
+  it.each(["prod", undefined])(
+    "refuses a foreign or unverified vault (%s) instead of changing its keys",
+    async (envTag) => {
+      const paths: string[] = []
+      await expect(
+        provisionEncryptedScenario({
+          ...identity,
+          fetchImpl: async (url) => {
+            paths.push(String(url))
+            return Response.json({ configured: true, envTag })
+          },
+        })
+      ).rejects.toThrow("foreign-environment")
+      expect(paths).toHaveLength(1)
+    }
+  )
 
   it("does not advertise agents if encryption enablement silently fails", async () => {
     const paths: string[] = []

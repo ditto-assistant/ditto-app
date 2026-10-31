@@ -22,6 +22,7 @@ const authStyles = readFileSync(
 
 const mocks = vi.hoisted(() => ({
   pathname: "/login",
+  previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
@@ -60,6 +61,10 @@ const mocks = vi.hoisted(() => ({
   }>,
   activeAccountID: "default",
   switchAccount: vi.fn(),
+}))
+
+vi.mock("@/lib/previewEnvironment", () => ({
+  previewEnvironmentID: () => mocks.previewID,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -256,9 +261,42 @@ describe("Login", () => {
   afterEach(() => {
     cleanup()
     mocks.searchParams = {}
+    mocks.previewID = ""
     // Login stashes ?redirect= in localStorage (pendingRedirect); drop it so
     // the funnel test cannot leak its destination into later cases.
     localStorage.clear()
+  })
+
+  it("hides the preview shortcut during password reset", () => {
+    mocks.previewID = "3624"
+    render(() => <Login />)
+    expect(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Forgot your password?" })
+    )
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Use encrypted test account" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("switches signup to sign-in when selecting the existing preview account", () => {
+    mocks.previewID = "3624"
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    )
+    flush()
+    expect(mocks.navigate).toHaveBeenCalledWith("/login")
+    expect(screen.getByLabelText("Email")).toHaveValue(
+      "pr3624-encrypted@preview-test.heyditto.ai"
+    )
+    expect(
+      screen.getByRole("button", { name: /^Sign in$/ })
+    ).toBeInTheDocument()
   })
 
   it("names the CLI harness when the CLI device flow sent the user here", () => {

@@ -100,6 +100,8 @@ export async function provisionEncryptedScenario(
   let keyring = await request("/api/v5/secrets/keyring")
   if (!keyring.configured) {
     await request("/api/v5/secrets/keyring", "POST", { passphrase })
+    // This synthetic fixture requires positive staging provenance, even though
+    // the general-purpose keyring API also permits legacy untagged vaults.
   } else if (keyring.envTag !== "staging") {
     throw new Error("Encrypted scenario refused a foreign-environment vault")
   }
@@ -149,7 +151,8 @@ export async function provisionEncryptedScenario(
           ],
         }
       )
-      // Seeded session creation also creates its owning agent.
+      // v3 creates a new main thread: the chat_threads agent trigger assigns
+      // agent_id = id. Its response can omit agentId on the legacy path.
       agent = { id: session.agentId ?? session.id }
     }
     if (typeof agent.id !== "string" || !agent.id)

@@ -1270,36 +1270,43 @@ const Login = () => {
         </div>
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
-          <Show when={previewID}>
+          <Show
+            when={previewID && !createdAccountEmail() && !isPasswordReset()}
+          >
             <aside
               class="rounded-md border border-border bg-muted/35 p-3 text-sm"
-              aria-label="Preview test account"
+              aria-label={t(msg("Preview test account"))}
             >
               <p>
-                Test this preview with synthetic encrypted memories and agents.
-                Your production-encrypted memories cannot open here.
+                <T>
+                  Test this preview with synthetic encrypted memories and
+                  agents. Your production-encrypted memories cannot open here.
+                </T>
               </p>
               <button
                 type="button"
                 class="mt-2 underline"
                 onClick={() => {
                   setEmail(`pr${previewID}-encrypted@preview-test.heyditto.ai`)
+                  if (isCreatingAccount()) switchMode("signin")
                   setEmailSignupMode(true)
                 }}
               >
-                Use encrypted test account
+                <T>Use encrypted test account</T>
               </button>
               <p class="mt-1 text-xs text-muted-foreground">
-                Get the shared test password and account readiness from{" "}
-                <a
-                  class="underline"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
-                >
-                  this preview's PR comments
-                </a>
-                .
+                <T>
+                  Get the shared test password and account readiness from{" "}
+                  <a
+                    class="underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
+                  >
+                    this preview's PR comments
+                  </a>
+                  .
+                </T>
               </p>
             </aside>
           </Show>

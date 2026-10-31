@@ -1012,6 +1012,20 @@ describe("compact conversation metadata", () => {
 })
 
 describe("MCP message delivery provenance", () => {
+  it("labels an agent artifact-edit turn exactly once", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        source="artifact_edit"
+        messageOrigin="mcp"
+        content="Update the draft"
+        timestamp={new Date()}
+        menuProps={{ id: "agent-artifact-edit" }}
+      />
+    ))
+    expect(screen.getAllByTestId("agent-message-label")).toHaveLength(1)
+  })
+
   it("labels a server-attributed agent turn before its text, independent of branding flags", () => {
     const { container } = render(() => (
       <ChatMessage

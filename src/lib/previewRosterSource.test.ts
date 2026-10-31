@@ -8,6 +8,7 @@ import {
   loadRoster,
   normalizeServerRoster,
   parseRoster,
+  provisionRequestBody,
   renderComment,
   ROSTER_PATH,
   rosterCleanupUIDs,
@@ -514,5 +515,37 @@ describe("Backroom staff accounts on app lanes", () => {
     )
     expect(cleanup.uids).toContain("preview-pr3260-staff-admin")
     expect(cleanup.uids).toContain("preview-pr3260-staff-viewer")
+  })
+})
+
+describe("encrypted preview seed ordering", () => {
+  it("defers memories until encryption is enrolled while preserving ordinary seeding", () => {
+    const roster = parseRoster({
+      accounts: [
+        {
+          handle: "encrypted",
+          planTier: "hero",
+          scenario: "encrypted-agents-v1",
+          memories: { seed: 404, count: 6 },
+        },
+        {
+          handle: "control",
+          planTier: "hero",
+          memories: { seed: 404, count: 6 },
+        },
+      ],
+    })
+    const [encrypted, control] = deriveAccounts(
+      roster,
+      "pr3624",
+      "synthetic-secret-for-fixture-test"
+    )
+    expect(provisionRequestBody(encrypted, "pr3624")).not.toHaveProperty(
+      "memories"
+    )
+    expect(provisionRequestBody(control, "pr3624")).toHaveProperty("memories", {
+      seed: 404,
+      count: 6,
+    })
   })
 })
