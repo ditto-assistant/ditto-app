@@ -1,10 +1,11 @@
+import { flush } from "solid-js"
 vi.unmock("@/lib/toast")
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast, toastNotificationId } from "./toast"
 import {
   dismissNotificationPeek,
   getNotification,
-  isNotificationActionPending,
+  isNotificationActionPending as isNotificationActionPendingSignal,
   markNotificationSeen,
   replaceServerNotifications,
   resetNotificationsForTest,
@@ -12,11 +13,22 @@ import {
   setNotificationPeekPaused,
   setNotificationScope,
   upsertNotification,
-  notificationPeek,
-  notificationPeekQueue,
-  notificationList,
-  unreadNotificationCount,
+  notificationPeek as notificationPeekSignal,
+  notificationPeekQueue as notificationPeekQueueSignal,
+  notificationList as notificationListSignal,
+  unreadNotificationCount as unreadNotificationCountSignal,
 } from "@/components/notifications/notificationList"
+
+// The store commits on Solid's schedule (it cannot flush from inside a
+// mutation's action), so synchronous assertions flush first.
+const isNotificationActionPending = (id: string, actionId: string) => (
+  flush(),
+  isNotificationActionPendingSignal(id, actionId)
+)
+const notificationList = () => (flush(), notificationListSignal())
+const notificationPeek = () => (flush(), notificationPeekSignal())
+const notificationPeekQueue = () => (flush(), notificationPeekQueueSignal())
+const unreadNotificationCount = () => (flush(), unreadNotificationCountSignal())
 
 beforeEach(() => {
   localStorage.clear()

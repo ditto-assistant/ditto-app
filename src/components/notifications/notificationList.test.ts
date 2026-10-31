@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   errorDetailFromMetadata,
@@ -6,18 +7,25 @@ import {
   kindFromServerKind,
   markAllNotificationsSeen,
   markNotificationSeen,
-  notificationList,
-  notificationPeek,
-  notificationPeekQueue,
+  notificationList as notificationListSignal,
+  notificationPeekQueue as notificationPeekQueueSignal,
+  notificationPeek as notificationPeekSignal,
   removeNotification,
   replaceServerNotifications,
   resetNotificationsForTest,
   setNotificationReadSync,
   setNotificationScope,
   setVisibleThread,
-  unreadNotificationCount,
+  unreadNotificationCount as unreadNotificationCountSignal,
   upsertNotification,
 } from "./notificationList"
+
+// The store commits on Solid's schedule (it cannot flush from inside a
+// mutation's action), so synchronous assertions flush first.
+const notificationList = () => (flush(), notificationListSignal())
+const notificationPeek = () => (flush(), notificationPeekSignal())
+const notificationPeekQueue = () => (flush(), notificationPeekQueueSignal())
+const unreadNotificationCount = () => (flush(), unreadNotificationCountSignal())
 
 afterEach(() => {
   resetNotificationsForTest()
