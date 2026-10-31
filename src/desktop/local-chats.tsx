@@ -50,10 +50,10 @@ export function LocalChatRow(props: {
     )
   }
   return (
-    <div class={["v2-studio-recent-row", { "is-selected": selected() }]}>
+    <div class={["studio-recent-row", { "is-selected": selected() }]}>
       <button
         type="button"
-        class="v2-studio-recent"
+        class="studio-recent"
         aria-label={`${props.session.title}, Local ${props.session.metadata?.connector}`}
         aria-current={selected() ? "page" : undefined}
         onClick={() => {
@@ -102,7 +102,7 @@ export function LocalChatRows(props: {
       <Show when={props.showSetup !== false}>
         <button
           type="button"
-          class="v2-studio-recent ditto-local-connection"
+          class="studio-recent ditto-local-connection"
           onClick={() => open()}
           aria-label={`Manage ${localServiceName(service()!)} on this Mac`}
         >
@@ -115,12 +115,12 @@ export function LocalChatRows(props: {
         </button>
       </Show>
       <Show when={state()?.loading && !rows().length}>
-        <p class="v2-studio-sidebar-status" role="status">
+        <p class="studio-sidebar-status" role="status">
           Checking local chats…
         </p>
       </Show>
       <Show when={state()?.error}>
-        <p class="v2-studio-sidebar-status" role="status">
+        <p class="studio-sidebar-status" role="status">
           {state()?.error}
         </p>
       </Show>
@@ -140,7 +140,7 @@ export function LocalChatRows(props: {
         <Show when={rows().length > limit()}>
           <button
             type="button"
-            class="v2-studio-sidebar-retry"
+            class="studio-sidebar-retry"
             onClick={() => setLimit((value) => value + 100)}
           >
             Show more chats
@@ -439,14 +439,10 @@ export function LocalChatSurface(props: {
       </Show>
       <Show when={selection().conversation && state()?.status?.connected}>
         <div class="connector-destination-shelf ditto-local-destination-shelf">
-          <div
-            class="v2-connector-mode-toggle"
-            role="group"
-            aria-label="Send to"
-          >
+          <div class="connector-mode-toggle" role="group" aria-label="Send to">
             <button
               type="button"
-              class="v2-connector-mode-option"
+              class="connector-mode-option"
               aria-pressed="true"
               disabled={!canSendLocally(selection())}
               aria-label={`Reply in ${localServiceName(service())} as yourself on this Mac`}
@@ -458,18 +454,18 @@ export function LocalChatSurface(props: {
               }
             >
               <ConnectorLogo provider={service()} size={18} />
-              <span class="v2-connector-mode-label">
+              <span class="connector-mode-label">
                 Reply in {localServiceName(service())}
               </span>
             </button>
             <button
               type="button"
-              class="v2-connector-mode-option"
+              class="connector-mode-option"
               disabled={packetBusy()}
               onClick={() => void packet()}
               aria-label="Use this local conversation in Ditto Code"
             >
-              <span class="v2-connector-mode-label">Use in Ditto Code →</span>
+              <span class="connector-mode-label">Use in Ditto Code →</span>
             </button>
           </div>
         </div>

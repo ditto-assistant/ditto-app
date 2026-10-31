@@ -22,7 +22,7 @@ vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
 }))
 // The shell tests isolate its remote-session child, which owns its own query
 // provider tests. Rendering that child here would require an unrelated client.
-vi.mock("@/components/v2/V2RemoteSessions", () => ({ default: () => null }))
+vi.mock("@/components/shell/RemoteSessions", () => ({ default: () => null }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))

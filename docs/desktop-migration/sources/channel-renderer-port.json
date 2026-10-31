@@ -5,9 +5,9 @@
     "source": "apps/desktop/renderer/local-chats.tsx",
     "destination": "src/desktop/local-chats.tsx",
     "sourceSha256": "749d3f1c0ee50c39fe33295824df11a2aa31cc5418a0dc256034204a6e7821f4",
-    "destinationSha256": "430a1f97d624acd9e373c26fb90bbe72046ae1a564af3fb5b4f6649547209db2",
+    "destinationSha256": "92e73b346d1a9af158486340ee6d18fae7a900f77e274bfb99edae8a30791617",
     "disposition": "Selective Ditto-native Solid chat feature; current ditto-app remains the foundation. Integration and live parity checks required.",
-    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584). ChatFeed passes the connector chat surface in, so this lazy chunk never imports it and Rollup keeps ConnectorChat.css in the app stylesheet (pre-merge scroll gate on ditto-app#3594)."
+    "adaptation": "Preserve native chat UI in current app; extract independent shared state/transport; current toast API; local-only drafts and native receipt intents; desktop-only lazy loading. Current app formatting and explicit native-account access retained. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Solid 2 port (bf661ccd); Google Messages removed (2e328697). Use the shell ConnectorChatSurface after main dropped V2 naming (#3584). ChatFeed passes the connector chat surface in, so this lazy chunk never imports it and Rollup keeps ConnectorChat.css in the app stylesheet (pre-merge scroll gate on ditto-app#3594). Uses main's unprefixed shell classes and --app-* tokens after DITTO-1756 (#3610)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -53,8 +53,8 @@
     "source": "apps/desktop/src/desktop-shell.css",
     "destination": "src/desktop/local-chats.css",
     "sourceSha256": "bd8991a1a15b56597ea7cc264b347583a526c345291b3cfbf3db38af61ed614b",
-    "adaptation": "Extract 24 native chat rules only; use existing app role tokens rather than copying old shell styling.",
-    "destinationSha256": "80c7bf82ec187be69f17445dc43e8dbdaeea9da80bceeadf6e5600cf573571e8"
+    "adaptation": "Extract 24 native chat rules only; use existing app role tokens rather than copying old shell styling. Uses main's unprefixed shell classes and --app-* tokens after DITTO-1756 (#3610).",
+    "destinationSha256": "923c9d939bbd9852b16c4ffa1b962bf1cc562aeae5f6b6e8f92554fa20bf0ed7"
   },
   {
     "repository": "ditto-assistant/ditto-desktop",

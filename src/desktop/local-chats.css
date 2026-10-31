@@ -45,7 +45,10 @@
 .ditto-integrated-chat > .ditto-local-destination-shelf {
   position: static;
   flex: none;
-  width: min(calc(100% - 40px), calc(var(--v2-command-rail-max, 720px) - 16px));
+  width: min(
+    calc(100% - 40px),
+    calc(var(--app-command-rail-max, 720px) - 16px)
+  );
   max-width: none;
   margin: 8px auto;
   pointer-events: auto;

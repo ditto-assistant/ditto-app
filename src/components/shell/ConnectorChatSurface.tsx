@@ -4627,7 +4627,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }
         >
           <div
-            class="v2-connector-history-status"
+            class="connector-history-status"
             role="status"
             aria-live="polite"
           >
