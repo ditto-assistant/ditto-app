@@ -17,7 +17,7 @@ export const AppIcon: Component<{
   loading?: "lazy" | "eager"
 }> = (props) => {
   const initial = () =>
-    (props.fallbackLabel ?? "").trim().charAt(0).toLocaleUpperCase()
+    Array.from((props.fallbackLabel ?? "").trim())[0]?.toLocaleUpperCase() ?? ""
   const [failed, setFailed] = createSignal(false)
   const [loaded, setLoaded] = createSignal(false)
 

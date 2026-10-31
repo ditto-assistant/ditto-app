@@ -62,6 +62,13 @@ describe("AppIcon", () => {
     expect(initialOf(container)).toBe("L")
   })
 
+  it("keeps a full Unicode code point in a fallback initial", () => {
+    const { container } = render(() => (
+      <AppIcon url="" alt="" fallbackLabel="🚀 Launch" />
+    ))
+    expect(initialOf(container)).toBe("🚀")
+  })
+
   it("keeps the generic glyph when there is no URL and no label", () => {
     const { container } = render(() => <AppIcon url="" alt="" />)
     expect(initialOf(container)).toBeNull()
