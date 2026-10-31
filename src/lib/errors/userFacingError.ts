@@ -166,7 +166,11 @@ export function toUserFacingError(
   t: TranslateFn = identity,
   options: UserFacingErrorOptions = {}
 ): UserFacingError {
-  const status = getErrorStatus(error)
+  // WebSocket errors carry the same machine fields without an HTTP wrapper.
+  const payload = payloadOf(error)
+  const status =
+    getErrorStatus(error) ??
+    (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
   const action = backendAction(error) ?? verdict.action
@@ -211,7 +215,9 @@ function classify(
       reportable: false,
     }
   }
+
   if (
+    status === 402 ||
     isUsageAccessError(error) ||
     code === "payment_required" ||
     code === "provider_insufficient_credits"
@@ -563,6 +569,19 @@ function classify(
     return {
       title: t(msg("That request didn't go through")),
       message: t(msg("Try again. If it keeps happening, send feedback.")),
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "live_connection_failed") {
+    return {
+      title: t(msg("Live Mode disconnected")),
+      message: t(
+        msg(
+          "The connection couldn’t continue. Automatic retries have stopped. Try again when you’re ready."
+        )
+      ),
+      action: "retry",
       retryable: true,
       reportable: true,
     }
