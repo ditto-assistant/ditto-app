@@ -2509,9 +2509,25 @@ const PlatformMessageRow: Component<{
   )
 }
 
-const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => {
-  const local = () =>
-    !!window.dittoDesktop?.channels && isLocalSessionID(props.session.id)
+const isLocalSurface = (sessionID: string) =>
+  !!window.dittoDesktop?.channels && isLocalSessionID(sessionID)
+
+// A local chat on this Mac and a cloud connector chat use different message
+// transports, and the body picks its transport during setup. Remount it when a
+// reused surface moves between the two kinds of session.
+const ConnectorChatSurface: Component<ConnectorChatSurfaceProps> = (props) => (
+  <Show
+    when={isLocalSurface(props.session.id)}
+    fallback={<ConnectorChatSurfaceBody {...props} />}
+  >
+    <ConnectorChatSurfaceBody {...props} />
+  </Show>
+)
+
+const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
+  props
+) => {
+  const local = () => isLocalSurface(props.session.id)
   const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   /** Where THIS account's place in THIS thread is remembered. */

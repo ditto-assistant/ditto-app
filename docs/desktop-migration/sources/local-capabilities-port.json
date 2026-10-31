@@ -106,7 +106,7 @@
     "destination": "desktop/runtime/src/omnisynth.cjs",
     "sha256": "835ba8b3b5265d7f85e0754fcbccf58c918b0677ec0e312031f8e6bf746d1f5e",
     "disposition": "DITTO-1606 local capability activation; bounded port with fixture tests.",
-    "destinationSha256": "9fa3adfcecd4efc312e5db08a6ed223c4dc89d2853bf5a857d4c71598e4fe949",
+    "destinationSha256": "0af6f112d4721ee6cf5d15499be1bc9ec89cb1bcb9bcf931fe8bcd295bf14727",
     "adaptation": "Plain-Node port of the Effect service (discovery file, health probe, status/state/callTool/generate/launch, same timeouts) plus quickStart from handlers.ts. Tool names and arguments are validated before reaching the loopback bridge."
   },
   {

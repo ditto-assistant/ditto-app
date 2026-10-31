@@ -1,7 +1,7 @@
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
-const { execFile } = require("node:child_process")
+const { execFile, spawn } = require("node:child_process")
 
 // Plain-Node port of ditto-desktop PR #29 (d734e95d, Omar Barazanji):
 // apps/server/src/omnisynth/OmniSynthService.ts. OmniSynth writes bridge.json
@@ -28,15 +28,32 @@ function appCandidates(platform = os.platform(), env = process.env, home = os.ho
   return ["/usr/bin/omnisynth", "/opt/OmniSynth/omnisynth", path.join(home, ".local", "bin", "omnisynth")]
 }
 
+// macOS hands the app to LaunchServices; elsewhere the candidate is the
+// executable itself, started detached so it outlives this request. A failure to
+// start is reported instead of waiting out the bridge timeout.
+function openApp(appPath, url, platform = os.platform()) {
+  return new Promise((resolve, reject) => {
+    if (platform === "darwin") {
+      execFile("/usr/bin/open", url ? ["-a", appPath, url] : [appPath], { timeout: 10000 }, (error) =>
+        error ? reject(new Error("OmniSynth could not be opened.")) : resolve()
+      )
+      return
+    }
+    const child = spawn(appPath, url ? [url] : [], { detached: true, stdio: "ignore" })
+    child.once("error", () => reject(new Error("OmniSynth could not be opened.")))
+    child.once("spawn", () => {
+      child.unref()
+      resolve()
+    })
+  })
+}
+
 class OmniSynth {
   constructor({
     discovery = discoveryPath(),
     apps = appCandidates(),
     fetchImpl = fetch,
-    open = (appPath, url) =>
-      new Promise((resolve) =>
-        execFile("/usr/bin/open", url ? ["-a", appPath, url] : [appPath], { timeout: 10000 }, () => resolve())
-      ),
+    open = (appPath, url) => openApp(appPath, url),
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     launchWaitMs = 12000,
   } = {}) {
@@ -186,4 +203,4 @@ function quickStart({ installed, running }) {
   ].join("\n")
 }
 
-module.exports = { OmniSynth, PROTOCOL, discoveryPath, appCandidates, quickStart }
+module.exports = { OmniSynth, PROTOCOL, discoveryPath, appCandidates, quickStart, openApp }
