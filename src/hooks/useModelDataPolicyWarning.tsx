@@ -45,7 +45,7 @@ export function useModelDataPolicyWarning() {
     showConfirmationDialog({
       drawerPriority: true,
       title: "Model Data Policy",
-      content: (
+      content: () => (
         <div class="space-y-3">
           <div class="flex items-start gap-2 text-[var(--v2-ink)]">
             <CircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--v2-muted)]" />

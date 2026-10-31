@@ -503,7 +503,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     showConfirmationDialog({
       drawerPriority: true,
       title: t(msg("Expensive Model")),
-      content: (
+      content: () => (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-[var(--v2-ink)]">
             <CircleAlert class="w-5 h-5 shrink-0 text-[var(--v2-muted)]" />
