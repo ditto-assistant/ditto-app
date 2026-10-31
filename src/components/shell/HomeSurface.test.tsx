@@ -377,6 +377,11 @@ describe("HomeSurface task navigation", () => {
     })
     flush()
     expect(screen.getByTestId("chat-onboarding-tiles")).toBeInTheDocument()
+    // The greeting is Ditto speaking, so it carries Ditto's mark there too.
+    expect(
+      screen.getByRole("heading", { name: "Hey, I'm Ditto" })
+    ).toBeVisible()
+    expect(screen.getByRole("img", { name: "Ditto" })).toBeInTheDocument()
   })
 
   it("does not replace an existing selection during narrow home hydration", () => {

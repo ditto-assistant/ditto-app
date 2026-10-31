@@ -177,10 +177,14 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     >
       <section class="thread-zero" aria-label="Start a conversation">
         <div class="thread-zero-compact">
+          {/* The connect greeting is Ditto speaking, so it carries Ditto's
+              mark in a Space Main too; otherwise only the personal Main
+              draft does, as before. */}
           <Show
             when={
               !pendingAgentThread() ||
-              isMainAgentID(pendingAgentThread()?.agentId)
+              pendingAgentThread()?.agentId === "main" ||
+              greetToConnect()
             }
           >
             <Show

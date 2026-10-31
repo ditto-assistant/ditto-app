@@ -27,6 +27,10 @@ export function useFeatures() {
  * latch a stale flag. Fail-safe both ways: stale data waits for its mount
  * refetch, and fresh data (which gets no refetch) is accepted at once instead
  * of waiting forever.
+ *
+ * It is a point-in-time answer for a decision taken once (the onboarding gate
+ * and step list latch on its first `true`): it does not turn back to `false`
+ * as the clock passes staleTime, and nothing should rely on that.
  */
 export function useFeaturesCurrent(): Accessor<boolean> {
   const q = useFeatures()
