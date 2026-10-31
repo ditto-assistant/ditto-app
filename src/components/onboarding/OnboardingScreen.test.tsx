@@ -53,6 +53,10 @@ const mocks = vi.hoisted(() => ({
   openAgent: vi.fn(),
 }))
 
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [mocks.params, vi.fn()],
   useNavigate: () => mocks.navigate,
@@ -197,6 +201,7 @@ vi.mock("./steps/DoneStep", () => ({
   ),
 }))
 
+import { setTestFlags } from "@/test/featureFlags"
 import OnboardingScreen from "./OnboardingScreen"
 
 const click = (name: string) => {
@@ -209,6 +214,7 @@ describe("OnboardingScreen", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     localStorage.clear()
+    setTestFlags({})
     mocks.params = {}
     mocks.profile = { ...EMPTY_ONBOARDING_PROFILE }
     mocks.handle = ""
@@ -254,6 +260,15 @@ describe("OnboardingScreen", () => {
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith("/", { replace: true })
     )
+  })
+
+  it("never asks for a role under chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    render(() => <OnboardingScreen />)
+    mocks.setTosAccepted(true)
+    click("terms-next")
+    expect(screen.queryByTestId("step-role")).toBeNull()
+    expect(screen.getByTestId("step-handle")).toBeInTheDocument()
   })
 
   it("offers developers the coding-agent step", () => {

@@ -1307,6 +1307,13 @@ body.platform-native.native-keyboard-animating
   text-align: center;
 }
 
+/* Chat-first onboarding's connect tiles, under Ditto's greeting. */
+.thread-zero-connect {
+  width: min(100%, 560px);
+  margin: 4px auto 0;
+  text-align: left;
+}
+
 .thread-zero {
   display: grid;
   min-height: 160px;

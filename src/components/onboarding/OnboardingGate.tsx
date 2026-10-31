@@ -1,7 +1,9 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, lazy, Loading, Show } from "solid-js"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useOnboardingProfile } from "@/hooks/useOnboardingProfile"
 import {
   hasAcceptedCurrentTOS,
@@ -43,9 +45,12 @@ export default function OnboardingGate() {
   const { user } = useAuth()
   const tos = useTermsOfService()
   const profile = useOnboardingProfile()
-  const [welcome, setWelcome] = createSignal<{ needsTerms: boolean } | null>(
-    null
-  )
+  const features = useFeatures()
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const [welcome, setWelcome] = createSignal<{
+    needsTerms: boolean
+    chat: boolean
+  } | null>(null)
 
   // A plain signal written from an effect, not a getter or memo over the
   // profile query: the count query's options must not depend on another
@@ -81,6 +86,9 @@ export default function OnboardingGate() {
     () => {
       const uid = user()?.uid ?? ""
       if (!uid) return
+      // Which first run to show depends on chat_onboarding; never decide
+      // before the flags answer (a failed fetch settles as "off").
+      if (features.isPending) return
       const skipTOS = skipTOSForLocalTesting()
       const tosKnown = skipTOS || (!!tos.status && !!tos.tos)
       const effective = effectiveOnboardingProfile(
@@ -108,7 +116,7 @@ export default function OnboardingGate() {
       if (decided || !decision || decision.kind === "wait") return
       decided = true
       if (decision.kind === "onboarding") {
-        setWelcome({ needsTerms: decision.needsTerms })
+        setWelcome({ needsTerms: decision.needsTerms, chat: chatOnboarding() })
       } else if (decision.kind === "terms") {
         navigate(
           `/onboarding?return=${encodeURIComponent(decision.returnTo)}`,
@@ -126,6 +134,7 @@ export default function OnboardingGate() {
         <Loading fallback={null}>
           <WelcomeGateModal
             needsTerms={state().needsTerms}
+            chat={state().chat}
             onClosed={() => setWelcome(null)}
           />
         </Loading>

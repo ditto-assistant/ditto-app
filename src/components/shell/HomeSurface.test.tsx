@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import HomeSurface, { ThreadEmptyState } from "./HomeSurface"
+import { setTestFlags } from "@/test/featureFlags"
 import { setMainSurface } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
@@ -17,6 +18,25 @@ const threadState = vi.hoisted(() => ({
   activeThreadId: null as string | null,
   sessions: [] as { id: string; agentId?: string }[],
   agents: [] as Record<string, unknown>[],
+}))
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
+vi.mock("@/components/chat-message/ChatAppConnectionsCard", () => ({
+  ChatAppConnectionsCard: (props: {
+    apps: { slug: string }[]
+    flag?: string
+    title?: string
+  }) => (
+    <section
+      data-testid="chat-onboarding-tiles"
+      data-flag={props.flag}
+      aria-label={props.title}
+    >
+      {props.apps.map((app) => app.slug).join(",")}
+    </section>
+  ),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -134,6 +154,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 describe("ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
+    setTestFlags({})
     vi.clearAllMocks()
     setMainSurface("new-chat")
     flush()
@@ -221,6 +242,33 @@ describe("ThreadEmptyState", () => {
     expect(composeMocks.setMessage).toHaveBeenCalledWith(
       expect.stringContaining("Which of my apps should I connect to you first")
     )
+  })
+
+  it("greets a fresh account in chat with connect tiles under chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+
+    expect(screen.getByText("Hey, I'm Ditto")).toBeInTheDocument()
+    expect(
+      screen.getByText(/What do you want to connect first\?/)
+    ).toBeInTheDocument()
+    const tiles = screen.getByTestId("chat-onboarding-tiles")
+    expect(tiles).toHaveTextContent(
+      "gmail,googlecalendar,slack,googlemessages,telegram"
+    )
+    expect(tiles).toHaveAttribute("data-flag", "chat_onboarding")
+    expect(
+      screen.getByRole("button", { name: "More apps" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps the ordinary empty chat once an app is connected, even with chat-first onboarding", () => {
+    setTestFlags({ chat_onboarding: true })
+    appsMocks.connected = true
+    render(() => <ThreadEmptyState />)
+    expect(screen.queryByTestId("chat-onboarding-tiles")).toBeNull()
+    expect(screen.getByText("What can I help with?")).toBeInTheDocument()
   })
 
   it("never flashes the apps nudge before the connection lists answer", () => {

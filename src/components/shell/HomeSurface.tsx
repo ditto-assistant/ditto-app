@@ -1,12 +1,15 @@
 import { queryData } from "@/lib/queryData"
 import { createEffect, createMemo, For, Show } from "solid-js"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
+import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { BrandIcon } from "@/components/shell/Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useWelcomeSuggestions } from "@/hooks/useWelcomeSuggestions"
@@ -18,7 +21,11 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
-import { botStarters, connectAppsStarters } from "./botStarters"
+import {
+  botStarters,
+  CHAT_ONBOARDING_APPS,
+  connectAppsStarters,
+} from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
 
 export default function HomeSurface() {
@@ -95,16 +102,28 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
     props.heading ??
     (bot()
       ? t(msg("Message {{name}}"), { name: bot()!.name })
-      : t(msg("What can I help with?")))
+      : greetToConnect()
+        ? t(msg("Hey, I'm Ditto"))
+        : t(msg("What can I help with?")))
   const surfaces = useSurfaceCoordinator()
   const hasConnectedApps = useHasConnectedApps()
   // Ditto's own chat pushes setup until the first app is connected. Unknown
   // (still loading) is not "none": the nudge never flashes at an account that
   // already has apps.
   const nudgeConnectApps = () => !bot() && hasConnectedApps() === false
+  // Chat-first onboarding: the greeting asks what to connect and carries the
+  // connect tiles; Ditto replies in this chat once one is connected.
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const greetToConnect = () => nudgeConnectApps() && chatOnboarding()
   const botDescription = () => {
     const value = bot()?.metadata.description
     if (typeof value === "string" && value.trim()) return value.trim()
+    if (greetToConnect())
+      return t(
+        msg(
+          "I'm Ditto, your main agent. What do you want to connect first? Pick one and I'll take a look as soon as it's connected."
+        )
+      )
     return nudgeConnectApps()
       ? t(
           msg(
@@ -169,6 +188,15 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={botDescription()}>
               <p class="thread-zero-bot">{botDescription()}</p>
             </Show>
+            <Show when={greetToConnect()}>
+              <div class="thread-zero-connect" data-chat-onboarding-apps>
+                <ChatAppConnectionsCard
+                  apps={CHAT_ONBOARDING_APPS}
+                  flag={FLAG_CHAT_ONBOARDING}
+                  title={t(msg("Connect an app"))}
+                />
+              </div>
+            </Show>
             {/* Starters step aside while a draft exists but keep their space,
               so the greeting does not jump on the first keystroke. */}
             <div
@@ -187,7 +215,11 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
                   onClick={() => surfaces.openSettings("apps")}
                 >
                   <BrandIcon name="plug" size={16} />
-                  <span>{t(msg("Connect apps"))}</span>
+                  <span>
+                    {greetToConnect()
+                      ? t(msg("More apps"))
+                      : t(msg("Connect apps"))}
+                  </span>
                 </button>
               </Show>
               <For each={starters()}>

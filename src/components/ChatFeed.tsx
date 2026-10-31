@@ -20,7 +20,12 @@ import { createHotkey } from "@/lib/hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
-import { ArrowLeft, ChevronDown, Loader2 } from "@/components/shell/AppIcons"
+import {
+  ArrowLeft,
+  Check as CheckIcon,
+  ChevronDown,
+  Loader2,
+} from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
 import { notificationEventData, NotificationSchema } from "@/api/notifications"
 import {
@@ -92,7 +97,8 @@ import {
   workflowSuggestionOffer,
 } from "@/lib/workflowSuggestions"
 import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
-import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
+import { appConnectedMarker } from "@/lib/appConnectedEvent"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -2897,6 +2903,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   const isAgentSavedMemory = createMemo(
     () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
+  // Ditto's reply to a newly connected app: its prompt is an app event, drawn
+  // as a marker rather than as something the person said.
+  const appConnected = createMemo(() =>
+    appConnectedMarker(
+      getMemoryText(props.message).prompt,
+      props.message.messageOrigin
+    )
+  )
   // Turns recorded through an inference endpoint carry their provenance in
   // sourceContext; other pairs parse to null and render as usual.
   const inferenceContext = createMemo(() =>
@@ -3032,8 +3046,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         )}
       </Show>
       <Show when={!inferenceContext()}>
+        <Show when={appConnected()}>
+          {(marker) => (
+            <p class="app-connected-marker" data-app-connected-marker>
+              <CheckIcon size={14} aria-hidden="true" />
+              <span>{marker()}</span>
+            </p>
+          )}
+        </Show>
         {/* User message - always from cache (stable DOM) */}
-        <Show when={props.message.input && props.message.input.length > 0}>
+        <Show
+          when={
+            !appConnected() &&
+            props.message.input &&
+            props.message.input.length > 0
+          }
+        >
           <ChatMessage
             inputParts={props.message.input}
             timestamp={props.message.timestamp}

@@ -35,7 +35,9 @@ import {
   safeReturnPath,
   wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -163,6 +165,10 @@ export default function OnboardingScreen() {
       ? ""
       : (untrackedQueryData(userQuery)?.handle?.trim() ?? "")
 
+  // Chat-first onboarding drops the role question: it never changed what
+  // Ditto did next, and connecting apps does.
+  const features = useFeatures()
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
   const codingAgent = () =>
     wantsCodingAgentStep(effective().role, {
       ...effective().acquisition,
@@ -176,6 +182,7 @@ export default function OnboardingScreen() {
       codingAgent: codingAgent(),
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
+      askRole: !chatOnboarding(),
     })
   )
 
@@ -215,7 +222,10 @@ export default function OnboardingScreen() {
     profileQuery.settled() &&
     !tos.statusLoading &&
     !tos.tosLoading &&
-    !userQuery.isPending
+    !userQuery.isPending &&
+    // The step list depends on chat_onboarding; wait for the flags so the
+    // counter does not change once they land.
+    !features.isPending
 
   const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const [finishing, setFinishing] = createSignal(false)
@@ -390,13 +400,17 @@ export default function OnboardingScreen() {
 
   const summary = createMemo<DoneSummaryItem[]>(() => {
     const items: DoneSummaryItem[] = [
-      {
-        id: "role",
-        done: !!roleLabel(),
-        label: roleLabel()
-          ? t(msg("Role: {{role}}"), { role: roleLabel() })
-          : t(msg("Role not set")),
-      },
+      ...(chatOnboarding()
+        ? []
+        : [
+            {
+              id: "role",
+              done: !!roleLabel(),
+              label: roleLabel()
+                ? t(msg("Role: {{role}}"), { role: roleLabel() })
+                : t(msg("Role not set")),
+            },
+          ]),
       {
         id: "handle",
         done: !!handle(),
