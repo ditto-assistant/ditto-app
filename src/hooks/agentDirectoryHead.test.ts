@@ -304,6 +304,33 @@ describe("a head requested before a chat was marked read", () => {
     expect(helper?.unreadMessages).toBe(0)
   })
 
+  it("keeps a later read when an overlapping head already reflects an earlier one", async () => {
+    client.setQueryData(
+      directoryKey,
+      data(page([{ id: "helper", unreadChats: 2, unreadMessages: 4 }], ""))
+    )
+    observeDirectory()
+    const releases: Array<(value: ChatSidebarList) => void> = []
+    mocks.fetch.mockImplementation(
+      () => new Promise((resolve) => releases.push(resolve))
+    )
+    const first = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1))
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 2)
+    // A second refresh starts after the first read; its head reflects it.
+    const second = refreshAgentDirectoryHeads(client)
+    await vi.waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(2))
+    markAgentDirectoryChatRead(client, { kgID: "", uid: "user" }, "helper", 2)
+    releases[1](page([{ id: "helper", unreadChats: 1, unreadMessages: 2 }], ""))
+    releases[0](page([{ id: "helper", unreadChats: 2, unreadMessages: 4 }], ""))
+    await Promise.all([first, second])
+    const helper =
+      client.getQueryData<InfiniteData<ChatSidebarList>>(directoryKey)?.pages[0]
+        .agents[0]
+    expect(helper?.unreadChats).toBe(0)
+    expect(helper?.unreadMessages).toBe(0)
+  })
+
   it("merges again when a page read starts right after the merge is written", async () => {
     client.setQueryData(directoryKey, data(page(["a"], "c1"), page(["b"])))
     observeDirectory()
