@@ -3147,18 +3147,24 @@ describe("compact assistant transcript", () => {
     }
   )
 
-  it("keeps a finished turn's last prose as the answer when it ended on a step", () => {
-    render(() => (
-      <MessagePartsRenderer
-        parts={narratedTurn(false)}
-        keyPrefix="narrated-no-answer"
-        compactAssistant
-      />
-    ))
-    const kept = screen.getByText("The skill text was cut off.")
-    expect(kept.closest(".chat-response-details")).toBeNull()
-    expect(screen.queryByText("I'll start with memory.")).toBeNull()
-  })
+  it.each([
+    ["ended on a step", [] as ContentV2[]],
+    ["ended on blank text", [{ type: "text", content: "  " }] as ContentV2[]],
+  ])(
+    "keeps a finished turn's last prose as the answer when it %s",
+    (_, tail) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={[...narratedTurn(false), ...tail]}
+          keyPrefix="narrated-no-answer"
+          compactAssistant
+        />
+      ))
+      const kept = screen.getByText("The skill text was cut off.")
+      expect(kept.closest(".chat-response-details")).toBeNull()
+      expect(screen.queryByText("I'll start with memory.")).toBeNull()
+    }
+  )
 
   it("opens Details into a bounded box of its own", async () => {
     render(() => (

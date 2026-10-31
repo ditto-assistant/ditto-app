@@ -1116,12 +1116,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const textParts = primary.filter(
       (item) => item.type === "part" && item.part.type === "text"
     )
+    // Blank text (a stray delta) is not an answer and must not stand in for one.
+    const answerCandidates = textParts.filter(
+      (item) => item.type === "part" && !!item.part.content?.trim()
+    )
     const keptAnswer =
       !props.isMessageStreaming &&
-      !textParts.some(
+      !answerCandidates.some(
         (item) => item.type === "part" && item.index > lastDetailAt
       )
-        ? textParts.at(-1)
+        ? answerCandidates.at(-1)
         : undefined
     const narration = new Set(
       textParts.filter(
