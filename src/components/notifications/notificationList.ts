@@ -1,4 +1,4 @@
-import { createMemo, createSignal, flush, untrack } from "solid-js"
+import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
 import {
   CompactionStatusPayloadSchema,
@@ -248,14 +248,40 @@ export function fileSuggestionTargetFromNotification(data: {
     : undefined
 }
 
-const [entries, setEntries] = createSignal<ReadonlyMap<string, Notification>>(
-  new Map()
+/**
+ * A store signal plus a plain mirror of its latest write.
+ *
+ * Toasts reach this store from mutation callbacks, which solid-query v6 runs
+ * inside a Solid action. An action holds its writes until it settles and
+ * refuses `flush()` (FLUSH_IN_ACTION), so the store cannot flush to read back
+ * what it just wrote. Its own bookkeeping reads the mirror; memos and JSX read
+ * the signal and see the write whenever Solid commits it.
+ */
+function storeSignal<T>(initial: Exclude<T, Function>) {
+  let latest: T = initial
+  const [read, write] = createSignal<T>(initial)
+  const set = (next: T | ((current: T) => T)): void => {
+    const value =
+      typeof next === "function" ? (next as (current: T) => T)(latest) : next
+    if (value === latest) return
+    latest = value
+    write(() => value)
+  }
+  return [read, set, () => latest] as const
+}
+
+const [entries, setEntries, latestEntries] = storeSignal<
+  ReadonlyMap<string, Notification>
+>(new Map())
+const [seenIds, setSeenIds, latestSeenIds] = storeSignal<ReadonlySet<string>>(
+  new Set()
 )
-const [seenIds, setSeenIds] = createSignal<ReadonlySet<string>>(new Set())
 const [popoverOpen, setPopoverOpen] = createSignal(false)
-const [peekQueue, setPeekQueue] = createSignal<readonly string[]>([])
+const [peekQueue, setPeekQueue, latestPeekQueue] = storeSignal<
+  readonly string[]
+>([])
 type PendingNotificationAction = { id: string; actionId: string }
-const [pendingActions, setPendingActions] = createSignal<
+const [pendingActions, setPendingActions, latestPendingActions] = storeSignal<
   ReadonlySet<PendingNotificationAction>
 >(new Set())
 const runtimes = new Map<string, NotificationRuntime>()
@@ -280,13 +306,13 @@ export function getNotificationPresentationId(id: string): string {
 }
 
 export function getNotification(id: string): Notification | undefined {
-  return entries().get(id)
+  return latestEntries().get(id)
 }
 
 /** Service housekeeping includes transient receipts; history UI uses
  * notificationList instead. */
 export function getNotificationIds(): string[] {
-  return [...entries().keys()]
+  return [...latestEntries().keys()]
 }
 
 export function getNotificationScopeRevision(): number {
@@ -325,6 +351,10 @@ export function isNotificationPending(id: string): boolean {
   return [...pendingActions()].some((operation) => operation.id === id)
 }
 
+function hasPendingAction(id: string): boolean {
+  return [...latestPendingActions()].some((operation) => operation.id === id)
+}
+
 async function executeNotificationAction(
   id: string,
   actionId: string,
@@ -332,12 +362,11 @@ async function executeNotificationAction(
   event?: MouseEvent,
   expectedRuntime?: NotificationRuntime
 ): Promise<void> {
-  if (!entries().has(id) || isNotificationPending(id)) return
+  if (!latestEntries().has(id) || hasPendingAction(id)) return
   const revision = scopeRevision
   const operation = { id, actionId }
   setPendingActions((current) => new Set([...current, operation]))
-  flush()
-  if (peekQueue()[0] === id) pausePeekClock()
+  if (latestPeekQueue()[0] === id) pausePeekClock()
   const click = event ?? new MouseEvent("click", { cancelable: true })
   let actionFailed = false
   try {
@@ -345,8 +374,8 @@ async function executeNotificationAction(
     actionFailed = result === false
     if (
       revision !== scopeRevision ||
-      !pendingActions().has(operation) ||
-      !entries().has(operation.id) ||
+      !latestPendingActions().has(operation) ||
+      !latestEntries().has(operation.id) ||
       (expectedRuntime && runtimes.get(operation.id) !== expectedRuntime)
     )
       return
@@ -361,14 +390,14 @@ async function executeNotificationAction(
     actionFailed = true
     console.warn("[notifications] action failed", error)
   } finally {
-    if (revision === scopeRevision && pendingActions().has(operation)) {
+    if (revision === scopeRevision && latestPendingActions().has(operation)) {
       const currentId = operation.id
       setPendingActions((current) => {
         const next = new Set(current)
         next.delete(operation)
         return next
       })
-      if (peekQueue()[0] === currentId) startPeekTimer(actionFailed)
+      if (latestPeekQueue()[0] === currentId) startPeekTimer(actionFailed)
     }
   }
 }
@@ -400,14 +429,14 @@ function clearPeekTimer(): void {
 }
 
 function startPeekTimer(reset: boolean): void {
-  flush()
   clearPeekTimer()
-  const entry = notificationPeek()
+  const peekId = latestPeekQueue()[0]
+  const entry = peekId ? latestEntries().get(peekId) : undefined
   if (!entry) return
   if (reset) peekRemaining = entry.feedback?.duration ?? 6000
   if (
     peekPaused ||
-    isNotificationPending(entry.id) ||
+    hasPendingAction(entry.id) ||
     !Number.isFinite(peekRemaining)
   )
     return
@@ -440,11 +469,9 @@ export function suppressNotificationPeek(id: string): void {
 
 export function enqueueNotificationPeek(id: string): void {
   untrack(() => {
-    flush()
-    if (entries().has(id)) enqueueNotificationPeekImpl(id)
+    if (latestEntries().has(id)) enqueueNotificationPeekImpl(id)
     else {
-      // An effect can publish a row before its deferred write is visible;
-      // flush() cannot drain writes from inside that effect's apply callback.
+      // A caller can enqueue a row it is about to publish.
       const revision = scopeRevision
       queueMicrotask(() => {
         if (revision === scopeRevision) enqueueNotificationPeekImpl(id)
@@ -454,20 +481,19 @@ export function enqueueNotificationPeek(id: string): void {
 }
 
 function enqueueNotificationPeekImpl(id: string): void {
-  flush()
   if (
-    !entries().has(id) ||
+    !latestEntries().has(id) ||
     suppressedPeeks.has(id) ||
     !nativeNotificationAppIsActive()
   )
     return
-  const current = peekQueue()
+  const current = latestPeekQueue()
   // Updating the row on screen resets its preview without creating another.
   if (current[0] === id) {
     startPeekTimer(true)
     return
   }
-  const feedback = entries().get(id)?.feedback
+  const feedback = latestEntries().get(id)?.feedback
   // Required durable notices must be seen immediately. Compact receipts omit
   // a close control too, but their full reading time begins in FIFO order.
   if (feedback?.retention === "history" && feedback.dismissible === false) {
@@ -478,17 +504,16 @@ function enqueueNotificationPeekImpl(id: string): void {
   if (current.includes(id)) return
   setPeekQueue([...current, id])
   if (current.length === 0) startPeekTimer(true)
-  flush()
 }
 
 export function dismissNotificationPeek(
-  id = peekQueue()[0],
+  id = latestPeekQueue()[0],
   reason: "manual" | "auto" | "action" = "manual"
 ): void {
   if (!id) return
-  if (reason !== "action" && isNotificationPending(id)) return
-  const wasActive = peekQueue()[0] === id
-  const entry = entries().get(id)
+  if (reason !== "action" && hasPendingAction(id)) return
+  const wasActive = latestPeekQueue()[0] === id
+  const entry = latestEntries().get(id)
   const runtime = runtimes.get(id)
   setPeekQueue((queue) => queue.filter((queuedId) => queuedId !== id))
   if (reason === "auto") runtime?.onAutoClose?.()
@@ -512,12 +537,12 @@ export function replaceNotificationIdentity(
     upsertNotification(next)
     return
   }
-  const previous = entries().get(oldId)
+  const previous = latestEntries().get(oldId)
   const runtime = runtimes.get(oldId)
   pausePeekClock()
   presentationIds.set(next.id, presentationIds.get(oldId) ?? oldId)
   presentationIds.delete(oldId)
-  for (const operation of pendingActions()) {
+  for (const operation of latestPendingActions()) {
     if (operation.id === oldId) operation.id = next.id
   }
   if (runtime) {
@@ -538,7 +563,7 @@ export function replaceNotificationIdentity(
     setPeekQueue((queue) => [
       ...new Set(queue.map((id) => (id === oldId ? next.id : id))),
     ])
-    if (seenIds().has(oldId))
+    if (latestSeenIds().has(oldId))
       setSeenIds((current) => new Set([...current, next.id]))
   }
   persistLocalHistory()
@@ -579,10 +604,9 @@ const historyStorageKey = (scope: string): string =>
   `ditto:v2-notifications-history:${encodeURIComponent(scope)}`
 
 function persistLocalHistory(): void {
-  flush()
   if (!seenScope || typeof localStorage === "undefined") return
   try {
-    const rows = [...entries().values()]
+    const rows = [...latestEntries().values()]
       .filter(
         (entry) =>
           !entry.serverId &&
@@ -665,14 +689,13 @@ function loadSeen(scope: string): Set<string> {
 }
 
 function persistSeen(): void {
-  flush()
   if (!seenScope || typeof localStorage === "undefined") return
   try {
     // Cap what we persist: ancient ids belong to entries that will never be
     // derived again, so they are dead weight in the quota.
     localStorage.setItem(
       seenStorageKey(seenScope),
-      JSON.stringify([...seenIds()].slice(-500))
+      JSON.stringify([...latestSeenIds()].slice(-500))
     )
   } catch {
     // Full or blocked storage must not break notifications.
@@ -689,7 +712,6 @@ export function setNotificationScope(scope: string): void {
     setEntries(loadLocalHistory(scope))
     setPopoverOpen(false)
   }
-  flush()
 }
 
 /**
@@ -704,7 +726,6 @@ export function setNotificationScope(scope: string): void {
  */
 export function setVisibleThread(graphId: string, sessionId: string): void {
   setVisibleNotificationThread(graphId, sessionId)
-  flush()
 }
 
 /**
@@ -723,7 +744,7 @@ export function upsertNotification(entry: Notification): void {
 }
 
 function upsertNotificationImpl(entry: Notification): void {
-  const previous = entries().get(entry.id)
+  const previous = latestEntries().get(entry.id)
   if (!entry.feedback && previous?.feedback && runtimes.has(entry.id)) {
     entry = { ...entry, feedback: previous.feedback }
   }
@@ -754,7 +775,7 @@ function upsertNotificationImpl(entry: Notification): void {
     if (entry.serverId) readSync?.([entry.serverId])
     return
   }
-  const existing = entries().get(entry.id)
+  const existing = latestEntries().get(entry.id)
   if (existing && JSON.stringify(existing) === JSON.stringify(entry)) return
   // A meaningful update makes the entry new again.
   if (
@@ -792,7 +813,7 @@ export function removeNotification(
 ): void {
   untrack(() => {
     removeNotificationImpl(id)
-    if (options?.resetReadState && seenIds().has(id)) {
+    if (options?.resetReadState && latestSeenIds().has(id)) {
       setSeenIds((current) => {
         const next = new Set(current)
         next.delete(id)
@@ -804,7 +825,7 @@ export function removeNotification(
 }
 
 function removeNotificationImpl(id: string): void {
-  const wasActive = peekQueue()[0] === id
+  const wasActive = latestPeekQueue()[0] === id
   runtimes.delete(id)
   presentationIds.delete(id)
   setPendingActions(
@@ -848,7 +869,9 @@ export const unreadNotificationCount = createMemo(
 )
 
 export function markAllNotificationsSeen(): void {
-  const entries = notificationList()
+  const entries = [...latestEntries().values()].filter(
+    (entry) => entry.feedback?.retention !== "transient"
+  )
   setSeenIds((seen) => {
     const next = new Set<string>(seen)
     for (const entry of entries) next.add(entry.id)
@@ -866,7 +889,7 @@ export function markAllNotificationsSeen(): void {
 
 /** Mark ONE entry seen — the row-tap path, so opening a row clears its badge. */
 export function markNotificationSeen(id: string): void {
-  const entry = entries().get(id)
+  const entry = latestEntries().get(id)
   setSeenIds((seen) => {
     if (seen.has(id)) return seen
     const next = new Set<string>(seen)
@@ -888,7 +911,7 @@ export function replaceServerNotifications(rows: Notification[]): void {
 }
 
 function replaceServerNotificationsImpl(rows: Notification[]): void {
-  const previousPeek = peekQueue()[0]
+  const previousPeek = latestPeekQueue()[0]
   setEntries((current) => {
     const next = new Map<string, Notification>()
     for (const [id, entry] of current) {
@@ -905,19 +928,19 @@ function replaceServerNotificationsImpl(rows: Notification[]): void {
     }
     return next
   })
-  flush()
   setPendingActions(
     (current) =>
-      new Set([...current].filter((operation) => entries().has(operation.id)))
+      new Set(
+        [...current].filter((operation) => latestEntries().has(operation.id))
+      )
   )
   // A server dismissal removes any queued reveal and volatile action too.
   // Leaving an orphan at the front would hide later queued receipts.
   for (const id of runtimes.keys()) {
-    if (!entries().has(id)) runtimes.delete(id)
+    if (!latestEntries().has(id)) runtimes.delete(id)
   }
-  setPeekQueue((queue) => queue.filter((id) => entries().has(id)))
-  flush()
-  if (previousPeek !== peekQueue()[0]) startPeekTimer(true)
+  setPeekQueue((queue) => queue.filter((id) => latestEntries().has(id)))
+  if (previousPeek !== latestPeekQueue()[0]) startPeekTimer(true)
   // Rows the server already considers read must not light up the badge. Seed
   // them into the seen set so a reload doesn't resurrect a cleared count.
   const alreadyRead = rows.filter((row) => row.read || row.done)
