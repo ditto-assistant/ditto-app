@@ -21,6 +21,10 @@ on:
         description: Backend commit to build (optional; defaults to the branch head)
         type: string
         required: false
+      preview_accounts:
+        description: The backend PR body's <!-- preview-accounts ... --> roster override block (optional)
+        type: string
+        required: false
   repository_dispatch:
     types: [backend-preview]
 
@@ -31,6 +35,7 @@ env:
   BACKEND_PR: ${{ inputs.backend_pr || github.event.client_payload.backend_pr }}
   BACKEND_BRANCH: ${{ inputs.branch || github.event.client_payload.branch }}
   BACKEND_SHA: ${{ inputs.sha || github.event.client_payload.sha }}
+  BACKEND_PREVIEW_ACCOUNTS: ${{ inputs.preview_accounts || github.event.client_payload.preview_accounts }}
 
 jobs:
   reject-non-main:
@@ -64,7 +69,18 @@ jobs:
             const sha = process.env.BACKEND_SHA || '';
             if (action === 'deploy' && !branch) throw new Error('branch is required for deploy');
             if (action === 'deploy' && sha && !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('sha must be a hex commit id');
-            const payload = { action, backend_pr: pr, ...(action === 'deploy' ? { branch, sha } : {}) };
+            // The backend PR's roster override (DITTO-1535). Forwarded for both
+            // actions so teardown sweeps the handles minting used; the Depot
+            // job validates its contents before provisioning anything.
+            const previewAccounts = process.env.BACKEND_PREVIEW_ACCOUNTS || '';
+            if (previewAccounts.length > 16384) throw new Error('preview_accounts must be at most 16384 characters');
+            if (previewAccounts && !/^<!--\s*preview-accounts\b[\s\S]*-->$/.test(previewAccounts)) throw new Error('preview_accounts must be one <!-- preview-accounts ... --> block');
+            const payload = {
+              action,
+              backend_pr: pr,
+              ...(action === 'deploy' ? { branch, sha } : {}),
+              ...(previewAccounts ? { preview_accounts: previewAccounts } : {}),
+            };
             await github.rest.repos.createDispatchEvent({
               ...context.repo,
               event_type: `${kind}-preview-depot`,

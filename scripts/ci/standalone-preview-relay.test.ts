@@ -83,7 +83,10 @@ for (const kind of ["backend", "backroom"]) {
   test(`${kind}: preserves the existing abbreviated backend commit contract`, async () => {
     for (const length of [7, 39, 40]) {
       const sha = "a".repeat(length)
-      const calls = (await forward(kind, { ...env, BACKEND_SHA: sha })) as any[]
+      const calls = (await forward(kind, {
+        ...env,
+        BACKEND_SHA: sha,
+      })) as any[]
       assert.equal(calls.length, 1)
       assert.equal(
         calls[0].client_payload[kind === "backend" ? "sha" : "backend_sha"],
@@ -187,3 +190,239 @@ for (const kind of ["backend", "backroom"]) {
       )
   })
 }
+
+// ---- DITTO-1535: a backend PR's roster override survives the handoff ------
+
+const heroOnlyBlock =
+  '<!-- preview-accounts {"accounts":[{"handle":"hero","planTier":"hero","balanceTokens":50000000000,"memories":false}]} -->'
+
+/** A served Backroom roster with seeded personas: what the override replaces. */
+const servedWithPersonas = {
+  accounts: [
+    {
+      handle: "hero",
+      planTier: 3,
+      balanceTokens: null,
+      memories: { seed: 1, count: 48 },
+      enabled: true,
+    },
+    {
+      handle: "free-seeded",
+      planTier: 0,
+      balanceTokens: null,
+      memories: { seed: 2, count: 24 },
+      enabled: true,
+    },
+    {
+      handle: "strong",
+      planTier: 2,
+      balanceTokens: null,
+      memories: { seed: 3, count: 32 },
+      enabled: true,
+    },
+    {
+      handle: "spark",
+      planTier: 1,
+      balanceTokens: null,
+      memories: [],
+      enabled: true,
+    },
+  ],
+}
+
+/**
+ * Resolve the `${{ ... }}` expressions this workflow uses for the seeder:
+ * `github.event.client_payload.<k>` and `env.<k>` (job env falls back to the
+ * workflow env), with an absent value read as "" exactly like Actions.
+ */
+function resolveStepEnv(
+  depot: any,
+  step: any,
+  clientPayload: Record<string, unknown>
+) {
+  const evalExpr = (raw: unknown, scope: Record<string, string>): string =>
+    String(raw ?? "").replace(
+      /\$\{\{\s*([^}]+?)\s*\}\}/g,
+      (_, expr: string) => {
+        const payload = /^github\.event\.client_payload\.([a-z_]+)$/.exec(expr)
+        if (payload) return String(clientPayload[payload[1]] ?? "")
+        const env = /^env\.([A-Z_]+)$/.exec(expr)
+        if (env) return scope[env[1]] ?? ""
+        return `<unresolved ${expr}>`
+      }
+    )
+  const workflowEnv: Record<string, string> = {}
+  for (const [key, value] of Object.entries(depot.env ?? {}))
+    workflowEnv[key] = evalExpr(value, workflowEnv)
+  const stepEnv: Record<string, string> = { ...workflowEnv }
+  for (const [key, value] of Object.entries(step.env ?? {}))
+    stepEnv[key] = evalExpr(value, workflowEnv)
+  return stepEnv
+}
+
+async function handoff(previewAccounts: string | undefined, action = "deploy") {
+  const calls = (await forward("backend", {
+    PREVIEW_ACTION: action,
+    BACKEND_PR: "3863",
+    BACKEND_BRANCH: "codex/ditto-194-local-review",
+    BACKEND_SHA: "e08209d59fa472720dc741bd75ca52e30b230cab",
+    ...(previewAccounts === undefined
+      ? {}
+      : { BACKEND_PREVIEW_ACCOUNTS: previewAccounts }),
+  })) as any[]
+  assert.equal(calls.length, 1)
+  const depot = read("depot", "backend")
+  const steps = depot.jobs.preview.steps
+  const find = (pattern: string) => {
+    const index = steps.findIndex((step: any) => step.run?.includes(pattern))
+    assert.ok(index >= 0, pattern)
+    return { index, step: steps[index] }
+  }
+  return {
+    payload: calls[0].client_payload,
+    steps,
+    find,
+    env: (pattern: string) =>
+      resolveStepEnv(depot, find(pattern).step, calls[0].client_payload),
+  }
+}
+
+const {
+  describeRosterOverride,
+  deriveAccounts,
+  loadRoster,
+  provisionRequestBody,
+} = await import("../preview-test-accounts")
+
+async function mintedRoster(prBody: string | undefined) {
+  const requested: string[] = []
+  const result = await loadRoster({
+    scope: "be3863",
+    apiURL: "https://be-3863-api.heyditto.ai",
+    prBody,
+    defaultRoster: () =>
+      JSON.parse(
+        readFileSync(
+          new URL("../preview-test-accounts.json", import.meta.url),
+          "utf8"
+        )
+      ),
+    fetchImpl: async (input: string) => {
+      requested.push(input)
+      return new Response(JSON.stringify(servedWithPersonas), { status: 200 })
+    },
+  })
+  return { ...result, requested }
+}
+
+test("backend: a hero-only memories:false override reaches the seeder as the minted roster", async () => {
+  const { payload, env, find } = await handoff(heroOnlyBlock)
+  assert.equal(payload.preview_accounts, heroOnlyBlock)
+  const seedEnv = env("manage-preview-test-accounts.ts seed")
+  assert.equal(seedEnv.PR_BODY, heroOnlyBlock)
+  // Validation reads the same value and runs before any lane exists.
+  const check = find("check-preview-roster-override.ts")
+  assert.ok(check.index < find("manage-preview-backend.ts deploy").index)
+  assert.equal(env("check-preview-roster-override.ts").PR_BODY, heroOnlyBlock)
+
+  const { roster, source, requested } = await mintedRoster(seedEnv.PR_BODY)
+  assert.equal(source, "pr-body")
+  assert.deepEqual(
+    requested,
+    [],
+    "an override never consults the served roster"
+  )
+  assert.deepEqual(
+    roster.accounts.map((a) => a.handle),
+    ["hero"]
+  )
+  const [hero] = deriveAccounts(roster, "be3863", "synthetic-test-secret-0000")
+  const body = provisionRequestBody(hero, "be3863")
+  assert.equal(
+    "memories" in body,
+    false,
+    "no memory seed request, so no embedding work"
+  )
+  assert.equal(body.planTier, "hero")
+  assert.equal(body.balanceTokens, 50_000_000_000)
+})
+
+test("backend: teardown sees the same override so it sweeps the handles minting used", async () => {
+  const { payload, env } = await handoff(heroOnlyBlock, "destroy")
+  assert.deepEqual(payload, {
+    action: "destroy",
+    backend_pr: "3863",
+    preview_accounts: heroOnlyBlock,
+  })
+  assert.equal(
+    env("manage-preview-test-accounts.ts destroy").PR_BODY,
+    heroOnlyBlock
+  )
+})
+
+test("backend: `none` disables minting end to end", async () => {
+  const { env } = await handoff("<!-- preview-accounts none -->")
+  const { roster, source } = await mintedRoster(
+    env("manage-preview-test-accounts.ts seed").PR_BODY
+  )
+  assert.equal(source, "pr-body")
+  assert.deepEqual(roster.accounts, [])
+})
+
+test("backend: no override is a deliberate default, not a dropped one", async () => {
+  for (const value of [undefined, ""]) {
+    const { payload, env } = await handoff(value)
+    assert.equal("preview_accounts" in payload, false)
+    const seedEnv = env("manage-preview-test-accounts.ts seed")
+    assert.equal(seedEnv.PR_BODY, "")
+    const { source, roster } = await mintedRoster(seedEnv.PR_BODY)
+    assert.equal(source, "backroom")
+    assert.ok(roster.accounts.length > 1)
+    assert.equal(
+      describeRosterOverride(seedEnv.PR_BODY),
+      "no override; the lane's served roster applies"
+    )
+  }
+})
+
+test("backend: a malformed override fails the preflight before provisioning", async () => {
+  const malformed =
+    '<!-- preview-accounts {"accounts":[{"handle":"Hero!"}]} -->'
+  const { env, find } = await handoff(malformed)
+  assert.ok(
+    find("check-preview-roster-override.ts").index <
+      find("manage-preview-backend.ts deploy").index
+  )
+  for (const prBody of [
+    malformed,
+    '<!-- preview-accounts {"accounts": [ -->',
+  ]) {
+    const result = spawnSync(
+      "bun",
+      ["scripts/ci/check-preview-roster-override.ts"],
+      {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          ...env("check-preview-roster-override.ts"),
+          PR_BODY: prBody,
+        },
+      }
+    )
+    assert.equal(result.status, 1, result.stdout)
+    assert.match(result.stderr, /preview-accounts: /)
+  }
+  const ok = spawnSync("bun", ["scripts/ci/check-preview-roster-override.ts"], {
+    encoding: "utf8",
+    env: { ...process.env, PR_BODY: heroOnlyBlock },
+  })
+  assert.equal(ok.status, 0, ok.stderr)
+  assert.match(ok.stdout, /override with 1 account\(s\): hero \(hero\)/)
+})
+
+test("backend: the relay forwards only one bounded preview-accounts block", async () => {
+  await assert.rejects(handoff("free text that is not a block"))
+  await assert.rejects(
+    handoff(`<!-- preview-accounts ${"x".repeat(16400)} -->`)
+  )
+})
