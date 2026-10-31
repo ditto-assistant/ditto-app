@@ -9,7 +9,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps } from "@/hooks/useComposioApps"
 import { pendingComposioAppReconnect } from "@/hooks/useComposioConnectionCompletion"
 import { useFeature } from "@/hooks/useFeatures"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { normalizeConnectSlug } from "@/lib/composioConnectFlow"
 import { queryData } from "@/lib/queryData"
@@ -81,8 +81,17 @@ export function isChatConnectorPanelTool(name: string | undefined): boolean {
 }
 
 /** Verified connected apps are receipts; available apps remain connection controls. */
-export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
-  const enabled = useFeature("chat_app_discovery")
+export function ChatAppConnectionsCard(props: {
+  apps: ChatAppDiscoveryApp[]
+  /**
+   * The flag that admits this card. Defaults to chat_app_discovery, which owns
+   * tiles Ditto presents in a reply; chat-first onboarding passes its own.
+   */
+  flag?: string
+  /** The card's heading; defaults to "Apps for this request". */
+  title?: string
+}) {
+  const enabled = useFeature(props.flag ?? "chat_app_discovery")
   const t = useT()
   const { user } = useAuth()
   const slugs = createMemo(() =>
@@ -142,11 +151,11 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         class="rounded-2xl border border-border bg-card p-4 text-card-foreground"
         data-chat-inline-card
         data-testid="chat-app-connections"
-        aria-label={t(msg("Apps for this request"))}
+        aria-label={props.title ?? t(msg("Apps for this request"))}
       >
         <div class="mb-3 flex items-center gap-2 text-sm text-muted-foreground">
           <Plug size={16} aria-hidden="true" />
-          <T>Apps for this request</T>
+          {props.title ?? t(msg("Apps for this request"))}
         </div>
         <div class="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,8rem),1fr))] gap-2">
           <For each={props.apps}>

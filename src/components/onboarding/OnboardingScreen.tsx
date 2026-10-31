@@ -35,7 +35,9 @@ import {
   safeReturnPath,
   wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
+import { FLAG_CHAT_ONBOARDING } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature, useFeaturesCurrent } from "@/hooks/useFeatures"
 import { useOnboardingJourney } from "@/hooks/useOnboarding"
 import {
   useOnboardingProfile,
@@ -163,6 +165,41 @@ export default function OnboardingScreen() {
       ? ""
       : (untrackedQueryData(userQuery)?.handle?.trim() ?? "")
 
+  // Chat-first onboarding drops the role question: it never changed what
+  // Ditto did next, and connecting apps does.
+  const flagsCurrent = useFeaturesCurrent()
+  const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  // The step list depends on chat_onboarding, so the flow waits for a current
+  // answer (not one restored from last session's cache) and then decides once
+  // whether to ask for a role: a flag that changes mid-flow must neither pull
+  // a step out from under someone nor shift the step counter, and the recap
+  // lists exactly the questions this visit asked.
+  // The decision belongs to one account: a different signed-in account
+  // starts over and waits for its own answer.
+  const [flagsSettled, setFlagsSettled] = createSignal(false)
+  const [askRole, setAskRole] = createSignal(true)
+  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
+  let flagsLatchedFor: string | null = null
+  createEffect(
+    () => ({
+      uid: uid(),
+      current: flagsCurrent(),
+      chat: chatOnboarding(),
+    }),
+    (next) => {
+      if (flagsLatchedFor !== null && flagsLatchedFor !== next.uid) {
+        // The new account starts at its own first step, once its flags land.
+        flagsLatchedFor = null
+        setFlagsSettled(false)
+        setAskRole(true)
+        setCurrent(null)
+      }
+      if (!next.current || flagsLatchedFor !== null) return
+      flagsLatchedFor = next.uid
+      setAskRole(!next.chat)
+      setFlagsSettled(true)
+    }
+  )
   const codingAgent = () =>
     wantsCodingAgentStep(effective().role, {
       ...effective().acquisition,
@@ -176,6 +213,7 @@ export default function OnboardingScreen() {
       codingAgent: codingAgent(),
       // Device notifications: the native apps or an installed web app.
       native: isNativePlatform() || isWebPushSupported(),
+      askRole: askRole(),
     })
   )
 
@@ -215,9 +253,9 @@ export default function OnboardingScreen() {
     profileQuery.settled() &&
     !tos.statusLoading &&
     !tos.tosLoading &&
-    !userQuery.isPending
+    !userQuery.isPending &&
+    flagsSettled()
 
-  const [current, setCurrent] = createSignal<OnboardingStepID | null>(null)
   const [finishing, setFinishing] = createSignal(false)
   const [connectedApps, setConnectedApps] = createSignal(0)
 
@@ -390,13 +428,17 @@ export default function OnboardingScreen() {
 
   const summary = createMemo<DoneSummaryItem[]>(() => {
     const items: DoneSummaryItem[] = [
-      {
-        id: "role",
-        done: !!roleLabel(),
-        label: roleLabel()
-          ? t(msg("Role: {{role}}"), { role: roleLabel() })
-          : t(msg("Role not set")),
-      },
+      ...(!askRole()
+        ? []
+        : [
+            {
+              id: "role",
+              done: !!roleLabel(),
+              label: roleLabel()
+                ? t(msg("Role: {{role}}"), { role: roleLabel() })
+                : t(msg("Role not set")),
+            },
+          ]),
       {
         id: "handle",
         done: !!handle(),

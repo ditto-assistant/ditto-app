@@ -1307,6 +1307,31 @@ body.platform-native.native-keyboard-animating
   text-align: center;
 }
 
+/* Chat-first onboarding's connect tiles, under Ditto's greeting. */
+.thread-zero-connect {
+  width: min(100%, 560px);
+  margin: 4px auto 0;
+  text-align: left;
+}
+
+/* On a phone the shared card's tiles would stack one per row and push the
+   greeting several screens tall: keep two compact columns instead. */
+@media (max-width: 520px) {
+  .thread-zero-connect [data-testid="chat-app-connections"] {
+    padding: 12px;
+  }
+
+  .thread-zero-connect [data-testid="chat-app-connections"] > .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .thread-zero-connect [data-testid="chat-app-connections"] > .grid > * {
+    min-height: 0;
+    gap: 4px;
+    padding: 10px 6px;
+  }
+}
+
 .thread-zero {
   display: grid;
   min-height: 160px;
