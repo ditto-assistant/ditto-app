@@ -46,6 +46,26 @@ describe("WelcomeModal", () => {
     expect(terms.accept).not.toHaveBeenCalled()
   })
 
+  it("is only the consent and one Continue under chat-first onboarding", async () => {
+    const onDone = vi.fn()
+    render(() => <WelcomeModal open needsTerms chat onDone={onDone} />)
+
+    expect(
+      screen.getByRole("heading", { name: "Meet Ditto" })
+    ).toBeInTheDocument()
+    // The overview and Connect apps live in Ditto's chat now.
+    expect(screen.queryByText("Ditto is your main agent")).toBeNull()
+    expect(screen.queryByTestId("welcome-connect-apps")).toBeNull()
+    expect(screen.getByTestId("welcome-modal-consent")).toBeInTheDocument()
+
+    const next = screen.getByTestId("welcome-continue")
+    expect(next).toBeDisabled()
+    await fireEvent.click(screen.getByRole("checkbox"))
+    await fireEvent.click(next)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
+    expect(terms.accept).toHaveBeenCalledTimes(1)
+  })
+
   it("carries the Terms consent when it is still owed, and records it first", async () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
