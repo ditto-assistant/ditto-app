@@ -3042,7 +3042,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       )}
       data-message-id={props.message.id}
       data-message-time={messageTime()}
-      data-streaming={isPending() ? "true" : undefined}
+      data-streaming={isLiveStreaming() ? "true" : undefined}
       style={
         heightFreeze() && !heightFreeze()?.expanded
           ? {

@@ -362,7 +362,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     assistantResponsePresentation({
       parts: props.outputParts,
       legacyText: props.content,
-      isStreaming: isStreaming(),
+      // A completed optimistic row is still hydrating its durable copy, so
+      // "No reply was saved" must wait for it.
+      isStreaming: !!props.isOptimistic,
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
     })
   )
