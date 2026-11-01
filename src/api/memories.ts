@@ -89,9 +89,12 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
-  // Server-owned delivery provenance ("mcp", "app_connected"); see
+  // Server-owned delivery provenance ("mcp", "app_connected", "agent_welcome"); see
   // Memory.messageOrigin.
-  messageOrigin: z.enum(["mcp", "app_connected"]).optional().catch(undefined),
+  messageOrigin: z
+    .enum(["mcp", "app_connected", "agent_welcome"])
+    .optional()
+    .catch(undefined),
   // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
   retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
   lexicalSnippet: z.string().optional(),
