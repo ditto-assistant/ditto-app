@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { latestStoreSnapshot } from "@/lib/latestStoreSnapshot"
 import type { ToolCallResponse } from "@/types/memory"
 import {
   InfiniteData,
@@ -11,6 +12,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  latest,
   onCleanup,
   snapshot,
   untrack,
@@ -1033,9 +1035,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
-    if (!remoteStreamMatches(streamingStore.bySession[key], identity)) return
+    // Match against the latest slot: one opened while a read was pending is
+    // not yet visible to a plain read (DITTO-2041).
+    if (
+      !latest(() =>
+        remoteStreamMatches(streamingStore.bySession[key], identity)
+      )
+    )
+      return
     setStreamingStore((state) => {
-      fn(state.bySession[key])
+      const slot = state.bySession[key]
+      if (slot) fn(slot)
     })
   }
 
@@ -4502,7 +4512,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     errorMessage = ""
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
-    const slot = snapshot(streamingStore.bySession[key])
+    // The latest frames, not the last committed ones: a pending read can hold
+    // the slot's writes back from plain reads (DITTO-2041).
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
     const errorOutput: ContentV2[] = errorMessage
       ? [{ type: "text", content: errorMessage }]
       : []
@@ -4663,7 +4675,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clearRunningCommandTurn(sessionId, graphID, identity.turnID)
 
     const key = getConversationStreamKey(sessionId, graphID)
-    const slot = streamingStore.bySession[key]
+    // One latest snapshot for the match, identity and pair ID: a pending read
+    // can hold the slot's writes back from plain reads (DITTO-2041).
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
     const queryKey = streamConversationKey(
       slot,
       getConversationSessionId(sessionId),

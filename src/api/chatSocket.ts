@@ -604,6 +604,30 @@ interface ChatStreamSequenceState {
   terminal: boolean
   graphID: string
   threadID: string
+  /** The queue turn this stream answers, to match its `message` frames. */
+  turnID: string
+}
+
+/**
+ * How long a queue row's `message completed` frame waits for its stream's
+ * terminal frame before it is delivered anyway. After a reconnect the server
+ * replays the user topic (which carries the completion) before the thread
+ * topic and the resume reply (which carry the missed answer text and
+ * `stream.done`); those follow within a few hundred milliseconds.
+ */
+export const CHAT_COMPLETION_REPLAY_GRACE_MS = 2_500
+
+function isStreamTerminalType(type: string): boolean {
+  return (
+    type === "stream.done" ||
+    type === "stream.chat.done" ||
+    type === "stream.error"
+  )
+}
+
+interface DeferredQueueCompletion {
+  events: ChatSocketEvent[]
+  timer: ReturnType<typeof setTimeout>
 }
 
 export function createChatSocketClient(
@@ -647,6 +671,7 @@ export function createChatSocketClient(
   const pendingCommands = new Map<string, PendingChatCommand>()
   const turnEventFallbacks = new Map<string, AbortController>()
   const streamSequences = new Map<string, ChatStreamSequenceState>()
+  const deferredCompletions = new Map<string, DeferredQueueCompletion>()
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
   const capabilityListeners = new Set<
     (capabilities: readonly string[]) => void
@@ -709,6 +734,7 @@ export function createChatSocketClient(
         graphID: event.graphID,
         threadID:
           event.threadID || parseThreadTopic(event.topic)?.threadID || "",
+        turnID: event.turnID || event.messageID || "",
       }
       streamSequences.set(event.streamID, state)
       // Bound completed-stream dedupe state for long-running app sessions.
@@ -719,8 +745,59 @@ export function createChatSocketClient(
     } else {
       if (!state.graphID && event.graphID) state.graphID = event.graphID
       if (!state.threadID && event.threadID) state.threadID = event.threadID
+      if (!state.turnID) state.turnID = event.turnID || event.messageID || ""
     }
     return state
+  }
+
+  // DITTO-2041: a queue row's `message completed` that arrives while its
+  // stream is still open means the stream frames between the client's last
+  // seq and `stream.done` are still to come (on a reconnect the server
+  // replays the user topic first). Delivered now, listeners take it for a
+  // lost `stream.done`: they finalize from the partial answer and refetch.
+  // Hold it until the stream's terminal frame is delivered, a resume.miss
+  // says the frames are gone, or the grace period ends — and ask for the
+  // missing frames in case no resume is already on its way.
+  function deferQueueCompletion(event: ChatSocketEvent): boolean {
+    if (event.type !== "message" || event.status !== "completed") return false
+    const turnID = event.turnID || event.messageID || event.id
+    if (!turnID) return false
+    let streamID = ""
+    for (const [id, state] of streamSequences) {
+      // Keep the newest: a retried turn can leave an older open stream.
+      if (!state.terminal && state.turnID === turnID) streamID = id
+    }
+    if (!streamID) return false
+    const deferred = deferredCompletions.get(streamID)
+    if (deferred) {
+      deferred.events.push(event)
+      return true
+    }
+    deferredCompletions.set(streamID, {
+      events: [event],
+      timer: setTimeout(
+        () => releaseQueueCompletions(streamID),
+        CHAT_COMPLETION_REPLAY_GRACE_MS
+      ),
+    })
+    const state = streamSequences.get(streamID)
+    if (state) requestStreamResume(streamID, state)
+    return true
+  }
+
+  function releaseQueueCompletions(streamID: string) {
+    const deferred = deferredCompletions.get(streamID)
+    if (!deferred) return
+    deferredCompletions.delete(streamID)
+    clearTimeout(deferred.timer)
+    for (const event of deferred.events) deliverServerEvent(event)
+  }
+
+  function clearDeferredCompletions() {
+    for (const deferred of deferredCompletions.values()) {
+      clearTimeout(deferred.timer)
+    }
+    deferredCompletions.clear()
   }
 
   function requestStreamResume(
@@ -749,7 +826,7 @@ export function createChatSocketClient(
       state.pending.delete(state.lastSeq + 1)
       state.lastSeq += 1
       ready.push(next)
-      if (next.type === "stream.done" || next.type === "stream.error") {
+      if (isStreamTerminalType(next.type)) {
         state.terminal = true
       }
       next = state.pending.get(state.lastSeq + 1)
@@ -1134,9 +1211,28 @@ export function createChatSocketClient(
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
       })
+      // The missed frames are gone; the completion is now the only signal.
+      releaseQueueCompletions(event.streamID)
       return
     }
-    for (const ready of orderedStreamEvents(event)) deliverServerEvent(ready)
+    if (deferQueueCompletion(event)) return
+    for (const ready of orderedStreamEvents(event)) {
+      deliverServerEvent(ready)
+      if (
+        ready.streamID &&
+        isStreamTerminalType(ready.type) &&
+        deferredCompletions.has(ready.streamID)
+      ) {
+        // Release in a later task, as a live completion arrives. A listener
+        // refetches the conversation on completion, and a refetch started in
+        // the same task as the terminal frame holds the whole render (the
+        // finished reply included) until that read returns.
+        const streamID = ready.streamID
+        const deferred = deferredCompletions.get(streamID)!
+        clearTimeout(deferred.timer)
+        deferred.timer = setTimeout(() => releaseQueueCompletions(streamID), 0)
+      }
+    }
   }
 
   function recordTransportCursor(event: ChatSocketEvent) {
@@ -1281,6 +1377,7 @@ export function createChatSocketClient(
       )
       for (const controller of turnEventFallbacks.values()) controller.abort()
       turnEventFallbacks.clear()
+      clearDeferredCompletions()
       pendingSends.length = 0
       activeStreams.clear()
       backgrounded = false
