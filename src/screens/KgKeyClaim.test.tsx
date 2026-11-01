@@ -23,8 +23,6 @@ const mocks = vi.hoisted(() => ({
   claim: vi.fn(),
   mint: vi.fn(),
   refetch: vi.fn(),
-  requestSettings: vi.fn(),
-  setSettingsSurfaceTab: vi.fn(),
   // null = the preview 404'd (not the caller's claim, or no such token).
   preview: null as Preview | null,
 }))
@@ -54,10 +52,6 @@ vi.mock("@/hooks/useKgKeyClaim", () => ({
 vi.mock("@/hooks/useAppStore", () => ({
   useMintGraphKey: () => ({ mutate: mocks.mint }),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({
-  requestSettings: mocks.requestSettings,
-  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
-}))
 vi.mock("@/components/ActingAccountChooser", () => ({
   ActingAccountChooser: () => <div data-testid="acting-account-chooser" />,
 }))
@@ -84,8 +78,6 @@ describe("KgKeyClaim (DITTO-2014)", () => {
     mocks.claim.mockReset()
     mocks.mint.mockReset()
     mocks.refetch.mockReset()
-    mocks.requestSettings.mockReset()
-    mocks.setSettingsSurfaceTab.mockReset()
     mocks.preview = null
   })
   afterEach(cleanup)
@@ -143,9 +135,7 @@ describe("KgKeyClaim (DITTO-2014)", () => {
     render(() => <KgKeyClaim />)
 
     fireEvent.click(screen.getByRole("button", { name: "Manage spaces" }))
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("groups")
-    expect(mocks.requestSettings).toHaveBeenCalledOnce()
-    expect(mocks.navigate).toHaveBeenCalledWith("/")
+    expect(mocks.navigate).toHaveBeenCalledWith("/settings/groups")
   })
 
   it("keeps the normal claim for a live link", () => {

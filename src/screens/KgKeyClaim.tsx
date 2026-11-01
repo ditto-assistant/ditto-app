@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import CIInstructions from "@/components/modals/Settings/CIInstructions"
 import { useMintGraphKey } from "@/hooks/useAppStore"
 import { useAuth } from "@/hooks/useAuth"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useClaimKgKey, useKgKeyClaimPreview } from "@/hooks/useKgKeyClaim"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -124,11 +123,8 @@ export default function KgKeyClaim() {
     }
   }
 
-  const openSpaces = () => {
-    setSettingsSurfaceTab("groups")
-    requestSettings()
-    navigate("/")
-  }
+  // Memory settings lists the user's spaces, with delete.
+  const openSpaces = () => navigate("/settings/groups")
 
   const copyKey = async () => {
     const k = minted()?.apiKey
