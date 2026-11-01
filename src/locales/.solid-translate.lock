@@ -41049,6 +41049,14 @@
     "You: {{text}}": {
       "hash": "a91e895f7682ddc5",
       "source": "You: {{text}}"
+    },
+    "If your connection drops while Ditto is replying, the complete answer now appears when you reconnect instead of showing only part of the response.": {
+      "hash": "cba4d74126e0f7fe",
+      "source": "If your connection drops while Ditto is replying, the complete answer now appears when you reconnect instead of showing only part of the response."
+    },
+    "See the full reply after reconnecting": {
+      "hash": "0badc51e86c19ff3",
+      "source": "See the full reply after reconnecting"
     }
   }
 }
