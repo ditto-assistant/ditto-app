@@ -125,11 +125,15 @@ const ChatScrollView: Component<ChatScrollViewProps> = (props) => {
         activate,
       },
     }),
-    ({ notify, control }) => notify?.(control)
+    ({ notify, control }) => {
+      notify?.(control)
+    }
   )
   createEffect(
     () => [props.onAtTopChange, props.controller.atTop()] as const,
-    ([notify, atTop]) => notify?.(atTop)
+    ([notify, atTop]) => {
+      notify?.(atTop)
+    }
   )
   onCleanup(() => {
     props.onScrollControlChange?.(null)

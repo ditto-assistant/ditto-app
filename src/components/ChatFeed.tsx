@@ -2452,7 +2452,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   const virtual = useChatScroll()?.virtual
   createEffect(
     () => timelineKeys().at(-1),
-    (tail) => virtual?.setTail(tail)
+    (tail) => {
+      virtual?.setTail(tail)
+    }
   )
 
   return (
