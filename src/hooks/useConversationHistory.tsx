@@ -16,7 +16,7 @@ import {
   untrack,
   useContext,
 } from "solid-js"
-import { createStore } from "solid-js"
+import { createStore, latest as latestForDebug } from "solid-js"
 import { z } from "zod"
 import { chatSocketConnected } from "@/api/chatSocket"
 import { ContentV2 } from "@/api/getMemories"
@@ -1051,9 +1051,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         })
     } catch {}
     if (!remoteStreamMatches(streamingStore.bySession[key], identity)) return
+    let draftN = -1
     setStreamingStore((state) => {
       fn(state.bySession[key])
+      draftN = state.bySession[key]?.output?.length ?? -2
     })
+    try {
+      const w = window as unknown as { __d2041?: Record<string, unknown>[] }
+      const last = w.__d2041?.at(-1)
+      if (last && localStorage.getItem("d2041")) {
+        last.draftN = draftN
+        last.plainAfter = streamingStore.bySession[key]?.output?.length
+        last.latestAfter = latestForDebug(() => streamingStore.bySession[key]?.output?.length)
+        last.at = Math.round(performance.now())
+      }
+    } catch {}
   }
 
   const clearSessionStream = (key: string) => {
