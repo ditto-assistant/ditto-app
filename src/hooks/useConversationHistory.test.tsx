@@ -2,7 +2,13 @@ import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createEffect, createRoot, createSignal, Loading } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  Loading,
+} from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -3547,6 +3553,75 @@ describe("remote stream ingestion", () => {
           }),
         ])
       )
+    )
+  })
+
+  it("finalizes from stream frames held behind a pending read", async () => {
+    // DITTO-2041: on a reconnect the replayed frames land while another read
+    // is pending. A view that reads the live reply beside that read holds the
+    // slot's writes back from plain reads until it lands, so stream.done must
+    // finalize from the latest frames, not from what was last committed.
+    let ctx!: ConversationContext
+    const [gate, setGate] = createSignal(0)
+    const Harness = () => {
+      ctx = useConversationHistory()
+      const pendingRead = createMemo(async () => {
+        const value = gate()
+        if (value > 0) await new Promise<never>(() => {})
+        return value
+      })
+      const view = createMemo(
+        () => `${pendingRead()}:${ctx.streamingAssistant()?.output.length ?? 0}`
+      )
+      return <span>{view()}</span>
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ConversationProvider>
+          <Loading fallback={null}>
+            <Harness />
+          </Loading>
+        </ConversationProvider>
+      </QueryClientProvider>
+    ))
+    await vi.waitFor(() => expect(ctx.isLoading()).toBe(false))
+    const identity = { streamID: "stream-held", turnID: "turn-held" }
+    ctx.startRemoteStream("main", "question", "", identity)
+    flush()
+    ctx.appendRemoteStream("main", "Computing.", "", identity)
+    ctx.addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "391" },
+      "",
+      identity
+    )
+    flush()
+
+    setGate(1)
+    flush()
+    ctx.appendRemoteStream("main", "FINAL 391", "", identity)
+    flush()
+    ctx.setRemotePairID("main", "pair-held", "", identity)
+    flush()
+    ctx.finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    const rows = queryClient
+      .getQueryCache()
+      .getAll()
+      .flatMap(
+        (query) =>
+          (
+            query.state.data as
+              | { pages?: { items: { id: string; output: unknown }[] }[] }
+              | undefined
+          )?.pages?.flatMap((page) => page.items) ?? []
+      )
+    const finalized = rows.find(
+      (row) => row.id === "pair-held" || row.id === "remote-turn-held"
+    )
+    expect(finalized?.output).toEqual(
+      expect.arrayContaining([{ type: "text", content: "FINAL 391" }])
     )
   })
 
