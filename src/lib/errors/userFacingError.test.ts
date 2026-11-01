@@ -66,6 +66,14 @@ describe("toUserFacingError", () => {
         action: "add_credits",
       }).action
     ).toBe("wait")
+    // "Try again in a moment" must not ride on a non-retryable error.
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "wait",
+        retryable: false,
+      }).retryable
+    ).toBe(true)
 
     const exhausted = toUserFacingError({
       type: "error",

@@ -173,12 +173,15 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
-  // Held funds are never a reason to buy credits, whatever action rode along.
-  const action =
-    code === "wallet_funds_reserved"
-      ? verdict.action
-      : (backendAction(error) ?? verdict.action)
-  const retryable = backendRetryable(error) ?? verdict.retryable
+  // Held funds are never a reason to buy credits, and always worth retrying,
+  // whatever action or retryable flag rode along.
+  const heldFunds = code === "wallet_funds_reserved"
+  const action = heldFunds
+    ? verdict.action
+    : (backendAction(error) ?? verdict.action)
+  const retryable = heldFunds
+    ? verdict.retryable
+    : (backendRetryable(error) ?? verdict.retryable)
   return {
     ...verdict,
     title: options.operation ?? verdict.title,
