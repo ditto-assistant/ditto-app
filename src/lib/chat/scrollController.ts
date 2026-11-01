@@ -362,6 +362,12 @@ export function createScrollController(
       }
       return
     }
+    // A held element wins over following: the person is looking at it.
+    if (held && held.el.isConnected && now() <= held.until) {
+      correctAnchor()
+      return
+    }
+    held = null
     if (pinIfFollowing()) return
     correctAnchor()
   }
@@ -473,10 +479,30 @@ export function createScrollController(
 
     // ResizeObserver delivers after layout and before paint, so a follow pin
     // or anchor correction made here never shows an intermediate frame.
-    const resize = new ResizeObserver(onLayoutChange)
-    resize.observe(el)
-    resize.observe(content)
+    // Absent in jsdom; the controller then only reacts to scroll events.
+    const resize =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(onLayoutChange)
+    resize?.observe(el)
+    resize?.observe(content)
 
+    if (typeof IntersectionObserver === "undefined") {
+      return () => {
+        abort.abort()
+        resize?.disconnect()
+        clearTimeout(idleTimer)
+        landRun += 1
+        animation = null
+        held = null
+        anchor = null
+        if (el === elements.scroller) {
+          el = undefined
+          content = undefined
+          setScroller(undefined)
+        }
+      }
+    }
     const bottomObserver = new IntersectionObserver(
       (entries) => {
         const entry = entries[entries.length - 1]
@@ -496,7 +522,7 @@ export function createScrollController(
 
     return () => {
       abort.abort()
-      resize.disconnect()
+      resize?.disconnect()
       bottomObserver.disconnect()
       topObserver.disconnect()
       clearTimeout(idleTimer)
@@ -569,8 +595,6 @@ export function createScrollController(
       until: now() + durationMs,
       yieldToScroll: !!opts.yieldToScroll,
     }
-    // A held element is honoured even at the bottom: the person clicked it.
-    setFollowing(false)
     const mine = held
     return () => {
       if (held === mine) held = null

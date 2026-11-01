@@ -90,7 +90,10 @@ export function createVirtualRows(
     beforeChange?: () => void
   } = {}
 ): VirtualRows {
-  const enabled = options.enabled ?? virtualRowsEnabledByDefault()
+  // Without IntersectionObserver (jsdom) nothing could ever mount a row back.
+  const enabled =
+    (options.enabled ?? virtualRowsEnabledByDefault()) &&
+    typeof IntersectionObserver !== "undefined"
   const rows = new Map<string, RowState>()
   const byElement = new WeakMap<Element, RowState>()
   let root: HTMLElement | undefined
@@ -141,6 +144,7 @@ export function createVirtualRows(
 
   const ensureObserver = () => {
     if (io || !root || !enabled) return
+    if (typeof IntersectionObserver === "undefined") return
     const margin = `${Math.round(OVERSCAN_VIEWPORTS * 100)}%`
     io = new IntersectionObserver(
       (entries) => {
