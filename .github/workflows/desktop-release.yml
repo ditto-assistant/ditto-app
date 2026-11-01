@@ -73,9 +73,11 @@ jobs:
         run: |
           version="$(node -p 'require("./package.json").version')"
           sha="$(git rev-parse --short=9 HEAD)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "source=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          echo "tag=desktop-v$version-$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "source=$(git rev-parse HEAD)"
+            echo "tag=desktop-v$version-$sha"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Prepare notarization key
         if: ${{ inputs.signed }}
