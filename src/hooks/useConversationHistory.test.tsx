@@ -79,7 +79,6 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-
 const memoryEventMock = vi.hoisted(() => ({
   handler: undefined as
     | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)

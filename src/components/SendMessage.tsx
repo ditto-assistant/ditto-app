@@ -9741,7 +9741,6 @@ export default function SendMessage(props: SendMessageProps) {
                         </Loading>
                       </Show>
                     </div>
-
                   </div>
                 </>
 

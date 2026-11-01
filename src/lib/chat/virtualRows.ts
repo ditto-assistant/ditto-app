@@ -68,9 +68,7 @@ interface RowState {
 export function virtualRowsEnabledByDefault(): boolean {
   if (typeof window === "undefined") return true
   try {
-    const param = new URLSearchParams(window.location.search).get(
-      "virtualRows"
-    )
+    const param = new URLSearchParams(window.location.search).get("virtualRows")
     if (param === "0") return false
     if (param === "1") return true
     return window.localStorage.getItem("ditto:virtualRows") !== "0"
@@ -80,8 +78,7 @@ export function virtualRowsEnabledByDefault(): boolean {
 }
 
 const rowKeyOf = (node: Node | null): string | null => {
-  const element =
-    node instanceof Element ? node : (node?.parentElement ?? null)
+  const element = node instanceof Element ? node : (node?.parentElement ?? null)
   const row = element?.closest<HTMLElement>(FEED_ROW_SELECTOR)
   return row?.dataset.feedRowKey ?? null
 }

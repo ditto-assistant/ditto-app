@@ -2126,7 +2126,6 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
-  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
@@ -2545,95 +2544,91 @@ const ServerMessageRowContent: Component<{
   const entryKey = rowProps.entryKey
   const inferencePresentation = rowProps.inferencePresentation
   const timelineByKey = rowProps.timelineByKey
-        const entry = () => timelineByKey().get(entryKey)
-        const memory = () => {
-          const current = entry()
-          return current?.kind === "memory" ? current.message : undefined
-        }
-        const failedMessage = () => {
-          const current = entry()
-          return current?.kind === "failed" ? current.message : undefined
-        }
-        const compaction = () => {
-          const current = entry()
-          return current?.kind === "compaction" ? current.entry : undefined
-        }
-        const conversationStart = () => {
-          const current = entry()
-          return current?.kind === "conversation-start" ? current : undefined
-        }
-        const dayStart = () => {
-          const current = entry()
-          return current?.kind === "day" ? current.at : undefined
-        }
-        return (
-          <>
-            <Show when={dayStart()}>
-              {(at) => <ChatDayDivider at={at()} />}
-            </Show>
-            <Show when={conversationStart()}>
-              {(start) => (
-                <ConversationStartMarker
-                  at={start().at}
-                  // Offered from the moment the message is sent. While its
-                  // reply is being written the press is held and carried out
-                  // when the reply finishes (see moveConversationFrom).
-                  onMove={() => props.onMoveConversation(start().pairId)}
-                  moving={props.movingConversationPairId === start().pairId}
-                  // One move at a time: while another conversation is being
-                  // moved this one's action is visibly unavailable, not a
-                  // press that silently does nothing.
-                  disabled={
-                    props.movingConversationPairId !== null &&
-                    props.movingConversationPairId !== start().pairId
-                  }
-                  queued={props.queuedConversationPairId === start().pairId}
-                />
-              )}
-            </Show>
-            <Show when={compaction()}>
-              {(item) => (
-                <CompactionMarker
-                  entry={item()}
-                  onOpen={(key) => props.onOpenCompaction?.(key)}
-                />
-              )}
-            </Show>
-            <Show when={memory()}>
-              {(message) => (
-                <MessageRow
-                  message={message()}
-                  inferencePresentation={inferencePresentation().get(
-                    message().id
-                  )}
-                  streamingAssistant={props.streamingAssistant}
-                  userAvatarSrc={props.userAvatarSrc}
-                  resolveSender={props.resolveSender}
-                  actorUID={props.actorUID}
-                  kgID={props.kgID}
-                  canModerate={props.canModerate}
-                  genUIEnabled={props.genUIEnabled}
-                  workflowFromChat={props.workflowFromChat}
-                  workflowSuggestions={props.workflowSuggestions}
-                  sessionId={props.sessionId}
-                  openSuggestionPairId={props.openSuggestionPairId}
-                  latestMessageId={props.latestMessageId}
-                />
-              )}
-            </Show>
-            <Show when={failedMessage()}>
-              {(message) => (
-                <div class="message-pair">
-                  <FailedChatPrompt
-                    message={message()}
-                    userAvatarSrc={props.userAvatarSrc}
-                    retryAvailable={props.retryAvailable}
-                    onRetry={() => props.onRetryFailed(message())}
-                    onDismiss={() => props.onDismissFailed(message())}
-                  />
-                </div>
-              )}
-            </Show>
-          </>
-        )
+  const entry = () => timelineByKey().get(entryKey)
+  const memory = () => {
+    const current = entry()
+    return current?.kind === "memory" ? current.message : undefined
+  }
+  const failedMessage = () => {
+    const current = entry()
+    return current?.kind === "failed" ? current.message : undefined
+  }
+  const compaction = () => {
+    const current = entry()
+    return current?.kind === "compaction" ? current.entry : undefined
+  }
+  const conversationStart = () => {
+    const current = entry()
+    return current?.kind === "conversation-start" ? current : undefined
+  }
+  const dayStart = () => {
+    const current = entry()
+    return current?.kind === "day" ? current.at : undefined
+  }
+  return (
+    <>
+      <Show when={dayStart()}>{(at) => <ChatDayDivider at={at()} />}</Show>
+      <Show when={conversationStart()}>
+        {(start) => (
+          <ConversationStartMarker
+            at={start().at}
+            // Offered from the moment the message is sent. While its
+            // reply is being written the press is held and carried out
+            // when the reply finishes (see moveConversationFrom).
+            onMove={() => props.onMoveConversation(start().pairId)}
+            moving={props.movingConversationPairId === start().pairId}
+            // One move at a time: while another conversation is being
+            // moved this one's action is visibly unavailable, not a
+            // press that silently does nothing.
+            disabled={
+              props.movingConversationPairId !== null &&
+              props.movingConversationPairId !== start().pairId
+            }
+            queued={props.queuedConversationPairId === start().pairId}
+          />
+        )}
+      </Show>
+      <Show when={compaction()}>
+        {(item) => (
+          <CompactionMarker
+            entry={item()}
+            onOpen={(key) => props.onOpenCompaction?.(key)}
+          />
+        )}
+      </Show>
+      <Show when={memory()}>
+        {(message) => (
+          <MessageRow
+            message={message()}
+            inferencePresentation={inferencePresentation().get(message().id)}
+            streamingAssistant={props.streamingAssistant}
+            userAvatarSrc={props.userAvatarSrc}
+            resolveSender={props.resolveSender}
+            actorUID={props.actorUID}
+            kgID={props.kgID}
+            canModerate={props.canModerate}
+            genUIEnabled={props.genUIEnabled}
+            workflowFromChat={props.workflowFromChat}
+            workflowSuggestions={props.workflowSuggestions}
+            sessionId={props.sessionId}
+            openSuggestionPairId={props.openSuggestionPairId}
+            latestMessageId={props.latestMessageId}
+          />
+        )}
+      </Show>
+      <Show when={failedMessage()}>
+        {(message) => (
+          <div class="message-pair">
+            <FailedChatPrompt
+              message={message()}
+              userAvatarSrc={props.userAvatarSrc}
+              retryAvailable={props.retryAvailable}
+              onRetry={() => props.onRetryFailed(message())}
+              onDismiss={() => props.onDismissFailed(message())}
+            />
+          </div>
+        )}
+      </Show>
+    </>
+  )
 }

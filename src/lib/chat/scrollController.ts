@@ -312,7 +312,8 @@ export function createScrollController(
     }
     const row = resolveAnchorElement()
     if (row && anchor) {
-      const drift = row.getBoundingClientRect().top - viewportTop() - anchor.offset
+      const drift =
+        row.getBoundingClientRect().top - viewportTop() - anchor.offset
       if (Math.abs(drift) > 0.5) {
         stats.corrections += 1
         write(el.scrollTop + drift, "anchor")

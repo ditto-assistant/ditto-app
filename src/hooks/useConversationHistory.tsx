@@ -1206,10 +1206,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    const activeKey = getConversationStreamKey(
-      currentConversationSessionId(),
-      activeConversationGraphID()
-    )
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     refreshOtherConversationViews(ownerKey)
@@ -2918,7 +2914,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore((state) => {
       state.rollbackData = null
     })
-
   }
 
   const finalizeOptimisticMessage = (finalizedPairId: string) => {

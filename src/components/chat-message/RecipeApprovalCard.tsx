@@ -97,10 +97,7 @@ import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
-import {
-  holdChatElement,
-  revealChatElement,
-} from "@/lib/chat/scrollController"
+import { holdChatElement, revealChatElement } from "@/lib/chat/scrollController"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
