@@ -1188,7 +1188,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   // A new feed (thread, graph or account) starts without a reservation.
-  createEffect(feedKey, () => setReserveLatestTurn(false), { defer: true })
+  createEffect(
+    feedKey,
+    () => {
+      setReserveLatestTurn(false)
+    },
+    { defer: true }
+  )
 
   // Bring the summarizing indicator into view when it first appears.
   createEffect(
@@ -2123,7 +2129,6 @@ interface MessageRowProps {
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
-  const t = useT()
   // Reactive check: is this specific message currently streaming?
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(

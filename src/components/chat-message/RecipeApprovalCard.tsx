@@ -771,7 +771,6 @@ export const RecipeApprovalCard: Component<{
   // it is written into the chat history. `edited` is the spec from the card's
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
-  let cardRoot: HTMLDivElement | undefined
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     if (state() === "applying") return false
     if (state() === "applied") return true
@@ -1546,7 +1545,7 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div ref={(el) => (cardRoot = el)} data-recipe-proposal-card>
+    <div data-recipe-proposal-card>
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard
