@@ -93,7 +93,7 @@ vi.mock("@/i18n", () => ({
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/apiBase", () => ({ isDevSettingsTabVisible: () => false }))
-vi.mock("@/lib/scroll-reset-guard", () => ({
+vi.mock("./scrollResetGuard", () => ({
   installScrollResetGuard: () => ({
     dispose: vi.fn(),
     restoreRootScroll: vi.fn(),

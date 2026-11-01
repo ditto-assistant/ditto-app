@@ -293,7 +293,7 @@ vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
 }))
 
-vi.mock("@/lib/scroll-reset-guard", () => ({
+vi.mock("./scrollResetGuard", () => ({
   installScrollResetGuard: mocks.installScrollResetGuard,
 }))
 

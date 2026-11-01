@@ -103,7 +103,7 @@ import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { retainedQueryData } from "./retainedQueryData"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import { scrollPageToTop } from "@/lib/scroll-reset-guard"
+import { scrollPageToTop } from "@/components/modals/Settings/scrollResetGuard"
 import { toast } from "@/lib/toast"
 import "./workflows-surface.css"
 

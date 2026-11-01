@@ -7,7 +7,9 @@ import {
   Show,
 } from "solid-js"
 import ChatMessage from "@/components/chat-message/ChatMessage"
-import CustomScrollToBottom from "@/components/CustomScrollToBottom"
+import ChatScrollView from "@/components/chat/ChatScrollView"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { createScrollController } from "@/lib/chat/scrollController"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
   requestTemporaryChatSend,
@@ -115,41 +117,21 @@ export default function TemporaryChatSurface() {
     turn.cancel()
   })
 
-  // Follow the stream. The wrapper below owns geometry and the jump control,
-  // but pinning during streaming is the feed's job (ChatFeed does the same):
-  // a NEW turn always lands at the bottom — the person just sent it — while
-  // streamed tokens only nudge the box when the reader is already near the
-  // bottom, so scrolling up to re-read is never fought.
-  let seenMessageCount = 0
-  let seenChatID: string | undefined
+  // This surface's own scroll owner: following the stream while the reader
+  // is at the bottom, anchoring them when they are not.
+  const prefersReducedMotion = useReducedMotion()
+  const scrollController = createScrollController({
+    rowSelector: ".message-pair[data-message-id]",
+    prefersReducedMotion: () => prefersReducedMotion() === true,
+  })
+  // A NEW turn always goes to the latest — the person just sent it.
   createEffect(
-    () => {
-      const currentChatID = chat()?.id
-      const count = messages().length
-      const last = messages()[count - 1]
-      return {
-        currentChatID,
-        count,
-        hasLast: !!last,
-        text: last?.output.map((part) => part.content).join(""),
-        status: last?.status,
+    () => ({ chatID: chat()?.id, count: messages().length }),
+    (current, previous) => {
+      if (!previous || current.chatID !== previous.chatID) return
+      if (current.count > previous.count) {
+        scrollController.scrollToLatest({ smooth: true })
       }
-    },
-    ({ currentChatID, count, hasLast }) => {
-      if (!hasLast) {
-        seenMessageCount = 0
-        seenChatID = currentChatID
-        return
-      }
-      const isNewTurn = currentChatID !== seenChatID || count > seenMessageCount
-      seenChatID = currentChatID
-      seenMessageCount = count
-      requestAnimationFrame(() => {
-        const view = surfaceRef?.querySelector<HTMLElement>(".temporary-scroll")
-        if (!view) return
-        const distance = view.scrollHeight - view.scrollTop - view.clientHeight
-        if (isNewTurn || distance < 240) view.scrollTop = view.scrollHeight
-      })
     }
   )
 
@@ -176,26 +158,21 @@ export default function TemporaryChatSurface() {
     requestTemporaryChatSend(starter)
   }
 
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let surfaceRef!: HTMLElement
   return (
     <section
-      ref={surfaceRef}
       class="depth-surface temporary-surface"
       data-main-surface="temporary"
     >
-      {/* The same scroll wrapper the chat feed uses: it owns the geometry
-          (pinning to the newest turn while streaming, never fighting a reader
-          who scrolled up) and publishes the "Jump to latest" control that the
-          composer shelf renders. Its scroll view carries the chat feed's
-          selector so the chat-scroll helpers act on THIS scroller. */}
-      <CustomScrollToBottom
+      {/* The same scroll view the chat feed uses, with its own controller:
+          it follows the newest turn while the reader is at the bottom, never
+          fights a reader who scrolled up, and publishes the "Jump to latest"
+          control that ChatFeed's overlay renders. */}
+      <ChatScrollView
+        controller={scrollController}
         class="temporary-feed"
         scrollViewClassName="messages-scroll-view temporary-scroll"
-        resetKey={chat()?.id ?? "none"}
-        scrollRequestKey={messages().length}
+        landKey={`temporary:${chat()?.id ?? "none"}`}
         isStreaming={turn.streamingMessageID() !== null}
-        externalScrollControl
         onScrollControlChange={setTemporaryChatScrollControl}
         role="log"
         aria-label="Temporary chat messages"
@@ -295,7 +272,7 @@ export default function TemporaryChatSurface() {
             </For>
           </div>
         </Show>
-      </CustomScrollToBottom>
+      </ChatScrollView>
     </section>
   )
 }

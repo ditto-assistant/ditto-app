@@ -54,10 +54,6 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { installNativeKeyboardMotion } from "@/lib/nativeKeyboardMotion"
 import { track } from "@/lib/analytics"
 import { LiveModeHeaderButton } from "@/components/live/LiveModeDock"
-import {
-  captureChatScrollState,
-  restoreChatScrollState,
-} from "@/lib/chat-scroll"
 import { useThreads } from "@/hooks/useThreads"
 import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
@@ -320,16 +316,11 @@ export default function Shell(props: ShellProps) {
     desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
     const collapsed = !desktopSidebarCollapsed()
-    const container = shellRef?.querySelector<HTMLElement>(
-      ".messages-scroll-view"
-    )
-    const snapshot = container ? captureChatScrollState(container) : null
+    // The feed's width changes; its scroll controller keeps the reading row.
     setDesktopSidebarCollapsed(collapsed)
     persistDesktopSidebarCollapsed(collapsed)
     queueMicrotask(() => {
       if (collapsed !== desktopSidebarCollapsed()) return
-      if (container?.isConnected && snapshot)
-        restoreChatScrollState(snapshot, { container })
       // The toggle does not move, so focus simply stays on it.
       shellRef
         ?.querySelector<HTMLButtonElement>(".shell-sidebar-toggle")
@@ -392,20 +383,9 @@ export default function Shell(props: ShellProps) {
   })
 
   const resizeDesktopSidebar = (width: number | null): void => {
-    const container = document.querySelector<HTMLElement>(
-      ".messages-scroll-view"
-    )
-    const snapshot = container ? captureChatScrollState(container) : null
+    // Each drag step reflows the feed; its scroll controller (a
+    // ResizeObserver on the scroller) keeps the reading row or the bottom.
     setDesktopSidebarWidth(width)
-    // Wait for Solid's event batch to apply the grid width before measuring
-    // reflow. Restore before the next pointer event so each drag step retains
-    // the same reading anchor, or follows the bottom for a pinned reader.
-    if (container && snapshot) {
-      queueMicrotask(() => {
-        if (container.isConnected && isDesktop())
-          restoreChatScrollState(snapshot, { container })
-      })
-    }
   }
 
   const commitDesktopSidebarWidth = (width: number): number => {

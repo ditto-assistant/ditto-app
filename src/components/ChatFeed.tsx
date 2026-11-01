@@ -12,7 +12,6 @@ import {
   Loading,
   Match,
   onCleanup,
-  onSettled,
   Show,
   Switch,
   untrack,
@@ -26,7 +25,6 @@ import {
   ArrowLeft,
   Bot as BotIcon,
   Check as CheckIcon,
-  ChevronDown,
   Loader2,
 } from "@/components/shell/AppIcons"
 import type { Memory } from "@/api/memories"
@@ -126,35 +124,12 @@ import {
   type StreamingAssistant,
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
-import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import {
   type SenderResolver,
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
 import { useFeature, useFeatures } from "@/hooks/useFeatures"
-import {
-  expandFrozenMessage,
-  messageHeightFreezes,
-} from "@/lib/message-height-preservation"
-import {
-  captureChatScrollState,
-  type ChatScrollSnapshot,
-  clearChatStreamReaderSnapshot,
-  clearGestureBuffer,
-  collapseGestureBuffer,
-  DEFAULT_CHAT_SCROLL_SELECTOR,
-  expandGestureBuffer,
-  getChatStreamReaderSnapshot,
-  measureRetainedGestureBuffer,
-  planPendingMessageSlide,
-  rememberChatStreamReaderSnapshot,
-  restoreReaderScrollAfterLayout,
-  scrollChatFeedToBottom,
-  setActiveChatFeedKey,
-  shouldPreserveChatScroll,
-  takeChatSurfaceReturn,
-} from "@/lib/chat-scroll"
 import {
   activeThreadChatTopicForGraph,
   applyQueueMessageEvent,
@@ -166,10 +141,6 @@ import {
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
-import {
-  installScrollResetGuard,
-  type ScrollResetGuard,
-} from "@/lib/scroll-reset-guard"
 import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -178,11 +149,18 @@ import {
   presentForegroundNotification,
   socketNotificationPresentsInForeground,
 } from "@/lib/foregroundNotifications"
-import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
+import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
-import CustomScrollToBottom, {
+import ChatScrollView, {
   type ScrollToBottomControl,
-} from "./CustomScrollToBottom"
+  useChatScroll,
+} from "@/components/chat/ChatScrollView"
+import { JumpToLatestOverlay } from "@/components/chat/JumpToLatestOverlay"
+import {
+  createScrollController,
+  setMainChatScroll,
+} from "@/lib/chat/scrollController"
+import { createVirtualRows } from "@/lib/chat/virtualRows"
 import InterruptedReplyNotice from "@/components/chat-message/InterruptedReplyNotice"
 import ChatMessage from "./chat-message/ChatMessage"
 import InferenceTraceTurn from "./chat-message/InferenceTraceTurn"
@@ -270,9 +248,6 @@ export interface LoadOlderMessagesControl {
 interface ChatFeedProps {
   sendMessage: JSX.Element
   composerSupportsCompactionDrawer: boolean
-  onScrollToBottomControlChange?: (
-    control: ScrollToBottomControl | null
-  ) => void
   onLoadOlderMessagesControlChange?: (
     control: LoadOlderMessagesControl | null
   ) => void
@@ -770,98 +745,36 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // here — internally guarded against pending queries — and passed down as a
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
-  let pendingMessageScrollRun = 0
-  let surfaceEntryScrollRun = 0
-  let surfaceEntryScrollFrame: number | undefined
+
+  // The one owner of the feed's scroll position (src/lib/chat/scrollController.ts)
+  // and the row virtualizer it corrects for. Both outlive the scroller element:
+  // a surface change remounts the transcript, not the controller.
+  const prefersReducedMotion = useReducedMotion()
+  const scrollController = createScrollController({
+    prefersReducedMotion: () => prefersReducedMotion() === true,
+  })
+  const virtualRows = createVirtualRows({
+    beforeChange: () => scrollController.capture(),
+  })
+  if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR) {
+    ;(window as unknown as Record<string, unknown>).__dittoChatScroll = {
+      controller: scrollController,
+      virtual: virtualRows,
+    }
+  }
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
   // on the thread ID changing and clear once isFetchingNextPage settles.
   const [switchingThread, setSwitchingThread] = createSignal(false)
-  const [preserveNewChatSendPosition, setPreserveNewChatSendPosition] =
-    createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
-  let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
   const isNewChatSurface = createMemo(
     () => mainSurface() === "new-chat" && !activeThreadId()
   )
 
   onCleanup(() => {
     clearTimeout(switchTimer)
-    clearTimeout(pendingScrollTimeout)
-    surfaceEntryScrollRun += 1
-    if (surfaceEntryScrollFrame !== undefined) {
-      cancelAnimationFrame(surfaceEntryScrollFrame)
-    }
   })
-
-  const pinChatToBottomAfterSurfaceEntry = () => {
-    const runId = ++surfaceEntryScrollRun
-    let attempts = 0
-
-    // Disengage the moment the reader shows scroll intent — this ~600ms pin must
-    // never fight a user who returns to chat and scrolls up (standard: "move only
-    // when the reader asked to move"). Mirror startReadyRepin's guards.
-    const abort = new AbortController()
-    const disengage = (event: Event) => {
-      // Ignore keys aimed at the composer textarea/inputs — typing on return
-      // isn't scroll intent (mirrors markUserKeyScroll's editable-target filter).
-      if (event.type === "keydown") {
-        const target = (event as KeyboardEvent).target as HTMLElement | null
-        const tag = target?.tagName
-        if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
-          return
-      }
-      abort.abort()
-      if (runId === surfaceEntryScrollRun) surfaceEntryScrollRun += 1
-    }
-    for (const evt of ["wheel", "touchmove", "keydown", "pointerdown"]) {
-      document.addEventListener(evt, disengage, {
-        passive: true,
-        once: true,
-        signal: abort.signal,
-      })
-    }
-
-    const run = () => {
-      if (runId !== surfaceEntryScrollRun) {
-        abort.abort()
-        return
-      }
-
-      const scrollContainer = document.querySelector(
-        DEFAULT_CHAT_SCROLL_SELECTOR
-      ) as HTMLElement | null
-      if (scrollContainer) {
-        // Geometry self-guard: if the reader has scrolled away from the bottom,
-        // stop — don't drag them back.
-        const distanceFromBottom =
-          scrollContainer.scrollHeight -
-          scrollContainer.scrollTop -
-          scrollContainer.clientHeight
-        if (
-          attempts > 0 &&
-          distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
-        ) {
-          abort.abort()
-          surfaceEntryScrollFrame = undefined
-          return
-        }
-        scrollChatFeedToBottom(scrollContainer)
-      }
-
-      attempts += 1
-      if (attempts < 36) {
-        surfaceEntryScrollFrame = requestAnimationFrame(run)
-        return
-      }
-
-      abort.abort()
-      surfaceEntryScrollFrame = undefined
-    }
-
-    surfaceEntryScrollFrame = requestAnimationFrame(run)
-  }
 
   // Mask on BOTH thread and graph switches: the conversations query keeps the
   // previous feed rendered via placeholderData, so without masking a kg change
@@ -890,7 +803,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // Clear switching state once THIS thread's data is in the cache (the feed
   // memo recomputes when the observer receives the first real page; the
   // placeholder pass yields no cache entry and keeps the mask up).
-  // Scroll-to-bottom is handled by CustomScrollToBottom scrollOnReady.
+  // Landing at the latest is the scroll controller's (ChatScrollView landKey).
   createEffect(
     () => messages(),
     () => {
@@ -901,13 +814,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   )
 
-  // Scroll preservation for "Load more messages" pagination
-  const { preserveScrollPosition } = useScrollPreservation({
-    containerSelector: ".messages-scroll-view",
-    isFetching: conversationHistory.isFetchingNextPage,
-  })
-
-  const fetchNextPageWithScrollPreservation = () => {
+  // Loading older history is a prepend above the reader: the controller's
+  // anchor keeps the row they are reading where it is.
+  const fetchOlderMessages = () => {
     if (
       conversationHistory.isLoading() ||
       conversationHistory.isFetchingNextPage() ||
@@ -915,253 +824,35 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     ) {
       return
     }
-    preserveScrollPosition()
+    scrollController.capture()
     fetchNextPage()
   }
 
-  const prefersReducedMotion = useReducedMotion()
-
-  const isComposerFocused = () => {
-    const activeElement = document.activeElement
-    return (
-      activeElement instanceof HTMLElement &&
-      !!activeElement.closest(".composer-message-box-row")
-    )
-  }
-
-  function scrollPendingMessageIntoView(
-    pendingId: string,
-    behavior?: ScrollBehavior,
-    alignFromEitherDirection = false
-  ) {
-    const runId = ++pendingMessageScrollRun
-    let attempts = 0
-    const resolvedBehavior =
-      behavior ?? (prefersReducedMotion() ? "auto" : "smooth")
-
-    const run = () => {
-      if (runId !== pendingMessageScrollRun) return
-      const scrollContainer = document.querySelector(
-        ".messages-scroll-view"
-      ) as HTMLElement | null
-
-      let userMessage = scrollContainer?.querySelector(
-        `[data-message-id="${pendingId}"] .items-end`
-      ) as HTMLElement | null
-
-      if (!userMessage && scrollContainer && alignFromEitherDirection) {
-        const userRows = scrollContainer.querySelectorAll<HTMLElement>(
-          ".chat-message-row.is-user"
-        )
-        userMessage = userRows[userRows.length - 1] ?? null
-      }
-
-      if (!scrollContainer || !userMessage) {
-        attempts += 1
-        if (attempts <= 12) {
-          pendingScrollTimeout = setTimeout(
-            () => requestAnimationFrame(run),
-            50
-          )
-        }
-        return
-      }
-
-      const containerRect = scrollContainer.getBoundingClientRect()
-      const userMessageRect = userMessage.getBoundingClientRect()
-
-      const currentTopFromTop = userMessageRect.top - containerRect.top
-      const desiredTopFromTop = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
-      const scrollNeeded = currentTopFromTop - desiredTopFromTop
-
-      if (scrollNeeded > 0 || alignFromEitherDirection) {
-        settlePendingMessageSlideUp(
-          scrollContainer,
-          pendingId,
-          resolvedBehavior
-        )
-      }
-    }
-
-    requestAnimationFrame(run)
-  }
-
-  // Own the viewport for the duration of the slide-up. Two things routinely
-  // interrupt the smooth scroll on a fast reply (short answers, a late usage
-  // delta re-finalizing the pair): finalize's anchor-preserving restore runs
-  // mid-animation and freezes the prompt wherever it was, and finalize swaps
-  // the optimistic pair for the durable one, so the element we started with is
-  // gone. So for ~1s: re-resolve the prompt row every frame (the pending pair
-  // while it exists, then the newest user row once finalize has replaced it),
-  // re-issue the scroll whenever it stalls short of the target, and land it
-  // without animation if time runs out. Real user scroll intent aborts
-  // immediately — never fight the reader.
-  function settlePendingMessageSlideUp(
-    scrollContainer: HTMLElement,
-    pendingId: string,
-    behavior: ScrollBehavior
-  ) {
-    const runId = pendingMessageScrollRun
-    const inset = SCROLL_CONSTANTS.USER_MESSAGE_TOP_INSET
-    const SETTLE_WINDOW_MS = 1000
-    const STALL_FRAMES = 4
-    const startedAt = performance.now()
-    let lastScrollTop = scrollContainer.scrollTop
-    let stalledFrames = 0
-    let aborted = false
-
-    const promptRow = () => {
-      const pending = scrollContainer.querySelector<HTMLElement>(
-        `[data-message-id="${pendingId}"] .chat-message-row.is-user`
-      )
-      if (pending) return pending
-      const rows = scrollContainer.querySelectorAll<HTMLElement>(
-        ".chat-message-row.is-user"
-      )
-      return rows[rows.length - 1] ?? null
-    }
-
-    const targetTop = () => {
-      const row = promptRow()
-      if (!row) return null
-      const delta =
-        row.getBoundingClientRect().top -
-        scrollContainer.getBoundingClientRect().top -
-        inset
-      const maxScroll = Math.max(
-        0,
-        scrollContainer.scrollHeight - scrollContainer.clientHeight
-      )
-      return {
-        delta,
-        top: Math.min(
-          Math.max(0, scrollContainer.scrollTop + delta),
-          maxScroll
-        ),
-      }
-    }
-
-    const issue = (mode: ScrollBehavior) => {
-      const target = targetTop()
-      if (!target) return
-      scrollContainer.scrollTo({ top: target.top, behavior: mode })
-    }
-
-    const abort = () => {
-      aborted = true
-    }
-    const abortEvents = ["wheel", "touchstart", "pointerdown"] as const
-    for (const name of abortEvents) {
-      scrollContainer.addEventListener(name, abort, { passive: true })
-    }
-    const cleanup = () => {
-      for (const name of abortEvents) {
-        scrollContainer.removeEventListener(name, abort)
-      }
-    }
-
-    issue(behavior)
-
-    const tick = () => {
-      if (aborted || runId !== pendingMessageScrollRun) {
-        cleanup()
-        return
-      }
-      const target = targetTop()
-      if (!target || Math.abs(target.delta) <= 2) {
-        cleanup()
-        return
-      }
-      if (performance.now() - startedAt > SETTLE_WINDOW_MS) {
-        issue("auto")
-        cleanup()
-        return
-      }
-      if (Math.abs(scrollContainer.scrollTop - lastScrollTop) < 0.5) {
-        stalledFrames += 1
-        if (stalledFrames >= STALL_FRAMES) {
-          stalledFrames = 0
-          issue(behavior)
-        }
-      } else {
-        stalledFrames = 0
-      }
-      lastScrollTop = scrollContainer.scrollTop
-      requestAnimationFrame(tick)
-    }
-    requestAnimationFrame(tick)
-  }
-
-  // The pending id the just-sent prompt was last slid into view for, so the
-  // late-mark effect below never slides the same turn twice.
-  let slidForPendingId: string | undefined
-
-  // ChatGPT-style slide-up scroll when new message starts streaming
-  createEffect(
-    () => streamingAssistant()?.pendingMessageId,
-    (pendingId, prevPendingId) => {
-      if (!pendingId && prevPendingId) {
-        setPreserveNewChatSendPosition(false)
-        slidForPendingId = undefined
-      }
-      if (pendingId && !prevPendingId) {
-        // Leave the New Chat surface when user sends a message.
-        // The real new-agent path assigns its new thread ID before this
-        // stream becomes active, so showHome()/isNewChatSurface() are already
-        // false here. mainSurface remains "new-chat" until this effect moves
-        // it, which makes it the stable signal for first-send intent.
-        if (mainSurface() === "new-chat") {
-          setPreserveNewChatSendPosition(true)
-        }
-        setMainSurface("chat")
-        // A command-driven send streams under a `remote-<turnID>` id too;
-        // the slot's localSend mark is what tells it from another device.
-        const { isRemote, slide } = planPendingMessageSlide({
-          pendingId,
-          localSend: streamingAssistant()?.localSend,
-          composerFocused: isComposerFocused(),
-        })
-        // A LOCAL send is explicit intent to see the new turn, so always
-        // slide the just-sent prompt into view — the composer keeps (or
-        // regains) focus on every Enter/tap send, and the sticky composer
-        // sits outside the scroll view, so scrolling the feed never moves
-        // the caret. Only a REMOTE stream detected from another device
-        // must keep the viewport steady while the user is typing here:
-        // yanking the feed under an unrelated stream fights the reader
-        // and the textarea's own keyboard visibility adjustment.
-        // A Ditto Code task's thread follows its runs from the send on
-        // (MessagesList followStreamTail): nothing is lifted there.
-        if (!activeCodeTask() && slide) {
-          slidForPendingId = pendingId
-          scrollPendingMessageIntoView(
-            pendingId,
-            isRemote ? "auto" : undefined,
-            !isRemote
-          )
-        }
-      }
-    }
-  )
-
-  // The socket can announce a turn before the send's own acknowledgement
-  // marks it as sent from here. The effect above then saw a remote stream
-  // and, with the composer focused, left the feed where it was. When the
-  // mark arrives for that same turn, slide the prompt into view after all.
-  // The same holds when the slot goes straight from one turn to the next one
-  // sent from here, without emptying in between: the effect above only acts on
-  // a slot that was empty, so this one also watches the pending id.
+  // A send from this device is explicit intent to see the new turn: go to the
+  // latest, which (with the last turn one viewport tall) lifts the prompt to
+  // the top with its answer streaming below. A stream from another device
+  // moves only a reader who is already following the latest.
   createEffect(
     () => {
       const assistant = streamingAssistant()
-      return assistant?.localSend ? assistant.pendingMessageId : undefined
+      return assistant?.localSend ||
+        !assistant?.pendingMessageId.startsWith("remote-")
+        ? assistant?.pendingMessageId
+        : undefined
     },
-    (pendingId) => {
-      if (!pendingId || slidForPendingId === pendingId) return
-      if (activeCodeTask()) return
-      slidForPendingId = pendingId
-      scrollPendingMessageIntoView(pendingId, undefined, true)
-    },
-    { defer: true }
+    (pendingId, prevPendingId) => {
+      if (!pendingId || pendingId === prevPendingId) return
+      scrollController.scrollToLatest({ smooth: true })
+    }
+  )
+  createEffect(
+    () => streamingAssistant()?.pendingMessageId,
+    (pendingId, prevPendingId) => {
+      // Leave the New Chat surface when the user sends a message.
+      if (pendingId && !prevPendingId && mainSurface() === "new-chat") {
+        setMainSurface("chat")
+      }
+    }
   )
 
   // With normal column flow, we need to reverse messages for display
@@ -1430,9 +1121,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
   createEffect(feedKey, (key) => {
-    setActiveChatFeedKey(key)
+    setMainChatScroll(scrollController, key)
   })
-  onCleanup(() => setActiveChatFeedKey(null))
+  onCleanup(() => setMainChatScroll(null, null))
 
   const showFiles = createMemo(() => mainSurface() === "files")
   const showStudio = createMemo(() => mainSurface() === "studio")
@@ -1488,19 +1179,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             "Loads earlier messages while keeping your current reading position."
           )
         ),
-        activate: fetchNextPageWithScrollPreservation,
+        activate: fetchOlderMessages,
       }
-    }
-  )
-
-  createEffect(
-    () =>
-      [
-        props.onScrollToBottomControlChange,
-        activeScrollToBottomControl(),
-      ] as const,
-    ([notify, control]) => {
-      notify?.(control)
     }
   )
 
@@ -1516,70 +1196,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   )
 
   onCleanup(() => {
-    props.onScrollToBottomControlChange?.(null)
     props.onLoadOlderMessagesControlChange?.(null)
   })
-
-  createEffect(
-    () => mainSurface(),
-    (surface, previousSurface) => {
-      if (surface !== "chat") setPreserveNewChatSendPosition(false)
-      if (
-        surface === "chat" &&
-        previousSurface !== undefined &&
-        previousSurface !== "chat" &&
-        previousSurface !== "new-chat"
-      ) {
-        pinChatToBottomAfterSurfaceEntry()
-      }
-    }
-  )
-
-  // Scroll to bottom when dismissing the New Chat surface.
-  createEffect(showHome, (showing, prev) => {
-    if (prev === true && showing === false) {
-      requestAnimationFrame(() => {
-        requestAnimationFrame(() => {
-          // Read at execution time: the active thread ID can hide the home
-          // surface just before the streaming effect marks this as a send.
-          if (preserveNewChatSendPosition()) {
-            return
-          }
-          scrollChatFeedToBottom()
-        })
-      })
-    }
-  })
-
-  // Slide-up scroll when switching threads mid-stream (bottom scroll is handled
-  // by the switchingThread effect once the new thread's messages render).
-  createEffect(
-    () => activeThreadId(),
-    (_id, prevId) => {
-      if (_id !== prevId) {
-        const pendingId = streamingAssistant()?.pendingMessageId
-        if (pendingId && !preserveNewChatSendPosition() && !activeCodeTask()) {
-          scrollPendingMessageIntoView(pendingId)
-        }
-      }
-    }
-  )
-
-  // Scroll the summarizing indicator into view when it first appears
-  createEffect(
-    () => liveMode.isSummarizing(),
-    (isSummarizing) => {
-      if (isSummarizing) {
-        requestAnimationFrame(() => {
-          const el = document.querySelector(
-            ".messages-scroll-view"
-          ) as HTMLElement | null
-          const behavior = prefersReducedMotion() ? "auto" : "smooth"
-          el?.scrollTo({ top: el.scrollHeight, behavior })
-        })
-      }
-    }
-  )
 
   // Auto-clear the summarizing indicator when new messages arrive.
   // Track the newest message's ID rather than array length because the
@@ -1966,18 +1584,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     </Loading>
                   )}
                 </Show>
-                <CustomScrollToBottom
+                <ChatScrollView
+                  controller={scrollController}
+                  virtual={virtualRows}
                   class={cn(
                     "messages-container",
                     showHome() && "home-surface-active"
                   )}
                   scrollViewClassName="messages-scroll-view"
-                  scrollOnReady={feedReadiness().ready && !showHome()}
-                  skipReadyScroll={preserveNewChatSendPosition()}
-                  resetKey={feedKey()}
-                  resumeReadingPosition={() => takeChatSurfaceReturn(feedKey())}
+                  landKey={
+                    feedReadiness().ready &&
+                    !showHome() &&
+                    !showLoadingSkeleton()
+                      ? feedKey()
+                      : null
+                  }
                   isStreaming={!!streamingAssistant()}
-                  externalScrollControl
                   onScrollControlChange={setMainScrollToBottomControl}
                   onAtTopChange={setMainFeedAtTop}
                   overlay={(controls) => (
@@ -1987,7 +1609,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         available:
                           conversationHistory.hasNextPage() &&
                           !conversationHistory.isFetchingNextPage(),
-                        activate: fetchNextPageWithScrollPreservation,
+                        activate: fetchOlderMessages,
                       })}
                     />
                   )}
@@ -2055,7 +1677,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
                         <MessagesList
-                          resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
                           messages={chatDisplayMessages()}
                           failedPrompts={failedPrompts()}
                           streamingAssistant={streamingAssistant()}
@@ -2073,12 +1694,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           }
                           sessionId={activeAgentID()}
                           isStreaming={!!streamingAssistant()}
-                          followStreamTail={
-                            !!activeCodeTask() ||
-                            !!parseInferenceContext(
-                              streamingAssistant()?.sourceContext
-                            )
-                          }
                           isSummarizing={liveMode.isSummarizing()}
                           compactions={
                             hasMobileCompactionDrawer()
@@ -2111,7 +1726,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       </Match>
                     </Switch>
                   </Loading>
-                </CustomScrollToBottom>
+                </ChatScrollView>
               </div>
               <Show
                 when={
@@ -2137,6 +1752,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             </div>
           </Match>
         </Switch>
+        {/* Over the bottom of whichever feed is on screen (main, connector
+            private chat, temporary chat), never inside the composer: its
+            appearing cannot change the composer's height. */}
+        <JumpToLatestOverlay control={activeScrollToBottomControl()} />
       </div>
 
       <Show when={keepComposerMounted()}>
@@ -2293,14 +1912,6 @@ interface MessagesListProps {
    */
   sessionId?: string
   isStreaming: boolean
-  /**
-   * The live turn is a recorded agent run streamed from Ditto Router, or any
-   * turn in a Ditto Code task's thread (a follow-up included, from its send
-   * until the run's turn takes over): its activity grows at the bottom for
-   * minutes, so a reader at the bottom follows it like a log instead of the
-   * prompt being lifted to the top of the feed.
-   */
-  followStreamTail?: boolean
   isSummarizing: boolean
   compactions?: ThreadCompactionEntry[]
   liveCompaction?: LiveCompaction | null
@@ -2321,403 +1932,15 @@ interface MessagesListProps {
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
-  // Thread identity. A retained gesture buffer belongs to one thread's last
-  // exchange; it must not carry over as dead space under another thread.
-  resetKey: string
 }
 
-// How far above the bottom still counts as "at the bottom" for a followed run.
-const STREAM_TAIL_PIN_TOLERANCE_PX = 24
-
+// Follow, anchoring and the send lift are the scroll controller's; nothing in
+// the list moves the feed.
 const MessagesList: Component<MessagesListProps> = (props) => {
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let containerRef!: HTMLDivElement
   // Which compaction summary is open (key from compactionEntryKey), if any.
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
   )
-  let collapseTimer: ReturnType<typeof setTimeout> | undefined
-  let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
-  let collapseCleanup: (() => void) | undefined
-  let streamScrollResetGuard: ScrollResetGuard | undefined
-  let streamReaderSnapshot: ChatScrollSnapshot | null = null
-  let userScrollDuringStream = false
-  let readerWasAwayBeforeStream = false
-  let streamScrollGuardActive = false
-  let lastStreamScrollIntentAt = 0
-  let streamTailObserver: ResizeObserver | undefined
-  const prefersReducedMotion = useReducedMotion()
-  const PROGRAMMATIC_TOP_RESET_GRACE_MS = 120
-  // The backend intentionally paces queued turns by one second. Keep the
-  // streaming spacer alive across that handoff so it does not begin collapsing
-  // just before the next turn expands it again.
-  const STREAM_END_COLLAPSE_GRACE_MS = 1400
-
-  const getStreamScrollContainer = () =>
-    (containerRef?.closest(DEFAULT_CHAT_SCROLL_SELECTOR) ??
-      document.querySelector(
-        DEFAULT_CHAT_SCROLL_SELECTOR
-      )) as HTMLElement | null
-
-  // Bumped whenever the reader goes back to following, so a restore already
-  // waiting on its frames cannot pull them back to where they had been.
-  let streamReaderRestoreRun = 0
-
-  const stopRestoringStreamReader = () => {
-    userScrollDuringStream = false
-    streamReaderSnapshot = null
-    streamReaderRestoreRun += 1
-  }
-
-  const restoreStreamReaderSnapshotAfterLayout = (frames = 2) => {
-    if (!userScrollDuringStream) return
-    const scrollContainer = getStreamScrollContainer()
-    if (!scrollContainer) return
-    const run = streamReaderRestoreRun
-    // Decide when the frames have passed, not now: the reader may have come
-    // back to the bottom in between, and the anchor to use is the latest one.
-    const restore = (remaining: number) => {
-      if (run !== streamReaderRestoreRun || !userScrollDuringStream) return
-      if (remaining > 0) {
-        requestAnimationFrame(() => restore(remaining - 1))
-        return
-      }
-      const snapshot = streamReaderSnapshot ?? getChatStreamReaderSnapshot()
-      restoreReaderScrollAfterLayout(snapshot, {
-        container: scrollContainer,
-        frames: 0,
-      })
-    }
-    restore(frames)
-  }
-
-  const captureStreamReaderSnapshot = () => {
-    if (!userScrollDuringStream) return
-    const scrollContainer = getStreamScrollContainer()
-    // A followed run: scrolling back down to the bottom by hand is following
-    // again, exactly like "Jump to latest". The anchor from the earlier
-    // scroll-up must go with it, or the next content change restores it.
-    if (
-      props.followStreamTail &&
-      scrollContainer &&
-      scrollContainer.scrollHeight -
-        scrollContainer.clientHeight -
-        scrollContainer.scrollTop <=
-        STREAM_TAIL_PIN_TOLERANCE_PX
-    ) {
-      stopRestoringStreamReader()
-      clearChatStreamReaderSnapshot()
-      return
-    }
-    const existingSnapshot =
-      streamReaderSnapshot ?? getChatStreamReaderSnapshot()
-    const snapshot = captureChatScrollState(scrollContainer)
-    if (
-      snapshot?.wasAtTop &&
-      existingSnapshot &&
-      performance.now() - lastStreamScrollIntentAt >
-        PROGRAMMATIC_TOP_RESET_GRACE_MS
-    ) {
-      restoreStreamReaderSnapshotAfterLayout(1)
-      return
-    }
-    if (shouldPreserveChatScroll(snapshot)) {
-      streamReaderSnapshot = rememberChatStreamReaderSnapshot(snapshot)
-    }
-  }
-
-  const shouldTrackStreamReaderScroll = () => streamScrollGuardActive
-
-  const clearCollapseTimer = () => {
-    if (!collapseTimer) return
-    clearTimeout(collapseTimer)
-    collapseTimer = undefined
-  }
-
-  const clearStreamGuardResetTimer = () => {
-    if (!streamGuardResetTimer) return
-    clearTimeout(streamGuardResetTimer)
-    streamGuardResetTimer = undefined
-  }
-
-  const disposeStreamScrollResetGuard = () => {
-    streamScrollResetGuard?.dispose()
-    streamScrollResetGuard = undefined
-  }
-
-  const runCollapseCleanup = () => {
-    collapseCleanup?.()
-    collapseCleanup = undefined
-  }
-
-  onSettled(() => {
-    const isFromChatScroll = (event: Event) => {
-      const scrollContainer = getStreamScrollContainer()
-      return (
-        !!scrollContainer &&
-        event.target instanceof Node &&
-        scrollContainer.contains(event.target)
-      )
-    }
-
-    const markUserScroll = (event: Event) => {
-      const scrollContainer = getStreamScrollContainer()
-      if (!scrollContainer || !isFromChatScroll(event)) return
-      if (!shouldTrackStreamReaderScroll()) return
-      scrollContainer.scrollTo({
-        top: scrollContainer.scrollTop,
-        behavior: "auto",
-      })
-      userScrollDuringStream = true
-      lastStreamScrollIntentAt = performance.now()
-      requestAnimationFrame(captureStreamReaderSnapshot)
-    }
-    const handleScroll = () => {
-      if (!shouldTrackStreamReaderScroll()) {
-        readerWasAwayBeforeStream = shouldPreserveChatScroll(
-          captureChatScrollState(getStreamScrollContainer())
-        )
-        return
-      }
-      if (!userScrollDuringStream) return
-      captureStreamReaderSnapshot()
-    }
-
-    // Keyboard is intent too. A reader scrolling back with PageUp/Arrows/Home
-    // during a stream must disengage follow exactly like wheel/touch — otherwise
-    // their position isn't preserved and the next token disturbs it. Ignore keys
-    // aimed at an editable (the composer): those aren't scroll intent.
-    const SCROLL_KEYS = new Set([
-      "ArrowUp",
-      "ArrowDown",
-      "PageUp",
-      "PageDown",
-      "Home",
-      "End",
-      " ",
-      "Spacebar",
-    ])
-    const markUserKeyScroll = (event: KeyboardEvent) => {
-      if (!shouldTrackStreamReaderScroll()) return
-      if (!SCROLL_KEYS.has(event.key)) return
-      const target = event.target as HTMLElement | null
-      const tag = target?.tagName
-      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
-        return
-      userScrollDuringStream = true
-      lastStreamScrollIntentAt = performance.now()
-      requestAnimationFrame(captureStreamReaderSnapshot)
-    }
-
-    // "Jump to latest" (CustomScrollToBottom) dispatches this to resume following
-    // mid-stream: drop the stored reader anchor so the per-token restore stops
-    // pulling the reader back to where they had scrolled.
-    const resumeFollow = () => {
-      stopRestoringStreamReader()
-      readerWasAwayBeforeStream = false
-    }
-
-    document.addEventListener("wheel", markUserScroll, {
-      passive: true,
-    })
-    document.addEventListener("keydown", markUserKeyScroll, {
-      passive: true,
-    })
-    document.addEventListener("ditto:resume-follow", resumeFollow)
-    document.addEventListener("touchstart", markUserScroll, {
-      passive: true,
-    })
-    document.addEventListener("pointerdown", markUserScroll, {
-      passive: true,
-    })
-    getStreamScrollContainer()?.addEventListener("scroll", handleScroll, {
-      passive: true,
-    })
-    document.addEventListener("scroll", handleScroll, {
-      passive: true,
-      capture: true,
-    })
-    document.addEventListener("ditto:simulated-user-scroll", markUserScroll)
-
-    return () => {
-      document.removeEventListener("wheel", markUserScroll)
-      document.removeEventListener("touchstart", markUserScroll)
-      document.removeEventListener("pointerdown", markUserScroll)
-      document.removeEventListener("keydown", markUserKeyScroll)
-      document.removeEventListener("ditto:resume-follow", resumeFollow)
-      getStreamScrollContainer()?.removeEventListener("scroll", handleScroll)
-      document.removeEventListener("scroll", handleScroll, {
-        capture: true,
-      })
-      document.removeEventListener(
-        "ditto:simulated-user-scroll",
-        markUserScroll
-      )
-    }
-  })
-
-  createEffect(
-    () => props.resetKey,
-    () => {
-      if (!containerRef) return
-      clearCollapseTimer()
-      runCollapseCleanup()
-      clearGestureBuffer(containerRef)
-    },
-    { defer: true }
-  )
-
-  // Gesture buffer: extra space below the feed during streaming so users can
-  // scroll the latest exchange above the sticky composer. Collapse after stream
-  // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
-  createEffect(
-    () => props.isStreaming,
-    (isStreaming, wasStreaming) => {
-      if (!containerRef) return
-
-      if (isStreaming) {
-        // A followed run that takes over a live slot (a follow-up's Router
-        // turn replacing its send's placeholder) is the same run: keep the
-        // reader as classified at its start. Re-classifying here read a
-        // reader parked under the placeholder as one reading history and
-        // restored them upward, away from the run.
-        if (wasStreaming && props.followStreamTail) return
-        clearStreamGuardResetTimer()
-        clearCollapseTimer()
-        runCollapseCleanup()
-        disposeStreamScrollResetGuard()
-        // A reader already in older history needs an anchor before the
-        // streaming spacer changes layout, even without another scroll input.
-        const scrollContainer = getStreamScrollContainer()
-        const initialSnapshot = captureChatScrollState(scrollContainer)
-        const wasReadingHistory =
-          readerWasAwayBeforeStream && shouldPreserveChatScroll(initialSnapshot)
-        streamReaderSnapshot = wasReadingHistory
-          ? rememberChatStreamReaderSnapshot(initialSnapshot)
-          : null
-        if (!wasReadingHistory) clearChatStreamReaderSnapshot()
-        userScrollDuringStream = wasReadingHistory
-        streamScrollGuardActive = true
-        streamScrollResetGuard = scrollContainer
-          ? installScrollResetGuard(scrollContainer, {
-              restoreFrames: 1,
-              restoreWindowFrames: 45,
-            })
-          : undefined
-        // A followed run needs no room to lift a prompt into; the buffer
-        // would only put a viewport of blank space under the reader.
-        if (!props.followStreamTail) expandGestureBuffer(containerRef)
-        if (wasReadingHistory) restoreStreamReaderSnapshotAfterLayout()
-      } else if (wasStreaming) {
-        clearCollapseTimer()
-        collapseTimer = setTimeout(() => {
-          collapseTimer = undefined
-          if (!containerRef) return
-          runCollapseCleanup()
-          // Capture intent BEFORE the reset below: if the reader took over
-          // scrolling during the stream, the collapse must not snap to bottom
-          // and hijack their upward scroll (#1709).
-          const readerMovedDuringStream = userScrollDuringStream
-          // Keep whatever empty space is already on screen below the last
-          // exchange (ChatGPT-style): a short answer stays lifted at the top
-          // of the feed instead of being dragged down to the composer.
-          collapseCleanup = collapseGestureBuffer(containerRef, {
-            instant: prefersReducedMotion() === true,
-            preserveSnapshot: streamReaderSnapshot,
-            userScrolled: readerMovedDuringStream,
-            retainPx: measureRetainedGestureBuffer(containerRef),
-          })
-          streamReaderSnapshot = null
-          userScrollDuringStream = false
-          clearStreamGuardResetTimer()
-          streamGuardResetTimer = setTimeout(() => {
-            streamScrollGuardActive = false
-            disposeStreamScrollResetGuard()
-            streamGuardResetTimer = undefined
-          }, 1000)
-        }, STREAM_END_COLLAPSE_GRACE_MS)
-      }
-    }
-  )
-
-  const disposeStreamTailObserver = () => {
-    streamTailObserver?.disconnect()
-    streamTailObserver = undefined
-  }
-
-  // Follow a live Router run: every time the feed grows (or the viewport
-  // shrinks), a reader who has not scrolled away by hand is moved to the new
-  // bottom. Scrolling up by hand
-  // stops the follow; coming back to the bottom (by hand or "Jump to latest")
-  // resumes it.
-  createEffect(
-    () => props.isStreaming && !!props.followStreamTail,
-    (following) => {
-      disposeStreamTailObserver()
-      if (!following || !containerRef) return
-      const scrollContainer = getStreamScrollContainer()
-      if (!scrollContainer) return
-      // The run may take over a slot that opened as a plain send, whose
-      // stream start expanded the gesture buffer.
-      clearGestureBuffer(containerRef)
-      const pinToBottom = () => {
-        scrollChatFeedToBottom(scrollContainer)
-        streamScrollResetGuard?.remember()
-        lastScrollHeight = scrollContainer.scrollHeight
-      }
-      let lastScrollHeight = scrollContainer.scrollHeight
-      const observer = new ResizeObserver(() => {
-        const wasAtBottom =
-          lastScrollHeight -
-            scrollContainer.clientHeight -
-            scrollContainer.scrollTop <=
-          STREAM_TAIL_PIN_TOLERANCE_PX
-        lastScrollHeight = scrollContainer.scrollHeight
-        // Only the reader's own scrolling (wheel, touch, keys) stops the
-        // follow; a programmatic anchor restore elsewhere does not.
-        if (userScrollDuringStream && !wasAtBottom) return
-        // Back at the bottom is following again: a reader anchor kept from
-        // an earlier scroll-up must not pull them up on the next token.
-        stopRestoringStreamReader()
-        clearChatStreamReaderSnapshot()
-        pinToBottom()
-      })
-      streamTailObserver = observer
-      observer.observe(containerRef)
-      // The composer or queue panel growing shrinks the viewport too.
-      observer.observe(scrollContainer)
-      // Decide once the stream-start effect has classified the reader: one
-      // who was reading history, or scrolled while the send was starting,
-      // stays where they are.
-      queueMicrotask(() => {
-        if (streamTailObserver !== observer || userScrollDuringStream) return
-        pinToBottom()
-      })
-    }
-  )
-
-  createEffect(
-    () => [
-      props.messages.map((message) => message.id).join("|"),
-      props.failedPrompts
-        .map((message) => message.messageID || message.id)
-        .join("|"),
-      props.streamingAssistant?.output.length ?? 0,
-    ],
-    () => {
-      if (!shouldTrackStreamReaderScroll()) return
-      restoreStreamReaderSnapshotAfterLayout(2)
-    },
-    { defer: true }
-  )
-
-  onCleanup(() => {
-    clearCollapseTimer()
-    clearStreamGuardResetTimer()
-    disposeStreamScrollResetGuard()
-    disposeStreamTailObserver()
-    runCollapseCleanup()
-  })
 
   // props.messages is oldest-first (ServerMessages/ChatFeed reverse the
   // newest-first cache for top-to-bottom rendering), so the last entry is the
@@ -2739,7 +1962,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   )
 
   return (
-    <div ref={containerRef} class="messages-list">
+    <div class="messages-list">
       {/* Above the chat's first message, so only once that message is loaded:
           while older pages remain, the top of the window is not the top of the
           chat. Not while a reply is being written, which the backend refuses. */}
@@ -3006,8 +2229,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
-  const heightFreeze = () => messageHeightFreezes[props.message.id]
-
   // Read by the time-position bar. A feed restored from the persisted cache
   // holds its timestamps as the strings they were saved as, not as Dates.
   const messageTime = () => {
@@ -3048,23 +2269,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
 
   return (
     <div
-      class={cn(
-        "message-pair",
-        heightFreeze()?.overflow &&
-          !heightFreeze()?.expanded &&
-          "message-pair-height-frozen"
-      )}
+      class="message-pair"
       data-message-id={props.message.id}
       data-message-time={messageTime()}
       data-streaming={isLiveStreaming() ? "true" : undefined}
-      style={
-        heightFreeze() && !heightFreeze()?.expanded
-          ? {
-              "max-height": `${heightFreeze()!.height}px`,
-              overflow: "hidden",
-            }
-          : undefined
-      }
     >
       <Show when={inferenceContext()}>
         {(context) => (
@@ -3207,19 +2415,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           <InterruptedReplyNotice message={props.message} />
         </Show>
       </Show>
-      <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>
-        <button
-          type="button"
-          class="message-pair-expand"
-          onClick={() => expandFrozenMessage(props.message.id)}
-          aria-label={t(msg("Show full message"))}
-        >
-          <span>
-            <T>Show more</T>
-          </span>
-          <ChevronDown class="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </Show>
     </div>
   )
 }
@@ -3252,9 +2447,104 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     () => new Map(timeline().map((entry) => [entry.key, entry]))
   )
 
+  // Row virtualization (src/lib/chat/virtualRows.ts). The newest row is the
+  // live turn: it is always mounted and is the row the last-turn min-height
+  // applies to.
+  const virtual = useChatScroll()?.virtual
+  createEffect(
+    () => timelineKeys().at(-1),
+    (tail) => virtual?.setTail(tail)
+  )
+
   return (
-    <For each={timelineKeys()}>
-      {(entryKey) => {
+    <div class="feed-rows">
+      <For each={timelineKeys()}>
+        {(entryKey, index) => {
+          const handle = virtual?.register(
+            entryKey,
+            untrack(
+              () => timelineKeys().length - index() <= INITIAL_MOUNTED_TAIL
+            )
+          )
+          if (handle) onCleanup(handle.dispose)
+          const mounted = () => handle?.mounted() ?? true
+          return (
+            <FeedRowFrame
+              rowKey={entryKey}
+              entry={timelineByKey().get(entryKey)}
+              mounted={mounted()}
+              placeholderHeight={handle?.placeholderHeight() ?? 0}
+              ref={handle?.ref}
+            >
+              <ServerMessageRowContent
+                entryKey={entryKey}
+                timelineByKey={timelineByKey}
+                inferencePresentation={inferencePresentation}
+                props={props}
+              />
+            </FeedRowFrame>
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+/** Rows mounted at first render, counted from the newest, before the
+ * IntersectionObserver reports which rows are actually near the viewport. */
+const INITIAL_MOUNTED_TAIL = 8
+
+const timelineEntryTime = (
+  entry: ChatTimelineEntryLike | undefined
+): number | undefined => {
+  if (entry?.kind !== "memory") return undefined
+  const time = new Date(entry.message.timestamp).getTime()
+  return Number.isFinite(time) ? time : undefined
+}
+
+type ChatTimelineEntryLike = ReturnType<typeof buildChatTimeline>[number]
+
+/**
+ * The in-flow wrapper every timeline entry keeps, mounted or not. Carries the
+ * row identity the scroll controller anchors on and the time the
+ * time-position bar reads, so neither depends on the row being mounted.
+ */
+const FeedRowFrame: Component<{
+  rowKey: string
+  entry: ChatTimelineEntryLike | undefined
+  mounted: boolean
+  placeholderHeight: number
+  ref?: (element: HTMLElement) => void
+  children: JSX.Element
+}> = (props) => (
+  <div
+    ref={(element) => props.ref?.(element)}
+    data-feed-row=""
+    data-feed-row-key={props.rowKey}
+    data-feed-row-kind={props.entry?.kind}
+    data-feed-row-mounted={props.mounted ? "true" : "false"}
+    data-row-time={timelineEntryTime(props.entry)}
+    data-row-message-id={
+      props.entry?.kind === "memory" ? props.entry.message.id : undefined
+    }
+    style={
+      props.mounted ? undefined : { height: `${props.placeholderHeight}px` }
+    }
+  >
+    <Show when={props.mounted}>{props.children}</Show>
+  </div>
+)
+
+const ServerMessageRowContent: Component<{
+  entryKey: string
+  timelineByKey: () => Map<string, ChatTimelineEntryLike>
+  inferencePresentation: () => ReturnType<typeof projectInferenceTurns>
+  props: ServerMessagesProps
+}> = (rowProps) => {
+  const props = rowProps.props
+  const entryKey = rowProps.entryKey
+  const inferencePresentation = rowProps.inferencePresentation
+  const timelineByKey = rowProps.timelineByKey
         const entry = () => timelineByKey().get(entryKey)
         const memory = () => {
           const current = entry()
@@ -3346,7 +2636,4 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
             </Show>
           </>
         )
-      }}
-    </For>
-  )
 }

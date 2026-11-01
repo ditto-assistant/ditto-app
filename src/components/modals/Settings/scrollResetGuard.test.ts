@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { installScrollResetGuard, scrollPageToTop } from "./scroll-reset-guard"
+import { installScrollResetGuard, scrollPageToTop } from "./scrollResetGuard"
 
 function createScrollElement(initialScrollTop = 0) {
   const state = { scrollTop: initialScrollTop }

@@ -364,20 +364,12 @@
   line-height: 1.35;
 }
 
-/* Non-iOS specific styles */
-@supports not (-webkit-touch-callout: none) {
-  /* Position follow button for desktop and Android */
-  .follow-button {
-    touch-action: manipulation !important; /* Prevent scroll interference */
-  }
-}
 
 .messages-container {
   --home-keyboard-action-gap: 6px;
   --home-keyboard-accessory-reserve: 44px;
   --home-send-to-message-gap: 14px;
   --home-compose-top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
-  --follow-button-bottom: 208px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
@@ -387,111 +379,108 @@
   position: relative;
 }
 
-/* Ensure messages-container can contain absolutely positioned follow button in widescreen */
-.widescreen-chat-content .messages-container {
-  position: relative;
-}
-
-/* Follow button style for custom ScrollToBottom */
-.follow-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  position: fixed;
-  bottom: var(--follow-button-bottom);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 32px;
-  height: 32px;
-  background-color: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: 9999px;
-  box-shadow: var(--shadow-surface);
-  z-index: 21; /* Above sticky SendMessage (z-20) */
-  cursor: pointer;
-  opacity: 0.9;
-  border: none;
-  will-change: transform;
-  pointer-events: auto;
-  touch-action: none;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-  padding: 0 !important;
-  margin: 0 !important;
-  gap: 4px;
-  overflow: hidden;
-  transition:
-    opacity 0.2s,
-    transform 0.2s !important;
-}
-
-/* Position follow button relative to chat feed container in widescreen layout */
-.widescreen-chat-content .messages-container .follow-button {
-  position: absolute;
-  bottom: var(--follow-button-bottom);
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-}
-
-.follow-button:hover {
-  opacity: 1;
-  transform: translateX(-50%) scale(1.05);
-}
-
-.follow-button:active {
-  transform: translateX(-50%) scale(0.95);
-}
-
-/* While a reply streams below the fold the jump button stays fully opaque so a
-   scrolled-away reader can still see it, but it remains a plain circle — no
-   typing indicator. */
-.follow-button--streaming {
-  opacity: 1;
-}
-
-.follow-button:hover.follow-button--streaming {
-  transform: translateX(-50%) scale(1.03);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .follow-button {
-    transition:
-      opacity 0.2s,
-      transform 0.2s !important;
-  }
-}
-
-/* Custom ScrollToBottom scroll view container */
+/* Scroll foundation ------------------------------------------------------
+   One owner (src/lib/chat/scrollController.ts) writes the feed's scroll
+   position. The layout does the rest:
+   - the scroller is a size container, so the last row can be exactly one
+     viewport (minus the bottom reserve and the top inset) tall with `cqh`;
+     "the bottom" therefore shows the newest prompt at the top with room for
+     its answer, and the room follows the keyboard because `cqh` does;
+   - native scroll anchoring is off: the controller is the only corrector. */
 .messages-scroll-view,
 .custom-scroll-view {
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
+  flex: 1 1 auto;
+  min-height: 0;
   height: 100%;
+  position: relative;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  /* Keep browser anchoring enabled as a baseline, but do not treat it as the
-     full ChatFeed fix. Streaming buffer collapse, sidebar reflow, pagination,
-     and image geometry changes still need the explicit anchor/bottom-pin
-     helpers in src/lib/chat-scroll.ts. */
+  overflow-anchor: none;
+  container-type: size;
+  container-name: chat-feed;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
-body.kb-open .messages-container.home-surface-active .messages-scroll-view {
+.messages-scroll-view > .chat-scroll-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+}
+
+.chat-scroll-sentinel {
+  flex: none;
+  height: 1px;
+  margin-top: -1px;
+  pointer-events: none;
+}
+
+body.kb-open .messages-container.home-surface-active .messages-scroll-view,
+body.kb-open .messages-container.home-surface-active .chat-scroll-content {
   justify-content: flex-end;
+}
+
+body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   overflow-y: hidden !important;
 }
 
-/* Message list wrapper - gesture buffer activates during streaming, collapses after */
-/* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
   width: min(100%, 68rem);
   margin-inline: auto;
-  padding-bottom: var(--gesture-buffer, 0);
-  transition: padding-bottom 0.4s ease-out;
+}
+
+/* A virtualized row keeps its wrapper in flow; contain its margins so the
+   placeholder height measured at unmount is the row's whole footprint. */
+[data-feed-row] {
+  display: flow-root;
+}
+
+[data-feed-row][data-feed-row-mounted="false"] {
+  contain: strict;
+}
+
+/* The live turn: one viewport tall at least, measured against the scroller. */
+.feed-rows > [data-feed-row]:last-child {
+  min-height: calc(
+    100cqh - var(--chat-feed-bottom-reserve, 0px) -
+      var(--chat-feed-top-inset, 12px)
+  );
+}
+
+/* Jump to latest floats over the bottom of the feed. It is not part of the
+   composer, so showing it never changes the composer's height. */
+.chat-jump-overlay {
+  position: absolute;
+  z-index: 27;
+  left: 50%;
+  bottom: var(--chat-jump-bottom, 16px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+  border-radius: 9999px;
+  background: var(--app-surface, var(--background));
+  color: inherit;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.18);
+  font-size: 13px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.chat-jump-overlay:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
+}
+
+@media (min-width: 1024px) {
+  .chat-jump-overlay {
+    --chat-jump-bottom: 84px;
+  }
 }
 
 .chat-compose-boundary > div {
@@ -1390,4 +1379,12 @@ body.platform-native .settings-apps-content {
   50% {
     opacity: 0.7;
   }
+}
+
+/* Temporary chats use the same scroll view and the same last-turn room. */
+.temporary-messages > .message-pair:last-child {
+  min-height: calc(
+    100cqh - var(--chat-feed-bottom-reserve, 0px) -
+      var(--chat-feed-top-inset, 12px)
+  );
 }

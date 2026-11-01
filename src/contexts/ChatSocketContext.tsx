@@ -11,7 +11,7 @@
  *   kg namespace owner + active thread id.
  * - Bridges server events to solid-query via three tiers (mapping logic is pure
  *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
- *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
+ *   ["chatQueue", agentID] cache; (2)
  *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
  *   in-flight turn, render a remote stream's tokens LIVE on the thread the user
  *   is viewing (per-session streaming slot), rehydrate a remote stream's feed on
@@ -68,12 +68,9 @@ import {
 } from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
-  captureChatScrollState,
-  DEFAULT_CHAT_SCROLL_SELECTOR,
-  growIntoGestureBuffer,
-  holdChatElementInPlace,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
+  CHAT_SCROLL_SELECTOR,
+  holdChatElement,
+} from "@/lib/chat/scrollController"
 import {
   activeThreadChatTopicForGraph,
   chatEventInvalidations,
@@ -252,17 +249,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let disposeCapabilities: (() => void) | null = null
   const failedMessageToasts = new Set<string>()
 
-  // Write a batch of per-agent queue patches, wrapped in the chat-scroll
-  // capture/restore so a panel reflow never steals a mid-history reader's spot.
+  // Write a batch of per-agent queue patches. A panel reflow is a layout
+  // change the feed's scroll controller corrects for.
   function applyQueuePatches(patches: QueueSnapshotPatch[]) {
-    const scrollSnapshot = captureChatScrollState()
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
         chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Trailing-coalesced invalidation of the sessions LIST. A completing queued
@@ -580,12 +575,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           // The chip lands under a reply the reader may be looking at, and an
           // older offer above it stops asking: hold that reply where it is.
           const reply = document.querySelector<HTMLElement>(
-            `${DEFAULT_CHAT_SCROLL_SELECTOR} .message-pair[data-message-id="${CSS.escape(suggestion.pairId)}"]`
+            `${CHAT_SCROLL_SELECTOR} .message-pair[data-message-id="${CSS.escape(suggestion.pairId)}"]`
           )
-          if (reply) holdChatElementInPlace(reply, 800, { yieldToScroll: true })
-          const settle = reply ? growIntoGestureBuffer(reply) : undefined
+          if (reply) holdChatElement(reply, 800, { yieldToScroll: true })
           applyWorkflowSuggestion(queryClient, suggestion)
-          settle?.()
           return
         }
 
@@ -596,9 +589,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         surfaceFailedMessage(event, uid)
 
         // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
-        // the queued-messages panel + sidebar read. Cache writes are wrapped in
-        // the chat-scroll capture/restore so a panel-driven reflow never steals a
-        // mid-history reader's position.
+        // the queued-messages panel + sidebar read. A panel-driven reflow is
+        // corrected by the feed's scroll controller.
         //  - queue.*.snapshot frames REPLACE the queue (authoritative) → return.
         //  - a live `message` frame UPSERTS/REMOVES a single row; a terminal one
         //    also finalizes the feed, so it must fall through to invalidation.

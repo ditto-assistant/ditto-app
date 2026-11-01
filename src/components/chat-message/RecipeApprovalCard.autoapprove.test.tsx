@@ -64,7 +64,10 @@ vi.mock("@/hooks/useAutomations", () => ({
   useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ holdChatElementInPlace: mocks.hold }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  holdChatElement: mocks.hold,
+  revealChatElement: (el: HTMLElement) => el.scrollIntoView?.(),
+}))
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (p: { children: string }) => <div>{p.children}</div>,
 }))

@@ -3,12 +3,37 @@
  * automated browser runs. No impact outside VITE_SIMULATOR builds.
  */
 
-import {
-  captureChatScrollState,
-  rememberChatStreamReaderSnapshot,
-} from "@/lib/chat-scroll"
-
 const SCROLL_VIEW = ".messages-scroll-view"
+const AT_BOTTOM_TOLERANCE_PX = 150
+
+/** Plain geometry plus the first visible message row; reads, never writes. */
+const readScroll = (el: HTMLElement) => {
+  const scrollTop = el.scrollTop
+  const scrollHeight = el.scrollHeight
+  const clientHeight = el.clientHeight
+  const maxScroll = Math.max(0, scrollHeight - clientHeight)
+  const distanceFromBottom = maxScroll - scrollTop
+  const top = el.getBoundingClientRect().top
+  const first = Array.from(
+    el.querySelectorAll<HTMLElement>(".message-pair[data-message-id]")
+  ).find((row) => row.getBoundingClientRect().bottom > top + 4)
+  return {
+    scrollTop,
+    clientHeight,
+    scrollHeight,
+    maxScroll,
+    distanceFromBottom,
+    fractionFromTop: maxScroll > 0 ? scrollTop / maxScroll : 0,
+    wasAtBottom: distanceFromBottom < AT_BOTTOM_TOLERANCE_PX,
+    wasAtTop: scrollTop <= 2,
+    anchor: first?.dataset.messageId
+      ? {
+          messageId: first.dataset.messageId,
+          offsetTop: first.getBoundingClientRect().top - top,
+        }
+      : undefined,
+  }
+}
 
 export type DittoChatScrollReading =
   | {
@@ -95,8 +120,7 @@ export function installSimulatorScrollProbe(): void {
   window.__dittoReadChatScroll = (): DittoChatScrollReading => {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
-    const snapshot = captureChatScrollState(el)
-    if (!snapshot) return { error: "no_scroll_view" }
+    const snapshot = readScroll(el)
 
     return {
       scrollTop: snapshot.scrollTop,
@@ -136,10 +160,10 @@ export function installSimulatorScrollProbe(): void {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
     const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+    // A simulated reader scroll: the wheel event is the input the scroll
+    // controller reads as intent, so this scroll counts as the reader's own.
+    el.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
     el.scrollTop = Math.min(Math.max(scrollTop, 0), maxScroll)
-    el.scrollTo({ top: el.scrollTop, behavior: "auto" })
-    const snapshot = captureChatScrollState(el)
-    rememberChatStreamReaderSnapshot(snapshot)
     el.dispatchEvent(
       new CustomEvent("ditto:simulated-user-scroll", { bubbles: true })
     )
