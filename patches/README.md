@@ -1,5 +1,23 @@
 # Kobalte menu fixes
 
+## Solid projection settlement (DITTO-2087)
+
+`@solidjs/signals@2.0.0-rc.19` propagates a projection's pending status to
+its leaf readers, but does not release them when an upstream async memo
+settles to its previous value and the projection does not run again. This
+left graph chat updates pending after the backend completed the reply.
+
+The patch tells the projection family when its derive settles, including
+transitive unchanged-value recovery. It also retains the family's pending
+marker until the derive has actually settled, so a synchronous draft commit
+cannot consume the marker before readers can recover. Development, observe,
+and production runtimes receive the same change.
+
+`src/lib/solidProjectionSettlement.test.ts` covers changed and unchanged
+upstream values and overlapping async dependencies; the unchanged-value
+case fails on the original runtime. Remove this patch when an upstream
+release passes these regressions and graph send/completion browser QA.
+
 ## Solid Query fetching flags
 
 `@tanstack/solid-query@6.0.0-rc.5` derives `isFetching` from
