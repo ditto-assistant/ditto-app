@@ -73,8 +73,11 @@ jobs:
         run: |
           version="$(node -p 'require("./package.json").version')"
           sha="$(git rev-parse --short=9 HEAD)"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tag=desktop-v$version-$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "version=$version"
+            echo "source=$(git rev-parse HEAD)"
+            echo "tag=desktop-v$version-$sha"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Prepare notarization key
         if: ${{ inputs.signed }}
@@ -139,7 +142,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           SIGNED: ${{ inputs.signed }}
           PRERELEASE: ${{ inputs.prerelease }}
-          SOURCE_SHA: ${{ github.sha }}
+          # The built commit, not the dispatching commit: `ref` may differ.
+          SOURCE_SHA: ${{ steps.version.outputs.source }}
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then

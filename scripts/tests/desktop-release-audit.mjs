@@ -43,6 +43,10 @@ for (const [snippet, reason] of [
   ["config.mac.notarize = notarizing", "notarize when credentials exist"],
   ["ditto-google-messages-bridge", "refuse a stale AGPL bridge binary"],
   ['"--publish",\n    "never"', "never publish from electron-builder"],
+  [
+    "env: { ...env, PATH: builderPath }",
+    "keep node_modules/.bin (the @heyditto/cli `ditto`) off the notarization PATH",
+  ],
 ])
   check(stage.includes(snippet), `stage-desktop-package.mjs must ${reason}`)
 
