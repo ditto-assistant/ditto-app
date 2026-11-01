@@ -148,6 +148,7 @@ import {
   scrollChatFeedToBottom,
   setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  streamingOverscrollTarget,
   takeChatSurfaceReturn,
 } from "@/lib/chat-scroll"
 import {
@@ -2633,6 +2634,55 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         }, STREAM_END_COLLAPSE_GRACE_MS)
       }
     }
+  )
+
+  // The buffer is a viewport of empty space under the reply. A reader who
+  // scrolls down to follow the reply runs into it and is left on a blank feed,
+  // so when their scroll comes to rest past the live turn, bring the turn back
+  // into view. A followed run has no buffer.
+  createEffect(
+    on(
+      () => props.isStreaming && !props.followStreamTail,
+      (streaming) => {
+        if (!streaming || !containerRef) return
+        const scrollContainer = getStreamScrollContainer()
+        if (!scrollContainer) return
+        const settle = () => {
+          const top = streamingOverscrollTarget(containerRef)
+          if (top === null) return
+          // Coming back to the turn is following again, like "Jump to
+          // latest": drop the anchor from the scroll into the buffer, or the
+          // next token restores it mid-animation.
+          stopRestoringStreamReader()
+          clearChatStreamReaderSnapshot()
+          // A first turn sits at the very top of the feed; the guard would
+          // read a scroll back to it as a reset and undo it.
+          streamScrollResetGuard?.reset(top)
+          scrollContainer.scrollTo({
+            top,
+            behavior: prefersReducedMotion() ? "auto" : "smooth",
+          })
+        }
+        // Not every browser has scrollend: fall back to scrolling going quiet.
+        const hasScrollEnd = "onscrollend" in window
+        let quietTimer: ReturnType<typeof setTimeout> | undefined
+        const settleWhenQuiet = () => {
+          clearTimeout(quietTimer)
+          quietTimer = setTimeout(settle, 150)
+        }
+        const type = hasScrollEnd ? "scrollend" : "scroll"
+        const listener = (event: Event) => {
+          if (event.target !== scrollContainer) return
+          if (hasScrollEnd) settle()
+          else settleWhenQuiet()
+        }
+        scrollContainer.addEventListener(type, listener, { passive: true })
+        onCleanup(() => {
+          clearTimeout(quietTimer)
+          scrollContainer.removeEventListener(type, listener)
+        })
+      }
+    )
   )
 
   const disposeStreamTailObserver = () => {

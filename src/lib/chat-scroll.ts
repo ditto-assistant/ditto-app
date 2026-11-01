@@ -337,13 +337,82 @@ export const clearGestureBuffer = (listContainer: HTMLElement) => {
 }
 
 /**
+ * The latest turn and the row that ends the list. They differ when a status
+ * row (summarizing, compaction) is rendered after the messages: the turn is
+ * what the reader should see, the last row is where the content stops.
+ */
+const latestTurnRows = (listContainer: HTMLElement) => {
+  const lastRow = listContainer.lastElementChild as HTMLElement | null
+  if (!lastRow) return null
+  const turns = listContainer.querySelectorAll<HTMLElement>(
+    ":scope > .message-pair"
+  )
+  return { turn: turns[turns.length - 1] ?? lastRow, lastRow }
+}
+
+/**
+ * The most empty space the latest turn can use: enough for its top to reach
+ * the top of the scroll viewport, and no more. Any buffer beyond this is room
+ * to scroll the whole turn out of view and sit on a blank feed.
+ */
+const gestureBufferRoomForLatestTurn = (
+  scrollContainer: HTMLElement,
+  turn: HTMLElement,
+  lastRow: HTMLElement,
+  reserve: number,
+  lastRowMarginBottom: number
+): number =>
+  Math.max(
+    0,
+    Math.round(
+      scrollContainer.clientHeight -
+        reserve -
+        lastRowMarginBottom -
+        (lastRow.getBoundingClientRect().bottom -
+          turn.getBoundingClientRect().top)
+    )
+  )
+
+/**
+ * Where to bring a reader back to when they have scrolled past the live turn
+ * into the gesture buffer, or null when they have not. The buffer is a
+ * viewport of empty space under the reply, there so a just-sent prompt can be
+ * lifted to the top of the feed; scrolling down to follow the reply runs
+ * straight into it and shows a blank feed. The furthest useful position is the
+ * turn's top at the top of the viewport or, for a turn taller than the
+ * viewport, its end at the bottom (where "Jump to latest" lands).
+ */
+export const streamingOverscrollTarget = (
+  listContainer: HTMLElement
+): number | null => {
+  const scrollContainer = listContainer.closest(
+    DEFAULT_CHAT_SCROLL_SELECTOR
+  ) as HTMLElement | null
+  const rows = latestTurnRows(listContainer)
+  if (!scrollContainer || !rows) return null
+  const buffer =
+    parseFloat(listContainer.style.getPropertyValue("--gesture-buffer")) || 0
+  if (buffer <= 0) return null
+  const { scrollTop, scrollHeight, clientHeight } = scrollContainer
+  const turnTop =
+    scrollTop +
+    rows.turn.getBoundingClientRect().top -
+    scrollContainer.getBoundingClientRect().top
+  const turnEnd = scrollHeight - clientHeight - buffer
+  const limit = Math.max(0, turnTop, turnEnd)
+  return scrollTop > limit + 1 ? Math.round(limit) : null
+}
+
+/**
  * How much of the gesture buffer to keep after a stream ends so the last
  * exchange stays exactly where the reader has it (ChatGPT keeps a viewport of
  * min-height on the latest turn for the same reason). Measures the empty
  * space currently visible between the last message and the bottom of the
  * scroll viewport, minus the list's own bottom reserve; collapsing to that
  * value changes nothing on screen, while collapsing to 0 would drag a short
- * answer from the top of the feed down to the composer.
+ * answer from the top of the feed down to the composer. Never more than the
+ * turn needs to sit at the top of the feed: a reader who scrolled past it into
+ * the buffer would otherwise keep a blank screen for good.
  */
 export const measureRetainedGestureBuffer = (
   listContainer: HTMLElement
@@ -351,8 +420,9 @@ export const measureRetainedGestureBuffer = (
   const scrollContainer = listContainer.closest(
     DEFAULT_CHAT_SCROLL_SELECTOR
   ) as HTMLElement | null
-  const lastRow = listContainer.lastElementChild as HTMLElement | null
-  if (!scrollContainer || !lastRow) return 0
+  const rows = latestTurnRows(listContainer)
+  if (!scrollContainer || !rows) return 0
+  const { turn, lastRow } = rows
   const containerRect = scrollContainer.getBoundingClientRect()
   const rowRect = lastRow.getBoundingClientRect()
   const listStyle = getComputedStyle(listContainer)
@@ -361,7 +431,16 @@ export const measureRetainedGestureBuffer = (
   const rowMarginBottom =
     parseFloat(getComputedStyle(lastRow).marginBottom) || 0
   const visibleGap = containerRect.bottom - rowRect.bottom
-  return Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve))
+  return Math.min(
+    Math.max(0, Math.round(visibleGap - rowMarginBottom - reserve)),
+    gestureBufferRoomForLatestTurn(
+      scrollContainer,
+      turn,
+      lastRow,
+      reserve,
+      rowMarginBottom
+    )
+  )
 }
 
 interface CollapseGestureBufferOptions {

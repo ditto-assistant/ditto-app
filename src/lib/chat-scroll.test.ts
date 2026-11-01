@@ -13,6 +13,7 @@ import {
   restoreChatScrollState,
   setActiveChatFeedKey,
   shouldPreserveChatScroll,
+  streamingOverscrollTarget,
   takeChatSurfaceReturn,
 } from "./chat-scroll"
 
@@ -517,6 +518,72 @@ describe("gesture buffer sizing", () => {
     )
 
     expect(measureRetainedGestureBuffer(list)).toBe(0)
+  })
+
+  it("retains no more than the last exchange needs to sit at the top of the feed", () => {
+    // The reader scrolled past the reply into the buffer: the row (100 tall)
+    // ends 60px above the viewport, so the whole 656px viewport is blank.
+    // Keeping that would leave the blank screen for good; 472px (656 - 72 -
+    // 12 - 100) is what puts the row at the top edge.
+    const { list } = createList(
+      { scrollTop: 1900, scrollHeight: 2556, clientHeight: 656 },
+      -60
+    )
+
+    expect(measureRetainedGestureBuffer(list)).toBe(472)
+  })
+
+  it("brings a reader who scrolled past the live turn back to its top", () => {
+    // The row (100 tall) ends 60px above the viewport: nothing but buffer is
+    // on screen. Its top is 160px above the viewport top, so 1900 - 160.
+    const { list } = createList(
+      { scrollTop: 1900, scrollHeight: 2556, clientHeight: 656 },
+      -60
+    )
+    list.style.setProperty("--gesture-buffer", "656px")
+
+    expect(streamingOverscrollTarget(list)).toBe(1740)
+  })
+
+  it("brings a reader past a turn taller than the viewport back to its end", () => {
+    // The turn's top is far above; its end is where the buffer starts.
+    const { list } = createList(
+      { scrollTop: 1900, scrollHeight: 2556, clientHeight: 656 },
+      -60
+    )
+    list.style.setProperty("--gesture-buffer", "400px")
+
+    expect(streamingOverscrollTarget(list)).toBe(1740)
+    list.style.setProperty("--gesture-buffer", "100px")
+    expect(streamingOverscrollTarget(list)).toBe(1800)
+  })
+
+  it("measures from the latest turn when a status row follows it", () => {
+    // Same overscroll as above, with a 40px indicator rendered after the
+    // turn: the reader comes back to the turn, not to the indicator, and the
+    // space kept leaves room for both (656 - 72 - 0 - 140).
+    const { list } = createList(
+      { scrollTop: 1900, scrollHeight: 2596, clientHeight: 656 },
+      -60
+    )
+    const indicator = document.createElement("div")
+    indicator.getBoundingClientRect = () =>
+      ({ top: -60, bottom: -20, height: 40 }) as DOMRect
+    list.appendChild(indicator)
+    list.style.setProperty("--gesture-buffer", "656px")
+
+    expect(streamingOverscrollTarget(list)).toBe(1740)
+    expect(measureRetainedGestureBuffer(list)).toBe(444)
+  })
+
+  it("leaves a reader alone who has the live turn in view, or has no buffer", () => {
+    const { list } = createList(
+      { scrollTop: 1000, scrollHeight: 2000, clientHeight: 656 },
+      300
+    )
+    expect(streamingOverscrollTarget(list)).toBeNull()
+    list.style.setProperty("--gesture-buffer", "656px")
+    expect(streamingOverscrollTarget(list)).toBeNull()
   })
 
   it("collapses to the retained height instead of 0px", () => {
