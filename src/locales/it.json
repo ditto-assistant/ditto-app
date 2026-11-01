@@ -10274,5 +10274,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Couldn’t delete the section": "Impossibile eliminare la sezione",
+  "Couldn’t rename the section": "Impossibile rinominare la sezione",
+  "Couldn’t move the chat": "Impossibile spostare la chat"
 }

@@ -10274,5 +10274,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Couldn’t delete the section": "Impossible de supprimer la section",
+  "Couldn’t rename the section": "Impossible de renommer la section",
+  "Couldn’t move the chat": "Impossible de déplacer la conversation"
 }

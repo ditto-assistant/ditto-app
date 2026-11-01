@@ -10274,5 +10274,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Couldn’t delete the section": "セクションを削除できませんでした",
+  "Couldn’t rename the section": "セクションの名前を変更できませんでした",
+  "Couldn’t move the chat": "チャットを移動できませんでした"
 }

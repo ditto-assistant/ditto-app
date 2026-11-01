@@ -10274,5 +10274,8 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Couldn’t delete the section": "섹션을 삭제할 수 없습니다",
+  "Couldn’t rename the section": "섹션 이름을 변경할 수 없습니다",
+  "Couldn’t move the chat": "채팅을 이동할 수 없습니다"
 }

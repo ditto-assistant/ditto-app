@@ -10274,5 +10274,8 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Couldn’t delete the section": "Couldn’t delete the section",
+  "Couldn’t rename the section": "Couldn’t rename the section",
+  "Couldn’t move the chat": "Couldn’t move the chat"
 }
