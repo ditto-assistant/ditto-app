@@ -123,7 +123,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     }
   )
 
-  createEffect(atTop, (value) => props.onAtTopChange?.(value))
+  createEffect(atTop, (value) => {
+    props.onAtTopChange?.(value)
+  })
   onCleanup(() => props.onAtTopChange?.(false))
 
   const jumpToLatest = () => {
