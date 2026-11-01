@@ -130,7 +130,7 @@ export default function TemporaryChatSurface() {
     (current, previous) => {
       if (!previous || current.chatID !== previous.chatID) return
       if (current.count > previous.count) {
-        scrollController.scrollToLatest({ smooth: true })
+        scrollController.scrollToLatest({ smooth: true, follow: false })
       }
     }
   )

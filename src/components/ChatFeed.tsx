@@ -828,10 +828,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
-  // A send from this device is explicit intent to see the new turn: go to the
-  // latest, which (with the last turn one viewport tall) lifts the prompt to
-  // the top with its answer streaming below. A stream from another device
-  // moves only a reader who is already following the latest.
+  // A send from this device is explicit intent to see the new turn: lift its
+  // prompt to the top (the last turn is one viewport tall, so that is the end
+  // of the feed) and let the answer stream below it without following. A
+  // stream from another device moves only a reader who is following.
   createEffect(
     () => {
       const assistant = streamingAssistant()
@@ -842,7 +842,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     },
     (pendingId, prevPendingId) => {
       if (!pendingId || pendingId === prevPendingId) return
-      scrollController.scrollToLatest({ smooth: true })
+      scrollController.scrollToLatest({ smooth: true, follow: false })
     }
   )
   createEffect(

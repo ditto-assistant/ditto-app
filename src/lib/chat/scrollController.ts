@@ -42,6 +42,8 @@ const INTENT_WINDOW_MS = 800
 const ANIMATION_TIMEOUT_MS = 1400
 /** Re-pick the anchor row once scrolling pauses for this long. */
 const ANCHOR_IDLE_MS = 120
+/** Where the send lift puts the newest prompt (matches the CSS inset). */
+const LIFT_TOP_INSET_PX = 12
 /** Frames a resumed position may take to find its row after a remount. */
 const LAND_RETRY_FRAMES = 12
 
@@ -99,8 +101,12 @@ export interface ChatScrollController {
   atTop: Accessor<boolean>
   /** The reader is following the latest content. */
   following: Accessor<boolean>
-  /** Go to the latest message and follow it. */
-  scrollToLatest(options?: { smooth?: boolean }): void
+  /**
+   * Go to the latest message. `follow: false` is the send lift: the newest
+   * row is brought to the top (its min-height makes that the end of the
+   * feed) and its answer then grows below without the feed following it.
+   */
+  scrollToLatest(options?: { smooth?: boolean; follow?: boolean }): void
   /** Bring a scroll offset to the top of the feed, as the reader's choice. */
   scrollToOffset(top: number, options?: { smooth?: boolean }): void
   /** Center an element of the feed in the viewport (scrollIntoView, owned). */
@@ -185,7 +191,12 @@ export function createScrollController(
   let intentAt = -Infinity
   let touching = false
   let anchor: Anchor | null = null
-  let animation: { target: "bottom" | number; until: number } | null = null
+  let animation: {
+    target: "bottom" | number
+    until: number
+    /** Recomputes a moving target (the send lift) after layout changes. */
+    retarget?: () => number | null
+  } | null = null
   let held: {
     el: HTMLElement
     offset: number
@@ -233,7 +244,10 @@ export function createScrollController(
       write(top, target === "bottom" ? "latest" : "offset")
       return
     }
-    animation = { target, until: now() + ANIMATION_TIMEOUT_MS }
+    animation = {
+      target: target === "bottom" ? "bottom" : clamp(top, 0, maxScrollOf(el)),
+      until: now() + ANIMATION_TIMEOUT_MS,
+    }
     pendingWrite = null
     stats.writes[target === "bottom" ? "latest" : "offset"] += 1
     el.scrollTo({ top, behavior: "smooth" })
@@ -359,6 +373,12 @@ export function createScrollController(
       if (animation.target === "bottom") {
         // The content grew under a smooth scroll to the latest: retarget it.
         el.scrollTo({ top: maxScrollOf(el), behavior: "smooth" })
+      } else if (animation.retarget) {
+        const next = animation.retarget()
+        if (next !== null && Math.abs(next - animation.target) > 1) {
+          animation.target = clamp(next, 0, maxScrollOf(el))
+          el.scrollTo({ top: animation.target, behavior: "smooth" })
+        }
       }
       return
     }
@@ -414,13 +434,12 @@ export function createScrollController(
     // scroll handler would fold an uncorrected shift into the anchor.
     if (anchor) anchor.offset -= delta
 
+    // Only the reader's own scrolling starts following (reaching the end);
+    // anything that moves the feed away from the end stops it.
     const recentIntent = touching || now() - intentAt < INTENT_WINDOW_MS
     const distance = maxScrollOf(el) - top
-    if (recentIntent && delta < -0.5 && distance > FOLLOW_TOLERANCE_PX) {
-      setFollowing(false)
-    } else {
-      setFollowing(distance <= FOLLOW_TOLERANCE_PX)
-    }
+    if (distance > FOLLOW_TOLERANCE_PX) setFollowing(false)
+    else if (recentIntent && delta >= 0) setFollowing(true)
     lastTop = top
     scheduleIdleAnchor()
   }
@@ -541,11 +560,39 @@ export function createScrollController(
   const scrollToLatest: ChatScrollController["scrollToLatest"] = (opts) => {
     landRun += 1
     held = null
-    setFollowing(true)
+    const follow = opts?.follow ?? true
+    setFollowing(follow)
     // After the rows that triggered this have rendered: a `<For>` lags the
     // effect that asked, so measuring now would aim at the previous end.
     queueMicrotask(() => {
-      if (!el) return
+      if (!el || !content) return
+      if (!follow) {
+        // The lift: the newest row's top at the top inset. Its min-height
+        // guarantees this offset is reachable without a buffer. Recomputed
+        // while the scroll runs, in case the row renders a frame late.
+        const liftTarget = (): number | null => {
+          if (!el || !content) return null
+          const rows = content.querySelectorAll<HTMLElement>(rowSelector)
+          const last = rows[rows.length - 1]
+          if (!last) return null
+          return (
+            el.scrollTop +
+            last.getBoundingClientRect().top -
+            viewportTop() -
+            LIFT_TOP_INSET_PX
+          )
+        }
+        const target = liftTarget()
+        if (target !== null) {
+          if (opts?.smooth && !reducedMotion()) {
+            animateTo(target)
+            if (animation) animation.retarget = liftTarget
+          } else {
+            write(target, "latest")
+          }
+          return
+        }
+      }
       if (opts?.smooth) animateTo("bottom")
       else write(maxScrollOf(el), "latest")
     })
