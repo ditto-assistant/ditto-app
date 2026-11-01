@@ -142,10 +142,6 @@ import {
   type SaveAsWorkflowSource,
 } from "./SaveAsWorkflowButton"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
-import {
-  captureChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -1208,12 +1204,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
-    const snapshot = props.compactAssistant ? captureChatScrollState() : null
     setCollapsedStates((prev) => ({
       ...prev,
       [key]: isOpen,
     }))
-    if (snapshot) restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
 
   const isToolCallDone = (part: ContentV2) =>
@@ -1815,90 +1809,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageURL = () => part.content
         const isCompleted = () =>
           !!imageURL() && !imageURL()!.startsWith("data:")
-        let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
-          null
-        let imageScrollContainer: HTMLElement | null = null
-        const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
-        const captureImageReaderState = (
-          container: HTMLElement,
-          image: HTMLImageElement
-        ) => {
-          const snapshot = captureChatScrollState(container)
-          const imageRow = image.closest<HTMLElement>(
-            ".message-pair[data-message-id]"
-          )
-          if (
-            !snapshot?.anchor ||
-            !imageRow ||
-            snapshot.anchor.messageId !== imageRow.dataset.messageId
-          )
-            return snapshot
-
-          // The image row may still touch the viewport while the reader has
-          // moved to the next row. Anchor that nearby row before image decode.
-          const rows = Array.from(
-            container.querySelectorAll<HTMLElement>(
-              ".message-pair[data-message-id]"
-            )
-          )
-          const containerTop = container.getBoundingClientRect().top
-          const imageRowIndex = rows.indexOf(imageRow)
-          if (
-            imageRowIndex < 0 ||
-            imageRow.getBoundingClientRect().top >= containerTop + 4
-          )
-            return snapshot
-          const nearbyTopLimit = Math.min(240, container.clientHeight / 3)
-          const nextReader = rows.slice(imageRowIndex + 1).find((row) => {
-            const offsetTop = row.getBoundingClientRect().top - containerTop
-            return offsetTop >= 4 && offsetTop <= nearbyTopLimit
-          })
-          if (!nextReader?.dataset.messageId) return snapshot
-          return {
-            ...snapshot,
-            anchor: {
-              messageId: nextReader.dataset.messageId,
-              offsetTop: nextReader.getBoundingClientRect().top - containerTop,
-            },
-          }
-        }
-        // Image content can mount again after its disclosure is reopened.
-        // Track both the open state and the mounted element so a late load
-        // captures the reader's current feed, not a stale earlier position.
         const getImageOpen = () =>
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
-        createEffect(
-          () => ({
-            image: imageElement(),
-            compact: props.compactAssistant,
-            open: getImageOpen(),
-            url: imageURL(),
-          }),
-          ({ image, compact, open, url }) => {
-            if (!compact || !open || !url || !image) return
-            const container = image.closest<HTMLElement>(
-              ".messages-scroll-view"
-            )
-            if (!container) return
-            const refreshSnapshot = () => {
-              if (!image.complete) {
-                imageScrollSnapshot = captureImageReaderState(container, image)
-              }
-            }
-            imageScrollContainer = container
-            refreshSnapshot()
-            container.addEventListener("scroll", refreshSnapshot, {
-              passive: true,
-            })
-            return () => {
-              container.removeEventListener("scroll", refreshSnapshot)
-              imageScrollSnapshot = null
-              imageScrollContainer = null
-            }
-          }
-        )
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1981,9 +1895,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   }
                 >
                   <img
-                    ref={(element) => {
-                      setImageElement(element)
-                    }}
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
                     role="button"
@@ -1995,22 +1906,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       CHAT_GENERATED_IMAGE_OBJECT_CLASS
                     )}
                     draggable={false}
-                    onLoad={(event) => {
-                      const snapshot = imageScrollSnapshot
-                      const container = imageScrollContainer
-                      const image = event.currentTarget
-                      imageScrollSnapshot = null
-                      if (!snapshot || !container) return
-                      // Load changes image geometry before the next paint. A
-                      // current anchor preserves the reader even when the
-                      // browser provides no native scroll anchoring.
-                      if (!image.isConnected || !container.contains(image))
-                        return
-                      restoreReaderScrollAfterLayout(snapshot, {
-                        container,
-                        frames: 0,
-                      })
-                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault()

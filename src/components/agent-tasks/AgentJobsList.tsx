@@ -31,7 +31,6 @@ import {
   selectedAgentTaskForScope,
   shouldAutoSelectAgentTask,
 } from "@/hooks/useAgentTaskNavigation"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   useAgentWorkflowActions,
   useAgentWorkflowDetail,
@@ -80,7 +79,7 @@ export function AgentJobsList(
   }
 
   const selectJob = (id: string) => {
-    withScrollPreservationSync(() => setSelectedJobId(id))
+    setSelectedJobId(id)
     if (!activeGraph().ready) return
     rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID, id)
     scrollSidebarToTop()
@@ -88,7 +87,7 @@ export function AgentJobsList(
 
   const deselectJob = () => {
     const jobId = selectedJobId()
-    withScrollPreservationSync(() => setSelectedJobId(undefined))
+    setSelectedJobId(undefined)
     if (activeGraph().ready) {
       dismissAgentTaskSelection(user()?.uid ?? "", activeGraph().kgID, {
         jobId,
@@ -125,21 +124,19 @@ export function AgentJobsList(
   )
 
   const selectWorkflow = (id: string) => {
-    withScrollPreservationSync(() => setSelectedWorkflowId(id))
+    setSelectedWorkflowId(id)
     scrollSidebarToTop()
   }
 
   const deselectWorkflow = () => {
     const workflowId = selectedWorkflowId()
     const jobId = selectedJobId()
-    withScrollPreservationSync(() => {
-      setSelectedWorkflowId(undefined)
-      // Clear any background job selection too — both auto-select effects can
-      // fire independently, so a running standalone job may have set
-      // selectedJobId while the workflow was open. Without this, leaving the
-      // workflow detail would drop onto a job detail instead of the list.
-      setSelectedJobId(undefined)
-    })
+    setSelectedWorkflowId(undefined)
+    // Clear any background job selection too — both auto-select effects can
+    // fire independently, so a running standalone job may have set
+    // selectedJobId while the workflow was open. Without this, leaving the
+    // workflow detail would drop onto a job detail instead of the list.
+    setSelectedJobId(undefined)
     if (activeGraph().ready) {
       dismissAgentTaskSelection(user()?.uid ?? "", activeGraph().kgID, {
         workflowId,
@@ -187,7 +184,7 @@ export function AgentJobsList(
         // device), so the user may be mid-read in chat — the list→detail
         // <Show> swap must not reset the chat scroll (same guard as the
         // manual selectWorkflow path).
-        withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
+        setSelectedWorkflowId(running.id)
       }
     }
   )
@@ -233,7 +230,7 @@ export function AgentJobsList(
       ) {
         lastAutoSelectedId = running.id
         // Same background-poll guard as the workflow auto-select above.
-        withScrollPreservationSync(() => setSelectedJobId(running.id))
+        setSelectedJobId(running.id)
       }
     }
   )

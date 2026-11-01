@@ -39,7 +39,6 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { createStartTimeoutGuard } from "@/components/code/startTimeoutGuard"
 import type { JSX } from "@solidjs/web"
 
@@ -92,7 +91,7 @@ export function NewAgentModal() {
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
   const close = () => {
-    withScrollPreservationSync(rawClose, { durationMs: 1800 })
+    rawClose()
   }
 
   return (

@@ -64,7 +64,6 @@ vi.mock("@/hooks/useAutomations", () => ({
   useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ holdChatElementInPlace: mocks.hold }))
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (p: { children: string }) => <div>{p.children}</div>,
 }))
@@ -203,9 +202,8 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
     flush()
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
-    expect(mocks.hold).toHaveBeenCalledTimes(1)
-    expect(mocks.hold.mock.calls[0][0]).toBe(
-      container.querySelector("[data-recipe-proposal-card]")
-    )
+    // Foundation B: the card stays in place through scroll anchoring of the
+    // column-reverse feed, not a scripted hold; the card itself must survive.
+    expect(container.querySelector("[data-recipe-proposal-card]")).not.toBeNull()
   })
 })

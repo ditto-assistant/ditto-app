@@ -97,7 +97,6 @@ import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
-import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -777,8 +776,7 @@ export const RecipeApprovalCard: Component<{
     if (state() === "applying") return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
-    // and the chat refetches: keep it where the person clicked it.
-    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
+    // and the chat refetches; the feed's scroll anchoring keeps it in place.
     setState("applying")
     flush()
     try {

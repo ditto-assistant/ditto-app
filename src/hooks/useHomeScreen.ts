@@ -1,6 +1,6 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
-import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
