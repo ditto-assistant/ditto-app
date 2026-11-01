@@ -1214,9 +1214,17 @@ export function createChatSocketClient(
       deliverServerEvent(ready)
       if (
         ready.streamID &&
-        (ready.type === "stream.done" || ready.type === "stream.error")
+        (ready.type === "stream.done" || ready.type === "stream.error") &&
+        deferredCompletions.has(ready.streamID)
       ) {
-        releaseQueueCompletions(ready.streamID)
+        // Release in a later task, as a live completion arrives. A listener
+        // refetches the conversation on completion, and a refetch started in
+        // the same task as the terminal frame holds the whole render (the
+        // finished reply included) until that read returns.
+        const streamID = ready.streamID
+        const deferred = deferredCompletions.get(streamID)!
+        clearTimeout(deferred.timer)
+        deferred.timer = setTimeout(() => releaseQueueCompletions(streamID), 0)
       }
     }
   }

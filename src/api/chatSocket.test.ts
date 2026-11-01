@@ -777,6 +777,9 @@ describe("createChatSocketClient", () => {
         topic: "",
       })
       sockets[1].serverEvent({ ...frame(6, "stream.done"), topic: "" })
+      // Delivered in a later task, never with the terminal frame's updates.
+      expect(events.at(-1)?.type).toBe("stream.done")
+      await vi.advanceTimersByTimeAsync(0)
 
       expect(
         events.slice(3).map((event) => [event.type, event.content])
