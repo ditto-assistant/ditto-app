@@ -668,19 +668,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
           wasStopRequested: wasTurnStopRequested,
         })
-        // TEMP DITTO-2041 debug
-        try {
-          const w = window as unknown as { __d2041?: unknown[] }
-          if (localStorage.getItem("d2041"))
-            (w.__d2041 ??= []).push({
-              t: event.type,
-              seq: event.seq,
-              plan: streamPlan.kind,
-              ph: (streamPlan as { phase?: string }).phase,
-              s: (streamPlan as { sessionId?: string }).sessionId,
-              g: (streamPlan as { graphId?: string }).graphId,
-            })
-        } catch {}
         if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
           return
         }
