@@ -1033,6 +1033,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     identity?: RemoteStreamIdentity
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
+    // TEMP DITTO-2041 debug
+    try {
+      const w = window as unknown as { __d2041?: unknown[] }
+      const slot = streamingStore.bySession[key]
+      if (localStorage.getItem("d2041"))
+        (w.__d2041 ??= []).push({
+          k: key,
+          has: !!slot,
+          pm: slot?.pendingMessageId,
+          rs: slot?.remoteStreamID,
+          rt: slot?.remoteTurnID,
+          id: identity,
+          ok: remoteStreamMatches(slot, identity),
+          n: slot?.output?.length,
+          keys: Object.keys(streamingStore.bySession),
+        })
+    } catch {}
     if (!remoteStreamMatches(streamingStore.bySession[key], identity)) return
     setStreamingStore((state) => {
       fn(state.bySession[key])
