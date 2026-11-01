@@ -37,6 +37,7 @@ import {
 import {
   getKGGraph,
   getKGGraphCluster,
+  getKGGraphUnclustered,
   type GraphNode,
   type KGGraph,
 } from "@/api/kg"
@@ -248,6 +249,8 @@ interface NeighborLink {
 interface MemoryMapViewProps {
   compactSmallGraph?: boolean
   cluster?: { id: number; fingerprint: string }
+  // Show the subjects outside every cluster instead of one cluster.
+  unclustered?: boolean
   onStale?: () => void
 }
 
@@ -262,16 +265,24 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   const graphSource = createMemo(() => ({
     kg: activeKgID(),
     cluster: props.cluster,
+    unclustered: props.unclustered ?? false,
   }))
   const request = createMemo(async () => {
     const source = graphSource()
-    const { kg, cluster } = source
+    const { kg, cluster, unclustered } = source
     if (kg === undefined) return { source, value: undefined, error: undefined }
     try {
       const value = await (async (): Promise<KGGraph> => {
-        const res = cluster
-          ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
-          : await getKGGraph({ limit: 80, maxEdges: 300, minWeight: 0.02, kg })
+        const res = unclustered
+          ? await getKGGraphUnclustered(kg)
+          : cluster
+            ? await getKGGraphCluster(kg, cluster.id, cluster.fingerprint)
+            : await getKGGraph({
+                limit: 80,
+                maxEdges: 300,
+                minWeight: 0.02,
+                kg,
+              })
         if (res.err) {
           if (
             cluster &&
@@ -313,6 +324,7 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   createEffect(
     () =>
       !props.cluster &&
+      !props.unclustered &&
       !memoryCount.loading &&
       memoryCount.count > 0 &&
       !data.loading &&
