@@ -13,7 +13,7 @@ const ruleBody = (source: string, selector: string): string => {
 }
 
 describe("V2 composer context style contract", () => {
-  it("joins desktop context and Jump to latest to the same composer card", () => {
+  it("joins the desktop context deck to the composer card", () => {
     const desktopStart = styles.indexOf(
       "@media (min-width: 1024px) {\n  /* Desktop reveals"
     )
@@ -42,18 +42,10 @@ describe("V2 composer context style contract", () => {
     expect(deck).toContain("border-radius: 28px 28px 0 0")
     expect(deck).toContain("padding: 5px 7px 11px")
     expect(deck).toContain("background: var(--app-surface)")
-    const scrollDeck = ruleBody(
-      desktopStyles,
-      '.product-shell .composer-context-deck[data-layout="scroll"]'
-    )
-    expect(scrollDeck).toContain("bottom: calc(100% - 1px)")
-    expect(scrollDeck).toContain("height: 45px")
-    expect(scrollDeck).toContain("min-height: 45px")
-    expect(scrollDeck).toContain("padding: 0 7px")
     expect(desktopStyles).not.toContain("width: fit-content")
     expect(desktopStyles).not.toContain(".composer-model-chip")
     expect(desktopStyles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="model"[\s\S]*?data-v2-composer-layout="scroll"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="model"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
     const finalDesktop = styles.slice(
       styles.indexOf(
@@ -61,7 +53,7 @@ describe("V2 composer context style contract", () => {
       )
     )
     expect(finalDesktop).toMatch(
-      /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*border-top-color: transparent;/
+      /\.composer-form-body:focus-within:is\([^)]*data-v2-composer-layout="model"[^)]*\)\s*\{\s*border-top-color: transparent;/
     )
     expect(desktopStyles).toMatch(
       /\.composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(calc\(104px \+ var\(--app-model-drawer-rows, 2\) \* 48px\), 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--app-target-min\);/
@@ -74,7 +66,7 @@ describe("V2 composer context style contract", () => {
     )
   })
 
-  it("keeps Jump to latest compact within the inline mobile drawer", () => {
+  it("keeps the inline mobile drawer free of a scroll layout", () => {
     const mobile = ruleBody(
       styles,
       ".product-shell .mobile-command-region .composer-context-deck"
@@ -87,34 +79,23 @@ describe("V2 composer context style contract", () => {
     expect(mobile).toContain("grid-column: 1 / -1")
     expect(mobile).toContain("grid-row: 1")
     expect(styles).toMatch(
-      /\.composer-form-body:is\([^)]*data-v2-composer-layout="context"[^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
+      /\.composer-form-body:is\([^)]*data-v2-composer-layout="context"[^)]*\)\s*\{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
     )
-    const scrollForm = ruleBody(
-      styles,
-      '.composer-form-body[data-v2-composer-layout="scroll"]'
-    )
-    expect(scrollForm).toContain("min-height: 92px !important")
-    expect(scrollForm).toContain("grid-template-rows: 44px auto")
-    expect(scrollForm).toContain("row-gap: 0")
+    // Jump to latest is an overlay over the feed (ChatScroller), so the
+    // composer's height never depends on scroll position.
+    expect(styles).not.toContain('data-v2-composer-layout="scroll"')
+    expect(styles).not.toContain('[data-layout="scroll"]')
   })
 
   it("uses a full-width touch target and keeps inactive drawer contents hidden", () => {
     const contextChip = ruleBody(styles, ".composer-context-chip")
-    const scrollChip = ruleBody(styles, ".product-shell .composer-scroll-chip")
 
     expect(contextChip).toContain("min-height: var(--app-target-min)")
     expect(contextChip).toContain("background: transparent")
-    expect(scrollChip).toContain("width: 100%")
-    expect(scrollChip).toContain("max-width: none")
-    expect(scrollChip).toContain("gap: 6px")
-    expect(scrollChip).toContain("padding-inline: 8px")
+    expect(styles).not.toContain(".composer-scroll-chip")
+    expect(styles).not.toContain(".composer-scroll-panel")
     expect(styles).toMatch(
-      // Idle joins the list: with no control on offer the scroll panel used to
-      // stay in flow as a dimmed, unclickable pill.
-      /\.composer-context-deck\[data-layout="scroll"\][\s\S]*?\.composer-context-panel,[\s\S]*?\.composer-context-deck\[data-layout="context"\] \.composer-scroll-panel,[\s\S]*?\.composer-context-deck\[data-layout="model"\] \.composer-scroll-panel,[\s\S]*?\.composer-context-deck\[data-layout="idle"\] \.composer-scroll-panel \{[\s\S]*?display: none;/
-    )
-    expect(styles).toMatch(
-      /\.composer-context-deck:is\([\s\S]*?\[data-layout="context"\],[\s\S]*?\[data-layout="scroll"\][\s\S]*?\) \{[\s\S]*?visibility: visible;/
+      /\.composer-context-deck:is\([\s\S]*?\[data-layout="context"\],[\s\S]*?\) \{[\s\S]*?visibility: visible;/
     )
   })
 })

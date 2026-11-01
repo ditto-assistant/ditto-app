@@ -52,7 +52,6 @@ import type { useThreads } from "@/hooks/useThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import {
@@ -549,15 +548,15 @@ export function installSimulatorControls(
         return
       }
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservationSync(() => requestFiles())
+      requestFiles()
     },
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()
     },
-    holdScrollPreservationForTabReveal: (durationMs = 800) => {
-      withScrollPreservationSync(() => {}, { durationMs })
-    },
+    // Spike A: no JS scroll hold exists any more; kept as a no-op so older
+    // harness scenarios still run.
+    holdScrollPreservationForTabReveal: (_durationMs = 800) => {},
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),

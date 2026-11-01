@@ -4,10 +4,6 @@ import {
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { BrandIcon } from "@/components/shell/Brand"
-import {
-  captureChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
 import "./activity.css"
 import type { JSX } from "@solidjs/web"
 
@@ -18,10 +14,10 @@ export default function ActivitySummary(props: {
   metadata: string
   children: JSX.Element
 }) {
+  // Expanding or collapsing changes the row's height; native scroll
+  // anchoring keeps a reader in history in place.
   const changeOpen = (open: boolean): void => {
-    const snapshot = captureChatScrollState()
     props.onOpenChange(open)
-    restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
 
   return (

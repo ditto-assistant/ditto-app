@@ -56,7 +56,7 @@ import {
 } from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
-import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
+import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import type { JSX } from "@solidjs/web"
@@ -422,7 +422,7 @@ export function ThreadProvider(props: {
   ) => {
     // Selecting a chat is an explicit "take me to the newest message", so it
     // drops any remembered leave-and-return position — including a re-select of
-    // the thread that is already active. See chat-scroll.ts.
+    // the thread that is already active. See src/lib/chat/scrollController.ts.
     clearChatSurfaceReturn()
     setActiveThreadIdSignal(id)
     // Opening a real thread abandons any not-yet-created agent thread the user

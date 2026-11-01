@@ -529,14 +529,14 @@
     "contextDepth": 1
   },
   {
-    "id": "element-custom-scroll-to-bottom-custom-scroll-to-bottom",
-    "label": "Custom Scroll To Bottom",
+    "id": "element-chat-scroller-chat-scroller",
+    "label": "Chat Scroller",
     "group": "Shared",
-    "source": "src/components/CustomScrollToBottom.tsx",
+    "source": "src/components/chat/ChatScroller.tsx",
     "kind": "composite",
     "exportName": "default",
-    "line": 102,
-    "endLine": 636,
+    "line": 54,
+    "endLine": 230,
     "route": "/chat",
     "screenId": "chat",
     "contextDepth": 1

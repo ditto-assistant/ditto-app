@@ -266,8 +266,7 @@
     .has-inline-connector
     .composer-frame.composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent !important;
     border-top-left-radius: 0;
@@ -464,7 +463,13 @@
   }
 }
 
-/* Custom ScrollToBottom scroll view container */
+/* The chat feed's scroller (ChatScroller). Spike A foundation:
+   - normal DOM and visual order, oldest at top;
+   - a SIZE container, so the latest turn's reservation below can be written
+     as `100cqh` and recomputes by itself when the keyboard or composer
+     changes the scroller's height;
+   - native scroll anchoring for growth above the reader. The single JS writer
+     is src/lib/chat/scrollController.ts. */
 .messages-scroll-view,
 .custom-scroll-view {
   display: flex;
@@ -472,12 +477,68 @@
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  /* Keep browser anchoring enabled as a baseline, but do not treat it as the
-     full ChatFeed fix. Streaming buffer collapse, sidebar reflow, pagination,
-     and image geometry changes still need the explicit anchor/bottom-pin
-     helpers in src/lib/chat-scroll.ts. */
+  container-type: size;
+  overflow-anchor: auto;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+}
+
+/* Wraps the scroller so overlays (Jump to latest, the time-position bar)
+   position against its box. */
+.chat-scroller {
+  position: relative;
+}
+
+/* The ScrollController's IntersectionObserver targets. Zero layout cost and
+   never chosen as a scroll anchor. */
+.chat-scroll-sentinel {
+  flex: none;
+  height: 1px;
+  margin-bottom: -1px;
+  overflow-anchor: none;
+  pointer-events: none;
+}
+
+/* The latest turn, once this device has sent into the feed, reserves one
+   viewport below its prompt: a send can lift the prompt to the top with no
+   measured buffer, and nothing changes when the answer outgrows it.
+   12px = TURN_TOP_INSET_PX; the bottom reserve is the list's padding under
+   the composer's floating deck. */
+.messages-scroll-view .message-pair[data-turn-reserve] {
+  min-height: calc(
+    100cqh - var(--chat-turn-top-inset, 12px) -
+      var(--chat-feed-bottom-reserve, 0px)
+  );
+}
+
+/* Jump to latest: an overlay over the bottom of the scroller, never part of
+   the composer, so the composer's height never depends on scroll position. */
+.chat-jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: var(--chat-jump-offset, 16px);
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9999px;
+  background: var(--app-raised, var(--primary));
+  color: var(--app-ink, var(--primary-foreground));
+  box-shadow: var(--shadow-surface, 0 2px 10px rgba(0, 0, 0, 0.3));
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transform: translateX(-50%);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.chat-jump-latest:focus-visible {
+  outline: 2px solid var(--ring, currentColor);
+  outline-offset: 2px;
 }
 
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {
@@ -485,13 +546,9 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   overflow-y: hidden !important;
 }
 
-/* Message list wrapper - gesture buffer activates during streaming, collapses after */
-/* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
 .messages-list {
   width: min(100%, 68rem);
   margin-inline: auto;
-  padding-bottom: var(--gesture-buffer, 0);
-  transition: padding-bottom 0.4s ease-out;
 }
 
 .chat-compose-boundary > div {

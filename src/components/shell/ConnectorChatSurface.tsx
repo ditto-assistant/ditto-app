@@ -30,7 +30,6 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
@@ -54,6 +53,7 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
+  ChevronDown,
   Copy,
   EllipsisVertical,
   ExternalLink,
@@ -387,7 +387,6 @@ interface ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
-  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
@@ -3420,22 +3419,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     refreshScrollControl()
   }
 
-  createEffect(
-    () => ({
-      onChange: props.onScrollControlChange,
-      visible: !!props.privateMode && showJumpToLatest(),
-      isStreaming: !!props.privatePendingMessageId,
-      label: t(msg("Jump to latest")),
-      description: t(msg("Jump to the newest message")),
-    }),
-    ({ onChange, ...control }) => {
-      onChange?.({
-        ...control,
-        activate: jumpToLatest,
-      })
-    }
-  )
-  onCleanup(() => props.onScrollControlChange?.(null))
+  // Jump to latest floats over the bottom of this scroller (see the
+  // `connector-chat-scroll-frame` below), never inside the composer.
+  const jumpToLatestVisible = () => !!props.privateMode && showJumpToLatest()
 
   /**
    * When the reader last did something that could scroll this container.
@@ -4578,6 +4564,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }
         />
       </Show>
+      <div class="connector-chat-scroll-frame">
       <div
         ref={setScrollRef}
         class="connector-chat-scroll"
@@ -4784,6 +4771,26 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             )}
           </For>
         </ol>
+      </div>
+      <Show when={jumpToLatestVisible()}>
+        <button
+          type="button"
+          class="chat-jump-latest"
+          data-testid="chat-jump-to-latest"
+          aria-label={
+            props.privatePendingMessageId
+              ? t(msg("Assistant is responding — jump to latest"))
+              : t(msg("Jump to latest"))
+          }
+          onClick={(event) => {
+            event.preventDefault()
+            jumpToLatest()
+          }}
+        >
+          <ChevronDown size={16} aria-hidden="true" />
+          <span>{t(msg("Jump to latest"))}</span>
+        </button>
+      </Show>
       </div>
 
       <Show when={typingLabel()}>

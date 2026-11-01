@@ -12311,16 +12311,24 @@ html.dark .mobile-sidebar-wave {
 }
 
 /* The composer's context deck floats up over the bottom of the scroll view,
-   so the list reserves room for it below the last row; the streaming gesture
-   buffer (`--gesture-buffer`, set inline by chat-scroll.ts) stacks on top of
-   that reserve — the shorthand `padding` used to overwrite it, which is what
-   stranded a just-sent prompt mid-screen instead of lifting it to the top. */
+   so the list reserves room for it below the last row. The latest turn's
+   viewport reservation (ChatFeed.css, data-turn-reserve) subtracts the same
+   reserve, so a lifted prompt and the feed's bottom coincide. */
 .product-shell .messages-list {
   --chat-feed-bottom-reserve: 72px;
   width: min(100%, var(--app-chat-rail));
   margin-inline: auto;
   padding: 24px clamp(16px, 3vw, var(--app-message-inset))
-    calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+    var(--chat-feed-bottom-reserve);
+}
+
+/* Jump to latest sits above the floating deck. */
+.product-shell .messages-container {
+  --chat-jump-offset: 84px;
+}
+
+.temporary-feed {
+  --chat-jump-offset: calc(var(--app-composer-control, 48px) + 84px);
 }
 
 .product-shell .chat-message-row {
@@ -13255,20 +13263,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* Context and Jump to latest occupy mutually exclusive drawer states.
-   Hide the outgoing panel immediately so they never crossfade over each other. */
-.composer-context-deck[data-layout="scroll"] .composer-context-panel,
-.composer-context-deck[data-layout="context"] .composer-scroll-panel,
-.composer-context-deck[data-layout="model"] .composer-scroll-panel,
-.composer-context-deck[data-layout="picker"] .composer-scroll-panel,
-/* Idle means no control is on offer. The scroll panel was only hidden for the
-   two competing layouts, so in idle it still painted a dimmed, unclickable
-   "Jump to latest" — most visibly floating over the Cards drawer, which has no
-   conversation to jump within. */
-.composer-context-deck[data-layout="idle"] .composer-scroll-panel {
-  display: none;
-}
-
 .composer-model-picker-panel {
   display: none;
 }
@@ -13374,10 +13368,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   text-overflow: ellipsis;
 }
 
-.composer-scroll-panel {
-  justify-content: center;
-}
-
 .product-shell .chat-history-pill {
   display: inline-flex;
   min-height: var(--app-target-min);
@@ -13413,13 +13403,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   opacity: 0.5;
 }
 
-.product-shell .composer-scroll-chip {
-  width: 100%;
-  max-width: none;
-  gap: 6px;
-  padding-inline: 8px;
-}
-
 @media (min-width: 1024px) {
   /* Desktop reveals context and Jump to latest in the upper half of the
      same composer card. */
@@ -13442,19 +13425,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
-  }
-
-  /* A history action needs only its tap target and the joined card edge. */
-  .product-shell .composer-context-deck[data-layout="scroll"] {
-    bottom: calc(100% - 1px);
-    height: 45px;
-    min-height: 45px;
-    padding: 0 7px;
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
@@ -14133,8 +14107,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .product-shell
     .mobile-command-region
     .composer-form-body:is(
-      [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="context"]
     ) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
@@ -14166,14 +14139,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     grid-template-rows: var(--app-mobile-picker-height) auto;
     row-gap: 8px;
     transition-delay: 0ms;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="scroll"] {
-    min-height: 92px !important;
-    grid-template-rows: 44px auto;
-    row-gap: 0;
   }
 
   .product-shell .mobile-command-region .composer-context-deck {
@@ -14210,8 +14175,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     .composer-context-deck:is(
       [data-layout="context"],
       [data-layout="model"],
-      [data-layout="picker"],
-      [data-layout="scroll"]
+      [data-layout="picker"]
     ) {
     visibility: visible;
     pointer-events: auto;
@@ -14607,8 +14571,11 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   */
   .product-shell .messages-list {
     --chat-feed-bottom-reserve: 18px;
-    padding: 22px 14px
-      calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+    padding: 22px 14px var(--chat-feed-bottom-reserve);
+  }
+
+  .product-shell .messages-container {
+    --chat-jump-offset: 28px;
   }
 
   .product-shell .message-pair {
@@ -17570,15 +17537,13 @@ html.dark
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ),
   html:not(.dark)
     .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -17607,8 +17572,7 @@ html.dark
   .product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }

@@ -3,10 +3,7 @@
  * automated browser runs. No impact outside VITE_SIMULATOR builds.
  */
 
-import {
-  captureChatScrollState,
-  rememberChatStreamReaderSnapshot,
-} from "@/lib/chat-scroll"
+import { readChatScrollMetrics } from "@/lib/chat/scrollController"
 
 const SCROLL_VIEW = ".messages-scroll-view"
 
@@ -50,7 +47,8 @@ declare global {
     ) => DittoChatScrollReading
     /**
      * Simulates the ghost reset class: force scrollTop to 0 without user input,
-     * dispatch a scroll event, then wait for the guard to restore the anchor.
+     * dispatch a scroll event, then wait for the ScrollController's reset
+     * recovery to put the reader back.
      */
     __dittoSimulateChatScrollReset?: () => Promise<DittoChatScrollResetProbe>
     /**
@@ -95,8 +93,7 @@ export function installSimulatorScrollProbe(): void {
   window.__dittoReadChatScroll = (): DittoChatScrollReading => {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
-    const snapshot = captureChatScrollState(el)
-    if (!snapshot) return { error: "no_scroll_view" }
+    const snapshot = readChatScrollMetrics(el)
 
     return {
       scrollTop: snapshot.scrollTop,
@@ -138,8 +135,6 @@ export function installSimulatorScrollProbe(): void {
     const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
     el.scrollTop = Math.min(Math.max(scrollTop, 0), maxScroll)
     el.scrollTo({ top: el.scrollTop, behavior: "auto" })
-    const snapshot = captureChatScrollState(el)
-    rememberChatStreamReaderSnapshot(snapshot)
     el.dispatchEvent(
       new CustomEvent("ditto:simulated-user-scroll", { bubbles: true })
     )

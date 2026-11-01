@@ -89,7 +89,6 @@ import {
   filePreviewRequest,
   persistFileSelection,
 } from "@/lib/filePreview"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   readRecentFiles,
@@ -912,11 +911,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       setView("list")
     }
 
-    if (rightSidebarOpen()) {
-      withScrollPreservationSync(closePreview)
-    } else {
-      closePreview()
-    }
+    closePreview()
   }
 
   const showCreate = (): void => {

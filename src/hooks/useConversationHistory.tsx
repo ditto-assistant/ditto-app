@@ -40,11 +40,6 @@ import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
 import {
-  captureChatScrollState,
-  restoreChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
-import {
   finalizePendingPairOutput,
   insertPendingPair,
   knownMemoryInsertionIndex,
@@ -1210,15 +1205,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    const activeKey = getConversationStreamKey(
-      currentConversationSessionId(),
-      activeConversationGraphID()
-    )
-    const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     refreshOtherConversationViews(ownerKey)
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Create accessor for consumers — reflects the ACTIVE THREAD's stream (the one
@@ -2234,15 +2223,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = async (): Promise<void> => {
     if (checkHasUnrevealedPages()) {
-      // Revealing a cached older page prepends rows at the visual top, which
-      // shoves the viewport down. Capture the reading anchor before the reveal
-      // and restore it after the rows mount — same prepend preservation the
-      // fetch path gets via useScrollPreservation.
-      const snapshot = captureChatScrollState()
+      // Revealing a cached older page prepends rows at the visual top. The
+      // caller (ChatFeed) asks the feed's ScrollController to hold the
+      // reader's row first; native scroll anchoring does the rest.
       setVisiblePageCount((prev) => prev + 1)
-      requestAnimationFrame(() => {
-        restoreChatScrollState(snapshot, { mode: "prepend" })
-      })
       return
     }
     if (!query.hasNextPage) return
@@ -2657,7 +2641,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // steals a mid-history reader's position (standard: "handle interruptions
     // without stealing position").
     if (pendingId && key != null) {
-      const scrollSnapshot = captureChatScrollState()
       const pendingSessionId = slot?.pendingSessionId ?? "main"
       const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
       queryClient.setQueryData(
@@ -2665,7 +2648,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removePendingPairFromFirstPage(oldData, pendingId)
       )
-      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
 
     // Clear streaming state. Read the owner key first: `slot` is a store proxy
@@ -2697,8 +2679,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (key == null || !pendingId || pendingId !== owner.pendingMessageID)
       return false
     const streamedOutput = snapshot(slot?.output ?? [])
-
-    const scrollSnapshot = captureChatScrollState()
     const pendingSessionId = slot?.pendingSessionId ?? "main"
     const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
     const message: Memory = {
@@ -2758,18 +2738,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       })
     if (pendingConversationKey)
       refreshOtherConversationViews(pendingConversationKey)
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     return true
   }
 
   const removeInterruptedMessage = (pairId: string) => {
-    const scrollSnapshot = captureChatScrollState()
     queryClient.setQueriesData(
       { queryKey: ["conversations"] },
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         removePendingPairFromFirstPage(oldData, pairId)
     )
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Update the streaming response
@@ -2835,8 +2812,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     mutateActiveStream((state) => {
       state.pendingInput = withSafety(state.pendingInput)
     })
-
-    const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
       streamConversationKey(
         slot,
@@ -2846,7 +2821,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         mapPendingPairInput(oldData, pendingId, (input) => withSafety(input))
     )
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Finalize the pending message by updating its ID and output in-place.
@@ -2875,10 +2849,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       }, 1000)
       return
     }
-
-    // Capture scroll before DOM updates — finalize clears streaming state and
-    // swaps message rows, which can clamp scrollTop to 0 while reading history.
-    const scrollSnapshot = captureChatScrollState()
 
     // Phase 1: Update the pending message output but KEEP the temp ID.
     // Changing the ID here would cause <For each={messageIds()}> to destroy
@@ -2928,7 +2898,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           swapPendingPairId(oldData, pendingId, finalizedPairId)
       )
       refreshReceiptConversationViews(queryKey, ownerReadCanceled)
-      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
     })
 
     // Clear streaming state immediately - user message DOM is stable,
@@ -2938,8 +2907,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore((state) => {
       state.rollbackData = null
     })
-
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
@@ -4576,7 +4543,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
       if (slot.queueTurnID)
         discardCommandMessage(sessionId, graphID, slot.queueTurnID)
-      const scrollSnapshot = captureChatScrollState()
       const finalizedMessage: Memory = {
         id: pendingID,
         // The live row renders from the slot's provenance (a Router-recorded
@@ -4617,7 +4583,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
       clearRemoteStreamingArgs(key)
       clearSessionStream(key)
-      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
 
       afterLayoutSettles(() => {
         queryClient.setQueryData(
@@ -4626,7 +4591,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             swapPendingPairId(oldData, pendingID, finalizedPairID)
         )
         notifyConversationCacheMutation()
-        restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
         queryClient.invalidateQueries({ queryKey, refetchType: "none" })
         refreshReceiptConversationViews(queryKey, ownerReadCanceled)
       })
@@ -4837,15 +4801,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!remoteStreamMatches(slot, identity)) return
     const pendingMessageId = slot?.pendingMessageId ?? ""
     const output = slot?.output
-    const scrollSnapshot =
-      sessionId === currentConversationSessionId() &&
-      graphID === activeConversationGraphID()
-        ? captureChatScrollState()
-        : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     finalizeCommandMessage(sessionId, graphID, pendingMessageId, "", output)
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.
