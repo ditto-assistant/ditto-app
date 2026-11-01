@@ -21,7 +21,15 @@ vi.mock("@/api/kg", () => ({ getKGGraphOverview: mocks.overview }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => mocks.activeKg,
 }))
-vi.mock("./MemoryMapView", () => ({ default: () => <div>Selected topic</div> }))
+vi.mock("./MemoryMapView", () => ({
+  default: (props: { unclustered?: boolean; cluster?: { id: number } }) => (
+    <div>
+      {props.unclustered
+        ? "Unclustered subjects map"
+        : `Selected topic ${props.cluster?.id ?? ""}`}
+    </div>
+  ),
+}))
 
 type Cluster = KGGraphOverview["clusters"][number]
 const cluster = (id: number, label: string, size = 4): Cluster => ({
@@ -31,12 +39,16 @@ const cluster = (id: number, label: string, size = 4): Cluster => ({
   fingerprint: `topic-${id}`,
   coherence: 1,
 })
-const graph = (clusters: Cluster[]): KGGraphOverview => ({
+const graph = (
+  clusters: Cluster[],
+  unclusteredSubjects = 0
+): KGGraphOverview => ({
   nodes: [],
   edges: [],
   clusters,
   clusterEdges: [],
   hasMoreClusters: false,
+  unclusteredSubjects,
 })
 // The app renders inside a translation provider; <Plural> needs one to pick
 // and interpolate its form.
@@ -256,4 +268,43 @@ it("keeps failures local and recovers through an uncached retry", async () => {
   await screen.findByRole("button", { name: "Explore Travel, 4 subjects" })
   expect(screen.getByRole("searchbox")).toHaveValue("")
   expect(mocks.overview).toHaveBeenLastCalledWith("", "no-cache")
+})
+
+// DITTO-2013: the overview lists clusters only, so subjects the clustering left
+// out were reachable from no map view. They must appear as one more entry that
+// opens the unclustered map, without counting as a topic.
+describe("MemoryGraphOverview unclustered subjects", () => {
+  it("offers subjects outside every cluster as their own entry", async () => {
+    mocks.overview.mockResolvedValue({
+      ok: graph([cluster(1, "Travel"), cluster(2, "Cooking")], 7),
+    })
+    renderOverview()
+    const other = await screen.findByRole("button", {
+      name: "Explore Other subjects, 7 subjects",
+    })
+    expect(topicButtons()).toHaveLength(3)
+    expect(count(2)).toBeVisible()
+    fireEvent.click(other)
+    flush()
+    expect(
+      await screen.findByText("Unclustered subjects map")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "All topics" }))
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Explore Travel, 4 subjects",
+      })
+    )
+    flush()
+    expect(await screen.findByText("Selected topic 1")).toBeInTheDocument()
+  })
+
+  it("hides the entry when every subject is clustered or the backend is older", async () => {
+    await open([cluster(1, "Travel")])
+    expect(topicButtons()).toHaveLength(1)
+    expect(
+      screen.queryByRole("button", { name: /Explore Other subjects/ })
+    ).toBeNull()
+  })
 })
