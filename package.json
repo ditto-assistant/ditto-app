@@ -280,6 +280,7 @@
     "@kobalte/core@2.0.0-alpha.4": "patches/@kobalte%2Fcore@2.0.0-alpha.4.patch",
     "@solid-primitives/drag-drop@0.1.0-next.0": "patches/@solid-primitives%2Fdrag-drop@0.1.0-next.0.patch",
     "@tanstack/hotkeys@0.18.0": "patches/@tanstack%2Fhotkeys@0.18.0.patch",
-    "@tanstack/solid-query@6.0.0-rc.5": "patches/@tanstack%2Fsolid-query@6.0.0-rc.5.patch"
+    "@tanstack/solid-query@6.0.0-rc.5": "patches/@tanstack%2Fsolid-query@6.0.0-rc.5.patch",
+    "@solidjs/signals@2.0.0-rc.19": "patches/@solidjs%2Fsignals@2.0.0-rc.19.patch"
   }
 }
