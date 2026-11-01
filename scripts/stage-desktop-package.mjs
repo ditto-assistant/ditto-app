@@ -12,7 +12,7 @@ import {
 } from "node:fs"
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
-import { dirname, join, relative, resolve } from "node:path"
+import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 const root = resolve(".")
@@ -241,6 +241,14 @@ if (release)
   )
 writeFileSync(".tmp/desktop-package-path.txt", snapshot + "\n")
 const require = createRequire(import.meta.url)
+// Notarization zips the app with Apple's /usr/bin/ditto, but package runners
+// put node_modules/.bin first on PATH, where `ditto` is our own @heyditto/cli.
+const builderPath = (env.PATH ?? "")
+  .split(delimiter)
+  .filter(
+    (dir) => !dir.replace(/[\\/]+$/, "").endsWith(join("node_modules", ".bin"))
+  )
+  .join(delimiter)
 const result = spawnSync(
   process.execPath,
   [
@@ -251,7 +259,7 @@ const result = spawnSync(
     "never",
     ...(release ? ["--mac", "--arm64"] : ["--dir"]),
   ],
-  { cwd: root, stdio: "inherit" }
+  { cwd: root, stdio: "inherit", env: { ...env, PATH: builderPath } }
 )
 if (result.error) throw result.error
 process.exitCode = result.status ?? 1
