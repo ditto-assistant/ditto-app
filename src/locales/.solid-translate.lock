@@ -41029,6 +41029,26 @@
     "Your last project folder was moved, removed or replaced. Choose it again to keep working.": {
       "hash": "6447930608995f75",
       "source": "Your last project folder was moved, removed or replaced. Choose it again to keep working."
+    },
+    "{{count}} unread messages": {
+      "hash": "609a62ad33c82c4c",
+      "source": "{{count}} unread messages"
+    },
+    "1 unread message": {
+      "hash": "3f2538ce58460844",
+      "source": "1 unread message"
+    },
+    "Agent rows now show the latest message and an unread count, so you can catch up at a glance. The preview and count stay current as new replies arrive and you read chats.": {
+      "hash": "5f3af7021937bd86",
+      "source": "Agent rows now show the latest message and an unread count, so you can catch up at a glance. The preview and count stay current as new replies arrive and you read chats."
+    },
+    "See unread chats and recent messages": {
+      "hash": "b651063f1f60f4bb",
+      "source": "See unread chats and recent messages"
+    },
+    "You: {{text}}": {
+      "hash": "a91e895f7682ddc5",
+      "source": "You: {{text}}"
     }
   }
 }
