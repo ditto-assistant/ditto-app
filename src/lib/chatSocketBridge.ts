@@ -283,6 +283,13 @@ export function createQueryInvalidationQueue(
 }
 
 /**
+ * A queue entry, not a query key: refresh the sessions lanes and each agent
+ * directory's first page, without re-reading the directory's later pages.
+ * ChatSocketContext runs it as `refreshSessionsKeepingDirectoryPages`.
+ */
+export const SESSIONS_HEAD_REFRESH: QueryKey = ["sessions-head-refresh"]
+
+/**
  * Map connector projection events onto REST recovery queries. A normal message
  * event carries canonical rows and needs no invalidation; old-server events,
  * explicit payload fallbacks, subscription races, and replay gaps rehydrate
@@ -359,9 +366,15 @@ export function connectorEventInvalidations(
           sessionID,
         ])
       : [["connector-messages", selfUid]]
-  const sessionKeys: QueryKey[] =
-    isConnectorThreadUpdate || isConnectorResync || isConnectorSubscriptionReady
-      ? [["sessions"]]
+  // A replay gap can hide anything, removals included, so it re-reads every
+  // sessions page. A new thread shell or the subscribe ack can only add or
+  // reorder at the top of the agent directory, so that refreshes its first
+  // page; re-reading every page there cost a heavy account five requests on
+  // each app open.
+  const sessionKeys: QueryKey[] = isConnectorResync
+    ? [["sessions"]]
+    : isConnectorThreadUpdate || isConnectorSubscriptionReady
+      ? [SESSIONS_HEAD_REFRESH]
       : []
   return [
     ...messageKeys,

@@ -50,7 +50,12 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  markAgentDirectoryChatRead,
+  refreshAgentDirectoryHeads,
+} from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
@@ -816,6 +821,8 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
+    const agentId = sessionAgentId(session)
+    const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
     readRequestsInFlight.add(requestKey)
@@ -845,6 +852,10 @@ export function ThreadProvider(props: {
       // quick return cannot show the stale unread state again.
       const latest = cachedSessionById(sessionId)
       if (latest?.readToken !== readToken) {
+        // The chat moved on during the request, so how much of it is still
+        // unread is the server's to say: re-read the directory's head rather
+        // than subtract the count captured before it.
+        void refreshAgentDirectoryHeads(queryClient)
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })
@@ -854,6 +865,12 @@ export function ThreadProvider(props: {
         })
         return
       }
+      markAgentDirectoryChatRead(
+        queryClient,
+        { kgID, uid },
+        agentId,
+        unreadBefore
+      )
       locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
       if (marked.item?.id === sessionId) {
         patchSidebarSession(sessionId, marked.item)

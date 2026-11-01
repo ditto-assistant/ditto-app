@@ -92,8 +92,13 @@ import {
   planQueueSnapshot,
   planStreamEvent,
   type QueueSnapshotPatch,
+  SESSIONS_HEAD_REFRESH,
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
+import {
+  refreshAgentDirectoryHeads,
+  refreshSessionsKeepingDirectoryPages,
+} from "@/hooks/useChatAgentDirectory"
 import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
@@ -231,7 +236,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
   const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
   const connectorInvalidations = createQueryInvalidationQueue((queryKey) =>
-    invalidateConnectorQuery(queryClient, queryKey)
+    queryKey[0] === SESSIONS_HEAD_REFRESH[0]
+      ? refreshSessionsKeepingDirectoryPages(queryClient)
+      : invalidateConnectorQuery(queryClient, queryKey)
   )
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
@@ -296,6 +303,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           })
         }
       }
+      // The agent pane's unread counts and latest messages: the agent that
+      // just replied sorts to the top, so its first page is enough.
+      void refreshAgentDirectoryHeads(queryClient)
     }, 1500)
   }
 
@@ -335,6 +345,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           )
         }
       }
+      // A reply that lands outside the open chat reaches the pane here: the
+      // agent that replied sorts to the top of the directory's first page.
+      void refreshAgentDirectoryHeads(queryClient)
     }, 1500)
   }
 

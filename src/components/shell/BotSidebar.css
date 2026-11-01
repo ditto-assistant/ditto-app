@@ -283,6 +283,31 @@
   animation: bot-live 1.4s ease-in-out infinite;
 }
 
+/* Unread messages across the agent's chats, from the agent directory. */
+.bot-row__count {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--app-action, #4c8dff);
+  color: var(--app-action-ink, #fff);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+[data-unread] .bot-row__name,
+[data-unread] .bot-primary__name {
+  font-weight: 600;
+}
+
+[data-unread] .bot-row__subtitle {
+  color: var(--app-ink);
+}
+
 @keyframes bot-live {
   50% {
     opacity: 0.35;

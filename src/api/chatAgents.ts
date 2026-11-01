@@ -51,6 +51,20 @@ export const AgentConnectionSchema = z.object({
 })
 export type AgentConnection = z.infer<typeof AgentConnectionSchema>
 
+/**
+ * The newest message in an agent's most recently active chat, as one line of
+ * plain text. Only the agent directory sends it, and only to the person whose
+ * chats they are.
+ */
+export const ChatAgentLastMessageSchema = z.object({
+  at: z.coerce.date(),
+  threadId: z.string().default(""),
+  text: z.string(),
+  senderName: z.string().optional().default(""),
+  fromSelf: z.boolean().default(false),
+})
+export type ChatAgentLastMessage = z.infer<typeof ChatAgentLastMessageSchema>
+
 export const ChatAgentSchema = z.object({
   id: z.string(),
   kind: ChatAgentKindSchema.or(z.string()).default("chat"),
@@ -65,6 +79,10 @@ export const ChatAgentSchema = z.object({
   updatedAt: z.coerce.date().optional(),
   metadata: z.record(z.string(), z.unknown()).default({}),
   connections: z.array(AgentConnectionSchema).default([]),
+  /** Directory only. Undefined means the server did not compute it. */
+  unreadChats: z.number().int().optional(),
+  unreadMessages: z.number().int().optional(),
+  lastMessage: ChatAgentLastMessageSchema.optional(),
 })
 export type ChatAgent = z.infer<typeof ChatAgentSchema>
 

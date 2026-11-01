@@ -34,6 +34,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  SESSIONS_HEAD_REFRESH,
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
   withStoppedNotice,
@@ -757,7 +758,7 @@ describe("connectorEventInvalidations", () => {
         }),
         SELF
       )
-    ).toEqual([["sessions"], readStatesKey])
+    ).toEqual([SESSIONS_HEAD_REFRESH, readStatesKey])
   })
 
   it("broad-invalidates connector history after a replay gap", () => {
@@ -790,7 +791,7 @@ describe("connectorEventInvalidations", () => {
       )
     ).toEqual([
       ["connector-messages", SELF],
-      ["sessions"],
+      SESSIONS_HEAD_REFRESH,
       ["connector-attention", SELF],
       readStatesKey,
     ])
