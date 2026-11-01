@@ -185,6 +185,9 @@ export function createScrollController(
   const { scroller, bottomSentinel, topSentinel } = options
   const reducedMotion = () => options.prefersReducedMotion?.() === true
   const [atBottom, setAtBottom] = createSignal(true)
+  // Solid batches signal writes until the next flush; the controller's own
+  // decisions read this plain mirror of the sentinel instead.
+  let bottomVisible = true
   const [atTop, setAtTop] = createSignal(true)
   const [hasOverflow, setHasOverflow] = createSignal(false)
 
@@ -309,6 +312,7 @@ export function createScrollController(
       const entry = entries[entries.length - 1]
       if (!entry) return
       const visible = entry.isIntersecting
+      bottomVisible = visible
       setAtBottom(visible)
       // During a programmatic scroll the sentinel passes in and out of view;
       // only arriving counts. The settle step re-reads it.
@@ -414,7 +418,7 @@ export function createScrollController(
     if (!scroller.isConnected || scroller.clientHeight <= 0) return null
     return {
       scrollTop: scroller.scrollTop,
-      atBottom: atBottom(),
+      atBottom: bottomVisible,
       anchor: findVisibleMessageAnchor(scroller),
     }
   }

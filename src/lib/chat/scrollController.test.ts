@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   clearChatSurfaceReturn,
@@ -161,6 +162,7 @@ describe("ScrollController", () => {
     layout.scrollHeight = 2400
     resize()
     expect(layout.scrollTop).toBe(900)
+    flush()
     expect(controller.atBottom()).toBe(false)
   })
 

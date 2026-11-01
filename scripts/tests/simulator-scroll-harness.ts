@@ -123,9 +123,6 @@ async function traceScrollState(
   trace(label, {
     ...extra,
     scroll: await readScroll(page),
-    streamSnapshot: await page.evaluate(
-      () => window.__dittoChatStreamReaderSnapshot ?? null
-    ),
   })
 }
 
