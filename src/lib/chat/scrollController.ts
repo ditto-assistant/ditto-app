@@ -308,27 +308,27 @@ export function createScrollController(
   const canIntersect = typeof IntersectionObserver !== "undefined"
   const bottomObserver = canIntersect
     ? new IntersectionObserver(
-    (entries) => {
-      const entry = entries[entries.length - 1]
-      if (!entry) return
-      const visible = entry.isIntersecting
-      bottomVisible = visible
-      setAtBottom(visible)
-      // During a programmatic scroll the sentinel passes in and out of view;
-      // only arriving counts. The settle step re-reads it.
-      if (animating()) {
-        if (visible) pinned = true
-        return
-      }
-      if (hold && !visible) return
-      pinned = visible
-    },
-    {
-      root: scroller,
-      rootMargin: `0px 0px ${BOTTOM_SENTINEL_MARGIN_PX}px 0px`,
-      threshold: 0,
-    }
-  )
+        (entries) => {
+          const entry = entries[entries.length - 1]
+          if (!entry) return
+          const visible = entry.isIntersecting
+          bottomVisible = visible
+          setAtBottom(visible)
+          // During a programmatic scroll the sentinel passes in and out of view;
+          // only arriving counts. The settle step re-reads it.
+          if (animating()) {
+            if (visible) pinned = true
+            return
+          }
+          if (hold && !visible) return
+          pinned = visible
+        },
+        {
+          root: scroller,
+          rootMargin: `0px 0px ${BOTTOM_SENTINEL_MARGIN_PX}px 0px`,
+          threshold: 0,
+        }
+      )
     : null
   bottomObserver?.observe(bottomSentinel)
 
@@ -541,7 +541,10 @@ export const activeChatScrollController = (): ScrollController | null =>
   activeFeed?.controller ?? null
 
 const isMidHistory = (snapshot: ChatScrollSnapshot | null) =>
-  !!snapshot && !snapshot.atBottom && !!snapshot.anchor && snapshot.scrollTop > 2
+  !!snapshot &&
+  !snapshot.atBottom &&
+  !!snapshot.anchor &&
+  snapshot.scrollTop > 2
 
 /** Must run synchronously *before* the surface signal changes. */
 export const rememberChatSurfaceDeparture = () => {

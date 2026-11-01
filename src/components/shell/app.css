@@ -14106,9 +14106,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   .product-shell
     .mobile-command-region
-    .composer-form-body:is(
-      [data-v2-composer-layout="context"]
-    ) {
+    .composer-form-body:is([data-v2-composer-layout="context"]) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
     row-gap: 8px;

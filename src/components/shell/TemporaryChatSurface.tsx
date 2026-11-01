@@ -123,8 +123,7 @@ export default function TemporaryChatSurface() {
   createEffect(
     () => ({ currentChatID: chat()?.id, count: messages().length }),
     ({ currentChatID, count }) => {
-      const isNewTurn =
-        currentChatID === seenChatID && count > seenMessageCount
+      const isNewTurn = currentChatID === seenChatID && count > seenMessageCount
       seenChatID = currentChatID
       seenMessageCount = count
       if (isNewTurn) scroll()?.landAtLatest()

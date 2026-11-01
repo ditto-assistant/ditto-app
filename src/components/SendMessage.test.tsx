@@ -1651,10 +1651,7 @@ function renderSendMessage() {
 
   flush()
   const result = render(() => (
-    <SendMessage
-      onCameraOpen={onCameraOpen}
-      onImageCapture={onImageCapture}
-    />
+    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
   ))
 
   flush()
