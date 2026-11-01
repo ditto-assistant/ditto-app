@@ -64,6 +64,16 @@ export const ENROL_BLOCKED_REASONS = [
 ] as const
 export type EnrolBlockedReason = (typeof ENROL_BLOCKED_REASONS)[number]
 
+/** Per-phase conversion counts: saved memories, then their search data. */
+export const ConversionProgressSchema = z.object({
+  memoriesTotal: z.number().int().nonnegative(),
+  memoriesEncrypted: z.number().int().nonnegative(),
+  /** 0 when the graph does not seal its vectors. */
+  searchDataTotal: z.number().int().nonnegative(),
+  searchDataEncrypted: z.number().int().nonnegative(),
+})
+export type ConversionProgress = z.infer<typeof ConversionProgressSchema>
+
 /**
  * The GET/POST response, parsed STRICTLY.
  *
@@ -92,6 +102,10 @@ export const GraphEncryptionSchema = z.object({
   memoryCount: z.number().int().nonnegative(),
   /** Memories not yet converted while enrolled; 0 otherwise. */
   unencryptedMemories: z.number().int().nonnegative(),
+  /** Counts the server reads while a backfill is pending or running; absent
+   * otherwise and on older backends. Converted counts only: "everything
+   * converted" is not "done", which only `backfillState` says. */
+  conversionProgress: ConversionProgressSchema.optional(),
   /** Whether the CALLER has a secrets vault. */
   vaultConfigured: z.boolean(),
   /** Whether the caller could enrol this graph right now. */
