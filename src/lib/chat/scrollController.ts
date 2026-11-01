@@ -189,7 +189,11 @@ export function createScrollController(
   let lastTop = 0
   let pendingWrite: number | null = null
   let intentAt = -Infinity
+  /** Direction of the reader's last input: 1 toward the latest, -1 away,
+   * 0 unknown (a scrollbar drag). Following resumes only on 1 or 0. */
+  let intentDir = 0
   let touching = false
+  let touchY = 0
   let anchor: Anchor | null = null
   let animation: {
     target: "bottom" | number
@@ -439,16 +443,20 @@ export function createScrollController(
     const recentIntent = touching || now() - intentAt < INTENT_WINDOW_MS
     const distance = maxScrollOf(el) - top
     if (distance > FOLLOW_TOLERANCE_PX) setFollowing(false)
-    else if (recentIntent && delta >= 0) setFollowing(true)
+    // A smooth scroll still in flight when the reader wheels up also lands
+    // at the end; only input that itself points down resumes following.
+    else if (recentIntent && delta >= 0 && intentDir >= 0) setFollowing(true)
     lastTop = top
     scheduleIdleAnchor()
   }
 
-  const markIntent = () => {
+  const markIntent = (dir = 0) => {
     intentAt = now()
+    intentDir = dir
     animation = null
     held = null
   }
+  const DOWN_KEYS = new Set(["ArrowDown", "PageDown", "End", " ", "Spacebar"])
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (!SCROLL_KEYS.has(event.key)) return
@@ -456,7 +464,7 @@ export function createScrollController(
     const tag = target?.tagName
     if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
       return
-    markIntent()
+    markIntent(DOWN_KEYS.has(event.key) && !event.shiftKey ? 1 : -1)
   }
 
   // ------------------------------------------------------------------ API
@@ -470,23 +478,40 @@ export function createScrollController(
     const abort = new AbortController()
     const signal = abort.signal
     el.addEventListener("scroll", onScroll, { passive: true, signal })
-    el.addEventListener("wheel", markIntent, { passive: true, signal })
+    el.addEventListener(
+      "wheel",
+      (event: WheelEvent) => markIntent(Math.sign(event.deltaY)),
+      { passive: true, signal }
+    )
     el.addEventListener(
       "touchstart",
-      () => {
+      (event: TouchEvent) => {
         touching = true
-        markIntent()
+        touchY = event.touches[0]?.clientY ?? 0
+        markIntent(intentDir)
       },
       { passive: true, signal }
     )
-    el.addEventListener("touchmove", markIntent, { passive: true, signal })
+    el.addEventListener(
+      "touchmove",
+      (event: TouchEvent) => {
+        const y = event.touches[0]?.clientY ?? touchY
+        // A finger moving up scrolls the content toward the latest.
+        markIntent(y < touchY ? 1 : y > touchY ? -1 : intentDir)
+        touchY = y
+      },
+      { passive: true, signal }
+    )
     const endTouch = () => {
       touching = false
       intentAt = now()
     }
     el.addEventListener("touchend", endTouch, { passive: true, signal })
     el.addEventListener("touchcancel", endTouch, { passive: true, signal })
-    el.addEventListener("pointerdown", markIntent, { passive: true, signal })
+    el.addEventListener("pointerdown", () => markIntent(0), {
+      passive: true,
+      signal,
+    })
     el.addEventListener(
       "scrollend",
       () => {
