@@ -17,6 +17,17 @@ import { cn } from "@/lib/utils"
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
+// A preview the owner can no longer redeem (expired, already used, cancelled).
+// Keyed on status as well as `claimable`: the schema defaults a missing
+// `claimable` to false, which must not hide the Claim button on a live link.
+// An expired claim from a backend that predates the "expired" status still
+// reads "pending" with claimable=false, so it counts as spent too.
+function isSpentClaim(
+  p: { appID: string; claimable: boolean; status: string } | undefined
+): boolean {
+  return !!p?.appID && !p.claimable && p.status !== "pending_human_verification"
+}
+
 // KgKeyClaim is the standalone landing page for an agent-native API key claim
 // link (/kg/claim/:token). An agent created a dedicated graph and handed the
 // owner this URL instead of a raw key; here the owner (after SSO) redeems it and
@@ -52,10 +63,7 @@ export default function KgKeyClaim() {
   // The owner's preview loaded but the link can no longer be redeemed (expired
   // or already used). The space is still theirs: offer a fresh key instead of a
   // Claim button that can only fail.
-  const linkSpent = createMemo(() => {
-    const p = queryData(preview)
-    return !!p && !!p.appID && !p.claimable
-  })
+  const linkSpent = createMemo(() => isSpentClaim(queryData(preview)))
   const mintedToolsLabel = createMemo(() => {
     const tools = minted()?.tools
     return tools && tools.length
@@ -79,7 +87,7 @@ export default function KgKeyClaim() {
       // The link may have expired while the page was open: re-read the
       // preview so an owner lands on the recovery view, not a dead end.
       const refreshed = await preview.refetch().catch(() => undefined)
-      if (refreshed?.data?.appID && !refreshed.data.claimable) {
+      if (isSpentClaim(refreshed?.data)) {
         setState("idle")
         return
       }

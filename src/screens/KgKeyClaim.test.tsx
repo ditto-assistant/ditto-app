@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -70,6 +70,14 @@ const preview = (over: Partial<Preview>): Preview => ({
   claimable: true,
   expiresAt: "2026-11-01T00:00:00Z",
   ...over,
+})
+
+// The preview is a signal so a change after render (the link expiring while
+// the page is open) reaches the component the way a refetch would.
+const [previewState, setPreviewState] = createSignal<Preview | null>(null)
+Object.defineProperty(mocks, "preview", {
+  get: previewState,
+  set: (v: Preview | null) => setPreviewState(() => v),
 })
 
 describe("KgKeyClaim (DITTO-2014)", () => {
@@ -145,6 +153,20 @@ describe("KgKeyClaim (DITTO-2014)", () => {
     expect(screen.queryByRole("button", { name: "Mint a new key" })).toBeNull()
   })
 
+  it("keeps Claim key for a live link whose preview omits claimable", () => {
+    // The schema defaults a missing claimable to false; status still says live.
+    mocks.preview = preview({ claimable: false })
+    render(() => <KgKeyClaim />)
+    expect(screen.getByRole("button", { name: "Claim key" })).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Mint a new key" })).toBeNull()
+  })
+
+  it("treats an expired claim from an older backend (status pending) as spent", () => {
+    mocks.preview = preview({ status: "pending", claimable: false })
+    render(() => <KgKeyClaim />)
+    expect(screen.getByRole("button", { name: "Mint a new key" })).toBeTruthy()
+  })
+
   it("offers no recovery when the preview is not the caller's", async () => {
     // The backend 404s the preview for anyone but the owner, so another
     // account has no appID to mint for and sees only the plain claim, which
@@ -178,8 +200,10 @@ describe("KgKeyClaim (DITTO-2014)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Claim key" }))
     flush()
     await waitFor(() => expect(mocks.refetch).toHaveBeenCalledOnce())
-    // The mock's data getter is not reactive; the component itself must read
-    // the refetched answer and stay out of the dead-end error view.
+    expect(
+      await screen.findByRole("button", { name: "Mint a new key" })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Claim key" })).toBeNull()
     expect(
       screen.queryByText("claim not found, expired, or already used")
     ).toBeNull()
