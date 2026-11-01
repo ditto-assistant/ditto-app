@@ -41057,6 +41057,38 @@
     "See the full reply after reconnecting": {
       "hash": "0badc51e86c19ff3",
       "source": "See the full reply after reconnecting"
+    },
+    "Couldn't mint a key for this space. Try again.": {
+      "hash": "e35df49f32868b6f",
+      "source": "Couldn't mint a key for this space. Try again."
+    },
+    "If a workspace API key claim link expires or someone uses it, the owner can mint a fresh key or manage the workspace in Settings instead of reaching a dead end.": {
+      "hash": "5ee021fa2f77d552",
+      "source": "If a workspace API key claim link expires or someone uses it, the owner can mint a fresh key or manage the workspace in Settings instead of reaching a dead end."
+    },
+    "is still yours: you can mint a fresh key for it, or manage or delete it in Settings.": {
+      "hash": "14b02cdc3aaa98ad",
+      "source": "is still yours: you can mint a fresh key for it, or manage or delete it in Settings."
+    },
+    "Manage spaces": {
+      "hash": "5d99deb77c7790c4",
+      "source": "Manage spaces"
+    },
+    "Mint a new key": {
+      "hash": "39e09f8b1a4aec10",
+      "source": "Mint a new key"
+    },
+    "Recover a workspace after a claim link expires": {
+      "hash": "52ae1bf2f5102ea6",
+      "source": "Recover a workspace after a claim link expires"
+    },
+    "This link has expired or was already used. The space": {
+      "hash": "0891a57024679fda",
+      "source": "This link has expired or was already used. The space"
+    },
+    "Workspaces": {
+      "hash": "1377264ba3b0a717",
+      "source": "Workspaces"
     }
   }
 }
