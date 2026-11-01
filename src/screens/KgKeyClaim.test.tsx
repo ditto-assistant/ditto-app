@@ -117,6 +117,21 @@ describe("KgKeyClaim (DITTO-2014)", () => {
     expect(mocks.claim).not.toHaveBeenCalled()
   })
 
+  it("keeps the recovery actions when minting fails", async () => {
+    mocks.preview = preview({ status: "expired", claimable: false })
+    mocks.mint.mockRejectedValueOnce(new Error("upstream detail"))
+    render(() => <KgKeyClaim />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Mint a new key" }))
+    flush()
+    expect(
+      await screen.findByText("Couldn't mint a key for this space. Try again.")
+    ).toBeTruthy()
+    expect(screen.queryByText("upstream detail")).toBeNull()
+    expect(screen.getByRole("button", { name: "Mint a new key" })).toBeTruthy()
+    expect(screen.getByRole("button", { name: "Manage spaces" })).toBeTruthy()
+  })
+
   it("treats an already-used link the same way", () => {
     mocks.preview = preview({ status: "claimed", claimable: false })
     render(() => <KgKeyClaim />)

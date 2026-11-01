@@ -96,6 +96,7 @@ export default function KgKeyClaim() {
   const onMintFresh = async () => {
     const appID = queryData(preview)?.appID
     if (!appID) return
+    setErrMsg("")
     setState("claiming")
     try {
       const res = await mintFresh.mutate({
@@ -116,9 +117,10 @@ export default function KgKeyClaim() {
       setState("success")
     } catch {
       // useMintGraphKey's onError already raised the classified toast; keep
-      // backend text out of the page.
+      // backend text out of the page. Stay in the recovery view so the owner
+      // can retry or go manage the space.
       setErrMsg(t(msg("Couldn't mint a key for this space. Try again.")))
-      setState("error")
+      setState("idle")
     }
   }
 
@@ -259,6 +261,11 @@ export default function KgKeyClaim() {
                     or delete it in Settings.
                   </T>
                 </p>
+                <Show when={errMsg()}>
+                  <p role="alert" class="text-sm text-destructive">
+                    {errMsg()}
+                  </p>
+                </Show>
                 <Button
                   class="w-full"
                   disabled={state() === "claiming"}
