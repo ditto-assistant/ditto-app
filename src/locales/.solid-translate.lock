@@ -40150,10 +40150,6 @@
       "hash": "23fd852e406eaf10",
       "source": "Give agents their own look"
     },
-    "If a reply stops after the app sends your message to Ditto, the conversation keeps your prompt and any partial response, with an option to retry.": {
-      "hash": "bb6d9f505da3fd90",
-      "source": "If a reply stops after the app sends your message to Ditto, the conversation keeps your prompt and any partial response, with an option to retry."
-    },
     "Know which agent you’re chatting with": {
       "hash": "fb466243ac00f10b",
       "source": "Know which agent you’re chatting with"
@@ -40178,17 +40174,9 @@
       "hash": "1fc398f1a7829e6a",
       "source": "Organize agents into sections"
     },
-    "Read replies as they stream": {
-      "hash": "e99aec539b32eb1e",
-      "source": "Read replies as they stream"
-    },
     "Rename {{name}}": {
       "hash": "4862f2751eb06fd3",
       "source": "Rename {{name}}"
-    },
-    "The chat renders partially written Markdown more cleanly while Ditto responds, so unfinished formatting is less distracting.": {
-      "hash": "9acaa87a16ce30c4",
-      "source": "The chat renders partially written Markdown more cleanly while Ditto responds, so unfinished formatting is less distracting."
     },
     "The sidebar puts Ditto and your other agents first. Open an agent to find its chats, start a new one, or search its history; pinned and recent chats stay close at hand. A launcher keeps tools, apps, and coding clients within reach.": {
       "hash": "5848ff8af88d2cbb",

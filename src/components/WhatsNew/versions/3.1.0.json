@@ -27,16 +27,6 @@
           "type": "new",
           "title": "Give agents their own look",
           "description": "Agents have distinctive paper-style avatars that stay consistent across the app, making them easier to recognize in your sidebar and chats."
-        },
-        {
-          "type": "improved",
-          "title": "Retry a reply without losing your place",
-          "description": "If a reply stops after the app sends your message to Ditto, the conversation keeps your prompt and any partial response, with an option to retry."
-        },
-        {
-          "type": "improved",
-          "title": "Read replies as they stream",
-          "description": "The chat renders partially written Markdown more cleanly while Ditto responds, so unfinished formatting is less distracting."
         }
       ]
     }
