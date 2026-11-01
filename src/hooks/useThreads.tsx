@@ -476,6 +476,7 @@ export function ThreadProvider(props: {
           ? { clientRequestID: params.clientRequestID }
           : {}),
         allowedTools: params.allowedTools || [],
+        ...(params.welcome ? { welcome: true } : {}),
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")

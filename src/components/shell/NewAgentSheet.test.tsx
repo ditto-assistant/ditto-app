@@ -135,6 +135,7 @@ describe("NewAgentSheet", () => {
           content: "Cite evidence and show uncertainty",
         },
       ],
+      welcome: true,
     })
     expect(mocks.createAgent).not.toHaveBeenCalled()
   })
@@ -153,6 +154,7 @@ describe("NewAgentSheet", () => {
     expect(mocks.createAgent).toHaveBeenCalledWith({
       name: "Launch war room",
       kg: "work-kg",
+      welcome: true,
     })
     // The user lands in the agent they just made, as on main.
     await waitFor(() =>
@@ -252,6 +254,7 @@ describe("NewAgentSheet", () => {
     expect(mocks.createAgent).toHaveBeenCalledWith({
       name: "New Ditto",
       kg: "work-kg",
+      welcome: true,
     })
   })
 

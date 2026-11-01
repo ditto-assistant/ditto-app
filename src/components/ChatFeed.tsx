@@ -24,6 +24,7 @@ import { queryData } from "@/lib/queryData"
 import "./ChatFeed.css"
 import {
   ArrowLeft,
+  Bot as BotIcon,
   Check as CheckIcon,
   ChevronDown,
   Loader2,
@@ -104,6 +105,10 @@ import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
 } from "@/lib/appConnectedEvent"
+import {
+  AGENT_WELCOME_ORIGIN,
+  agentWelcomeMarker,
+} from "@/lib/agentWelcomeEvent"
 import {
   parseInferenceContext,
   projectInferenceTurns,
@@ -2939,6 +2944,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     if (origin !== APP_CONNECTED_ORIGIN && !ownTurn) return null
     return appConnectedMarker(getMemoryText(props.message).prompt, origin)
   })
+  // A new agent's greeting: its prompt is the "Created <name>" event, so the
+  // agent appears to speak first. Same own-turn rule for the text fallback.
+  const agentWelcome = createMemo(() => {
+    const origin = props.message.messageOrigin
+    const ownTurn =
+      !props.message.authorUID || props.message.authorUID === props.actorUID
+    if (origin !== AGENT_WELCOME_ORIGIN && !ownTurn) return null
+    return agentWelcomeMarker(getMemoryText(props.message).prompt, origin)
+  })
   // Turns recorded through an inference endpoint carry their provenance in
   // sourceContext; other pairs parse to null and render as usual.
   const inferenceContext = createMemo(() =>
@@ -3082,10 +3096,19 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             </p>
           )}
         </Show>
+        <Show when={agentWelcome()}>
+          {(marker) => (
+            <p class="app-connected-marker" data-agent-welcome-marker>
+              <BotIcon size={14} aria-hidden="true" />
+              <span>{marker()}</span>
+            </p>
+          )}
+        </Show>
         {/* User message - always from cache (stable DOM) */}
         <Show
           when={
             !appConnected() &&
+            !agentWelcome() &&
             props.message.input &&
             props.message.input.length > 0
           }

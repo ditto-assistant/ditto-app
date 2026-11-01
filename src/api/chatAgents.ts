@@ -204,6 +204,8 @@ export type SessionCooldown = (typeof SESSION_COOLDOWNS)[number]
 export interface CreateChatAgentInput {
   name: string
   kg?: string
+  /** Ask the new agent to speak first (backend flag `agent_welcome`). */
+  welcome?: boolean
 }
 
 export interface UpdateChatAgentInput {
