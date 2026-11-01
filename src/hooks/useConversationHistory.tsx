@@ -1044,7 +1044,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
       return
     setStreamingStore((state) => {
-      fn(state.bySession[key])
+      const slot = state.bySession[key]
+      if (slot) fn(slot)
     })
   }
 
@@ -4674,7 +4675,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clearRunningCommandTurn(sessionId, graphID, identity.turnID)
 
     const key = getConversationStreamKey(sessionId, graphID)
-    const slot = streamingStore.bySession[key]
+    // One latest snapshot for the match, identity and pair ID: a pending read
+    // can hold the slot's writes back from plain reads (DITTO-2041).
+    const slot = latestStoreSnapshot(() => streamingStore.bySession[key])
     const queryKey = streamConversationKey(
       slot,
       getConversationSessionId(sessionId),
@@ -4692,11 +4695,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ? { streamID: slot.remoteStreamID, turnID: slot.remoteTurnID }
       : identity
 
-    const finalizedPairID = latest(
-      () => streamingStore.bySession[key]?.finalizedPairID
-    )
-    if (finalizedPairID) {
-      finishRemoteStream(sessionId, finalizedPairID, graphID, slotIdentity)
+    if (slot.finalizedPairID) {
+      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, slotIdentity)
       return
     }
 

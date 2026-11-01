@@ -617,6 +617,14 @@ interface ChatStreamSequenceState {
  */
 export const CHAT_COMPLETION_REPLAY_GRACE_MS = 2_500
 
+function isStreamTerminalType(type: string): boolean {
+  return (
+    type === "stream.done" ||
+    type === "stream.chat.done" ||
+    type === "stream.error"
+  )
+}
+
 interface DeferredQueueCompletion {
   events: ChatSocketEvent[]
   timer: ReturnType<typeof setTimeout>
@@ -756,10 +764,8 @@ export function createChatSocketClient(
     if (!turnID) return false
     let streamID = ""
     for (const [id, state] of streamSequences) {
-      if (!state.terminal && state.turnID === turnID) {
-        streamID = id
-        break
-      }
+      // Keep the newest: a retried turn can leave an older open stream.
+      if (!state.terminal && state.turnID === turnID) streamID = id
     }
     if (!streamID) return false
     const deferred = deferredCompletions.get(streamID)
@@ -820,7 +826,7 @@ export function createChatSocketClient(
       state.pending.delete(state.lastSeq + 1)
       state.lastSeq += 1
       ready.push(next)
-      if (next.type === "stream.done" || next.type === "stream.error") {
+      if (isStreamTerminalType(next.type)) {
         state.terminal = true
       }
       next = state.pending.get(state.lastSeq + 1)
@@ -1214,7 +1220,7 @@ export function createChatSocketClient(
       deliverServerEvent(ready)
       if (
         ready.streamID &&
-        (ready.type === "stream.done" || ready.type === "stream.error") &&
+        isStreamTerminalType(ready.type) &&
         deferredCompletions.has(ready.streamID)
       ) {
         // Release in a later task, as a live completion arrives. A listener

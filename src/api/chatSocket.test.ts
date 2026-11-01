@@ -832,6 +832,18 @@ describe("createChatSocketClient", () => {
       client.close()
     })
 
+    it("releases a held completion on the legacy stream.chat.done", async () => {
+      const { client, sockets, events } = await droppedMidAnswer()
+      sockets[1].serverEvent(completed)
+      sockets[1].serverEvent(frame(4, "stream.chat.done"))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(events.slice(-2).map((event) => event.type)).toEqual([
+        "stream.chat.done",
+        "message",
+      ])
+      client.close()
+    })
+
     it("does not hold a completion whose stream already ended", async () => {
       const { client, sockets, events } = await droppedMidAnswer()
       sockets[1].serverEvent(frame(4, "stream.done"))
