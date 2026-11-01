@@ -245,7 +245,9 @@ const require = createRequire(import.meta.url)
 // put node_modules/.bin first on PATH, where `ditto` is our own @heyditto/cli.
 const builderPath = (env.PATH ?? "")
   .split(delimiter)
-  .filter((dir) => !dir.endsWith(join("node_modules", ".bin")))
+  .filter(
+    (dir) => !dir.replace(/[\\/]+$/, "").endsWith(join("node_modules", ".bin"))
+  )
   .join(delimiter)
 const result = spawnSync(
   process.execPath,
