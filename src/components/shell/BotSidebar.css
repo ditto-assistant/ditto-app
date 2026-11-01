@@ -158,10 +158,19 @@
 }
 
 .bot-row__line:hover,
-.bot-thread:hover,
+.bot-thread:hover {
+  background: var(--app-control-hover);
+}
+
+/* The open agent must read as selected, not hovered: same fill as the Ditto
+   card's selected state, a step above the hover tint. */
 .bot-row__line:has(> [aria-current="page"]),
 .bot-thread:has([aria-current="page"]) {
-  background: var(--app-control-hover);
+  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
+}
+
+.bot-row__open[aria-current="page"] .bot-row__name {
+  font-weight: 600;
 }
 
 /* Today's threads, indented to the agent's name. */
