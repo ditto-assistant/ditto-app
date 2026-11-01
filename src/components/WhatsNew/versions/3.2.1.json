@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when memory search is still needed",
+          "description": "The search palette now explains when you haven’t searched memory content yet instead of saying there are no results. Press Enter to search memories when there is nothing else to open."
+        }
+      ]
+    }
+  ]
+}

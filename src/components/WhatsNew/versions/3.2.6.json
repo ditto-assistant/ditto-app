@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connecting apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize apps while their logos load",
+          "description": "App connection tiles now show the app’s initial until its logo appears, so a blank or slow-loading image is easier to identify."
+        }
+      ]
+    }
+  ]
+}

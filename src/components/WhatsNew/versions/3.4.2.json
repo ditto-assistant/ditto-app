@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish an app connection in the right tab",
+          "description": "When you connect an app through its hosted setup page, the connection now completes in the tab where you started. The app list refreshes promptly when you return, so it reflects the new connection."
+        }
+      ]
+    }
+  ]
+}
