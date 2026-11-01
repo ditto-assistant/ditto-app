@@ -109,7 +109,9 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ rememberChatSurfaceDeparture: vi.fn() }))
+vi.mock("@/lib/chat/scrollController", () => ({
+  rememberChatDeparture: vi.fn(),
+}))
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: (text: string) => {
     state.copied.push(text)

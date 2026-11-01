@@ -30,7 +30,7 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
+import type { ScrollToBottomControl } from "@/components/chat/ChatScrollView"
 import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"

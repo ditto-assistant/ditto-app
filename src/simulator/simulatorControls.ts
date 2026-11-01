@@ -52,7 +52,6 @@ import type { useThreads } from "@/hooks/useThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import {
@@ -549,14 +548,16 @@ export function installSimulatorControls(
         return
       }
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservationSync(() => requestFiles())
+      requestFiles()
     },
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()
     },
     holdScrollPreservationForTabReveal: (durationMs = 800) => {
-      withScrollPreservationSync(() => {}, { durationMs })
+      // The feed's scroll controller corrects layout changes itself; kept as
+      // a no-op so existing harness scripts still run.
+      void durationMs
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({

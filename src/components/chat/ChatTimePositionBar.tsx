@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { ScrollOverlayControls } from "@/components/CustomScrollToBottom"
+import type { ScrollOverlayControls } from "@/components/chat/ChatScrollView"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,
@@ -24,8 +24,12 @@ import {
 } from "@/lib/chatTimeDistance"
 import { useChatClock } from "./ChatDayDivider"
 
-/** Rows that say when they were sent (see MessageRow in ChatFeed). */
-const TIMED_ROW_SELECTOR = ".message-pair[data-message-time]"
+/**
+ * Rows that say when they were sent. These are the feed's row frames
+ * (FeedRowFrame in ChatFeed), which stay in the DOM while a virtualized row is
+ * unmounted, so the days menu and the reading position cover every loaded row.
+ */
+const TIMED_ROW_SELECTOR = "[data-feed-row][data-row-time]"
 /** Nearer the latest message than this, the reader is not "back in time". */
 const AWAY_FROM_LATEST_PX = 120
 /** The bar's own height plus its offset: a row under it is not yet "in view". */
@@ -48,7 +52,7 @@ interface ChatTimePositionBarProps extends ScrollOverlayControls {
   olderMessages: () => OlderMessagesAction
 }
 
-const timeOf = (row: HTMLElement) => Number(row.dataset.messageTime)
+const timeOf = (row: HTMLElement) => Number(row.dataset.rowTime)
 
 /** The first timed row that reaches below the bar, by binary search. */
 const topVisibleRow = (container: HTMLElement): HTMLElement | undefined => {
@@ -78,7 +82,7 @@ const loadedDays = (container: HTMLElement): ChatDay[] => {
   )) {
     const at = timeOf(row)
     const key = localDayKey(at)
-    const messageId = row.dataset.messageId
+    const messageId = row.dataset.rowMessageId
     if (!key || !messageId || key === currentKey) continue
     currentKey = key
     days.push({ key, at, messageId })
@@ -134,9 +138,10 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     // Rows arriving or resizing move the reading position without a scroll.
     const observer = new ResizeObserver(scheduleMeasure)
     observer.observe(container)
-    if (container.firstElementChild) {
-      observer.observe(container.firstElementChild)
-    }
+    const content =
+      container.querySelector(".chat-scroll-content") ??
+      container.firstElementChild
+    if (content) observer.observe(content)
     scheduleMeasure()
     return () => {
       container.removeEventListener("scroll", scheduleMeasure)
@@ -162,7 +167,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const jumpToDay = (day: ChatDay) => {
     const container = props.container()
     const row = container?.querySelector<HTMLElement>(
-      `${TIMED_ROW_SELECTOR}[data-message-id="${CSS.escape(day.messageId)}"]`
+      `${TIMED_ROW_SELECTOR}[data-row-message-id="${CSS.escape(day.messageId)}"]`
     )
     if (!container || !row) return
     // Land on the marker that introduces the day, when one sits above its
@@ -171,8 +176,8 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     const marker = row.previousElementSibling
     if (
       marker instanceof HTMLElement &&
-      (marker.dataset.chatDay ||
-        marker.dataset.testid === "conversation-start-marker")
+      (marker.dataset.feedRowKind === "day" ||
+        marker.dataset.feedRowKind === "conversation-start")
     ) {
       target = marker
     }

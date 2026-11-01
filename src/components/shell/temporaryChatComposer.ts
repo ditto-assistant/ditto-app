@@ -1,5 +1,5 @@
 import { createSignal } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
+import type { ScrollToBottomControl } from "@/components/chat/ChatScrollView"
 
 /**
  * Bridge between the always-mounted chat composer and the Temporary Chats
@@ -52,10 +52,10 @@ export function setTemporaryChatStreaming(active: boolean): void {
 }
 
 /**
- * The surface's "Jump to latest" control. The button itself lives in the
- * composer shelf (SendMessage), the same place the chat feed's does, so the
- * surface publishes its scroller's control here and ChatFeed hands it over
- * while the Temporary Chats surface is the one on screen.
+ * The surface's "Jump to latest" control. The button itself is ChatFeed's
+ * overlay over the bottom of the feed, so the surface publishes its
+ * scroller's control here and ChatFeed shows it while the Temporary Chats
+ * surface is the one on screen.
  */
 const [scrollControl, setScrollControl] =
   createSignal<ScrollToBottomControl | null>(null)

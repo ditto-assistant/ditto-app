@@ -97,7 +97,7 @@ import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
-import { holdChatElementInPlace } from "@/lib/chat-scroll"
+import { holdChatElement, revealChatElement } from "@/lib/chat/scrollController"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -577,7 +577,7 @@ export const RecipeApprovalCard: Component<{
     const target = el.querySelector<HTMLElement>(
       "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
     )
-    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    revealChatElement(el)
     target?.focus({ preventScroll: true })
   }
   const setupNeeds = createMemo<SetupNeed[]>(() => {
@@ -778,7 +778,7 @@ export const RecipeApprovalCard: Component<{
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
     // and the chat refetches: keep it where the person clicked it.
-    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
+    if (cardRoot) holdChatElement(cardRoot, 2_500)
     setState("applying")
     flush()
     try {

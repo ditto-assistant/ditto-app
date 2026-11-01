@@ -2,7 +2,6 @@ import { createSignal } from "solid-js"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { requestFilePreview, resolvePreviewTarget } from "@/lib/filePreview"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
@@ -101,7 +100,7 @@ export function useArtifactViewer() {
     }
 
     if (inConversation()) {
-      withScrollPreservationSync(openPreview)
+      openPreview()
     } else {
       openPreview()
     }
