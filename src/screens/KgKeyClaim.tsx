@@ -7,7 +7,9 @@ import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import CIInstructions from "@/components/modals/Settings/CIInstructions"
+import { useMintGraphKey } from "@/hooks/useAppStore"
 import { useAuth } from "@/hooks/useAuth"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useClaimKgKey, useKgKeyClaimPreview } from "@/hooks/useKgKeyClaim"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -21,12 +23,20 @@ type ClaimState = "idle" | "claiming" | "success" | "error"
 // owner this URL instead of a raw key; here the owner (after SSO) redeems it and
 // the scoped key is minted + shown ONCE, with one-click copy / .env export. The
 // secret is only ever seen here, never in the agent's output.
+//
+// The space itself already belongs to the account whose key created it; the
+// link only mints a key. So when the link has expired or was already used
+// (DITTO-2014), the owner is not stuck: the preview, which the backend returns
+// only to that owner, still names the space, and the owner can mint a fresh key
+// through the owner-scoped graph-key endpoint or manage/delete the space in
+// Settings. Anyone else gets the preview's 404 and no recovery actions.
 export default function KgKeyClaim() {
   const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
   const claim = useClaimKgKey()
+  const mintFresh = useMintGraphKey()
   const token = () => params.token ?? ""
   const preview = useKgKeyClaimPreview(token)
 
@@ -40,6 +50,13 @@ export default function KgKeyClaim() {
     () => queryData(preview)?.graphName ?? queryData(preview)?.appID ?? ""
   )
   const agentId = createMemo(() => queryData(preview)?.managedByAgentId ?? "")
+  // The owner's preview loaded but the link can no longer be redeemed (expired
+  // or already used). The space is still theirs: offer a fresh key instead of a
+  // Claim button that can only fail.
+  const linkSpent = createMemo(() => {
+    const p = queryData(preview)
+    return !!p && !!p.appID && !p.claimable
+  })
   const mintedToolsLabel = createMemo(() => {
     const tools = minted()?.tools
     return tools && tools.length
@@ -60,6 +77,13 @@ export default function KgKeyClaim() {
       setToolsOpen(true)
       setState("success")
     } catch (err) {
+      // The link may have expired while the page was open: re-read the
+      // preview so an owner lands on the recovery view, not a dead end.
+      const refreshed = await preview.refetch().catch(() => undefined)
+      if (refreshed?.data?.appID && !refreshed.data.claimable) {
+        setState("idle")
+        return
+      }
       setErrMsg(
         err instanceof Error
           ? err.message
@@ -67,6 +91,41 @@ export default function KgKeyClaim() {
       )
       setState("error")
     }
+  }
+
+  const onMintFresh = async () => {
+    const appID = queryData(preview)?.appID
+    if (!appID) return
+    setState("claiming")
+    try {
+      const res = await mintFresh.mutate({
+        appId: appID,
+        name: graphName() ? `Space key: ${graphName()}` : undefined,
+      })
+      setMinted({
+        apiKey: res.apiKey,
+        keyID: res.keyID,
+        appID: res.appID,
+        alias: res.alias,
+        kgID: res.kgID,
+        name: res.name,
+        tools: null,
+        envSnippet: res.apiKey ? `DITTO_API_KEY=${res.apiKey}` : "",
+      })
+      setToolsOpen(true)
+      setState("success")
+    } catch {
+      // useMintGraphKey's onError already raised the classified toast; keep
+      // backend text out of the page.
+      setErrMsg(t(msg("Couldn't mint a key for this space. Try again.")))
+      setState("error")
+    }
+  }
+
+  const openSpaces = () => {
+    setSettingsSurfaceTab("groups")
+    requestSettings()
+    navigate("/")
   }
 
   const copyKey = async () => {
@@ -179,6 +238,44 @@ export default function KgKeyClaim() {
                 <p class="text-sm text-muted-foreground">{errMsg()}</p>
                 <Button variant="outline" onClick={() => navigate("/")}>
                   <T>Back to Ditto</T>
+                </Button>
+              </div>
+            </Match>
+
+            <Match
+              when={
+                (state() === "idle" || state() === "claiming") && linkSpent()
+              }
+            >
+              <div class="space-y-3">
+                <p class="text-sm text-muted-foreground">
+                  <T>This link has expired or was already used. The space</T>
+                  <Show when={graphName()}>
+                    {" "}
+                    <span class="font-medium">{graphName()}</span>
+                  </Show>{" "}
+                  <T>
+                    is still yours: you can mint a fresh key for it, or manage
+                    or delete it in Settings.
+                  </T>
+                </p>
+                <Button
+                  class="w-full"
+                  disabled={state() === "claiming"}
+                  onClick={onMintFresh}
+                >
+                  <Show when={state() === "claiming"}>
+                    <Loader2 class="mr-2 h-4 w-4 animate-spin" />
+                  </Show>
+                  <T>Mint a new key</T>
+                </Button>
+                <Button
+                  class="w-full"
+                  variant="outline"
+                  disabled={state() === "claiming"}
+                  onClick={openSpaces}
+                >
+                  <T>Manage spaces</T>
                 </Button>
               </div>
             </Match>
