@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   runNowAsync: vi.fn(),
   openWorkflowTarget: vi.fn(),
   hookOptions: {} as Record<string, unknown>,
-  hold: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -64,7 +63,6 @@ vi.mock("@/hooks/useAutomations", () => ({
   useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
-vi.mock("@/lib/chat-scroll", () => ({ holdChatElementInPlace: mocks.hold }))
 vi.mock("@/components/MarkdownRenderer", () => ({
   default: (p: { children: string }) => <div>{p.children}</div>,
 }))
@@ -129,7 +127,6 @@ const proposal = (extra: Record<string, unknown> = {}) => ({
 describe("RecipeApprovalCard with the autoApprove contract", () => {
   beforeEach(() => {
     mocks.mutate.mockReset()
-    mocks.hold.mockReset()
     mocks.hookOptions = {}
     __resetSupersededProposals()
   })
@@ -188,9 +185,9 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     expect(screen.getByText("Sends email to your team.")).toBeInTheDocument()
   })
 
-  it("creates quietly (the card itself becomes the workflow) and keeps the card in place", async () => {
+  it("creates quietly (the card itself becomes the workflow)", async () => {
     mocks.mutate.mockResolvedValue({ id: "r1" })
-    const { container } = render(
+    render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal()} idempotencyKey="c1" />
       ))
@@ -203,9 +200,5 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save workflow/ }))
     flush()
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
-    expect(mocks.hold).toHaveBeenCalledTimes(1)
-    expect(mocks.hold.mock.calls[0][0]).toBe(
-      container.querySelector("[data-recipe-proposal-card]")
-    )
   })
 })

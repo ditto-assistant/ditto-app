@@ -35,7 +35,6 @@ import type { LiveCompaction } from "@/hooks/useThreadCompaction"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "@/components/modals/Settings/resourceBilling.test.fixtures"
@@ -1646,17 +1645,13 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
+function renderSendMessage() {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
   flush()
   const result = render(() => (
-    <SendMessage
-      onCameraOpen={onCameraOpen}
-      onImageCapture={onImageCapture}
-      scrollToBottomControl={scrollToBottomControl}
-    />
+    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
   ))
 
   flush()
@@ -5066,41 +5061,18 @@ describe("SendMessage", () => {
       }
     })
 
-    it("replaces the model context shelf with jump to latest while scrolled up", () => {
-      const activate = vi.fn()
-      renderSendMessage({
-        visible: true,
-        isStreaming: false,
-        label: "Jump to latest",
-        description: "Move to the newest message.",
-        activate,
-      })
+    it("never puts jump to latest in the composer deck", () => {
+      renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(".composer-context-deck")
-      expect(deck).toHaveAttribute("data-layout", "scroll")
-
+      expect(deck).not.toHaveAttribute("data-layout", "scroll")
       fireEvent.focus(textarea)
       flush()
-
-      expect(deck).toHaveAttribute("data-layout", "scroll")
+      expect(deck).not.toHaveAttribute("data-layout", "scroll")
       expect(
-        within(deck as HTMLElement).queryByRole("button", {
-          name: "Memory recall on",
-        })
-      ).not.toBeInTheDocument()
-      expect(
-        within(deck as HTMLElement).queryByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
-        })
-      ).not.toBeInTheDocument()
-
-      fireEvent.click(
-        within(deck as HTMLElement).getByRole("button", {
-          name: "Jump to latest",
-        })
-      )
-      expect(activate).toHaveBeenCalledTimes(1)
+        document.querySelector('[data-testid="composer-scroll-to-bottom"]')
+      ).toBeNull()
     })
 
     it("ignores dragged or cancelled mobile model touches", () => {

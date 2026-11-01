@@ -1,6 +1,6 @@
 import { createRoot, flush } from "solid-js"
 import { createStore, reconcile } from "solid-js"
-import { DEFAULT_CHAT_SCROLL_SELECTOR } from "@/lib/chat-scroll"
+import { CHAT_FEED_SELECTOR as DEFAULT_CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
 
 export interface MessageHeightFreeze {
   /** Captured block height in px before a width-changing layout transition. */

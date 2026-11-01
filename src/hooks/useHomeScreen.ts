@@ -1,6 +1,6 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
-import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -69,7 +69,7 @@ const [browserOpen, setBrowserOpen] = createSignal(false)
  * still has a live transcript to measure when the chat surface is left. V2
  * unmounts the transcript on the way out (there is no right-hand pane), so a
  * mid-history reader's position has to be captured *before* this signal write
- * — a detached scroll container reads scrollTop 0. See chat-scroll.ts.
+ * — a detached scroll container reads scrollTop 0. See src/lib/chat/scrollController.ts.
  */
 const setMainSurface = (next: MainSurface): MainSurface => {
   if (next !== mainSurface() && deferSurfaceLeave(() => setMainSurface(next)))

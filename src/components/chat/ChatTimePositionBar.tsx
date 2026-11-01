@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { ScrollOverlayControls } from "@/components/CustomScrollToBottom"
+import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,

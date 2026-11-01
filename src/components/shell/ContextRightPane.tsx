@@ -13,7 +13,6 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { msg, T, useT } from "@/i18n"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { closeContextPane } from "./contextPaneNavigation"
 import { useActiveChatContact } from "./useActiveChatContact"
 import "./ConversationContext.css"
@@ -87,10 +86,8 @@ export default function ContextRightPane(
   const closeFilePreview = (): void => {
     runAfterSurfaceLeave(() => {
       directory.showList()
-      withScrollPreservationSync(() => {
-        setRightPaneTab("files")
-        setRightSidebarOpen(true)
-      })
+      setRightPaneTab("files")
+      setRightSidebarOpen(true)
       queueMicrotask(() => {
         if (!paneRef?.isConnected) return
         if (overviewRef) overviewRef.scrollTop = overviewScrollTop

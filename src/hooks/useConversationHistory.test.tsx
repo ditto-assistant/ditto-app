@@ -79,18 +79,6 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-const chatScrollMocks = vi.hoisted(() => ({
-  capture: vi.fn(() => null as unknown),
-  restore: vi.fn(),
-}))
-
-// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: chatScrollMocks.capture,
-  restoreChatScrollState: vi.fn(),
-  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
-}))
-
 const memoryEventMock = vi.hoisted(() => ({
   handler: undefined as
     | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
@@ -146,9 +134,6 @@ beforeEach(() => {
   threadMocks.touchSession.mockClear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
-  chatScrollMocks.capture.mockReset()
-  chatScrollMocks.capture.mockReturnValue(null)
-  chatScrollMocks.restore.mockReset()
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -2895,8 +2880,6 @@ describe("remote stream ingestion", () => {
 
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
-    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
-    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
 
     // start → a slot exists and renders through streamingAssistant()
     get().startRemoteStream("main", "Queued question")
@@ -2993,10 +2976,6 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
-    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
-    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
-      frames: 2,
-    })
     expect(
       get()
         .messages()

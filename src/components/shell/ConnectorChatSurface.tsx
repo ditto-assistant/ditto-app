@@ -30,7 +30,6 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
@@ -54,6 +53,7 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
+  ChevronDown,
   Copy,
   EllipsisVertical,
   ExternalLink,
@@ -387,7 +387,6 @@ interface ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
-  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
@@ -3420,22 +3419,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     refreshScrollControl()
   }
 
-  createEffect(
-    () => ({
-      onChange: props.onScrollControlChange,
-      visible: !!props.privateMode && showJumpToLatest(),
-      isStreaming: !!props.privatePendingMessageId,
-      label: t(msg("Jump to latest")),
-      description: t(msg("Jump to the newest message")),
-    }),
-    ({ onChange, ...control }) => {
-      onChange?.({
-        ...control,
-        activate: jumpToLatest,
-      })
-    }
-  )
-  onCleanup(() => props.onScrollControlChange?.(null))
+  // Jump to latest floats over the bottom of this scroller (see the
+  // `connector-chat-scroll-frame` below), never inside the composer.
+  const jumpToLatestVisible = () => !!props.privateMode && showJumpToLatest()
 
   /**
    * When the reader last did something that could scroll this container.
@@ -4578,212 +4564,233 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           }
         />
       </Show>
-      <div
-        ref={setScrollRef}
-        class="connector-chat-scroll"
-        onScroll={(event) => {
-          const el = event.currentTarget
-          refreshScrollControl()
-          if (coldOpenFollow && !anchorRestorePending) {
-            // A stable-height move away from the bottom is a deliberate
-            // scrollIntoView/scrollTo target. It must remain visible even
-            // without a preceding pointer or wheel event.
-            if (
-              el.scrollTop > TOP_RESET_TOLERANCE_PX &&
-              el.scrollTop < lastFollowTop - 0.5 &&
-              el.scrollHeight === lastFollowHeight &&
-              el.clientHeight === lastFollowViewport
-            ) {
-              coldOpenFollow = false
-              setPinned(isAtBottom(el))
-              rememberReaderAnchor()
+      <div class="connector-chat-scroll-frame">
+        <div
+          ref={setScrollRef}
+          class="connector-chat-scroll"
+          onScroll={(event) => {
+            const el = event.currentTarget
+            refreshScrollControl()
+            if (coldOpenFollow && !anchorRestorePending) {
+              // A stable-height move away from the bottom is a deliberate
+              // scrollIntoView/scrollTo target. It must remain visible even
+              // without a preceding pointer or wheel event.
+              if (
+                el.scrollTop > TOP_RESET_TOLERANCE_PX &&
+                el.scrollTop < lastFollowTop - 0.5 &&
+                el.scrollHeight === lastFollowHeight &&
+                el.clientHeight === lastFollowViewport
+              ) {
+                coldOpenFollow = false
+                setPinned(isAtBottom(el))
+                rememberReaderAnchor()
+                return
+              }
+              setPinned(true)
+              scrollToBottom()
               return
             }
-            setPinned(true)
-            scrollToBottom()
-            return
-          }
-          if (followingPrivateTurn || Date.now() < followSendUntil) {
-            setPinned(true)
-            requestAnimationFrame(scrollToBottom)
-            return
-          }
-          if (recoverFromUnconsentedReset(el)) {
+            if (followingPrivateTurn || Date.now() < followSendUntil) {
+              setPinned(true)
+              requestAnimationFrame(scrollToBottom)
+              return
+            }
+            if (recoverFromUnconsentedReset(el)) {
+              setPinned(isAtBottom(el))
+              return
+            }
             setPinned(isAtBottom(el))
-            return
-          }
-          setPinned(isAtBottom(el))
-          rememberReaderAnchor()
-        }}
-        tabindex="0"
-        aria-label={t(msg("Message history"))}
-      >
-        <Show
-          when={
-            local() &&
-            (thread.isPending() ||
-              thread.isError() ||
-              thread.messages().length === 0)
-          }
+            rememberReaderAnchor()
+          }}
+          tabindex="0"
+          aria-label={t(msg("Message history"))}
         >
-          <div
-            class="connector-history-status"
-            role="status"
-            aria-live="polite"
+          <Show
+            when={
+              local() &&
+              (thread.isPending() ||
+                thread.isError() ||
+                thread.messages().length === 0)
+            }
           >
-            <p>
-              {thread.isPending()
-                ? "Loading local messages…"
-                : thread.isError()
-                  ? "Couldn’t load messages from this chat on this Mac. Check your connection and access to this conversation."
-                  : "No messages are available in this local conversation."}
-            </p>
-            <Show when={!thread.isPending()}>
-              <button type="button" onClick={() => void thread.refresh()}>
-                Retry local messages
-              </button>
-            </Show>
-          </div>
-        </Show>
-        <Show
-          when={
-            thread.hasMore() ||
-            props.hasOlderPrivateMessages ||
-            canRequestWhatsAppOlder()
-          }
-        >
-          <div class="connector-load-older">
-            <button
-              type="button"
-              onClick={loadOlder}
-              disabled={
-                thread.isFetchingOlder() ||
-                props.isLoadingOlderPrivateMessages ||
-                whatsAppBackfill() === "loading"
-              }
-              aria-label={t(msg("Load older messages"))}
+            <div
+              class="connector-history-status"
+              role="status"
+              aria-live="polite"
             >
-              <Show
-                when={
+              <p>
+                {thread.isPending()
+                  ? "Loading local messages…"
+                  : thread.isError()
+                    ? "Couldn’t load messages from this chat on this Mac. Check your connection and access to this conversation."
+                    : "No messages are available in this local conversation."}
+              </p>
+              <Show when={!thread.isPending()}>
+                <button type="button" onClick={() => void thread.refresh()}>
+                  Retry local messages
+                </button>
+              </Show>
+            </div>
+          </Show>
+          <Show
+            when={
+              thread.hasMore() ||
+              props.hasOlderPrivateMessages ||
+              canRequestWhatsAppOlder()
+            }
+          >
+            <div class="connector-load-older">
+              <button
+                type="button"
+                onClick={loadOlder}
+                disabled={
                   thread.isFetchingOlder() ||
                   props.isLoadingOlderPrivateMessages ||
                   whatsAppBackfill() === "loading"
                 }
-                fallback={<span>{t(msg("Load older messages"))}</span>}
+                aria-label={t(msg("Load older messages"))}
               >
-                <Loader2 size={14} class="animate-spin" aria-hidden="true" />
-                <span>{t(msg("Loading…"))}</span>
-              </Show>
-            </button>
-          </div>
-        </Show>
+                <Show
+                  when={
+                    thread.isFetchingOlder() ||
+                    props.isLoadingOlderPrivateMessages ||
+                    whatsAppBackfill() === "loading"
+                  }
+                  fallback={<span>{t(msg("Load older messages"))}</span>}
+                >
+                  <Loader2 size={14} class="animate-spin" aria-hidden="true" />
+                  <span>{t(msg("Loading…"))}</span>
+                </Show>
+              </button>
+            </div>
+          </Show>
 
-        <Show
-          when={
-            props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
-            !thread.isPending() &&
-            thread.messages().length === 0
-          }
-        >
-          <div
-            class="connector-history-status"
-            role="status"
-            aria-live="polite"
+          <Show
+            when={
+              props.session.metadata?.provider?.toLowerCase() === "whatsapp" &&
+              !thread.isPending() &&
+              thread.messages().length === 0
+            }
           >
-            <Show
-              when={whatsAppBackfill() === "loading"}
-              fallback={
-                <p>
-                  {whatsAppBackfill() === "error"
-                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
-                    : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
-                </p>
-              }
+            <div
+              class="connector-history-status"
+              role="status"
+              aria-live="polite"
             >
-              <p>Importing available history from your WhatsApp phone…</p>
-            </Show>
-            <Show when={whatsAppBackfill() !== "loading"}>
+              <Show
+                when={whatsAppBackfill() === "loading"}
+                fallback={
+                  <p>
+                    {whatsAppBackfill() === "error"
+                      ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                      : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
+                  </p>
+                }
+              >
+                <p>Importing available history from your WhatsApp phone…</p>
+              </Show>
+              <Show when={whatsAppBackfill() !== "loading"}>
+                <button
+                  type="button"
+                  onClick={() => void requestWhatsAppHistory()}
+                >
+                  Try importing history
+                </button>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={platform() === "groupme" && !thread.isPending()}>
+            <div class="connector-history-status" role="status">
+              <Show when={thread.messages().length === 0}>
+                <p>
+                  {thread.isError() || groupMeLoadFailed()
+                    ? t(msg("Couldn't load messages. Try again."))
+                    : t(msg("This conversation has no saved messages yet."))}
+                </p>
+              </Show>
               <button
                 type="button"
-                onClick={() => void requestWhatsAppHistory()}
+                disabled={refreshingGroupMe()}
+                onClick={refreshGroupMe}
               >
-                Try importing history
+                {refreshingGroupMe()
+                  ? t(msg("Loading…"))
+                  : thread.messages().length === 0
+                    ? t(msg("Load messages"))
+                    : t(msg("Refresh latest messages"))}
               </button>
-            </Show>
-          </div>
+            </div>
+          </Show>
+          <ol
+            class="connector-transcript connector-chat-stream"
+            data-platform={platform()}
+            role="log"
+            aria-label={`${providerLabel()} conversation in ${chatLabel()}`}
+          >
+            <For each={items()}>
+              {(item) => (
+                <li>
+                  <Show when={item.kind === "platform" ? item : null}>
+                    {(item) => (
+                      <>
+                        <Show when={item().daySeparator}>
+                          <div class="connector-day" role="separator">
+                            {item().daySeparator}
+                          </div>
+                        </Show>
+                        <PlatformMessageRow
+                          item={item()}
+                          platform={platform()}
+                          compact={compactConversation()}
+                          parent={connectorReplyParent(
+                            thread.messages(),
+                            item().message.replyToMessageId
+                          )}
+                          actions={messageActions}
+                          onJumpToParent={jumpToMessage}
+                          scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
+                        />
+                      </>
+                    )}
+                  </Show>
+                  <Show when={item.kind === "private" ? item : null}>
+                    {(privateItem) => (
+                      <div
+                        class="py-3 min-w-0"
+                        data-testid="connector-private-pair"
+                      >
+                        <p class="text-xs text-muted-foreground mb-2">
+                          {t(msg("Only you and Ditto"))}
+                        </p>
+                        {props.renderPrivateMessage?.(privateItem().memory)}
+                      </div>
+                    )}
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ol>
+        </div>
+        <Show when={jumpToLatestVisible()}>
+          <button
+            type="button"
+            class="chat-jump-latest"
+            data-testid="chat-jump-to-latest"
+            aria-label={
+              props.privatePendingMessageId
+                ? t(msg("Assistant is responding — jump to latest"))
+                : t(msg("Jump to latest"))
+            }
+            onClick={(event) => {
+              event.preventDefault()
+              jumpToLatest()
+            }}
+          >
+            <ChevronDown size={16} aria-hidden="true" />
+            <span>{t(msg("Jump to latest"))}</span>
+          </button>
         </Show>
-
-        <Show when={platform() === "groupme" && !thread.isPending()}>
-          <div class="connector-history-status" role="status">
-            <Show when={thread.messages().length === 0}>
-              <p>
-                {thread.isError() || groupMeLoadFailed()
-                  ? t(msg("Couldn't load messages. Try again."))
-                  : t(msg("This conversation has no saved messages yet."))}
-              </p>
-            </Show>
-            <button
-              type="button"
-              disabled={refreshingGroupMe()}
-              onClick={refreshGroupMe}
-            >
-              {refreshingGroupMe()
-                ? t(msg("Loading…"))
-                : thread.messages().length === 0
-                  ? t(msg("Load messages"))
-                  : t(msg("Refresh latest messages"))}
-            </button>
-          </div>
-        </Show>
-        <ol
-          class="connector-transcript connector-chat-stream"
-          data-platform={platform()}
-          role="log"
-          aria-label={`${providerLabel()} conversation in ${chatLabel()}`}
-        >
-          <For each={items()}>
-            {(item) => (
-              <li>
-                <Show when={item.kind === "platform" ? item : null}>
-                  {(item) => (
-                    <>
-                      <Show when={item().daySeparator}>
-                        <div class="connector-day" role="separator">
-                          {item().daySeparator}
-                        </div>
-                      </Show>
-                      <PlatformMessageRow
-                        item={item()}
-                        platform={platform()}
-                        compact={compactConversation()}
-                        parent={connectorReplyParent(
-                          thread.messages(),
-                          item().message.replyToMessageId
-                        )}
-                        actions={messageActions}
-                        onJumpToParent={jumpToMessage}
-                        scopeKey={`${user()?.uid ?? ""}\u0000${accountScopedStateVersion()}\u0000${props.session.id}`}
-                      />
-                    </>
-                  )}
-                </Show>
-                <Show when={item.kind === "private" ? item : null}>
-                  {(privateItem) => (
-                    <div
-                      class="py-3 min-w-0"
-                      data-testid="connector-private-pair"
-                    >
-                      <p class="text-xs text-muted-foreground mb-2">
-                        {t(msg("Only you and Ditto"))}
-                      </p>
-                      {props.renderPrivateMessage?.(privateItem().memory)}
-                    </div>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ol>
       </div>
 
       <Show when={typingLabel()}>

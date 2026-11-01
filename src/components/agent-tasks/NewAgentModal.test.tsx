@@ -6,9 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCloseHandler = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => mockCloseHandler)
-const mockWithScrollPreservationSync = vi.fn(
-  (action: () => void, _options?: { durationMs?: number }) => action()
-)
 const mockActiveGraph = vi.hoisted(() => ({
   state: {
     alias: "main",
@@ -147,13 +144,6 @@ vi.mock("@/lib/recentRepos", () => ({
   deriveRepoFullName: vi.fn(() => "owner/repo"),
 }))
 
-vi.mock("@/lib/scroll-preservation", () => ({
-  withScrollPreservationSync: (
-    action: () => void,
-    options?: { durationMs?: number }
-  ) => mockWithScrollPreservationSync(action, options),
-}))
-
 import { createAgentJob } from "@/api/agentJobs"
 import { createAgentWorkflow } from "@/api/agentWorkflows"
 import {
@@ -167,7 +157,6 @@ describe("NewAgentModal", () => {
   beforeEach(() => {
     mockCloseHandler.mockClear()
     mockCreateCloseHandler.mockClear()
-    mockWithScrollPreservationSync.mockClear()
     mockAgentTaskScope.invalidate.mockReset()
     mockAgentTaskScope.request.mockReset()
     vi.mocked(createAgentJob).mockReset()
@@ -209,32 +198,24 @@ describe("NewAgentModal", () => {
     }
   })
 
-  it("preserves chat scroll when Cancel dismisses the modal", () => {
+  it("closes the modal from Cancel", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     flush()
 
     flush()
-    expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
-      mockCloseHandler,
-      { durationMs: 1800 }
-    )
     flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
 
-  it("preserves chat scroll when the modal close affordance dismisses it", () => {
+  it("closes the modal from its close affordance", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
     flush()
 
     flush()
-    expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
-      mockCloseHandler,
-      { durationMs: 1800 }
-    )
     flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
