@@ -3209,7 +3209,9 @@ describe("remote stream ingestion", () => {
       const firstID = first().streamingAssistant()!.pendingMessageId
       cleanup()
       const second = renderProvider()
-      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      second().startRemoteStream("main", "Second", "", {
+        messageOrigin: "mcp",
+      })
       flush()
       expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
     } finally {
@@ -3230,7 +3232,9 @@ describe("remote stream ingestion", () => {
       expect(firstID).toBeTruthy()
       cleanup()
       const second = renderProvider()
-      second().startRemoteStream("main", "Second", "", { messageOrigin: "mcp" })
+      second().startRemoteStream("main", "Second", "", {
+        messageOrigin: "mcp",
+      })
       flush()
       expect(second().streamingAssistant()!.pendingMessageId).not.toBe(firstID)
     } finally {
@@ -3490,6 +3494,60 @@ describe("remote stream ingestion", () => {
       expect(ids).toContain("pair-hidden-remote")
       expect(ids).not.toContain(pendingID)
     })
+  })
+
+  it("keeps answer text replayed after the queue completion in the finalized row", async () => {
+    // DITTO-2041: after a reconnect, the queue row's `message completed` can
+    // arrive before the replayed stream frames that carry the rest of the
+    // answer. Text appended in that window must reach the finalized row.
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-replay", turnID: "turn-replay" }
+    get().addCommandMessage(
+      [{ type: "text" as const, content: "question" }],
+      "main",
+      "turn-replay"
+    )
+    flush()
+    get().startRemoteStream("main", "question", "", identity)
+    flush()
+    get().appendRemoteStream("main", "Computing.", "", identity)
+    get().addRemoteToolCallProgress(
+      "main",
+      { id: "call-1", name: "run_code", arguments: "{}" },
+      "",
+      identity
+    )
+    get().addRemoteToolResult(
+      "main",
+      { id: "call-1", output: "391" },
+      "",
+      identity
+    )
+    flush()
+    fetchMock.mockImplementation(() => new Promise(() => {}))
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    flush()
+
+    get().appendRemoteStream("main", "FINAL 391", "", identity)
+    get().setRemotePairID("main", "pair-replay", "", identity)
+    flush()
+    get().finishRemoteStream("main", undefined, "", identity)
+    flush()
+
+    await vi.waitFor(() =>
+      expect(get().messages()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "pair-replay",
+            output: expect.arrayContaining([
+              { type: "text", content: "Computing." },
+              { type: "text", content: "FINAL 391" },
+            ]),
+          }),
+        ])
+      )
+    )
   })
 
   it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
