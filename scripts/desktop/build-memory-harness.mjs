@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process"
-import { copyFileSync, existsSync, mkdirSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs"
 import { arch, platform } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -26,15 +26,26 @@ if (!existsSync(join(source, ".git"))) {
     source,
   ])
 }
-// A clone made for an older pin does not have the new revision yet.
-run("git", ["fetch", "--quiet", "origin"], source)
+// A clone made for an older pin does not have the new revision yet; one that
+// does can build offline.
+const hasRevision =
+  spawnSync("git", ["cat-file", "-e", `${REVISION}^{commit}`], {
+    cwd: source,
+    stdio: "ignore",
+  }).status === 0
+if (!hasRevision) run("git", ["fetch", "--quiet", "origin"], source)
 run("git", ["checkout", "--detach", REVISION], source)
 const nodeDir = join(source, "crates", "node")
 run("npm", ["ci", "--ignore-scripts"], nodeDir)
 run("npm", ["run", "build"], nodeDir)
 mkdirSync(dirname(target), { recursive: true })
-copyFileSync(
-  join(nodeDir, `ditto-harness-node.${platform()}-${arch()}.node`),
-  target
+// napi names Linux builds with their libc (linux-x64-gnu); macOS has none.
+const prefix = `ditto-harness-node.${platform()}-${arch()}`
+const binding = readdirSync(nodeDir).find(
+  (name) =>
+    name.startsWith(prefix) &&
+    /^(-(gnu|musl))?\.node$/.test(name.slice(prefix.length))
 )
+if (!binding) throw new Error(`No ${prefix} binding was built in ${nodeDir}`)
+copyFileSync(join(nodeDir, binding), target)
 console.log(`Ditto memory harness ready at ${target}`)
