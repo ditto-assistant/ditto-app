@@ -192,12 +192,13 @@ export function useChatAgentThreads(agentId: Accessor<string>) {
  */
 export function useChatAgentAllThreads(
   agentId: Accessor<string>,
+  kg: Accessor<string>,
   enabled: Accessor<boolean>
 ) {
   return useDittoQuery({
-    queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId(), "all"],
+    queryKey: () => [CHAT_AGENT_THREADS_QUERY_KEY, agentId(), "all", kg()],
     url: () =>
-      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all`,
+      `/api/v5/chat-agents/${encodeURIComponent(agentId())}/threads?status=all${kg() ? `&kg=${encodeURIComponent(kg())}` : ""}`,
     schema: ChatAgentThreadsResponseSchema,
     enabled: () => enabled() && agentId().length > 0,
     staleTime: 60 * 1000,

@@ -1236,15 +1236,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const surfaceCoordinator = useSurfaceCoordinator()
   // The agent whose main chat is on screen, or "" on any other thread. A
   // thread id is not an agent id: an agent's main thread can have its own.
+  // A Space's Main is its own agent (`main:<kg>`), never personal Main.
   const foldedAgentID = createMemo(() => {
     const active = activeThreadId()
-    if (active === null || active === MAIN_SESSION_ID) return MAIN_SESSION_ID
+    if (active === null || active === MAIN_SESSION_ID)
+      return (
+        sidebarAgents().find((candidate) => candidate.kind === "main")?.id ??
+        MAIN_SESSION_ID
+      )
     const agent = sidebarAgents().find(
       (candidate) =>
         candidate.mainThreadId === active ||
         (!candidate.mainThreadId && candidate.id === active)
     )
-    if (agent) return agent.kind === "main" ? MAIN_SESSION_ID : agent.id
+    if (agent) return agent.id
     const session = sessions().find((candidate) => candidate.id === active)
     return session?.threadKind === "main" && session.agentId
       ? session.agentId
@@ -1252,7 +1257,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   const agentAllThreads = useChatAgentAllThreads(
     foldedAgentID,
-    () => foldThreadsEnabled() && mainSurface() === "chat"
+    () => activeKgID() ?? "",
+    // Not before the graph resolves: an unresolved graph reads as personal.
+    () =>
+      foldThreadsEnabled() &&
+      mainSurface() === "chat" &&
+      activeKgID() !== undefined
   )
   const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
     foldThreadsEnabled() && foldedAgentID()
