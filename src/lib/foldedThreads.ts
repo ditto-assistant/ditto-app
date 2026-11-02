@@ -24,6 +24,7 @@ export function isFoldedChat(thread: Session): boolean {
   return (
     thread.threadKind === "normal" &&
     thread.type === "chat" &&
+    PILL_STATUSES.has(thread.status) &&
     !isMCPSession(thread) &&
     !isInferenceSession(thread)
   )
@@ -41,7 +42,6 @@ export function foldedThreadMarkers(
   const markers: FoldedThreadMarker[] = []
   for (const thread of threads) {
     if (!isFoldedChat(thread)) continue
-    if (!PILL_STATUSES.has(thread.status)) continue
     const folded = thread.metadata?.folded
     if (folded?.pairs === 0) continue
     const at = new Date(folded?.firstAt ?? thread.createdAt)

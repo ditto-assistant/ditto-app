@@ -66,6 +66,9 @@ describe("isFoldedChat", () => {
     expect(
       isFoldedChat(session({ metadata: { kind: "inference_endpoint" } }))
     ).toBe(false)
+    // A deleted chat has no pill either.
+    expect(isFoldedChat(session({ status: "deleted" }))).toBe(false)
+    expect(isFoldedChat(session({ status: "archived" }))).toBe(true)
     // A thread of unknown kind gets no pill, so it stays in the sidebar.
     expect(isFoldedChat(session({ threadKind: undefined }))).toBe(false)
   })

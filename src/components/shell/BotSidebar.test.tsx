@@ -588,17 +588,24 @@ describe("BotSidebar", () => {
         id: "s1",
         name: "Work",
         position: 0,
-        threadIds: ["work-chat", "work-mcp", "not-loaded"],
+        threadIds: ["work-chat", "work-mcp", "work-deleted", "not-loaded"],
         agentIds: [],
       },
     ]
     mocks.sessions = [
       thread("work-chat", { agentId: "ops", threadKind: "normal" }),
       thread("work-mcp", { agentId: "ops", threadKind: "mcp_session" }),
+      // No pill for a deleted chat, so the sidebar does not hide it as one.
+      thread("work-deleted", {
+        agentId: "ops",
+        threadKind: "normal",
+        status: "deleted",
+      }),
     ]
     render(() => <BotSidebar />)
     const work = screen.getByRole("list", { name: "Work" })
     expect(work.textContent).toContain("work-mcp")
+    expect(work.textContent).toContain("work-deleted")
     expect(work.textContent).not.toContain("work-chat")
     expect(work.textContent).not.toContain("not-loaded")
   })
