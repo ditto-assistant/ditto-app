@@ -1,0 +1,321 @@
+import { App } from "@capacitor/app"
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
+import {
+  DefaultWebViewOptions,
+  InAppBrowser,
+  iOSViewStyle,
+} from "@capacitor/inappbrowser"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { createSignal, onCleanup } from "solid-js"
+import { toast } from "@/lib/toast"
+import {
+  deleteDiscordInstall,
+  exchangeDiscordCode,
+  getDiscordAuthURL,
+  getDiscordStatus,
+} from "@/api/discord"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import {
+  DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
+  getDiscordRedirectUri,
+  parseDiscordOAuthCallbackURL,
+} from "@/lib/discordOAuth"
+
+export function useDiscordStatus() {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: ["discord-status", user()?.uid],
+    queryFn: () => getDiscordStatus(user()!.uid),
+    enabled: !!user()?.uid,
+    staleTime: 30_000,
+  }))
+}
+
+export function useDiscordOAuth() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  const [isConnecting, setIsConnecting] = createSignal(false)
+  // Teardown for the in-flight connect flow (native listeners or the web
+  // popup's message listener + poll timer). Both paths register here so an
+  // unmount mid-flow can't leak a listener or interval.
+  let cleanupFlow: (() => void | Promise<void>) | undefined
+
+  onCleanup(() => {
+    if (cleanupFlow) {
+      void cleanupFlow()
+    }
+  })
+
+  const invalidateDiscordQueries = (uid: string) => {
+    queryClient.invalidateQueries({ queryKey: ["discord-status", uid] })
+  }
+
+  const removeNativeListener = async (
+    handle: PluginListenerHandle | undefined
+  ) => {
+    try {
+      await handle?.remove()
+    } catch (err) {
+      console.warn("[Discord OAuth] Failed to remove native listener", err)
+    }
+  }
+
+  const closeNativeBrowser = async () => {
+    try {
+      await InAppBrowser.close()
+    } catch (err) {
+      console.warn("[Discord OAuth] Failed to close native browser", err)
+    }
+  }
+
+  const connectNative = async (uid: string) => {
+    const redirectUri = getDiscordRedirectUri(true, window.location.origin)
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+
+    let appUrlOpenHandle: PluginListenerHandle | undefined
+    let browserClosedHandle: PluginListenerHandle | undefined
+    let browserNavigationHandle: PluginListenerHandle | undefined
+    let isSettled = false
+
+    const cleanupListeners = async () => {
+      await Promise.all([
+        removeNativeListener(appUrlOpenHandle),
+        removeNativeListener(browserClosedHandle),
+        removeNativeListener(browserNavigationHandle),
+      ])
+      if (cleanupFlow === cleanupListeners) {
+        cleanupFlow = undefined
+      }
+    }
+
+    cleanupFlow = cleanupListeners
+
+    const finish = async () => {
+      await cleanupListeners()
+      setIsConnecting(false)
+    }
+
+    const handleCallbackURL = async (callbackURL: string) => {
+      const callback = parseDiscordOAuthCallbackURL(callbackURL)
+      if (!callback || isSettled) return
+
+      isSettled = true
+      await closeNativeBrowser()
+
+      if (callback.error) {
+        toast.error(
+          t(msg("Discord sign-in failed: {{error}}"), {
+            error: callback.error,
+          })
+        )
+        await finish()
+        return
+      }
+
+      if (!callback.code) {
+        toast.error(
+          t(msg("Discord sign-in failed: missing authorization code"))
+        )
+        await finish()
+        return
+      }
+
+      if (callback.state !== state) {
+        toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
+        await finish()
+        return
+      }
+
+      try {
+        await exchangeDiscordCode(uid, callback.code, state, redirectUri)
+        invalidateDiscordQueries(uid)
+        toast.success(t(msg("Discord connected!")))
+      } catch (err) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : t(msg("Failed to connect Discord"))
+        )
+      }
+
+      await finish()
+    }
+
+    appUrlOpenHandle = await App.addListener("appUrlOpen", (event) => {
+      void handleCallbackURL(event.url)
+    })
+    browserNavigationHandle = await InAppBrowser.addListener(
+      "browserPageNavigationCompleted",
+      (event) => {
+        if (!event.url) return
+        void handleCallbackURL(event.url)
+      }
+    )
+    browserClosedHandle = await InAppBrowser.addListener(
+      "browserClosed",
+      () => {
+        if (isSettled) return
+        isSettled = true
+        void finish()
+      }
+    )
+
+    await InAppBrowser.openInWebView({
+      url,
+      options: {
+        ...DefaultWebViewOptions,
+        clearCache: false,
+        clearSessionCache: false,
+        closeButtonText: t(msg("Cancel")),
+        showNavigationButtons: false,
+        android: {
+          ...DefaultWebViewOptions.android,
+          hardwareBack: true,
+        },
+        iOS: {
+          ...DefaultWebViewOptions.iOS,
+          viewStyle: iOSViewStyle.FULL_SCREEN,
+        },
+      },
+    })
+  }
+
+  const connectWeb = async (uid: string) => {
+    const redirectUri = getDiscordRedirectUri(false, window.location.origin)
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+
+    const width = 600
+    const height = 700
+    const left = window.screenX + (window.outerWidth - width) / 2
+    const top = window.screenY + (window.outerHeight - height) / 2
+    const popup = window.open(
+      url,
+      "discord-oauth",
+      `width=${width},height=${height},left=${left},top=${top},popup=1`
+    )
+
+    if (!popup) {
+      toast.error(t(msg("Popup blocked. Please allow popups for this site.")))
+      setIsConnecting(false)
+      return
+    }
+
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      if (event.data?.type !== DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE) return
+
+      teardownWeb()
+      popup.close()
+
+      const { code, error, state: callbackState } = event.data
+      if (error) {
+        toast.error(t(msg("Discord sign-in failed: {{error}}"), { error }))
+        setIsConnecting(false)
+        return
+      }
+
+      if (callbackState !== state) {
+        toast.error(t(msg("Discord sign-in failed: invalid OAuth state")))
+        setIsConnecting(false)
+        return
+      }
+
+      if (code) {
+        try {
+          await exchangeDiscordCode(uid, code, state, redirectUri)
+          invalidateDiscordQueries(uid)
+          toast.success("Discord connected!")
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to connect Discord"
+          )
+        }
+      } else {
+        // Neither a code nor an error came back (malformed callback). Say so
+        // rather than dropping the user back to an idle button with no feedback
+        // — the native path already reports this case.
+        toast.error(
+          t(msg("Discord sign-in failed: missing authorization code"))
+        )
+      }
+      setIsConnecting(false)
+    }
+
+    // Clears BOTH the message listener and the poll timer, then de-registers
+    // itself. Called when the flow settles, when the popup closes, and from
+    // onCleanup if the component unmounts mid-flow — without that last path
+    // an unmount while the popup is open leaks the listener and the interval.
+    const teardownWeb = () => {
+      window.removeEventListener("message", handleMessage)
+      if (pollTimer !== undefined) {
+        clearInterval(pollTimer)
+        pollTimer = undefined
+      }
+      if (cleanupFlow === teardownWeb) {
+        cleanupFlow = undefined
+      }
+    }
+
+    window.addEventListener("message", handleMessage)
+
+    pollTimer = setInterval(() => {
+      if (popup.closed) {
+        teardownWeb()
+        setIsConnecting(false)
+      }
+    }, 500)
+
+    cleanupFlow = teardownWeb
+  }
+
+  const connect = async () => {
+    if (isConnecting()) return
+
+    const uid = user()?.uid
+    if (!uid) {
+      toast.error(t(msg("Please sign in first")))
+      return
+    }
+
+    setIsConnecting(true)
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await connectNative(uid)
+      } else {
+        await connectWeb(uid)
+      }
+    } catch (err) {
+      if (cleanupFlow) {
+        await cleanupFlow()
+      }
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start Discord sign-in"))
+      )
+      setIsConnecting(false)
+    }
+  }
+
+  const disconnect = async (installId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    try {
+      await deleteDiscordInstall(uid, installId)
+      invalidateDiscordQueries(uid)
+      toast.success(t(msg("Discord server removed")))
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to remove Discord server"))
+      )
+    }
+  }
+
+  return { connect, disconnect, isConnecting }
+}

@@ -1,15 +1,25 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister"
 import { QueryClient } from "@tanstack/solid-query"
 import { PersistQueryClientOptions } from "@tanstack/solid-query-persist-client"
+import { getAPIBaseURL } from "@/firebaseConfig"
 
 // Cache configuration
-const ONE_HOUR_MS = 1000 * 60 * 60
-const CACHE_BUSTER = "v1" // Increment to invalidate all caches on deploy
+const FIVE_MINUTES_MS = 1000 * 60 * 5
+const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
+// Increment to invalidate ALL persisted caches on deploy. MUST be bumped whenever
+// a persisted query's key or data shape changes, or existing users rehydrate the
+// old shape into new code and crash (e.g. #1920 multi-account added
+// accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
+// without a bump → stuck skeleton screen surviving hard refresh). The self-healing
+// boundary below is the backstop; this is the deterministic per-deploy fix.
+// v6 discards legacy snapshots that could include plaintext mutation variables.
+const CACHE_BUSTER = "v6"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
 const STORE_NAME = "query-cache"
 const DB_VERSION = 1
+const QUERY_CACHE_KEY = `ditto-solid-query:${getAPIBaseURL().replace(/[^a-z0-9]+/gi, "-")}`
 
 // Track IndexedDB availability and initialization state
 let dbUnavailable = false
@@ -154,16 +164,18 @@ const indexedDBStorage = {
 }
 
 /**
- * Configured QueryClient with 1h cache defaults for persistence
+ * Configured QueryClient with moderate cache defaults for persistence.
  *
  * gcTime must be >= maxAge (persister) to avoid garbage collection
- * discarding the cache before it expires in IndexedDB
+ * discarding the cache before it expires in IndexedDB.
  */
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: ONE_HOUR_MS,
-      gcTime: ONE_HOUR_MS,
+      staleTime: FIVE_MINUTES_MS,
+      // Must stay >= persistOptions.maxAge (see queryClient.test.ts): an entry
+      // that would be restored from disk must not be GC-able sooner in memory.
+      gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -180,11 +192,79 @@ export const queryClient = new QueryClient({
  */
 export const persister = createAsyncStoragePersister({
   storage: indexedDBStorage,
-  key: "ditto-solid-query",
+  key: QUERY_CACHE_KEY,
 })
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
-  maxAge: ONE_HOUR_MS,
+  // How old a persisted entry may be and still be RESTORED on boot. Restored
+  // entries keep their dataUpdatedAt, so each query's own staleTime still decides
+  // whether it refetches on mount — a 5-minute cap therefore never made anything
+  // fresher, it only threw away the cache on every reopen more than a few minutes
+  // after the last one and forced a cold first paint (skeleton, then network).
+  // A day-long cap gives the Linear-style boot: paint the last known feed and
+  // thread list instantly, revalidate in the background.
+  maxAge: TWENTY_FOUR_HOURS_MS,
   buster: CACHE_BUSTER,
+  // TanStack persists PAUSED (offline) mutations by default, variables and
+  // all — which here means a vault passphrase, recovery code or secret value
+  // written to IndexedDB in plaintext. No mutation defaults are registered, so
+  // a restored mutation has no mutationFn and could never resume anyway.
+  dehydrateOptions: { shouldDehydrateMutation: () => false },
+}
+
+/**
+ * Clear all query caches on logout to prevent stale data across sessions.
+ *
+ * Removes in-memory cache (queryClient.clear) and persisted IndexedDB
+ * entries (persister.removeClient) so the next login fetches fresh data.
+ */
+export function clearQueryCaches() {
+  queryClient.clear()
+  persister.removeClient()
+}
+
+// Session guard so a genuine (non-cache) crash can't reload-loop the app.
+const CACHE_RECOVERY_FLAG = "ditto-cache-recovery-attempted"
+
+/**
+ * Self-heal a hard crash caused by rehydrating a stale/incompatible persisted
+ * query cache — the failure mode where a query key/shape changed without a
+ * CACHE_BUSTER bump, so existing users' persisted data crashes the new code on
+ * startup and the app sticks in a skeleton state that survives hard refreshes
+ * (the reload just rehydrates the same poison). Clears the persisted cache and
+ * reloads ONCE per browser session; the guard prevents a reload loop if the
+ * crash is not cache-related (then the error UI shows instead).
+ *
+ * Returns true if a recovery reload was scheduled.
+ */
+export function attemptPersistedCacheRecovery(): boolean {
+  try {
+    if (sessionStorage.getItem(CACHE_RECOVERY_FLAG)) return false
+    sessionStorage.setItem(CACHE_RECOVERY_FLAG, "1")
+  } catch {
+    // No sessionStorage (privacy mode / blocked) — can't guard against a loop,
+    // so don't auto-reload; fall back to the visible error UI.
+    return false
+  }
+  // Drop the persisted client BEFORE reloading so the next boot starts clean.
+  // Fire-and-forget with a reload in finally so removeClient completes first.
+  void Promise.resolve()
+    .then(() => queryClient.clear())
+    .then(() => persister.removeClient())
+    .catch(() => {})
+    .finally(() => window.location.reload())
+  return true
+}
+
+/**
+ * Clear the recovery guard once the app has rendered successfully (call from a
+ * success-path mount), so a future unrelated crash can also self-heal once.
+ */
+export function markAppRenderHealthy() {
+  try {
+    sessionStorage.removeItem(CACHE_RECOVERY_FLAG)
+  } catch {
+    // ignore
+  }
 }

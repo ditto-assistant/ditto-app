@@ -2,11 +2,11 @@ import { z } from "zod"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import type { Result } from "@/types/common"
 
-export const TranscriptionResponseSchema = z.object({
+const TranscriptionResponseSchema = z.object({
   text: z.string(),
 })
 
-export type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
+type TranscriptionResponse = z.infer<typeof TranscriptionResponseSchema>
 
 function getTranscriptionErrorMessage(
   response: Response,
@@ -44,24 +44,26 @@ export async function transcribeAudio(
 
     if (!response.ok) {
       const errorText = await response.text()
-      return { err: getTranscriptionErrorMessage(response, errorText) }
+      return {
+        err: new Error(getTranscriptionErrorMessage(response, errorText)),
+      }
     }
 
     const contentType = response.headers.get("content-type") || ""
     if (!contentType.includes("application/json")) {
-      return { err: "Transcription endpoint not available" }
+      return { err: new Error("Transcription endpoint not available") }
     }
 
     const data = await response.json()
     const parsed = TranscriptionResponseSchema.safeParse(data)
     if (!parsed.success) {
-      return { err: "Invalid transcription response" }
+      return { err: new Error("Invalid transcription response") }
     }
     return { ok: parsed.data }
   } catch (error) {
     console.error("[transcribeAudio] Error:", error)
     return {
-      err: error instanceof Error ? error.message : "Unknown error occurred",
+      err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }
   }
 }

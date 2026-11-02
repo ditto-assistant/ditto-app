@@ -4,16 +4,52 @@
 // automatically adapting to light/dark mode without CSS filter hacks.
 
 import anthropicSvg from "@lobehub/icons-static-svg/icons/anthropic.svg?raw"
+import appleSvg from "@lobehub/icons-static-svg/icons/apple.svg?raw"
+import bytedanceSvg from "@lobehub/icons-static-svg/icons/bytedance.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
+import deepseekSvg from "@lobehub/icons-static-svg/icons/deepseek.svg?raw"
 import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
 import githubSvg from "@lobehub/icons-static-svg/icons/github.svg?raw"
+import googleColorSvg from "@lobehub/icons-static-svg/icons/google-color.svg?raw"
 import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
 import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
+import inceptionSvg from "@lobehub/icons-static-svg/icons/inception.svg?raw"
 import kimiSvg from "@lobehub/icons-static-svg/icons/kimi.svg?raw"
-import mistralSvg from "@lobehub/icons-static-svg/icons/mistral.svg?raw"
+import mistralSvg from "@lobehub/icons-static-svg/icons/mistral-color.svg?raw"
 import moonshotSvg from "@lobehub/icons-static-svg/icons/moonshot.svg?raw"
+import nvidiaSvg from "@lobehub/icons-static-svg/icons/nvidia.svg?raw"
 import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
+import openrouterSvg from "@lobehub/icons-static-svg/icons/openrouter.svg?raw"
+import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
-import { type JSX, splitProps } from "solid-js"
+import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
+import { omit } from "solid-js"
+import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
+
+// X (formerly Twitter) logo. Inlined as a raw SVG string so it matches the
+// `createLobeIcon` pattern used for the other auth providers — lobehub's
+// static-svg package does not ship a standalone X/Twitter icon. Uses
+// `currentColor` so it inherits light/dark mode from the parent text color.
+const twitterSvg = `<svg viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>`
+
+// Slack's full-color symbol. Third-party identity marks retain their brand
+// colors even when the surrounding Ditto controls are monochrome.
+const slackColorSvg = `<svg viewBox="0 0 106.7 106.7" xmlns="http://www.w3.org/2000/svg"><path fill="#E01E5A" d="M25.9 61.4c0 7.1-5.8 12.9-12.9 12.9S0 68.5 0 61.4s5.8-12.9 12.9-12.9h13v12.9zm6.5 0c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9v32.4c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V61.4z"/><path fill="#36C5F0" d="M45.3 25.9c-7.1 0-12.9-5.8-12.9-12.9S38.2 0 45.3 0s12.9 5.8 12.9 12.9v13h-12.9zm0 6.5c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H12.9C5.8 58.2 0 52.4 0 45.3s5.8-12.9 12.9-12.9h32.4z"/><path fill="#2EB67D" d="M80.8 45.3c0-7.1 5.8-12.9 12.9-12.9s12.9 5.8 12.9 12.9-5.8 12.9-12.9 12.9H80.8V45.3zm-6.5 0c0 7.1-5.8 12.9-12.9 12.9s-12.9-5.8-12.9-12.9V12.9C48.5 5.8 54.3 0 61.4 0s12.9 5.8 12.9 12.9v32.4z"/><path fill="#ECB22E" d="M61.4 80.8c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9-12.9-5.8-12.9-12.9V80.8h12.9zm0-6.5c-7.1 0-12.9-5.8-12.9-12.9s5.8-12.9 12.9-12.9h32.4c7.1 0 12.9 5.8 12.9 12.9s-5.8 12.9-12.9 12.9H61.4z"/></svg>`
+
+// OpenCode logo. Sourced from https://github.com/anomalyco/opencode/tree/dev/packages/console/app/src/asset/brand
+// Modified to use `currentColor` for automatic light/dark mode adaptation.
+const opencodeSvg = `<svg viewBox="0 0 240 300" fill="none" xmlns="http://www.w3.org/2000/svg"><g clip-path="url(#clip0_1401_86283)"><mask id="mask0_1401_86283" style="mask-type:luminance" maskUnits="userSpaceOnUse" x="0" y="0" width="240" height="300"><path d="M240 0H0V300H240V0Z" fill="white"/></mask><g mask="url(#mask0_1401_86283)"><path d="M180 240H60V120H180V240Z" fill="currentColor" opacity="0.5"/><path d="M180 60H60V240H180V60ZM240 300H0V0H240V300Z" fill="currentColor"/></g></g><defs><clipPath id="clip0_1401_86283"><rect width="240" height="300" fill="white"/></clipPath></defs></svg>`
+
+// GM logo from the official saygm.com header SVG.
+const gmSvg = `<svg viewBox="0 0 72.029 49.5" xmlns="http://www.w3.org/2000/svg"><path d="M 2.045 41.11 L 10.221 41.11 C 13.33 41.11 16.266 39.699 18.224 37.281 C 20.009 35.122 22.168 33.279 24.615 31.869 C 25.219 31.523 25.824 31.207 26.457 30.919 C 27.868 30.285 29.336 29.767 30.891 29.422 C 32.503 29.048 34.201 28.846 35.957 28.846 L 36.044 28.846 C 37.771 28.846 39.47 29.048 41.111 29.422 C 42.665 29.767 44.133 30.285 45.544 30.919 C 46.177 31.207 46.782 31.523 47.386 31.869 C 49.834 33.279 51.993 35.122 53.778 37.281 C 55.735 39.699 58.672 41.11 61.781 41.11 L 69.957 41.11 C 71.108 41.11 72.029 40.189 72.029 39.037 L 72.029 32.963 C 72.029 31.811 71.108 30.89 69.957 30.89 L 50.438 30.89 C 49.661 30.89 49.258 29.94 49.834 29.393 L 63.652 15.575 C 64.458 14.768 64.458 13.473 63.652 12.667 L 59.276 8.406 C 58.47 7.6 57.175 7.6 56.368 8.406 L 42.55 22.225 C 42.003 22.772 41.053 22.397 41.053 21.62 L 41.053 2.073 C 41.053 0.921 40.132 0 38.98 0 L 32.935 0 C 31.783 0 30.862 0.921 30.862 2.073 L 30.862 21.591 C 30.862 22.369 29.912 22.772 29.365 22.196 L 15.546 8.377 C 14.74 7.571 13.445 7.571 12.639 8.377 L 8.378 12.696 C 7.572 13.502 7.572 14.797 8.378 15.603 L 22.197 29.422 C 22.744 29.969 22.369 30.919 21.592 30.919 L 2.073 30.919 C 0.922 30.919 0.001 31.84 0.001 32.992 L 0.001 39.037 C -0.028 40.16 0.893 41.11 2.045 41.11 Z" fill="currentColor" fill-rule="nonzero"></path><circle cx="36.014" cy="42.3" r="7.2" fill="currentColor"></circle></svg>`
+
+// Chutes logo from the official chutes.ai header SVG.
+const chutesSvg = `<svg viewBox="0 0 62 41" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M38.01 39.6943C37.1263 41.1364 35.2525 41.4057 34.0442 40.2642L28.6738 35.1904C27.4656 34.049 27.4843 32.0273 28.7133 30.9115L34.1258 25.9979C40.1431 20.5352 48.069 18.406 55.6129 20.2255L59.6853 21.2078C59.8306 21.2428 59.9654 21.3165 60.0771 21.422C60.6663 21.9787 60.3364 23.0194 59.552 23.078L59.465 23.0845C52.0153 23.6409 45.1812 27.9913 40.9759 34.8542L38.01 39.6943Z" fill="currentColor"></path><path d="M15.296 36.5912C14.1726 37.8368 12.2763 37.7221 11.2913 36.349L0.547139 21.3709C-0.432786 20.0048 -0.0547272 18.0273 1.34794 17.1822L22.7709 4.27482C29.6029 0.158495 37.7319 -0.277291 44.8086 3.0934L60.3492 10.4956C60.5897 10.6101 60.7997 10.7872 60.9599 11.0106C61.8149 12.2025 60.8991 13.9056 59.5058 13.7148L50.2478 12.4467C42.8554 11.4342 35.4143 14.2848 30.1165 20.1587L15.296 36.5912Z" fill="currentColor"></path></svg>`
+
+// Engy logo from the official engy.ai mark (three staggered bars).
+const engySvg = `<svg viewBox="205 246 614 533" fill="none" xmlns="http://www.w3.org/2000/svg"><rect x="205" y="246" width="472" height="132" rx="66" fill="currentColor"/><rect x="347" y="444" width="472" height="134" rx="67" fill="currentColor"/><rect x="205" y="647" width="472" height="132" rx="66" fill="currentColor"/></svg>`
 
 interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
   size?: number | string
@@ -24,7 +60,9 @@ interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
 // so light/dark mode transitions happen automatically.
 function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
-    const [local, rest] = splitProps(props, ["size", "class"])
+    const t = useT()
+    const local = props
+    const rest = omit(props, "size", "class")
 
     return (
       <span
@@ -51,7 +89,7 @@ function createLobeIcon(svgContent: string, name: string) {
             : {}),
         }}
         role="img"
-        aria-label={`${name} logo`}
+        aria-label={t(msg("{{name}} logo"), { name })}
         {...rest}
       />
     )
@@ -59,17 +97,39 @@ function createLobeIcon(svgContent: string, name: string) {
 }
 
 // Auth provider icons
+export const SiApple = createLobeIcon(appleSvg, "Apple")
 export const SiGithub = createLobeIcon(githubSvg, "GitHub")
+// Firebase still identifies this provider as `twitter.com`, but the
+// user-facing brand is X. Keep the export name aligned with the Firebase
+// provider id so future maintainers can trace it back.
+export const SiTwitter = createLobeIcon(twitterSvg, "X")
 
 // AI provider icons (companies)
 export const SiOpenai = createLobeIcon(openaiSvg, "OpenAI")
+export const SiOpenrouter = createLobeIcon(openrouterSvg, "OpenRouter")
 export const SiAnthropic = createLobeIcon(anthropicSvg, "Anthropic")
+export const SiClaude = createLobeIcon(claudeSvg, "Claude")
+export const SiGM = createLobeIcon(gmSvg, "GM")
+export const SiChutes = createLobeIcon(chutesSvg, "Chutes")
+export const SiEngy = createLobeIcon(engySvg, "Engy")
+export const SiCursor = createLobeIcon(cursorSvg, "Cursor")
 export const SiGoogle = createLobeIcon(googleSvg, "Google")
+export const SiGoogleColor = createLobeIcon(googleColorSvg, "Google")
+export const SiSlackColor = createLobeIcon(slackColorSvg, "Slack")
 export const SiX = createLobeIcon(xaiSvg, "xAI")
 export const SiMistral = createLobeIcon(mistralSvg, "Mistral")
 export const SiMoonshot = createLobeIcon(moonshotSvg, "Moonshot")
+export const SiQwen = createLobeIcon(qwenSvg, "Qwen")
+export const SiDeepseek = createLobeIcon(deepseekSvg, "DeepSeek")
+export const SiNvidia = createLobeIcon(nvidiaSvg, "NVIDIA")
+export const SiBytedance = createLobeIcon(bytedanceSvg, "ByteDance")
+export const SiInception = createLobeIcon(inceptionSvg, "Inception")
+export const SiZhipu = createLobeIcon(zhipuSvg, "Zhipu AI")
 
 // AI model icons (products)
 export const SiGemini = createLobeIcon(geminiSvg, "Gemini")
 export const SiKimi = createLobeIcon(kimiSvg, "Kimi")
 export const SiGrok = createLobeIcon(grokSvg, "Grok")
+
+// AI code editors and tools
+export const SiOpencode = createLobeIcon(opencodeSvg, "OpenCode")

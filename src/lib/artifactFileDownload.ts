@@ -1,0 +1,161 @@
+import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
+import { downloadBlob, normalizeFilename } from "@/lib/artifactDownloads"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { isDittoAPIURL } from "@/lib/pdfPreview"
+import { extensionForMimeType } from "@/lib/utils"
+
+/** The fields `downloadArtifactFile` needs; a full `AgentArtifact` satisfies it. */
+export type ArtifactFileDownloadSource = {
+  id: string
+  agentId: string
+  path?: string
+  title?: string
+  fileType?: string
+  contentType?: string
+  originalFilename?: string
+}
+
+export type ArtifactFileDownloadDeps = {
+  fetchContent: typeof fetchAgentArtifactContent
+  save: (blob: Blob, filename: string) => void
+}
+
+// File types whose conventional extension differs from the fileType token.
+// Every other simple token (png, pdf, wav, ...) is its own extension.
+const extensionAliases: Record<string, string> = {
+  markdown: "md",
+  jpeg: "jpg",
+  bookmark: "json",
+}
+
+// Synthetic fileType tokens the Hippius browser assigns to extensionless
+// objects; they describe a kind, not a suffix.
+const kindTokens = new Set([
+  "unknown",
+  "file",
+  "image",
+  "audio",
+  "video",
+  "text",
+])
+
+const hasExtension = (value: string): boolean => /\.[a-z0-9]{1,8}$/i.test(value)
+
+const extensionForArtifact = (
+  artifact: Pick<ArtifactFileDownloadSource, "fileType" | "contentType">
+): string => {
+  const fileType = (artifact.fileType ?? "").trim().toLowerCase()
+  if (extensionAliases[fileType]) return extensionAliases[fileType]
+  if (/^[a-z0-9]{1,5}$/.test(fileType) && !kindTokens.has(fileType)) {
+    return fileType
+  }
+  return extensionForMimeType(artifact.contentType ?? "") ?? ""
+}
+
+/**
+ * The name a browser should save an artifact under: the uploaded filename,
+ * else the last path segment, else the title — with the extension implied by
+ * the file/content type when the name has none. Empty when the artifact
+ * carries no usable name at all, so callers can fall back to the server's.
+ */
+export const artifactFileDownloadName = (
+  artifact: Pick<
+    ArtifactFileDownloadSource,
+    "path" | "title" | "fileType" | "contentType" | "originalFilename"
+  >
+): string => {
+  const candidates = [
+    artifact.originalFilename,
+    artifact.path?.split("/").pop(),
+    artifact.title,
+  ]
+  let name = ""
+  for (const candidate of candidates) {
+    const cleaned = normalizeFilename(candidate ?? "", "")
+    if (cleaned) {
+      name = cleaned
+      break
+    }
+  }
+  if (!name) return ""
+  if (hasExtension(name)) return name
+  const extension = extensionForArtifact(artifact)
+  return extension ? `${name}.${extension}` : name
+}
+
+/** The `filename` (or RFC 5987 `filename*`) parameter of a Content-Disposition header. */
+export const filenameFromDisposition = (header: string): string => {
+  const encoded = /filename\*=(?:utf-8|UTF-8)''([^;]+)/.exec(header)
+  if (encoded) {
+    try {
+      return normalizeFilename(decodeURIComponent(encoded[1].trim()), "")
+    } catch {
+      // Fall through to the plain parameter.
+    }
+  }
+  const quoted = /filename="((?:[^"\\]|\\.)*)"/.exec(header)
+  if (quoted) return normalizeFilename(quoted[1].replace(/\\(.)/g, "$1"), "")
+  const bare = /filename=([^;\s]+)/.exec(header)
+  return bare ? normalizeFilename(bare[1], "") : ""
+}
+
+const defaultDeps = (): ArtifactFileDownloadDeps => ({
+  fetchContent: fetchAgentArtifactContent,
+  save: downloadBlob,
+})
+
+/**
+ * Saves an artifact's bytes to the user's device through the authenticated
+ * content API (`?download=1`). The API serves every artifact kind and does not
+ * depend on the presigned storage URL persisted on the row, which expires 24h
+ * after it was last presigned — the failure users hit before backend#2703.
+ *
+ * There is deliberately no fallback to that presigned URL: a frontend only
+ * ships after the backend it needs is live, so a failure here is a real error
+ * (expired session, gated feature, object missing from storage) that the
+ * caller should show rather than paper over with a new tab. Rejects with the
+ * API error; resolves with the filename the file was saved under.
+ */
+export async function downloadArtifactFile(
+  artifact: ArtifactFileDownloadSource,
+  options: { kg?: string } = {},
+  deps: Partial<ArtifactFileDownloadDeps> = {}
+): Promise<string> {
+  const io = { ...defaultDeps(), ...deps }
+  const response = await io.fetchContent(
+    artifact.agentId || "main",
+    artifact.id,
+    { kg: options.kg, download: true }
+  )
+  const blob = await response.blob()
+  // The client name keeps Unicode titles intact; the API's ASCII-only header
+  // name is the fallback for rows that carry no name at all.
+  const filename =
+    artifactFileDownloadName(artifact) ||
+    filenameFromDisposition(
+      response.headers.get("content-disposition") ?? ""
+    ) ||
+    "artifact"
+  io.save(blob, filename)
+  return filename
+}
+
+/**
+ * Saves a media URL the page can read (a presigned storage URL with CORS, an
+ * API-origin URL, a `data:` or `blob:` URL) as a file. Used by viewers that
+ * only know a URL, not an artifact. Rejects when the bytes cannot be read.
+ */
+export async function saveRemoteFile(
+  url: string,
+  filename: string,
+  deps: { save?: (blob: Blob, filename: string) => void } = {}
+): Promise<void> {
+  const response = isDittoAPIURL(url)
+    ? await fetchWithDittoHeaders(url)
+    : await fetch(url, { mode: "cors", credentials: "omit" })
+  if (!response.ok) {
+    throw new Error(`Media request failed with ${response.status}`)
+  }
+  const save = deps.save ?? downloadBlob
+  save(await response.blob(), normalizeFilename(filename, "") || "file")
+}

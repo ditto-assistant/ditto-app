@@ -1,0 +1,235 @@
+import { AlertCircle, ExternalLink, Loader2 } from "lucide-solid"
+import * as pdfjs from "pdfjs-dist"
+// oxlint-disable-next-line import/default -- Vite ?url imports resolve to a URL string at build time.
+import pdfWorkerURL from "pdfjs-dist/build/pdf.worker.mjs?url"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+} from "solid-js"
+import { Button } from "@/components/ui/button"
+import { msg, T, useT, Var } from "@/i18n"
+import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { cn } from "@/lib/utils"
+
+pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
+
+type PdfPagePreview = {
+  pageNumber: number
+  url: string
+  width: number
+  height: number
+}
+
+const PDF_RENDER_SCALE = 1.5
+const MAX_RENDER_WIDTH = 1400
+
+const PdfPreview: Component<{
+  url: string
+  filename: string
+  class?: string
+}> = (props) => {
+  const t = useT()
+  const [pages, setPages] = createSignal<PdfPagePreview[]>([])
+  const [pageCount, setPageCount] = createSignal(0)
+  const [renderedCount, setRenderedCount] = createSignal(0)
+  const [error, setError] = createSignal<Error | null>(null)
+  const [isLoading, setIsLoading] = createSignal(false)
+  const [containerWidth, setContainerWidth] = createSignal(0)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX.
+  let containerRef: HTMLDivElement | undefined
+
+  onSettled(() => {
+    const target = containerRef
+    if (!target || typeof ResizeObserver === "undefined") return
+
+    const updateWidth = () => {
+      const width = Math.floor(target.clientWidth)
+      if (width > 0) setContainerWidth(width)
+    }
+    updateWidth()
+
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(target)
+    return () => observer.disconnect()
+  })
+
+  createEffect(
+    () => ({ sourceURL: props.url, width: containerWidth() }),
+    ({ sourceURL, width }) => {
+      if (!sourceURL || width <= 0) return
+
+      let disposed = false
+      let loadingTask: pdfjs.PDFDocumentLoadingTask | undefined
+      const objectURLs: string[] = []
+
+      setPages([])
+      setPageCount(0)
+      setRenderedCount(0)
+      setError(null)
+      setIsLoading(true)
+
+      const render = async () => {
+        const blob = await fetchPdfPreviewBlob(sourceURL)
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        loadingTask = pdfjs.getDocument({ data: bytes })
+        const pdf = await loadingTask.promise
+        if (disposed) return
+
+        setPageCount(pdf.numPages)
+        const renderWidth = Math.min(width, MAX_RENDER_WIDTH)
+
+        for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+          if (disposed) return
+
+          const page = await pdf.getPage(pageNumber)
+          const baseViewport = page.getViewport({ scale: 1 })
+          const cssScale = renderWidth / baseViewport.width
+          const outputScale = Math.min(
+            window.devicePixelRatio || 1,
+            PDF_RENDER_SCALE
+          )
+          const viewport = page.getViewport({ scale: cssScale * outputScale })
+
+          const canvas = document.createElement("canvas")
+          canvas.width = Math.floor(viewport.width)
+          canvas.height = Math.floor(viewport.height)
+          canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`
+          canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`
+
+          const context = canvas.getContext("2d", { alpha: false })
+          if (!context) throw new Error("Canvas rendering is unavailable")
+
+          await page.render({ canvas, canvasContext: context, viewport })
+            .promise
+          if (disposed) return
+
+          const pageBlob = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob(resolve, "image/png")
+          )
+          if (!pageBlob) throw new Error("PDF page rendering failed")
+
+          const pageURL = URL.createObjectURL(pageBlob)
+          objectURLs.push(pageURL)
+          setPages((current) => [
+            ...current,
+            {
+              pageNumber,
+              url: pageURL,
+              width: Math.floor(baseViewport.width * cssScale),
+              height: Math.floor(baseViewport.height * cssScale),
+            },
+          ])
+          setRenderedCount(pageNumber)
+          page.cleanup()
+        }
+      }
+
+      void render()
+        .catch((renderError: unknown) => {
+          if (disposed) return
+          const nextError =
+            renderError instanceof Error
+              ? renderError
+              : new Error("PDF preview failed")
+          console.error("Failed to render PDF preview:", nextError)
+          setError(nextError)
+        })
+        .finally(() => {
+          if (!disposed) setIsLoading(false)
+        })
+
+      return () => {
+        disposed = true
+        void loadingTask?.destroy()
+        for (const objectURL of objectURLs) {
+          URL.revokeObjectURL(objectURL)
+        }
+      }
+    }
+  )
+
+  const openPDF = () => {
+    window.open(props.url, "_blank", "noopener,noreferrer")
+  }
+
+  return (
+    <div ref={containerRef} class={cn("h-full min-h-0", props.class)}>
+      <Show
+        when={pages().length > 0}
+        fallback={
+          <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+            <Show
+              when={error()}
+              fallback={
+                <>
+                  <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
+                  <p class="text-sm font-medium">
+                    <T>Preparing PDF preview</T>
+                  </p>
+                </>
+              }
+            >
+              <AlertCircle class="h-8 w-8 text-destructive" />
+              <div>
+                <p class="text-sm font-medium">
+                  <T>PDF preview unavailable</T>
+                </p>
+                <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+                  <T>
+                    Ditto could not render this PDF inline. You can still open
+                    the file directly.
+                  </T>
+                </p>
+              </div>
+              <Button size="sm" variant="outline" onClick={openPDF}>
+                <ExternalLink class="h-4 w-4" />
+                <T>Open PDF</T>
+              </Button>
+            </Show>
+          </div>
+        }
+      >
+        <div class="h-full min-h-0 overflow-auto bg-background">
+          <Show when={isLoading() && renderedCount() < pageCount()}>
+            <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
+              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+              <T>
+                Rendering <Var>{renderedCount()}</Var> of{" "}
+                <Var>{pageCount()}</Var> pages
+              </T>
+            </div>
+          </Show>
+          <div class="mx-auto flex max-w-6xl flex-col items-center gap-2">
+            <For each={pages()}>
+              {(page) => (
+                <figure
+                  class="w-full overflow-hidden bg-card"
+                  style={{
+                    "max-width": `${page.width}px`,
+                    "aspect-ratio": `${page.width} / ${page.height}`,
+                  }}
+                >
+                  <img
+                    src={page.url}
+                    alt={t(msg("{{filename}}, page {{page}}"), {
+                      filename: props.filename,
+                      page: page.pageNumber,
+                    })}
+                    class="h-full w-full object-contain"
+                    draggable={false}
+                  />
+                </figure>
+              )}
+            </For>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+export default PdfPreview

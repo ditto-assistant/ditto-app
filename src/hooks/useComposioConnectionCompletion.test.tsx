@@ -1,0 +1,507 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
+import {
+  assertNoPendingComposioConnection,
+  isComposioAppConnectionPending,
+  isComposioConnectionPending,
+  pendingComposioAppReconnect,
+  releaseComposioAuthorization,
+  useComposioConnectionCompletion,
+  withComposioConnectionRequest,
+} from "./useComposioConnectionCompletion"
+
+const mocks = vi.hoisted(() => ({
+  complete: vi.fn(),
+  check: vi.fn(),
+  info: vi.fn(),
+  error: vi.fn(),
+  success: vi.fn(),
+}))
+vi.mock("@/api/composio", () => ({
+  completeComposioConnection: mocks.complete,
+  checkComposioConnection: mocks.check,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "completion-user" }) }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { info: mocks.info, error: mocks.error, success: mocks.success },
+}))
+const key = "apps:pending-composio:completion-user"
+let client: QueryClient
+beforeEach(() => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+})
+afterEach(() => {
+  cleanup()
+  client.clear()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+it("reserves requests across isolated tab modules until pending state is written", async () => {
+  const held = new Set<string>()
+  vi.stubGlobal("navigator", {
+    locks: {
+      request: async (
+        name: string,
+        _options: unknown,
+        callback: (lock: object | null) => Promise<unknown>
+      ) => {
+        if (held.has(name)) return callback(null)
+        held.add(name)
+        try {
+          return await callback({ name })
+        } finally {
+          held.delete(name)
+        }
+      },
+    },
+  })
+  vi.resetModules()
+  const otherTab = await import("./useComposioConnectionCompletion")
+  let finish!: () => void
+  const firstRequest = vi.fn(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+  )
+  const secondRequest = vi.fn(async () => "second")
+  const first = withComposioConnectionRequest(
+    "completion-user",
+    "outlook",
+    async () => {
+      await firstRequest()
+      localStorage.setItem(
+        key,
+        JSON.stringify([
+          {
+            slug: "outlook",
+            id: "ca-cross-tab",
+            started: Date.now(),
+            authorizing: true,
+          },
+        ])
+      )
+    }
+  )
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  expect(firstRequest).toHaveBeenCalledTimes(1)
+  expect(secondRequest).not.toHaveBeenCalled()
+  finish()
+  await first
+  expect(held.size).toBe(0)
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).rejects.toThrow("Finish the current account connection")
+  otherTab.releaseComposioAuthorization("completion-user", "ca-cross-tab")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "outlook",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  const failed = vi.fn(async () => {
+    throw new Error("request failed")
+  })
+  await expect(
+    withComposioConnectionRequest("completion-user", "gmail", failed)
+  ).rejects.toThrow("request failed")
+  await expect(
+    otherTab.withComposioConnectionRequest(
+      "completion-user",
+      "gmail",
+      secondRequest
+    )
+  ).resolves.toBe("second")
+  expect(held.size).toBe(0)
+})
+function mount() {
+  let track!: ReturnType<typeof useComposioConnectionCompletion>
+  const Harness = () => {
+    track = useComposioConnectionCompletion()
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  return track
+}
+it("does not poll for untouched chat cards, then verifies once enabled", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "outlook", id: "ca-pending", started: Date.now() }])
+  )
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-pending", reused: false },
+  })
+  const [enabled, setEnabled] = createSignal(false)
+  const Harness = () => {
+    useComposioConnectionCompletion(enabled)
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+    </QueryClientProvider>
+  ))
+  window.dispatchEvent(new Event("focus"))
+  await Promise.resolve()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  setEnabled(true)
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "outlook",
+      "ca-pending"
+    )
+  )
+})
+it("reuses the existing account after completion and refreshes both surfaces", async () => {
+  mocks.complete.mockResolvedValueOnce({
+    ok: { status: "pending", connectedAccountId: "ca-new", reused: false },
+  })
+  const invalidate = vi.spyOn(client, "invalidateQueries")
+  const track = mount()
+  track("googledocs", "ca-new")
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-new"
+    )
+  )
+  expect(JSON.parse(localStorage.getItem(key)!)[0].id).toBe("ca-new")
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-existing", reused: true },
+  })
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(mocks.info).toHaveBeenCalledWith(
+      "This account is already connected. Use the existing account."
+    )
+  )
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["composio-apps"] })
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["onboarding-journey"] })
+})
+it("resumes verification after remount and keeps errors retryable", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "googledocs", id: "ca-new", started: Date.now() }])
+  )
+  mocks.complete.mockResolvedValueOnce({ err: new Error("temporary") })
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  expect(JSON.parse(localStorage.getItem(key)!)).toHaveLength(1)
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-new", reused: false },
+  })
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+  )
+  expect(mocks.info).not.toHaveBeenCalled()
+})
+it("never completes another Ditto user's pending connection", async () => {
+  localStorage.setItem(
+    "apps:pending-composio:another-user",
+    JSON.stringify([
+      { slug: "googledocs", id: "ca-foreign", started: Date.now() },
+    ])
+  )
+  mount()
+  await Promise.resolve()
+  expect(mocks.complete).not.toHaveBeenCalled()
+})
+
+it("prevents overlapping authorization and hides pending IDs from selection", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([{ slug: "googledocs", id: "ca-new", started: Date.now() }])
+  )
+  expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+  expect(isComposioConnectionPending("completion-user", "ca-existing")).toBe(
+    false
+  )
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).toThrow("Finish the current account connection")
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "notion")
+  ).not.toThrow()
+})
+
+it("allows retry after popup closure without dropping verification", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "googledocs",
+        id: "ca-new",
+        started: Date.now(),
+        authorizing: true,
+      },
+    ])
+  )
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).not.toThrow()
+  expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
+})
+
+it("observes cross-tab pending queues while idle without polling or duplicate listeners", async () => {
+  const invalidate = vi.spyOn(client, "invalidateQueries")
+  const interval = vi.spyOn(window, "setInterval")
+  const added = vi.spyOn(window, "addEventListener")
+  const removed = vi.spyOn(window, "removeEventListener")
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", connectedAccountId: "ca-external", reused: false },
+  })
+  const Harness = () => {
+    useComposioConnectionCompletion(() =>
+      isComposioAppConnectionPending("completion-user", "airtable")
+    )
+    return null
+  }
+  const view = render(() => (
+    <QueryClientProvider client={client}>
+      <Harness />
+      <Harness />
+    </QueryClientProvider>
+  ))
+  expect(interval).not.toHaveBeenCalled()
+  expect(added.mock.calls.filter(([name]) => name === "storage")).toHaveLength(
+    1
+  )
+  window.dispatchEvent(
+    new StorageEvent("storage", { key: "apps:pending-composio:another-user" })
+  )
+  await Promise.resolve()
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(mocks.complete).not.toHaveBeenCalled()
+  // An external completion can clear the queue: refresh status, not OAuth.
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ["composio-apps", "completion-user"],
+  })
+  expect(interval).not.toHaveBeenCalled()
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      { slug: "airtable", id: "ca-external", started: Date.now() },
+    ])
+  )
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+  expect(mocks.complete).toHaveBeenCalledTimes(1)
+  expect(mocks.complete).toHaveBeenCalledWith(
+    "completion-user",
+    "airtable",
+    "ca-external"
+  )
+  expect(
+    invalidate.mock.calls.filter(([options]) => options?.queryKey?.length === 2)
+  ).toHaveLength(2)
+  view.unmount()
+  expect(
+    removed.mock.calls.filter(([name]) => name === "storage")
+  ).toHaveLength(1)
+  const count = invalidate.mock.calls.length
+  window.dispatchEvent(new StorageEvent("storage", { key }))
+  expect(invalidate).toHaveBeenCalledTimes(count)
+  interval.mockRestore()
+  added.mockRestore()
+  removed.mockRestore()
+  invalidate.mockRestore()
+})
+
+it.each(["outlook", "confluence"])(
+  "requires an exact current callback and provider confirmation for %s reconnect",
+  async (slug) => {
+    const started = Date.now()
+    localStorage.setItem(
+      key,
+      JSON.stringify([{ slug, id: "ca-reconnect", started, reconnect: true }])
+    )
+    mocks.complete.mockResolvedValue({
+      ok: {
+        status: "active",
+        reused: false,
+        connectedAccountId: "ca-reconnect",
+      },
+    })
+    mocks.check.mockResolvedValue({ ok: { status: "valid" } })
+    mount()
+    for (const callback of [
+      { connectionId: "ca-wrong", completedAt: started + 1 },
+      { connectionId: "ca-reconnect", completedAt: started - 1 },
+    ]) {
+      const newValue = JSON.stringify(callback)
+      localStorage.setItem("apps:composio-connection-complete", newValue)
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+          newValue,
+        })
+      )
+      window.dispatchEvent(new Event("focus"))
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    expect(mocks.complete).not.toHaveBeenCalled()
+    expect(mocks.check).not.toHaveBeenCalled()
+    expect(mocks.success).not.toHaveBeenCalled()
+    const newValue = JSON.stringify({
+      connectionId: "ca-reconnect",
+      completedAt: Date.now(),
+    })
+    localStorage.setItem("apps:composio-connection-complete", newValue)
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+        newValue,
+      })
+    )
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+    expect(
+      slug === "confluence" ? mocks.check : mocks.complete
+    ).toHaveBeenCalledWith("completion-user", slug, "ca-reconnect")
+    expect(
+      slug === "confluence" ? mocks.complete : mocks.check
+    ).not.toHaveBeenCalled()
+  }
+)
+
+it("verifies an exact reconnect over BroadcastChannel when storage throws", async () => {
+  const channels: {
+    onmessage?: (event: { data: unknown }) => void
+    close: () => void
+  }[] = []
+  vi.stubGlobal(
+    "BroadcastChannel",
+    class {
+      onmessage?: (event: { data: unknown }) => void
+      close = vi.fn()
+      constructor() {
+        channels.push(this)
+      }
+    }
+  )
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked")
+  })
+  mocks.complete.mockResolvedValue({
+    ok: { status: "active", reused: false, connectedAccountId: "ca-broadcast" },
+  })
+  const track = mount()
+  track("outlook", "ca-broadcast", "Outlook", true)
+  expect(mocks.complete).not.toHaveBeenCalled()
+  channels[0].onmessage?.({
+    data: { connectionId: "different", completedAt: Date.now() },
+  })
+  expect(mocks.complete).not.toHaveBeenCalled()
+  channels[0].onmessage?.({
+    data: { connectionId: "ca-broadcast", completedAt: Date.now() },
+  })
+  await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1))
+  expect(mocks.complete).toHaveBeenCalledWith(
+    "completion-user",
+    "outlook",
+    "ca-broadcast"
+  )
+})
+it("reports a failed Confluence reconnect without leaving a silent retry loop", async () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "confluence",
+        id: "ca-invalid",
+        started: Date.now(),
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  mocks.check.mockResolvedValue({ ok: { status: "reconnect_required" } })
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  expect(mocks.success).not.toHaveBeenCalled()
+  expect(JSON.parse(localStorage.getItem(key)!)).toEqual([])
+})
+it("warns once per verification attempt when the same reconnect ID is reused", async () => {
+  mocks.complete.mockResolvedValue({ err: new Error("temporary") })
+  const started = Date.now() - 100
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "outlook",
+        id: "ca-retry",
+        started,
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  mount()
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1))
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(mocks.complete).toHaveBeenCalledTimes(2))
+  expect(mocks.error).toHaveBeenCalledTimes(1)
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "outlook",
+        id: "ca-retry",
+        started: Date.now(),
+        reconnect: true,
+        returned: true,
+      },
+    ])
+  )
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(2))
+})
+
+it("prefers the newest live reconnect when another account's closed attempt remains", () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1_900_000_000_000)
+  const track = mount()
+  track("outlook", "ca-old", "Outlook", true)
+  releaseComposioAuthorization("completion-user", "ca-old")
+  now.mockReturnValue(1_900_000_000_100)
+  track("outlook", "ca-new", "Outlook", true)
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: true,
+  })
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(pendingComposioAppReconnect("completion-user", "outlook")).toEqual({
+    id: "ca-new",
+    verifying: false,
+  })
+  expect(mocks.complete).not.toHaveBeenCalled()
+})

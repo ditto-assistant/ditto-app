@@ -1,0 +1,376 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { toast } from "@/lib/toast"
+import {
+  applyAutomationAction,
+  type Automation,
+  type AutomationRun,
+  AutomationRunDetailSchema,
+  AutomationRunsResponseSchema,
+  AutomationToolsResponseSchema,
+  type AutomationWriteSpec,
+  createAutomation,
+  deleteAutomation,
+  getAutomationByKey,
+  listAutomations,
+  pauseAutomation,
+  type ProposedAction,
+  rejectAutomationAction,
+  resumeAutomation,
+  runAutomationNow,
+  updateAutomation,
+} from "@/api/automations"
+import { formatCron } from "@/components/automations/cronFormat"
+import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const RUNNING_RUN_STATUSES = new Set([
+  "pending",
+  "running",
+  "awaiting_approval",
+])
+
+/** unwrap throws the Result error so mutations surface it via onError. */
+function unwrap<T>(r: { ok?: T; err?: Error }): T {
+  if (r.err) throw r.err
+  return r.ok as T
+}
+
+/**
+ * List automations for the active workspace. Main uses the historical endpoint
+ * without a `?kg=` parameter; a non-main workspace is scoped to its resolved
+ * kg_id across all creators (read-gated server-side). An unresolved non-main
+ * alias must never fall back to the main endpoint, so the query stays disabled
+ * behind a distinct pending key until resolution completes. Mutations
+ * invalidate the ["automations"] prefix, covering every workspace variant.
+ */
+export function useAutomationsList() {
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    // Capture one reactive snapshot for both the cache key and request. Reading
+    // activeGraph again inside queryFn would let an alias switch during auth
+    // token resolution cache workspace B's rows under workspace A's key.
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["automations", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(await listAutomations(userId as string, kgID)),
+      enabled: graph.ready && !!userId,
+      // Serve cached data instantly on (re)navigation; refresh in the background.
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
+/**
+ * The full catalog of tools this user's automations can use — built-ins plus
+ * their connected settings / Google / MCP tools — so the form can present every
+ * tool as a checkbox instead of free-text. Cached aggressively (the catalog
+ * changes only when the user connects/disconnects an integration).
+ */
+export function useAutomationTools() {
+  return useDittoQuery({
+    queryKey: ["automation-tools"],
+    url: (userId) => `/api/v2/users/${userId}/automation-tools`,
+    schema: AutomationToolsResponseSchema,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Run history for one automation, polling while a run is in flight. */
+export function useAutomationRuns(automationId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["automation-runs", automationId() ?? ""],
+    url: (userId) =>
+      `/api/v2/users/${userId}/automations/${automationId()}/runs`,
+    schema: AutomationRunsResponseSchema,
+    enabled: () => !!automationId(),
+    refetchInterval: (q) => {
+      const runs = q.state.data?.runs ?? []
+      const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+      if (active.length === 0) return false
+      // A parked run (awaiting_approval) won't change on its own, so poll it
+      // slowly; only truly active runs warrant the fast 4s cadence.
+      return active.every((r) => r.status === "awaiting_approval")
+        ? 15_000
+        : 4_000
+    },
+  })
+}
+
+/** A single run with its events and parked actions. */
+export function useAutomationRunDetail(runId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["automation-run", runId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
+    schema: AutomationRunDetailSchema,
+    enabled: () => !!runId(),
+    refetchInterval: (q) => {
+      const status = q.state.data?.run.status
+      if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
+      // Parked runs await human action — poll slowly; active runs fast.
+      return status === "awaiting_approval" ? 15_000 : 4_000
+    },
+  })
+}
+
+/**
+ * Self-heal lookup for an in-chat automation approval card: resolve the
+ * automation already created under `key` (the tool-call id stamped on Apply), or
+ * null when it hasn't been applied yet. Enabled only when a key is present and
+ * the card isn't already terminal, so an unapplied card fires exactly one lookup
+ * on mount. Treat cached misses as immediately stale so returning to the chat
+ * always verifies whether Apply succeeded since the previous lookup.
+ */
+export function useAutomationByKey(
+  key: () => string | undefined,
+  enabled?: () => boolean
+) {
+  const { user } = useAuth()
+  return useQuery<Automation | null>(() => {
+    const uid = user()?.uid
+    const k = key()
+    return {
+      queryKey: ["automation-by-key", k ?? "", uid],
+      queryFn: () => getAutomationByKey(uid as string, k as string),
+      enabled: !!uid && !!k && (enabled ? enabled() : true),
+      staleTime: 0,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }
+  })
+}
+
+/**
+ * `quietSuccess`: the caller shows the outcome itself (the workflow editor
+ * opens the new workflow's page, which shows its schedule), so no toast.
+ * `quietError`: likewise for a failure the caller reports in place.
+ */
+export function useCreateAutomation(
+  opts: {
+    quietSuccess?: boolean
+    // The caller says the failure itself, in place ("The workflow was
+    // created, but its schedule wasn't saved."), so no toast.
+    quietError?: boolean
+  } = {}
+) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<Automation, Error, AutomationWriteSpec>(() => ({
+    mutationFn: async (spec) =>
+      unwrap(await createAutomation(user()!.uid, spec)),
+    onSuccess: (a, spec) => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null immediately. Without this, returning
+        // to chat can resurrect Apply until the by-key query refetches.
+        queryClient.setQueryData(
+          ["automation-by-key", spec.idempotencyKey, user()!.uid],
+          a
+        )
+      }
+      track("automations", { action: "create", context: a.id })
+      if (opts.quietSuccess) return
+      // Say WHICH schedule: a template can carry one ("every Monday") the
+      // person never set themselves.
+      const when =
+        a.triggerType === "once"
+          ? a.runAt
+            ? t(msg("Runs once at {{time}}"), {
+                time: new Date(a.runAt).toLocaleString(),
+              })
+            : ""
+          : formatCron(a.cronExpr, a.timezone)
+      toast.success(t(msg("Workflow scheduled")), {
+        description: when || undefined,
+      })
+    },
+    onError: (e) => {
+      if (opts.quietError) return
+      notifyError(e, t, {
+        operation: t(msg("Couldn't schedule the workflow")),
+        where: "Workflows › schedule",
+      })
+    },
+  }))
+}
+
+export function useUpdateAutomation() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    Automation,
+    Error,
+    { id: string; spec: AutomationWriteSpec }
+  >(() => ({
+    mutationFn: async ({ id, spec }) =>
+      unwrap(await updateAutomation(user()!.uid, id, spec)),
+    onSuccess: (_a, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      track("automations", { action: "update", context: vars.id })
+      toast.success(t(msg("Schedule updated")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
+  }))
+}
+
+export function useDeleteAutomation() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<{ deleted: boolean }, Error, string>(() => ({
+    mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
+    onSuccess: (_r, id) => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      track("automations", { action: "delete", context: id })
+      toast.success(t(msg("Schedule removed")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't remove the schedule")),
+        where: "Workflows › schedule",
+      }),
+  }))
+}
+
+export function useSetAutomationEnabled() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    Automation,
+    Error,
+    { id: string; enabled: boolean; idempotencyKey?: string }
+  >(() => ({
+    mutationFn: async ({ id, enabled }) =>
+      unwrap(
+        await (enabled
+          ? resumeAutomation(user()!.uid, id)
+          : pauseAutomation(user()!.uid, id))
+      ),
+    onSuccess: (a, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      if (vars.idempotencyKey) {
+        queryClient.setQueryData(
+          ["automation-by-key", vars.idempotencyKey, user()!.uid],
+          a
+        )
+      }
+      track("automations", {
+        action: vars.enabled ? "resume" : "pause",
+        context: vars.id,
+      })
+      toast.success(
+        vars.enabled
+          ? t(msg("Workflow resumed"))
+          : vars.idempotencyKey
+            ? t(msg("Workflow cancelled"))
+            : t(msg("Workflow paused"))
+      )
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the schedule")),
+        where: "Workflows › schedule",
+      }),
+  }))
+}
+
+/** Start a workflow now. Resolves to the new run so callers can open it. */
+export function useRunAutomationNow() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<AutomationRun, Error, string>(() => ({
+    mutationFn: async (id) => unwrap(await runAutomationNow(user()!.uid, id)),
+    onSuccess: (_r, id) => {
+      queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
+      // Also refresh the list so lastRunStatus/nextRunAt/runCount/spent update.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", { action: "run_now", context: id })
+      toast.success(t(msg("Run started")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't start the run")),
+        where: "Workflows › run now",
+      }),
+  }))
+}
+
+export function useResolveAutomationAction() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const t = useT()
+  return useMutation<
+    ProposedAction,
+    Error,
+    { actionId: string; apply: boolean; runId?: string }
+  >(() => ({
+    mutationFn: async ({ actionId, apply }) =>
+      unwrap(
+        await (apply
+          ? applyAutomationAction(user()!.uid, actionId)
+          : rejectAutomationAction(user()!.uid, actionId))
+      ),
+    onSuccess: (action, vars) => {
+      track("automations", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
+      // The tool ran and refused the call; the backend closed the action as
+      // failed. Not a failed request, but not "applied" either.
+      if (action.status === "failed") {
+        toast.warning(
+          t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
+          {
+            description: t(
+              msg("The app reported an error, so nothing was changed.")
+            ),
+          }
+        )
+        return
+      }
+      toast.success(
+        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+      )
+    },
+    onError: (e, vars) => {
+      notifyError(e, t, {
+        operation: vars.apply
+          ? t(msg("Couldn't apply this action"))
+          : t(msg("Couldn't reject this action")),
+        where: "Automations › approval",
+      })
+    },
+    // Refetch after an error too: a failed Apply can still have changed the
+    // action, and a stale list kept the card inviting the same click.
+    onSettled: (_r, _e, vars) => {
+      if (vars.runId)
+        queryClient.invalidateQueries({
+          queryKey: ["automation-run", vars.runId],
+        })
+      // Refresh the list so pendingActionsCount reflects the resolution.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+    },
+  }))
+}

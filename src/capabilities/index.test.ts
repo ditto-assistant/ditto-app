@@ -1,0 +1,204 @@
+import { describe, expect, it } from "vitest"
+import {
+  allCapabilities,
+  capabilitiesByCategory,
+  getCapability,
+  parseCapabilityDeepLink,
+  searchCapabilities,
+} from "./index"
+import { CapabilityManifestSchema } from "./schema"
+
+describe("capability manifest", () => {
+  it("the generated manifest is schema-valid", () => {
+    const result = CapabilityManifestSchema.safeParse({
+      version: "1",
+      generatedFrom: ["settingsNav.tsx", "prose.ts"],
+      capabilities: allCapabilities(),
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it("preserves qualification availability and real Settings gates", () => {
+    expect(getCapability("settings.dev")?.availability).toBe("internal")
+    expect(getCapability("integration.calendar")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("integration.calendar")?.requires).toContain(
+      "calendar-connected"
+    )
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([
+      "feature:apps",
+      "feature:chat_connectors",
+    ])
+    expect(getCapability("settings.apps")?.availability).toBe("conditional")
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
+    expect(getCapability("action.workflow-from-chat")?.requires).toContain(
+      "feature:workflow_from_chat"
+    )
+  })
+
+  it("has unique ids", () => {
+    const ids = allCapabilities().map((c) => c.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it("every configuration capability has a navigable canonical deep link", () => {
+    for (const cap of allCapabilities()) {
+      if (cap.kind === "settings-tab") {
+        expect(parseCapabilityDeepLink(cap.deepLink)?.type).toBe("settings-tab")
+      }
+    }
+  })
+
+  it("preserves source-language titles from localized Settings labels", () => {
+    expect(getCapability("settings.general")?.title).toBe("Profile")
+    expect(getCapability("settings.storage")?.title).toBe("Private Storage")
+    expect(getCapability("settings.about")?.title).toBe("About Ditto")
+  })
+})
+
+describe("searchCapabilities", () => {
+  it("returns nothing for an empty term", () => {
+    expect(searchCapabilities("")).toEqual([])
+    expect(searchCapabilities("   ")).toEqual([])
+  })
+
+  it("finds export via the Passport keyword", () => {
+    const ids = searchCapabilities("export").map((c) => c.id)
+    expect(ids).toContain("settings.passport")
+  })
+
+  it("finds image generation from a natural phrasing", () => {
+    const ids = searchCapabilities("draw a picture").map((c) => c.id)
+    expect(ids).toContain("agent.image-generation")
+  })
+
+  it("handles filler-heavy natural language (stopwords stripped, OR match)", () => {
+    // The exact query that previously returned nothing (every token had to
+    // match): "walk/me/through" are stopwords, "connection" matches nothing,
+    // but "mcp" should still surface the MCP feature.
+    const ids = searchCapabilities("walk me through MCP connection").map(
+      (c) => c.id
+    )
+    expect(ids).toContain("settings.mcp")
+  })
+
+  it("returns nothing for an all-stopword query", () => {
+    expect(searchCapabilities("what can you do")).toEqual([])
+  })
+
+  it("ranks a strong title/keyword hit above a weak summary hit", () => {
+    const results = searchCapabilities("voice")
+    expect(results.length).toBeGreaterThan(0)
+    // The Voice settings tab (title + keyword "voice") should lead.
+    expect(results[0].category === "voice").toBe(true)
+  })
+
+  it("respects the limit", () => {
+    // "memory" matches several capabilities; cap to 3.
+    expect(searchCapabilities("memory", 3).length).toBeLessThanOrEqual(3)
+  })
+
+  it("surfaces BYOK routing and billing explanations", () => {
+    const markupResults = searchCapabilities("is there a BYOK markup").map(
+      (capability) => capability.id
+    )
+    expect(markupResults).toContain("code.byok")
+    expect(markupResults).toContain("about.pricing")
+
+    const chargedResults = searchCapabilities(
+      "why did Ditto charge credits with my provider key enabled"
+    )
+    expect(chargedResults.map((capability) => capability.id)).toContain(
+      "settings.usage"
+    )
+
+    const visibleFeatureResults = chargedResults.filter(
+      (capability) => capability.kind !== "settings-tab"
+    )
+    expect(visibleFeatureResults.map((capability) => capability.id)).toEqual(
+      expect.arrayContaining(["about.pricing", "code.byok"])
+    )
+    for (const capability of visibleFeatureResults.filter((result) =>
+      ["about.pricing", "code.byok"].includes(result.id)
+    )) {
+      expect(capability.deepLink).toBe("/settings/usage")
+    }
+  })
+})
+
+describe("getCapability / grouping", () => {
+  it("looks up by id", () => {
+    expect(getCapability("settings.passport")?.title).toBeTruthy()
+    expect(getCapability("nope.not.real")).toBeUndefined()
+  })
+
+  it("groups into non-empty categories in order", () => {
+    const groups = capabilitiesByCategory()
+    expect(groups.length).toBeGreaterThan(0)
+    for (const g of groups) expect(g.capabilities.length).toBeGreaterThan(0)
+  })
+})
+
+describe("parseCapabilityDeepLink", () => {
+  it("parses a settings deep link", () => {
+    expect(parseCapabilityDeepLink("/settings/passport")).toEqual({
+      type: "settings-tab",
+      tab: "passport",
+    })
+  })
+
+  it.each([
+    ["/ai/models", "models"],
+    ["/ai/router", "router"],
+    ["/connections/apps", "apps"],
+    ["/connections/mcp", "mcp"],
+    ["/friends", "friends"],
+    ["/chat/archive", "archived"],
+  ])("preserves navigation intent for %s", (path, tab) => {
+    expect(parseCapabilityDeepLink(path)).toEqual({ type: "settings-tab", tab })
+  })
+
+  it("returns unknown for other paths", () => {
+    expect(parseCapabilityDeepLink("/somewhere/else")).toEqual({
+      type: "unknown",
+      path: "/somewhere/else",
+    })
+  })
+
+  it("returns null for no link", () => {
+    expect(parseCapabilityDeepLink(undefined)).toBeNull()
+  })
+  // Workflows: questions about the feature itself find the explainer, and a
+  // plural ("workflows") matches as well as the singular.
+  it("answers what workflows are and how to try one", () => {
+    expect(
+      searchCapabilities("what can workflows do")
+        .slice(0, 3)
+        .map((c) => c.id)
+    ).toContain("about.workflows")
+    expect(
+      searchCapabilities("try a workflow without sending").map((c) => c.id)
+    ).toContain("action.workflow-try")
+    expect(
+      searchCapabilities("why is my workflow waiting").map((c) => c.id)
+    ).toContain("about.workflow-approvals")
+  })
+
+  it("answers questions, running from a chat, guides and skill import", () => {
+    const ids = (query: string) => searchCapabilities(query).map((c) => c.id)
+    expect(ids("can a workflow ask me a question")).toContain(
+      "action.workflow-questions"
+    )
+    expect(ids("how do I run a workflow from a chat")).toContain(
+      "action.workflow-run-in-chat"
+    )
+    expect(ids("what is a guide")).toContain("about.workflow-guides")
+    expect(ids("can I import a Claude skill")).toContain(
+      "action.workflow-import-skill"
+    )
+  })
+})

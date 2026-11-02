@@ -4,7 +4,7 @@ export async function requestVoicePreview(
   voice: string,
   text: string,
   signal?: AbortSignal
-): Promise<Response> {
+): Promise<{ audioUrl: string }> {
   const params = new URLSearchParams({ voice, text })
   const res = await fetchWithDittoHeaders(
     (userID) =>
@@ -30,5 +30,11 @@ export async function requestVoicePreview(
     throw new Error(`Voice preview failed: HTTP ${res.status}`)
   }
 
-  return res
+  const contentType = res.headers.get("content-type") || ""
+  if (contentType.includes("audio/")) {
+    const blob = await res.blob()
+    return { audioUrl: URL.createObjectURL(blob) }
+  }
+  const data = (await res.json()) as { url: string }
+  return { audioUrl: data.url }
 }

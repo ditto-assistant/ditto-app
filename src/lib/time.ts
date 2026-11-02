@@ -9,6 +9,64 @@ export function getUserTimezoneOffset(): number {
 }
 
 /**
+ * Resolve the browser/device IANA timezone, or undefined when unavailable.
+ */
+export function resolveBrowserTimezone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Get the browser/device timezone, falling back to UTC for display logic. */
+export function getBrowserTimezone(): string {
+  return resolveBrowserTimezone() ?? "UTC"
+}
+
+/**
+ * Get the current hour (0-23) in the given IANA timezone.
+ * Falls back to the browser/device timezone if no timezone is provided or invalid.
+ */
+export function getHourInTimezone(timezone?: string): number {
+  const tz =
+    timezone && timezone.trim().length > 0 ? timezone : getBrowserTimezone()
+  try {
+    const date = new Date()
+    const formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: tz,
+      hour: "2-digit",
+      hourCycle: "h23",
+    })
+    const hourString =
+      formatter.formatToParts(date).find((part) => part.type === "hour")
+        ?.value ?? formatter.format(date)
+    const hour = Number.parseInt(hourString, 10)
+    return Number.isNaN(hour) ? date.getHours() : hour % 24
+  } catch {
+    return new Date().getHours()
+  }
+}
+
+/**
+ * Return a time-of-day greeting for a given hour (0-23).
+ */
+export function getGreetingForHour(hour: number): string {
+  if (hour < 5 || hour >= 22) return "Good night"
+  if (hour < 12) return "Good morning"
+  if (hour < 17) return "Good afternoon"
+  return "Good evening"
+}
+
+/**
+ * Return a time-of-day greeting appropriate to the user's local hour.
+ * Uses the configured timezone if provided, otherwise the browser/device timezone.
+ */
+export function getGreeting(timezone?: string): string {
+  return getGreetingForHour(getHourInTimezone(timezone))
+}
+
+/**
  * Format timestamp for display in chat messages
  * Shows different formats based on when the message was sent:
  * - Sent today (same calendar day): time only (HH:MM)

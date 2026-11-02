@@ -79,113 +79,13 @@
   }
 }
 
-/* Loading Spinner Styles */
-.loading-spinner-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  overflow: hidden;
-  --spinner-size: 50px;
-  --border-width: calc(var(--spinner-size) * 0.03);
+/* Live mode visualizer animations */
+.animate-spin-slow {
+  animation: spin 3s linear infinite;
 }
 
-.loading-spinner-container.inline {
-  display: inline-flex;
-}
-
-.loading-spinner-container.fullscreen {
-  width: 100%;
-  height: 100%;
-  position: absolute;
-  top: 0;
-  left: 0;
-  background-color: rgba(0, 0, 0, 0.5);
-}
-
-.loading-spinner-overlay {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  height: 100svh;
-  width: 100vw;
-  position: fixed;
-  top: 0;
-  left: 0;
-  background-color: rgba(40, 44, 52, 0.8);
-  z-index: 9999;
-}
-
-.loading-spinner-text {
-  margin-top: 20px;
-  color: var(--primary);
-  font-size: 1.5rem;
-  font-weight: bold;
-}
-
-.spinner-ring {
-  border-radius: 50%;
-  position: absolute;
-  border-style: solid;
-  border-color: transparent;
-  border-width: var(--border-width);
-}
-
-.spinner-ring:nth-child(1) {
-  width: var(--spinner-size);
-  height: var(--spinner-size);
-  border-top-color: var(--primary);
-  animation: spin 1.25s linear infinite;
-}
-
-.spinner-ring:nth-child(2) {
-  width: calc(var(--spinner-size) * 0.85);
-  height: calc(var(--spinner-size) * 0.85);
-  border-top-color: var(--interactive-normal);
-  animation: spin 1s linear infinite reverse;
-}
-
-.spinner-ring:nth-child(3) {
-  width: calc(var(--spinner-size) * 0.7);
-  height: calc(var(--spinner-size) * 0.7);
-  border-top-color: var(--background-tertiary);
-  animation: spin 0.75s linear infinite;
-}
-
-.spinner-ring:nth-child(4) {
-  width: calc(var(--spinner-size) * 0.55);
-  height: calc(var(--spinner-size) * 0.55);
-  border-top-color: var(--status-positive);
-  animation: spin 0.5s linear infinite reverse;
-}
-
-/* Rainbow gradient animation */
-@keyframes rainbow {
-  0% {
-    filter: hue-rotate(0deg);
-  }
-  100% {
-    filter: hue-rotate(360deg);
-  }
-}
-
-/* Rainbow gradient background for avatars */
-.rainbow-gradient {
-  background: radial-gradient(
-    circle at center,
-    #ff0000,
-    #ff7f00,
-    #ffff00,
-    #00ff00,
-    #0000ff,
-    #4b0082,
-    #8b00ff 20%,
-    transparent 25%
-  );
-  animation: rainbow 10s linear infinite;
-  background-size: 20% 20%;
-  background-position: center;
-  background-blend-mode: soft-light;
+.animate-spin-slow-reverse {
+  animation: spin 3s linear infinite reverse;
 }
 
 /* Token coin spinning animation */
@@ -198,5 +98,104 @@
   }
   100% {
     transform: rotateY(360deg);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Aurora loading background
+ * Slow-drifting fields of the *current theme's* colors (--primary / --accent /
+ * --status-positive), layered behind the agent startup panel. Colors are read
+ * from CSS variables so the aurora re-themes automatically (light / dark /
+ * high-contrast / midnight / custom). `screen` blend makes the colors glow over the
+ * panel's dark canvas; opacity keeps it subtle.
+ * ------------------------------------------------------------------------- */
+.aurora {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.aurora-blob {
+  position: absolute;
+  width: 65%;
+  height: 65%;
+  border-radius: 9999px;
+  filter: blur(46px);
+  opacity: 0.5;
+  mix-blend-mode: screen;
+  will-change: transform;
+}
+
+.aurora-blob-1 {
+  top: -15%;
+  left: -10%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--primary) 90%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-1 14s ease-in-out infinite;
+}
+
+.aurora-blob-2 {
+  bottom: -20%;
+  right: -10%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--accent) 90%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-2 18s ease-in-out infinite;
+}
+
+.aurora-blob-3 {
+  top: 20%;
+  right: 15%;
+  width: 50%;
+  height: 50%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in oklch, var(--status-positive) 75%, transparent),
+    transparent 68%
+  );
+  animation: aurora-drift-3 22s ease-in-out infinite;
+}
+
+@keyframes aurora-drift-1 {
+  0%,
+  100% {
+    transform: translate(-8%, -6%) scale(1);
+  }
+  50% {
+    transform: translate(22%, 16%) scale(1.25);
+  }
+}
+
+@keyframes aurora-drift-2 {
+  0%,
+  100% {
+    transform: translate(12%, 6%) scale(1.1);
+  }
+  50% {
+    transform: translate(-16%, -18%) scale(0.9);
+  }
+}
+
+@keyframes aurora-drift-3 {
+  0%,
+  100% {
+    transform: translate(0%, 14%) scale(1);
+  }
+  50% {
+    transform: translate(-14%, -12%) scale(1.2);
+  }
+}
+
+/* Respect reduced-motion: keep the colored glow, drop the drifting. */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob {
+    animation: none;
   }
 }

@@ -1,48 +1,84 @@
 import { Bolt, Microchip } from "lucide-solid"
-import { JSXElement } from "solid-js"
+
 import {
   SiAnthropic,
+  SiBytedance,
+  SiChutes,
+  SiDeepseek,
+  SiEngy,
   SiGemini,
+  SiGM,
   SiGoogle,
   SiGrok,
+  SiInception,
   SiKimi,
   SiMistral,
   SiMoonshot,
+  SiNvidia,
   SiOpenai,
+  SiOpenrouter,
+  SiQwen,
   SiX,
+  SiZhipu,
 } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
-export const VENDOR_COLORS: Record<Vendor, string> = {
+export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
+  "google-ai": "#4285F4",
   openai: "#00A67E",
   anthropic: "#5436DA",
   mistral: "#7A88FF",
+  mistralai: "#7A88FF",
   meta: "#0668E1",
   cerebras: "#FF4B4B",
   xai: "#7A7A7A",
   moonshotai: "#2E5A8F",
+  qwen: "#6F3AFA",
+  deepseek: "#4D6BFE",
+  nvidia: "#76B900",
+  bytedance: "#325AB4",
+  inception: "#FF6B35",
+  zhipu: "#3B82F6",
+  gm: "#0F8A7A",
+  chutes: "#63D297",
+  engy: "#F5511E",
+  openrouter: "#7C6F64",
 }
 
 // Icons for specific model families (checked before vendor fallback)
-const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
-  gemini: (p) => <SiGemini {...p} />,
-  grok: (p) => <SiGrok {...p} />,
-  kimi: (p) => <SiKimi {...p} />,
-}
+const MODEL_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
+  {
+    gemini: (p) => <SiGemini {...p} />,
+    grok: (p) => <SiGrok {...p} />,
+    kimi: (p) => <SiKimi {...p} />,
+  }
 
 // Vendor icons by vendor ID
-const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
+const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
   {
     google: (p) => <SiGoogle {...p} />,
+    "google-ai": (p) => <SiGoogle {...p} />,
     openai: (p) => <SiOpenai {...p} />,
     anthropic: (p) => <SiAnthropic {...p} />,
     xai: (p) => <SiX {...p} />,
     mistral: (p) => <SiMistral {...p} />,
+    mistralai: (p) => <SiMistral {...p} />,
     meta: (p) => <Bolt {...p} />,
     cerebras: (p) => <Microchip {...p} />,
     moonshotai: (p) => <SiMoonshot {...p} />,
+    qwen: (p) => <SiQwen {...p} />,
+    deepseek: (p) => <SiDeepseek {...p} />,
+    nvidia: (p) => <SiNvidia {...p} />,
+    bytedance: (p) => <SiBytedance {...p} />,
+    inception: (p) => <SiInception {...p} />,
+    zhipu: (p) => <SiZhipu {...p} />,
+    gm: (p) => <SiGM {...p} />,
+    chutes: (p) => <SiChutes {...p} />,
+    engy: (p) => <SiEngy {...p} />,
+    openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
 // Infer vendor from model name when vendor is not provided
@@ -54,11 +90,29 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["chatgpt", "openai"],
   ["claude", "anthropic"],
   ["gemini", "google"],
+  ["google-ai/", "google-ai"],
   ["grok", "xai"],
   ["kimi", "moonshotai"],
+  ["magistral", "mistral"],
   ["mistral", "mistral"],
+  ["ministral", "mistral"],
+  ["pixtral", "mistral"],
+  ["voxtral", "mistral"],
   ["codestral", "mistral"],
   ["llama", "meta"],
+  ["qwen", "qwen"],
+  ["deepseek", "deepseek"],
+  ["nemotron", "nvidia"],
+  ["nvidia", "nvidia"],
+  ["doubao", "bytedance"],
+  ["seed", "bytedance"],
+  ["inception", "inception"],
+  ["glm", "zhipu"],
+  ["chatglm", "zhipu"],
+  ["gm/", "gm"],
+  ["chutes/", "chutes"],
+  ["engy/", "engy"],
+  ["openrouter/", "openrouter"],
 ]
 
 /**
@@ -74,9 +128,9 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
  */
 export const getModelIcon = (
   modelName: string,
-  vendor?: Vendor,
+  vendor?: Vendor | string,
   className?: string
-): JSXElement | null => {
+): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")
@@ -90,8 +144,8 @@ export const getModelIcon = (
   }
 
   // 2. Use vendor if provided
-  if (vendor) {
-    return VENDOR_ICONS[vendor]?.(props) ?? null
+  if (vendor && VENDOR_ICONS[vendor]) {
+    return VENDOR_ICONS[vendor](props)
   }
 
   // 3. Infer vendor from model name

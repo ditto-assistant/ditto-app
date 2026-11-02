@@ -1,18 +1,22 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
 
-export interface TopSubjectsResult {
+interface TopSubjectsResult {
   /** All loaded subjects (flattened from all pages) */
   subjects: () => Subject[]
   /** Just the first page (top 15) for AI context */
   topSubjects: () => Subject[]
+  /** Total count of all key subjects (from API metadata) */
+  totalCount: () => number
   /** Whether the initial load is in progress (fetching with no cache) */
   isLoading: () => boolean
   /** Whether query is pending (no data yet, including when disabled/waiting for auth) */
@@ -42,47 +46,65 @@ export interface TopSubjectsResult {
 export function useTopSubjects(): TopSubjectsResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Scope to the RESOLVED kg_id (app_<appID>_<ownerUid> / "" for main), NOT the
+  // short ?graph= alias — the alias only resolves to the caller's own namespace,
+  // so subjects living under a transferred/company graph's ORIGINAL owner would
+  // come back empty. See useAtlasStatus for the full rationale.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid],
+    queryKey: ["top-subjects", user()?.uid, activeKgID()],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
-        return { results: [] as Subject[], nextOffset: null }
+        return {
+          results: [] as Subject[],
+          nextOffset: null,
+          totalCount: 0,
+        }
+      }
+      const kg = activeKgID()
+      if (kg === undefined) {
+        return { results: [] as Subject[], nextOffset: null, totalCount: 0 }
       }
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
         offset: pageParam,
+        kg,
       })
       const subjects = result.results ?? []
       return {
         results: subjects,
         nextOffset:
           subjects.length === PAGE_SIZE ? pageParam + PAGE_SIZE : null,
+        totalCount: result.metadata?.totalCount ?? subjects.length,
       }
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid,
-    staleTime: FIVE_MINUTES_MS,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
+    staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
-    refetchOnMount: true,
+    refetchOnMount: "always",
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   }))
 
   // Listen for memory updates (deletions) and invalidate subjects query
   // When memories are deleted, orphaned subjects are cleaned up, so we need to refresh
-  createEffect(() => {
-    const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({
-        queryKey: ["top-subjects", user()?.uid],
-      })
-    }
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      const handleMemoryUpdate = () => {
+        queryClient.invalidateQueries({
+          queryKey: ["top-subjects", uid],
+        })
+      }
 
-    if (user()?.uid) {
-      return onMemoryUpdated(handleMemoryUpdate)
+      if (uid) {
+        return onMemoryUpdated(handleMemoryUpdate)
+      }
     }
-  })
+  )
 
   const updateSubjectInCache = (
     subjectId: string,
@@ -92,10 +114,16 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      ["top-subjects", uid],
+      ["top-subjects", uid, activeKgID()],
       (
         oldData:
-          | { pages: { results: Subject[]; nextOffset: number | null }[] }
+          | {
+              pages: {
+                results: Subject[]
+                nextOffset: number | null
+                totalCount: number
+              }[]
+            }
           | undefined
       ) => {
         if (!oldData) return oldData
@@ -117,11 +145,19 @@ export function useTopSubjects(): TopSubjectsResult {
     subjects: () =>
       query.isPending
         ? []
-        : (query.data?.pages.flatMap((page) => page.results) ?? []),
+        : (queryData(query)?.pages.flatMap((page) => page.results) ?? []),
     // Just the first page (top 15) for AI context
     topSubjects: () =>
-      query.isPending ? [] : (query.data?.pages[0]?.results ?? []),
-    isLoading: () => query.isLoading,
+      query.isPending ? [] : (queryData(query)?.pages[0]?.results ?? []),
+    // Total count from API metadata (falls back to loaded count)
+    totalCount: () =>
+      query.isPending
+        ? 0
+        : (queryData(query)?.pages[0]?.totalCount ??
+          queryData(query)?.pages.flatMap((p) => p.results).length ??
+          0),
+    isLoading: () =>
+      query.isPending && !!user()?.uid && activeKgID() !== undefined,
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,

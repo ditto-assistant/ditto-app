@@ -1,0 +1,384 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  activateModalFocusTrap,
+  lockAppRootForModal,
+  restoreFocusAfterModalClose,
+} from "./modal-accessibility"
+
+function setVisibleRect(element: HTMLElement) {
+  Object.defineProperty(element, "getBoundingClientRect", {
+    configurable: true,
+    value: () => ({
+      width: 100,
+      height: 40,
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 40,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }),
+  })
+}
+
+describe("modal-accessibility", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    document.body.innerHTML = ""
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+    document.body.innerHTML = ""
+  })
+
+  it("focuses an explicitly targeted dialog during its offscreen entrance", async () => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    modal.tabIndex = -1
+    const logo = document.createElement("button")
+    logo.textContent = "Ditto home"
+    modal.appendChild(logo)
+    document.body.appendChild(modal)
+    setVisibleRect(modal)
+    vi.spyOn(modal, "getBoundingClientRect").mockReturnValue({
+      ...modal.getBoundingClientRect(),
+      x: -100,
+      left: -100,
+      right: 0,
+    })
+
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      initialFocusTarget: modal,
+      onClose: vi.fn(),
+    })
+    await Promise.resolve()
+    expect(document.activeElement).toBe(modal)
+    const tab = new KeyboardEvent("keydown", {
+      key: "Tab",
+      bubbles: true,
+      cancelable: true,
+    })
+    modal.dispatchEvent(tab)
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(logo)
+    release()
+
+    // Return-focus targets still need to be onscreen: the entrance exception
+    // must not send focus back to a hidden or departing surface.
+    logo.focus()
+    restoreFocusAfterModalClose(modal)
+    vi.runAllTimers()
+    expect(document.activeElement).toBe(logo)
+  })
+
+  it("respects an Escape already handled by a child overlay", () => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    modal.tabIndex = -1
+    document.body.appendChild(modal)
+    const close = vi.fn()
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      onClose: close,
+    })
+    const consumed = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    consumed.preventDefault()
+    modal.dispatchEvent(consumed)
+    expect(close).not.toHaveBeenCalled()
+    modal.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(close).toHaveBeenCalledOnce()
+    release()
+  })
+
+  it("restores focus to the explicit return target after teardown", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const trigger = document.createElement("button")
+    appRoot.appendChild(trigger)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.dataset.modalZIndex = "1"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+
+    setVisibleRect(trigger)
+    setVisibleRect(modalElement)
+
+    trigger.focus()
+
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+      returnFocusTo: trigger,
+    })
+
+    await Promise.resolve()
+    releaseFocusTrap()
+    modalRoot.remove()
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("falls back to the default return target when the active element is body", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const menuButton = document.createElement("button")
+    menuButton.dataset.modalReturnFocusDefault = "true"
+    appRoot.appendChild(menuButton)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const modalElement = document.createElement("div")
+    modalElement.dataset.modalRoot = "true"
+    modalElement.dataset.modalZIndex = "1"
+    modalElement.tabIndex = -1
+    modalRoot.appendChild(modalElement)
+
+    setVisibleRect(menuButton)
+    setVisibleRect(modalElement)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement,
+      onClose: vi.fn(),
+    })
+
+    await Promise.resolve()
+    releaseFocusTrap()
+    modalRoot.remove()
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(menuButton)
+  })
+
+  it("defers focus restoration until the next task", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+
+    setVisibleRect(trigger)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger)
+
+    expect(document.activeElement).toBe(document.body)
+
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("stops focus restoration after its document is torn down", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    restoreFocusAfterModalClose(trigger)
+
+    vi.stubGlobal("document", undefined)
+    expect(() => vi.runAllTimers()).not.toThrow()
+    vi.unstubAllGlobals()
+  })
+
+  it("waits to restore background focus until active modal roots are gone", () => {
+    const trigger = document.createElement("button")
+    document.body.appendChild(trigger)
+    setVisibleRect(trigger)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.dataset.modalRoot = "true"
+    modalRoot.tabIndex = -1
+    document.body.appendChild(modalRoot)
+    setVisibleRect(modalRoot)
+
+    document.body.tabIndex = -1
+    document.body.focus()
+
+    restoreFocusAfterModalClose(trigger)
+    vi.runOnlyPendingTimers()
+
+    expect(document.activeElement).toBe(document.body)
+
+    modalRoot.remove()
+    vi.runAllTimers()
+
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it("ignores Escape from a foreground modal root", async () => {
+    const modalPortal = document.createElement("div")
+    modalPortal.id = "modal-root"
+    document.body.appendChild(modalPortal)
+
+    const backgroundModal = document.createElement("div")
+    backgroundModal.dataset.modalRoot = "true"
+    backgroundModal.dataset.modalZIndex = "1"
+    backgroundModal.tabIndex = -1
+    modalPortal.appendChild(backgroundModal)
+
+    const foregroundModal = document.createElement("div")
+    foregroundModal.dataset.modalRoot = "true"
+    foregroundModal.dataset.modalZIndex = "50"
+    foregroundModal.tabIndex = -1
+    modalPortal.appendChild(foregroundModal)
+
+    const foregroundButton = document.createElement("button")
+    foregroundModal.appendChild(foregroundButton)
+
+    setVisibleRect(backgroundModal)
+    setVisibleRect(foregroundModal)
+    setVisibleRect(foregroundButton)
+
+    const backgroundClose = vi.fn()
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement: backgroundModal,
+      onClose: backgroundClose,
+    })
+
+    await Promise.resolve()
+    foregroundButton.focus()
+    foregroundButton.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+
+    expect(backgroundClose).not.toHaveBeenCalled()
+
+    releaseFocusTrap()
+  })
+
+  it("keeps the interactive overlay root available while a modal is open", () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const toastRoot = document.createElement("div")
+    toastRoot.id = "toast-root"
+    document.body.appendChild(toastRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect((appRoot as HTMLElement & { inert?: boolean }).inert).toBe(true)
+    expect(toastRoot).not.toHaveAttribute("aria-hidden")
+    expect((toastRoot as HTMLElement & { inert?: boolean }).inert).not.toBe(
+      true
+    )
+
+    releaseBackgroundLock()
+  })
+
+  it("keeps background isolation until the last overlapping modal releases it", () => {
+    const appRoot = document.createElement("div")
+    document.body.appendChild(appRoot)
+    const first = lockAppRootForModal()
+    const second = lockAppRootForModal()
+    first()
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect(appRoot.inert).toBe(true)
+    expect(document.body).toHaveAttribute("data-modal-root-lock-count", "1")
+    second()
+    expect(appRoot).not.toHaveAttribute("aria-hidden")
+    expect(appRoot.inert).toBe(false)
+    expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+  })
+
+  it("restores every owned root, including a late root removed before closing", async () => {
+    const appRoot = document.createElement("div")
+    document.body.appendChild(appRoot)
+    const release = lockAppRootForModal()
+    const lateRoot = document.createElement("div")
+    document.body.appendChild(lateRoot)
+    await Promise.resolve()
+    expect(lateRoot).toHaveAttribute("aria-hidden", "true")
+    expect(lateRoot.inert).toBe(true)
+    lateRoot.remove()
+    release()
+    expect(lateRoot).not.toHaveAttribute("aria-hidden")
+    expect(lateRoot.inert).toBe(false)
+    document.body.appendChild(lateRoot)
+    await Promise.resolve()
+    expect(lateRoot).not.toHaveAttribute("aria-hidden")
+  })
+
+  it("preserves independently hidden and inert background content", () => {
+    const appRoot = document.createElement("div")
+    appRoot.setAttribute("aria-hidden", "true")
+    appRoot.inert = true
+    document.body.appendChild(appRoot)
+    const release = lockAppRootForModal()
+    release()
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect(appRoot.inert).toBe(true)
+  })
+
+  it("continues restoring background scroll after modal inert teardown", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const scrollState = { scrollTop: 320 }
+    const scrollable = document.createElement("div")
+    scrollable.className = "messages-scroll-view overflow-y-auto"
+    Object.defineProperty(scrollable, "scrollTop", {
+      get: () => scrollState.scrollTop,
+      set: (value: number) => {
+        scrollState.scrollTop = value
+      },
+      configurable: true,
+    })
+    appRoot.appendChild(scrollable)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+    releaseBackgroundLock()
+
+    expect(scrollState.scrollTop).toBe(320)
+
+    scrollState.scrollTop = 0
+    vi.runOnlyPendingTimers()
+
+    expect(scrollState.scrollTop).toBe(320)
+  })
+})

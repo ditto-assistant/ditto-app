@@ -1,0 +1,150 @@
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  clearGoogleNativeOAuthPendingFlow,
+  GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+  GOOGLE_WORKSPACE_CONNECT_SCOPES,
+} from "@/lib/googleOAuth"
+import { useGoogleOAuth } from "./useGoogleOAuth"
+
+const mocks = vi.hoisted(() => {
+  const state = {
+    isNativePlatform: true,
+    platform: "ios",
+  }
+
+  return {
+    state,
+    signInWithNativeGoogleWorkspace: vi.fn(
+      async (): Promise<string | null> => "server-code-1"
+    ),
+    getGoogleAuthURL: vi.fn(
+      async () =>
+        "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1"
+    ),
+    exchangeGoogleCode: vi.fn(async () => {}),
+  }
+})
+
+vi.mock("@/lib/nativeGoogleWorkspaceAuth", () => ({
+  signInWithNativeGoogleWorkspace: mocks.signInWithNativeGoogleWorkspace,
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => mocks.state.isNativePlatform,
+    getPlatform: () => mocks.state.platform,
+  },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+  }),
+}))
+
+vi.mock("@/api/apps", () => ({
+  getGoogleAuthURL: mocks.getGoogleAuthURL,
+  exchangeGoogleCode: mocks.exchangeGoogleCode,
+}))
+
+describe("useGoogleOAuth", () => {
+  let queryClient: QueryClient
+  let originalOpen: typeof window.open
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        mutations: { retry: false },
+        queries: { retry: false },
+      },
+    })
+    originalOpen = window.open
+    window.open = vi.fn(
+      () => ({ closed: false, close: vi.fn() }) as unknown as Window
+    )
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "ios"
+    mocks.signInWithNativeGoogleWorkspace.mockReset()
+    mocks.signInWithNativeGoogleWorkspace.mockResolvedValue("server-code-1")
+    mocks.getGoogleAuthURL.mockClear()
+    mocks.getGoogleAuthURL.mockResolvedValue(
+      "https://accounts.google.com/o/oauth2/v2/auth?client_id=client-1&state=state-1"
+    )
+    mocks.exchangeGoogleCode.mockClear()
+    clearGoogleNativeOAuthPendingFlow()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    window.open = originalOpen
+    cleanup()
+    queryClient.clear()
+    clearGoogleNativeOAuthPendingFlow()
+  })
+
+  function renderOAuth() {
+    let oauth!: ReturnType<typeof useGoogleOAuth>
+
+    const Harness = () => {
+      oauth = useGoogleOAuth()
+      return null
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    return () => oauth
+  }
+
+  it("exchanges a native Google server auth code without opening a browser callback", async () => {
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+
+    expect(mocks.getGoogleAuthURL).toHaveBeenCalledWith(
+      "user-1",
+      GOOGLE_NATIVE_HTTPS_CALLBACK_URL
+    )
+    expect(mocks.signInWithNativeGoogleWorkspace).toHaveBeenCalledWith(
+      "client-1",
+      GOOGLE_WORKSPACE_CONNECT_SCOPES
+    )
+    expect(mocks.exchangeGoogleCode).toHaveBeenCalledWith(
+      "user-1",
+      "server-code-1",
+      GOOGLE_NATIVE_HTTPS_CALLBACK_URL,
+      "state-1"
+    )
+    expect(oauth().isConnecting()).toBe(false)
+  })
+
+  it("does not open native Google sign-in when the backend auth URL is missing a client id", async () => {
+    mocks.getGoogleAuthURL.mockResolvedValue(
+      "https://accounts.google.com/o/oauth2/v2/auth?state=state-1"
+    )
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+
+    expect(mocks.signInWithNativeGoogleWorkspace).not.toHaveBeenCalled()
+    expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+    expect(oauth().isConnecting()).toBe(false)
+  })
+
+  it("clears the native connecting state when Google returns no server auth code", async () => {
+    mocks.signInWithNativeGoogleWorkspace.mockResolvedValue(null)
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+
+    await waitFor(() => {
+      expect(oauth().isConnecting()).toBe(false)
+    })
+    expect(mocks.exchangeGoogleCode).not.toHaveBeenCalled()
+  })
+})

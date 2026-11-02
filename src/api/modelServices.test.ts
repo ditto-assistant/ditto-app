@@ -9,9 +9,11 @@ import type { Model } from "@/types/llm"
 // ============================================================================
 
 const mockFetchDittoAPIOrThrow = vi.fn()
+const mockFetchDittoAPI = vi.fn()
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: (...args: unknown[]) =>
     mockFetchDittoAPIOrThrow(...args),
+  fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
 }))
 
 // ============================================================================
@@ -46,6 +48,7 @@ function makeLLMModel(
     attachableImageCount: 5,
     costPerMillionInputTokens: 2.5,
     costPerMillionOutputTokens: 10,
+    maxReasoningLevel: 0,
     ...overrides,
   }
 }
@@ -78,7 +81,7 @@ describe("getLLMModel", () => {
 
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(url).toBe("/api/v2/services/prompt/gpt-4o")
+    expect(url).toBe("/api/v5/models/prompt?modelId=gpt-4o")
   })
 
   it("URL-encodes model IDs with special characters", async () => {
@@ -87,7 +90,7 @@ describe("getLLMModel", () => {
     await getLLMModel("claude/3.5-sonnet" as Model)
 
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(url).toBe("/api/v2/services/prompt/claude%2F3.5-sonnet")
+    expect(url).toBe("/api/v5/models/prompt?modelId=claude%2F3.5-sonnet")
   })
 
   it("URL-encodes model IDs with spaces", async () => {
@@ -96,7 +99,7 @@ describe("getLLMModel", () => {
     await getLLMModel("model with spaces" as Model)
 
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(url).toBe("/api/v2/services/prompt/model%20with%20spaces")
+    expect(url).toBe("/api/v5/models/prompt?modelId=model%20with%20spaces")
   })
 
   it("passes LLMModelSchema as validation schema", async () => {
@@ -132,7 +135,109 @@ describe("getLLMModel", () => {
     await getLLMModel("claude-3-opus-20240229" as Model)
 
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(url).toBe("/api/v2/services/prompt/claude-3-opus-20240229")
+    expect(url).toBe("/api/v5/models/prompt?modelId=claude-3-opus-20240229")
+  })
+
+  it("falls back to the v4 catalog when the v5 detail endpoint is unavailable", async () => {
+    const model = makeLLMModel()
+    mockFetchDittoAPIOrThrow.mockRejectedValueOnce(new Error("Not found"))
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [model] } })
+
+    const result = await getLLMModel("gpt-4o" as Model)
+
+    expect(result).toEqual(model)
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
+    expect(mockFetchDittoAPI).toHaveBeenCalledTimes(1)
+    const [fallbackUrl] = mockFetchDittoAPI.mock.calls[0]
+    expect(fallbackUrl).toBe("/api/v5/models/prompt-catalog")
+  })
+
+  it("falls back to the GM catalog when the detail endpoint misses a GM model", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "gm/zai-org/GLM-5.2-TEE",
+            name: "GLM 5.2 TEE",
+            pricing: { prompt: "0.000001", completion: "0.000004" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+            zeroDataRetentionSupported: true,
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("gm/zai-org/GLM-5.2-TEE" as Model)
+
+    expect(result.name).toBe("gm/zai-org/GLM-5.2-TEE")
+    expect(result.catalogProvider).toBe("gm")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/gm?q=gm%2Fzai-org%2FGLM-5.2-TEE&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to a native provider catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "anthropic/claude-sonnet-4.6",
+            name: "Claude Sonnet 4.6",
+            pricing: { prompt: "0.000003", completion: "0.000015" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("anthropic/claude-sonnet-4.6" as Model)
+
+    expect(result.name).toBe("anthropic/claude-sonnet-4.6")
+    expect(result.catalogProvider).toBe("anthropic")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/anthropic?q=anthropic%2Fclaude-sonnet-4.6&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to the Google AI Studio catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "google-ai/gemini-2.5-flash",
+            name: "Gemini 2.5 Flash",
+            pricing: {},
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools", "reasoning_effort"],
+            inputModalities: ["text", "image", "file"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("google-ai/gemini-2.5-flash" as Model)
+
+    expect(result.name).toBe("google-ai/gemini-2.5-flash")
+    expect(result.catalogProvider).toBe("google-ai")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/google-ai?q=google-ai%2Fgemini-2.5-flash&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
   })
 
   it("throws when fetchDittoAPIOrThrow throws", async () => {

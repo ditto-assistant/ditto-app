@@ -1,0 +1,29 @@
+# Helper flow: Login to Ditto in the currently launched app when needed.
+# Works for the native Capacitor app on iOS and Android.
+
+env:
+  DITTO_TEST_EMAIL: ${DITTO_TEST_EMAIL}
+  DITTO_TEST_PASSWORD: ${DITTO_TEST_PASSWORD}
+
+---
+- waitForAnimationToEnd
+
+- runFlow:
+    when:
+      visible: "Email"
+    commands:
+      - tapOn:
+          text: "Email"
+      - inputText: ${DITTO_TEST_EMAIL}
+      - tapOn:
+          text: "Password"
+      - inputText: ${DITTO_TEST_PASSWORD}
+      - tapOn:
+          point: 50%, 30%
+      - tapOn:
+          text: "Sign In"
+      - waitForAnimationToEnd
+      - swipe:
+          start: 50%, 50%
+          end: 50%, 50%
+          duration: 3000

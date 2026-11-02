@@ -29,6 +29,25 @@ Automated UI tests using [Maestro](https://maestro.mobile.dev/) for testing the 
    bun run start
    ```
 
+## Test credentials
+
+The login flows read `DITTO_TEST_EMAIL` and `DITTO_TEST_PASSWORD` from the
+environment. No account is stored in this directory.
+
+The easiest way is to point the runner at a PR. It reads that PR's
+`<!-- preview-test-accounts -->` comment through your `gh` login and runs
+against the PR's preview with one of its minted accounts:
+
+```bash
+./scripts/tests/maestro-runner.sh smoke-test --pr 3419
+./scripts/tests/maestro-runner.sh --pr https://github.com/ditto-assistant/ditto-app/pull/3419 --handle free
+```
+
+For a local backend, create an account with `bun run test-accounts:local` and
+export both variables (or pass `maestro test -e DITTO_TEST_EMAIL=... -e
+DITTO_TEST_PASSWORD=...`). `scripts/tests/maestro-runner.sh` refuses to start
+without credentials.
+
 ## Running Tests
 
 ### Run all tests
@@ -59,14 +78,32 @@ maestro test .maestro/flows/ --include-tags scroll
 APP_URL="https://staging.heyditto.com" maestro test .maestro/flows/smoke-test.yaml
 ```
 
+### Native iOS / Android keyboard test
+
+Build and install the Capacitor app, then run the native keyboard focus flow on
+either iOS Simulator or Android Emulator:
+
+```bash
+bun run cap:run:ios:fresh
+maestro test .maestro/flows/native-keyboard-agent-thread.yaml
+
+bun run cap:run:android:fresh
+maestro test .maestro/flows/native-keyboard-agent-thread.yaml
+```
+
+This flow verifies the closest thing to a real mobile keyboard in automation:
+text input lands in the composer immediately after app open, then still lands
+after jumping from the welcome screen into the main agent thread.
+
 ## Test Flows
 
-| Flow                     | Description                                       | Tags             |
-| ------------------------ | ------------------------------------------------- | ---------------- |
-| `smoke-test.yaml`        | Quick sanity check that app loads                 | smoke            |
-| `chatfeed-scroll.yaml`   | Tests ChatFeed scrolling behavior                 | scroll, smoke    |
-| `keyboard-scroll.yaml`   | Tests scrolling with keyboard open/closed         | keyboard, scroll |
-| `personality-modal.yaml` | Tests Personality modal and "Explore More" button | ui, modal        |
+| Flow                                | Description                                                              | Tags                           |
+| ----------------------------------- | ------------------------------------------------------------------------ | ------------------------------ |
+| `smoke-test.yaml`                   | Quick sanity check that app loads                                        | smoke                          |
+| `chatfeed-scroll.yaml`              | Tests ChatFeed scrolling behavior                                        | scroll, smoke                  |
+| `keyboard-scroll.yaml`              | Tests scrolling with keyboard open/closed                                | keyboard, scroll               |
+| `native-keyboard-agent-thread.yaml` | Tests native iOS/Android launch autofocus and agent-thread focus handoff | keyboard, native, ios, android |
+| `personality-modal.yaml`            | Tests Personality modal and "Explore More" button                        | ui, modal                      |
 
 ## Debugging
 
@@ -131,6 +168,8 @@ Example GitHub Actions step:
 - name: Run Maestro tests
   env:
     APP_URL: ${{ secrets.STAGING_URL }}
+    DITTO_TEST_EMAIL: ${{ secrets.DITTO_TEST_EMAIL }}
+    DITTO_TEST_PASSWORD: ${{ secrets.DITTO_TEST_PASSWORD }}
   run: |
     xcrun simctl boot "iPhone 15 Pro"
     maestro test .maestro/flows/ --include-tags smoke

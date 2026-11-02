@@ -4,18 +4,51 @@
  * Uses a singleton cache for performance - platform info doesn't change during a session
  */
 
-export interface PlatformInfo {
+import { Capacitor } from "@capacitor/core"
+
+export type DittoPlatform = "android" | "ios" | "desktop" | "pwa" | "web"
+
+/**
+ * Returns true when running as a native iOS or Android app (from App Store / Play Store).
+ * Returns false for web and PWA.
+ */
+export function isNativePlatform(): boolean {
+  return Capacitor.isNativePlatform()
+}
+
+export function isNativeIOSPlatform(): boolean {
+  return isNativePlatform() && Capacitor.getPlatform() === "ios"
+}
+
+export function isNativeAndroidPlatform(): boolean {
+  return isNativePlatform() && Capacitor.getPlatform() === "android"
+}
+
+interface PlatformInfo {
   isMobile: boolean
+  isTablet: boolean
   isIOS: boolean
   isAndroid: boolean
   isMac: boolean
+  isSafari: boolean
   isPWA: boolean
+  isDesktopApp: boolean
   safeAreaBottom: number
+  /** Modifier key label for display: "⌘" on Mac/iOS, "Ctrl+" elsewhere */
+  modKey: string
 }
 
 let cachedPlatformInfo: PlatformInfo | null = null
 
+export function isDesktopApp(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    window.dittoDesktop?.platform === "electron"
+  )
+}
+
 function isPWAMode(): boolean {
+  if (isDesktopApp()) return false
   return (
     (window.matchMedia("(display-mode: standalone)").matches ||
       window.matchMedia("(display-mode: fullscreen)").matches ||
@@ -44,6 +77,14 @@ function calculatePlatformInfo(): PlatformInfo {
   const userAgent = navigator.userAgent
   const hasTouchScreen = navigator.maxTouchPoints > 0
 
+  // Safari includes both Version/<version> and Safari/<version>. Chromium and
+  // other iOS browsers may include a Safari token, so exclude their markers.
+  const isSafari =
+    /Version\/[\d.]+.*Safari\//i.test(userAgent) &&
+    !/(Chrome|Chromium|CriOS|FxiOS|Edg|EdgiOS|OPR|OPiOS|Android)/i.test(
+      userAgent
+    )
+
   // Mobile detection - simplified and optimized
   const isMobileUserAgent =
     /android|webos|iphone|ipad|ipod|blackberry|iemobile|opera mini/i.test(
@@ -52,12 +93,18 @@ function calculatePlatformInfo(): PlatformInfo {
   const isMobile = hasTouchScreen && isMobileUserAgent
 
   // iOS detection - optimized
-  const isIOS =
-    /iPad|iPhone|iPod/.test(userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  const isIPadOSDesktopUA =
+    navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1
+  const isIOS = /iPad|iPhone|iPod/.test(userAgent) || isIPadOSDesktopUA
 
   // Android detection
   const isAndroid = /android/i.test(userAgent)
+
+  const isTablet =
+    hasTouchScreen &&
+    (/ipad|tablet|playbook|silk/i.test(userAgent) ||
+      isIPadOSDesktopUA ||
+      (isAndroid && !/mobile/i.test(userAgent)))
 
   // macOS detection (includes iOS for Cmd key support)
   const isMac = navigator.platform.startsWith("Mac") || isIOS
@@ -71,11 +118,15 @@ function calculatePlatformInfo(): PlatformInfo {
 
   return {
     isMobile,
+    isTablet,
     isIOS,
     isAndroid,
     isMac,
+    isSafari,
     isPWA,
+    isDesktopApp: isDesktopApp(),
     safeAreaBottom,
+    modKey: isMac ? "⌘" : "Ctrl+",
   }
 }
 
@@ -86,7 +137,14 @@ export function getPlatformInfo(): PlatformInfo {
   return cachedPlatformInfo
 }
 
-export function getPlatformString(): "pwa" | "web" {
+export function getPlatformString(): DittoPlatform {
+  if (isDesktopApp()) return "desktop"
+  if (isNativePlatform()) {
+    const nativePlatform = Capacitor.getPlatform()
+    if (nativePlatform === "android" || nativePlatform === "ios") {
+      return nativePlatform
+    }
+  }
   return getPlatformInfo().isPWA ? "pwa" : "web"
 }
 
@@ -98,16 +156,24 @@ export function getPlatformString(): "pwa" | "web" {
  */
 export function applyPlatformClasses(): void {
   const { isIOS, isAndroid, isPWA, isMobile } = getPlatformInfo()
+  const isNative = isNativePlatform()
   const body = document.body
 
   // Remove any existing platform classes first
   body.classList.remove(
     "platform-ios",
     "platform-android",
+    "platform-native",
     "platform-pwa",
-    "platform-mobile"
+    "platform-mobile",
+    "platform-desktop-app"
   )
 
+  if (isDesktopApp()) body.classList.add("platform-desktop-app")
+
+  if (isNative) {
+    body.classList.add("platform-native")
+  }
   if (isIOS) {
     body.classList.add("platform-ios")
   }

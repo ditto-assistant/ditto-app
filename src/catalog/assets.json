@@ -1,0 +1,3706 @@
+[
+  {
+    "id": "asset-37eee0c22eac75",
+    "label": "Account settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["account-settings"]
+  },
+  {
+    "id": "asset-24a721f9f81f07",
+    "label": "Agents settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["agents-settings"]
+  },
+  {
+    "id": "asset-d41d28c56fa9bb",
+    "label": "Archived settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["archived-settings"]
+  },
+  {
+    "id": "asset-4c2ad7a4ddfd83",
+    "label": "Audio",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["audio"]
+  },
+  {
+    "id": "asset-94f3275844294f",
+    "label": "Back",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["back"]
+  },
+  {
+    "id": "asset-72ebd05f8a95ff",
+    "label": "Bell",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["bell"]
+  },
+  {
+    "id": "asset-5a25d9eadac5d1",
+    "label": "Bolt",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["bolt"]
+  },
+  {
+    "id": "asset-ea552cbe55a144",
+    "label": "Bookmark",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["bookmark"]
+  },
+  {
+    "id": "asset-5144b50c8e8d0e",
+    "label": "Bot",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["bot"]
+  },
+  {
+    "id": "asset-eae5936d47acb3",
+    "label": "Calendar",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["calendar"]
+  },
+  {
+    "id": "asset-93c186be15371b",
+    "label": "Camera",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["camera"]
+  },
+  {
+    "id": "asset-0344f66d635e55",
+    "label": "Card stack check",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["card-stack-check"]
+  },
+  {
+    "id": "asset-5505fd11f8cb8b",
+    "label": "Chat",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["chat"]
+  },
+  {
+    "id": "asset-efe7f175ce0357",
+    "label": "Chat plus",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["chat-plus"]
+  },
+  {
+    "id": "asset-bf50aa1c87236b",
+    "label": "Chats",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["chats"]
+  },
+  {
+    "id": "asset-e9bc96d092a28e",
+    "label": "Check",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["check"]
+  },
+  {
+    "id": "asset-d055cb5f33c561",
+    "label": "Clock",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["clock"]
+  },
+  {
+    "id": "asset-322b2759b51773",
+    "label": "Close",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["close"]
+  },
+  {
+    "id": "asset-bea9e0e86e2e92",
+    "label": "Code mode",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["code-mode"]
+  },
+  {
+    "id": "asset-69f62341d27132",
+    "label": "Collapse",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["collapse"]
+  },
+  {
+    "id": "asset-5a84989eda2783",
+    "label": "Companies settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["companies-settings"]
+  },
+  {
+    "id": "asset-3f5ac286fcf4dc",
+    "label": "Connections settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["connections-settings"]
+  },
+  {
+    "id": "asset-20a8db4b24f4d0",
+    "label": "Copy",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["copy"]
+  },
+  {
+    "id": "asset-009134418c7829",
+    "label": "Customize",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["customize"]
+  },
+  {
+    "id": "asset-725bdaad2b4e1a",
+    "label": "Danger zone settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["danger-zone-settings"]
+  },
+  {
+    "id": "asset-ff292b3d5e0823",
+    "label": "Dev settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["dev-settings"]
+  },
+  {
+    "id": "asset-1642d5a3c8915f",
+    "label": "Developer settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["developer-settings"]
+  },
+  {
+    "id": "asset-5ea7bd6fbbd4a5",
+    "label": "Ditto code settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["ditto-code-settings"]
+  },
+  {
+    "id": "asset-e4957b50c02fbd",
+    "label": "Doc",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["doc"]
+  },
+  {
+    "id": "asset-a0a88219544cd7",
+    "label": "Doc plus",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["doc-plus"]
+  },
+  {
+    "id": "asset-8aca6d1a13d9f9",
+    "label": "Docs folder",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["docs-folder"]
+  },
+  {
+    "id": "asset-d83a7a0bfc3faf",
+    "label": "Down",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["down"]
+  },
+  {
+    "id": "asset-181df08b6d79f0",
+    "label": "Edit",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["edit"]
+  },
+  {
+    "id": "asset-dcb054be2746ee",
+    "label": "Expand",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["expand"]
+  },
+  {
+    "id": "asset-39507d9d759167",
+    "label": "Export backup settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["export-backup-settings"]
+  },
+  {
+    "id": "asset-7cebfb941d17f2",
+    "label": "Eye",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["eye"]
+  },
+  {
+    "id": "asset-21349e313c4418",
+    "label": "File audio",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-audio"]
+  },
+  {
+    "id": "asset-61dd46fe2f0512",
+    "label": "File code",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-code"]
+  },
+  {
+    "id": "asset-95f5635ace1483",
+    "label": "File css",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-css"]
+  },
+  {
+    "id": "asset-b412d68d21d25e",
+    "label": "File csv",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-csv"]
+  },
+  {
+    "id": "asset-fb3b6a297c37cd",
+    "label": "File doc",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-doc"]
+  },
+  {
+    "id": "asset-ed8a070e1f383a",
+    "label": "File filter",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-filter"]
+  },
+  {
+    "id": "asset-bdc931e42a6c92",
+    "label": "File html",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-html"]
+  },
+  {
+    "id": "asset-e4f6d705b1126b",
+    "label": "File image",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-image"]
+  },
+  {
+    "id": "asset-d8516ceb1f1f94",
+    "label": "File md",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-md"]
+  },
+  {
+    "id": "asset-5cdc50d9a69066",
+    "label": "File pdf",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-pdf"]
+  },
+  {
+    "id": "asset-be0c4fc00017ad",
+    "label": "File ppt",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-ppt"]
+  },
+  {
+    "id": "asset-6afdcaf3f01fca",
+    "label": "File rar",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-rar"]
+  },
+  {
+    "id": "asset-bf119624f7b3a3",
+    "label": "File spreadsheet",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-spreadsheet"]
+  },
+  {
+    "id": "asset-88020e253054d3",
+    "label": "File text",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-text"]
+  },
+  {
+    "id": "asset-df29dabe9cb580",
+    "label": "File unknown",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-unknown"]
+  },
+  {
+    "id": "asset-d6404269558ec3",
+    "label": "File video",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-video"]
+  },
+  {
+    "id": "asset-db182f5545ca1d",
+    "label": "File xls",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-xls"]
+  },
+  {
+    "id": "asset-c3bc08c513902c",
+    "label": "File xml",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-xml"]
+  },
+  {
+    "id": "asset-a2017b2e112ca6",
+    "label": "File zip",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["file-zip"]
+  },
+  {
+    "id": "asset-12b0a38380c1a9",
+    "label": "Flag",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["flag"]
+  },
+  {
+    "id": "asset-4b2a84ede8dbd9",
+    "label": "Folder",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["folder"]
+  },
+  {
+    "id": "asset-17a2a8ecde7b49",
+    "label": "Forward",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["forward"]
+  },
+  {
+    "id": "asset-6f36ef5f9cee7f",
+    "label": "Friends sort ascending",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["friends-sort-ascending"]
+  },
+  {
+    "id": "asset-172d7af0e20555",
+    "label": "Friends sort descending",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["friends-sort-descending"]
+  },
+  {
+    "id": "asset-307586422a4b7c",
+    "label": "Graph",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["graph"]
+  },
+  {
+    "id": "asset-af5791eef27d6f",
+    "label": "Grid",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["grid"]
+  },
+  {
+    "id": "asset-6d3fc96c8f8bde",
+    "label": "Hash",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["hash"]
+  },
+  {
+    "id": "asset-59640ee0422509",
+    "label": "Home",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["home"]
+  },
+  {
+    "id": "asset-9de5a199807c04",
+    "label": "Image",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["image"]
+  },
+  {
+    "id": "asset-63a07c4596cd5a",
+    "label": "Import settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["import-settings"]
+  },
+  {
+    "id": "asset-c4500105e4a5a7",
+    "label": "Info",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["info"]
+  },
+  {
+    "id": "asset-855557ae9af2c8",
+    "label": "Interface settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["interface-settings"]
+  },
+  {
+    "id": "asset-8d65d267e10bf2",
+    "label": "Keyboard",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["keyboard"]
+  },
+  {
+    "id": "asset-ed978b525ecd83",
+    "label": "Knowledge graph",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["knowledge-graph"]
+  },
+  {
+    "id": "asset-1f81dd1beb2d83",
+    "label": "Link",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["link"]
+  },
+  {
+    "id": "asset-541e3ee645397a",
+    "label": "Lock",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["lock"]
+  },
+  {
+    "id": "asset-988a077c6d5d7d",
+    "label": "Mcp settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["mcp-settings"]
+  },
+  {
+    "id": "asset-1f718876ab8675",
+    "label": "Memory dropdown",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["memory-dropdown"]
+  },
+  {
+    "id": "asset-13430997a7d19d",
+    "label": "Memory dropdown graph",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["memory-dropdown-graph"]
+  },
+  {
+    "id": "asset-90ed7b0ff177f7",
+    "label": "Memory dropdown nested",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["memory-dropdown-nested"]
+  },
+  {
+    "id": "asset-57dc10983b8d8b",
+    "label": "Memory folder",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["memory-folder"]
+  },
+  {
+    "id": "asset-2e08e9883d85d0",
+    "label": "Mic",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["mic"]
+  },
+  {
+    "id": "asset-3548b0133e85e6",
+    "label": "Minus",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["minus"]
+  },
+  {
+    "id": "asset-d05234554524db",
+    "label": "Models",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["models"]
+  },
+  {
+    "id": "asset-722ea9ec3c6f91",
+    "label": "More",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["more"]
+  },
+  {
+    "id": "asset-2c4f825356d9c1",
+    "label": "Paperclip",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["paperclip"]
+  },
+  {
+    "id": "asset-b0adfdc7503e73",
+    "label": "Pause",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["pause"]
+  },
+  {
+    "id": "asset-38441686605353",
+    "label": "People",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["people"]
+  },
+  {
+    "id": "asset-f6ed9317794b5e",
+    "label": "Phone",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["phone"]
+  },
+  {
+    "id": "asset-d61676d132268f",
+    "label": "Pin",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["pin"]
+  },
+  {
+    "id": "asset-40de2bb4a4aa7e",
+    "label": "Play",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["play"]
+  },
+  {
+    "id": "asset-b8792e7ee40d37",
+    "label": "Plug",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["plug"]
+  },
+  {
+    "id": "asset-5d80de1a80a34b",
+    "label": "Plus",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["plus"]
+  },
+  {
+    "id": "asset-89f0f6ce8d158e",
+    "label": "Projects folder",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["projects-folder"]
+  },
+  {
+    "id": "asset-e75b114324f64c",
+    "label": "Reset",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["reset"]
+  },
+  {
+    "id": "asset-543ccc793fbd50",
+    "label": "Search",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["search"]
+  },
+  {
+    "id": "asset-7bf1773a7fa066",
+    "label": "Send",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["send"]
+  },
+  {
+    "id": "asset-7c5f9fe0b98175",
+    "label": "Share",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["share"]
+  },
+  {
+    "id": "asset-9d47c60ebeefaa",
+    "label": "Sidebar",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["sidebar"]
+  },
+  {
+    "id": "asset-65cf0894d03b6d",
+    "label": "Sidebar create",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["sidebar-create"]
+  },
+  {
+    "id": "asset-46b424f7beffda",
+    "label": "Sliders",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["sliders"]
+  },
+  {
+    "id": "asset-e963fbb2b83cdb",
+    "label": "Stop",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["stop"]
+  },
+  {
+    "id": "asset-f7dd6cdcc414fa",
+    "label": "Subject",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["subject"]
+  },
+  {
+    "id": "asset-33a3bbe39336de",
+    "label": "Tag",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["tag"]
+  },
+  {
+    "id": "asset-8141740234a93b",
+    "label": "Temporary chat",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["temporary-chat"]
+  },
+  {
+    "id": "asset-a993e0ba973d88",
+    "label": "Thumb down",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["thumb-down"]
+  },
+  {
+    "id": "asset-43533f35277b37",
+    "label": "Thumb up",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["thumb-up"]
+  },
+  {
+    "id": "asset-ea4e94220e1b98",
+    "label": "Trash",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["trash"]
+  },
+  {
+    "id": "asset-0e3cc787975f8b",
+    "label": "Up",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["up"]
+  },
+  {
+    "id": "asset-087c0575e2bf01",
+    "label": "Usage settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["usage-settings"]
+  },
+  {
+    "id": "asset-5855e6a471ec01",
+    "label": "User",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["user"]
+  },
+  {
+    "id": "asset-af98adf4ddaac1",
+    "label": "Video",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["video"]
+  },
+  {
+    "id": "asset-2f9176da054130",
+    "label": "Voice settings",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["voice-settings"]
+  },
+  {
+    "id": "asset-df2c891fcc0aa4",
+    "label": "Workflow",
+    "group": "App icons",
+    "source": "src/components/shell/Brand.tsx#BrandIcon",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#BrandIcon",
+    "type": "icon",
+    "variants": ["workflow"]
+  },
+  {
+    "id": "svg-676e22bac71d91",
+    "label": "ditto symbol ink",
+    "group": "App images",
+    "source": "public/assets/brand-kit/svg/ditto-symbol-ink.svg",
+    "url": "http://localhost:3000/assets/brand-kit/svg/ditto-symbol-ink.svg",
+    "type": "svg"
+  },
+  {
+    "id": "svg-970daaf648be75",
+    "label": "user avatar",
+    "group": "App images",
+    "source": "public/assets/v2-onboarding/user-avatar.svg",
+    "url": "http://localhost:3000/assets/v2-onboarding/user-avatar.svg",
+    "type": "svg"
+  },
+  {
+    "id": "icon-2d63425c310bb5",
+    "label": "DittoGlyph",
+    "group": "Brand and custom artwork",
+    "source": "src/components/brand/DittoGlyph.tsx#DittoGlyph",
+    "url": "http://localhost:3000/src/components/brand/DittoGlyph.tsx#DittoGlyph",
+    "type": "icon"
+  },
+  {
+    "id": "icon-09f5712106d8dd",
+    "label": "DittoLogo",
+    "group": "Brand and custom artwork",
+    "source": "src/components/brand/DittoLogo.tsx#DittoLogo",
+    "url": "http://localhost:3000/src/components/brand/DittoLogo.tsx#DittoLogo",
+    "type": "icon"
+  },
+  {
+    "id": "icon-3c47c81800f1c6",
+    "label": "DittoSweepGlyph",
+    "group": "Brand and custom artwork",
+    "source": "src/components/brand/DittoSweepGlyph.tsx#DittoSweepGlyph",
+    "url": "http://localhost:3000/src/components/brand/DittoSweepGlyph.tsx#DittoSweepGlyph",
+    "type": "icon"
+  },
+  {
+    "id": "icon-6bfe4981281418",
+    "label": "LiveModeFace",
+    "group": "Brand and custom artwork",
+    "source": "src/components/LiveModeFace.tsx#LiveModeFace",
+    "url": "http://localhost:3000/src/components/LiveModeFace.tsx#LiveModeFace",
+    "type": "icon"
+  },
+  {
+    "id": "icon-c1ceb72bbbcd9f",
+    "label": "AppMark",
+    "group": "Brand and custom artwork",
+    "source": "src/components/shell/Brand.tsx#AppMark",
+    "url": "http://localhost:3000/src/components/shell/Brand.tsx#AppMark",
+    "type": "icon"
+  },
+  {
+    "id": "icon-dafb23dc277ec2",
+    "label": "FileStarIcon",
+    "group": "Brand and custom artwork",
+    "source": "src/components/files/FileDirectoryControls.tsx#FileStarIcon",
+    "url": "http://localhost:3000/src/components/files/FileDirectoryControls.tsx#FileStarIcon",
+    "type": "icon",
+    "variants": ["filled", "outline"]
+  },
+  {
+    "id": "font-e7b663719626f5",
+    "label": "Ditto Brand Composer 400",
+    "group": "Fonts",
+    "source": "public/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2",
+    "url": "http://localhost:3000/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Ditto Brand Composer",
+      "font-family:Ditto Brand Local",
+      "font-style:normal",
+      "font-weight:400"
+    ]
+  },
+  {
+    "id": "font-ff8868e6ea608c",
+    "label": "Ditto Brand Local 600",
+    "group": "Fonts",
+    "source": "public/assets/brand-kit/fonts/DittoBrandLocal-Medium.woff2",
+    "url": "http://localhost:3000/assets/brand-kit/fonts/DittoBrandLocal-Medium.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Ditto Brand Local",
+      "font-style:normal",
+      "font-weight:600"
+    ]
+  },
+  {
+    "id": "font-91afd4ec426bd7",
+    "label": "Ditto Brand Local 800",
+    "group": "Fonts",
+    "source": "public/assets/brand-kit/fonts/DittoBrandLocal-Bold.woff2",
+    "url": "http://localhost:3000/assets/brand-kit/fonts/DittoBrandLocal-Bold.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Ditto Brand Local",
+      "font-style:normal",
+      "font-weight:800"
+    ]
+  },
+  {
+    "id": "font-df934983283d51",
+    "label": "Ditto Brand Local Wordmark 400",
+    "group": "Fonts",
+    "source": "public/assets/brand-kit/fonts/DittoBrandLocal-Wordmark.woff2",
+    "url": "http://localhost:3000/assets/brand-kit/fonts/DittoBrandLocal-Wordmark.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Ditto Brand Local Wordmark",
+      "font-style:normal",
+      "font-weight:400"
+    ]
+  },
+  {
+    "id": "font-bd075b0a098841",
+    "label": "Inter",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/inter-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/inter-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Inter",
+      "font-style:normal",
+      "font-weight:100 900"
+    ]
+  },
+  {
+    "id": "font-4c964eedbff9e3",
+    "label": "Inter italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/inter-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/inter-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Inter",
+      "font-style:italic",
+      "font-weight:100 900"
+    ]
+  },
+  {
+    "id": "font-63c505ca640f89",
+    "label": "JetBrains Mono",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/jetbrains-mono-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/jetbrains-mono-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:JetBrains Mono",
+      "font-style:normal",
+      "font-weight:100 800"
+    ]
+  },
+  {
+    "id": "font-6c44abdfc66065",
+    "label": "JetBrains Mono italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/jetbrains-mono-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/jetbrains-mono-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:JetBrains Mono",
+      "font-style:italic",
+      "font-weight:100 800"
+    ]
+  },
+  {
+    "id": "font-16c7e44deacf38",
+    "label": "Lora",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/lora-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/lora-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": ["font-family:Lora", "font-style:normal", "font-weight:400 700"]
+  },
+  {
+    "id": "font-bfbbe21d69c8b3",
+    "label": "Lora italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/lora-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/lora-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": ["font-family:Lora", "font-style:italic", "font-weight:400 700"]
+  },
+  {
+    "id": "font-485c770459dc22",
+    "label": "Nunito",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/nunito-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/nunito-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Nunito",
+      "font-style:normal",
+      "font-weight:200 1000"
+    ]
+  },
+  {
+    "id": "font-8ac780f1dfab8c",
+    "label": "Nunito italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/nunito-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/nunito-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Nunito",
+      "font-style:italic",
+      "font-weight:200 1000"
+    ]
+  },
+  {
+    "id": "font-fb71f215bc4961",
+    "label": "Open Sans",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/open-sans-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/open-sans-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Open Sans",
+      "font-style:normal",
+      "font-weight:300 800"
+    ]
+  },
+  {
+    "id": "font-c99cb449720f1c",
+    "label": "Open Sans italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/open-sans-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/open-sans-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Open Sans",
+      "font-style:italic",
+      "font-weight:300 800"
+    ]
+  },
+  {
+    "id": "font-79c222469d0a8e",
+    "label": "Playfair Display",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/playfair-display-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/playfair-display-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Playfair Display",
+      "font-style:normal",
+      "font-weight:400 900"
+    ]
+  },
+  {
+    "id": "font-cd06f5c61cbff9",
+    "label": "Playfair Display italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/playfair-display-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/playfair-display-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Playfair Display",
+      "font-style:italic",
+      "font-weight:400 900"
+    ]
+  },
+  {
+    "id": "font-5e9bda73dda916",
+    "label": "Source Serif 4",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/source-serif-4-latin-wght-normal.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/source-serif-4-latin-wght-normal.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Source Serif 4",
+      "font-style:normal",
+      "font-weight:200 900"
+    ]
+  },
+  {
+    "id": "font-7813990a877e18",
+    "label": "Source Serif 4 italic",
+    "group": "Fonts",
+    "source": "public/assets/document-fonts/source-serif-4-latin-wght-italic.woff2",
+    "url": "http://localhost:3000/assets/document-fonts/source-serif-4-latin-wght-italic.woff2",
+    "type": "font",
+    "variants": [
+      "font-family:Source Serif 4",
+      "font-style:italic",
+      "font-weight:200 900"
+    ]
+  },
+  {
+    "id": "svg-73577b9f814f5c",
+    "label": "Folder Share Icon",
+    "group": "Inline SVG assets",
+    "source": "src/components/files/MemoryGraphFiles.tsx#FolderShareIcon",
+    "url": "data:image/svg+xml,%3Csvg%0A%20%20%20%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%0A%20%20%20%20viewBox%3D%220%200%2024%2024%22%0A%20%20%20%20width%3D%2224%22%0A%20%20%20%20height%3D%2224%22%0A%20%20%20%20fill%3D%22none%22%0A%20%20%20%20stroke%3D%22currentColor%22%0A%20%20%20%20stroke-width%3D%221.5%22%0A%20%20%20%20aria-hidden%3D%22true%22%0A%20%20%3E%0A%20%20%20%20%3Cpath%20d%3D%22M18.1574%2014.171C18.4037%2014.6625%2018.9124%2015%2019.4999%2015C20.3288%2015%2021.0007%2014.3284%2021.0007%2013.5C21.0007%2012.6716%2020.3288%2012%2019.4999%2012C18.6711%2012%2017.9992%2012.6716%2017.9992%2013.5C17.9992%2013.7412%2018.0561%2013.9691%2018.1574%2014.171ZM18.1574%2014.171L14.8395%2015.829M14.8395%2015.829C14.5931%2015.3375%2014.0844%2015%2013.4969%2015C12.668%2015%2011.9961%2015.6716%2011.9961%2016.5C11.9961%2017.3284%2012.668%2018%2013.4969%2018C14.0844%2018%2014.5931%2017.6625%2014.8395%2017.171M14.8395%2015.829C14.9407%2016.0309%2014.9976%2016.2588%2014.9976%2016.5C14.9976%2016.7412%2014.9407%2016.9691%2014.8395%2017.171M14.8395%2017.171L18.1574%2018.829M18.1574%2018.829C18.0561%2019.0309%2017.9992%2019.2588%2017.9992%2019.5C17.9992%2020.3284%2018.6711%2021%2019.4999%2021C20.3288%2021%2021.0007%2020.3284%2021.0007%2019.5C21.0007%2018.6716%2020.3288%2018%2019.4999%2018C18.9124%2018%2018.4037%2018.3375%2018.1574%2018.829Z%22%20/%3E%0A%20%20%20%20%3Cpath%0A%20%20%20%20%20%20d%3D%22M13.0244%2021H12.0222C7.29769%2021%204.93543%2021%203.46772%2019.5355C2%2018.0711%202%2015.714%202%2011V7.94427C2%206.1278%202%205.21956%202.38116%204.53806C2.65287%204.05227%203.0546%203.65142%203.54148%203.38032C4.22449%203%205.13474%203%206.95525%203C8.12158%203%208.70475%203%209.21524%203.19101C10.3808%203.62712%2010.8614%204.68358%2011.3874%205.73313L12.0222%207M8.01332%207H16.7827C18.8941%207%2019.9498%207%2020.7081%207.50559C21.0364%207.72447%2021.3183%208.00572%2021.5377%208.33329C21.8193%208.75388%2021.9444%209.26614%2022%2010%22%0A%20%20%20%20%20%20stroke-linecap%3D%22round%22%0A%20%20%20%20/%3E%0A%20%20%3C/svg%3E",
+    "type": "svg"
+  },
+  {
+    "id": "svg-82f6c5c97352e8",
+    "label": "generic App Icon",
+    "group": "Inline SVG assets",
+    "source": "src/lib/contextMentionPresentation.ts#genericAppIcon",
+    "url": "data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20aria-hidden%3D%22true%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%3E%3Cpath%20d%3D%22M4%204h6v6H4zM14%204h6v6h-6zM4%2014h6v6H4zM14%2014h6v6h-6z%22/%3E%3C/svg%3E",
+    "type": "svg"
+  },
+  {
+    "id": "svg-b716879ee247eb",
+    "label": "linkedin Icon",
+    "group": "Inline SVG assets",
+    "source": "src/lib/contextMentionPresentation.ts#linkedinIcon",
+    "url": "data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20aria-hidden%3D%22true%22%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%3E%3Crect%20width%3D%2224%22%20height%3D%2224%22%20rx%3D%223%22%20fill%3D%22%230A66C2%22/%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M7.2%209.35H4.25V19H7.2V9.35ZM5.72%204.5a1.72%201.72%200%201%200%200%203.44%201.72%201.72%200%200%200%200-3.44ZM19.75%2013.47c0-2.9-1.55-4.25-3.62-4.25a3.12%203.12%200%200%200-2.83%201.56V9.35h-2.95V19h2.95v-4.78c0-1.26.24-2.48%201.8-2.48%201.54%200%201.56%201.44%201.56%202.56V19h2.95l.14-5.53Z%22/%3E%3C/svg%3E",
+    "type": "svg"
+  },
+  {
+    "id": "svg-1d087eb6463d89",
+    "label": "server Icon",
+    "group": "Inline SVG assets",
+    "source": "src/lib/contextMentionPresentation.ts#serverIcon",
+    "url": "data:image/svg+xml,%3Csvg%20viewBox%3D%220%200%2024%2024%22%20aria-hidden%3D%22true%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20width%3D%2220%22%20height%3D%228%22%20x%3D%222%22%20y%3D%222%22%20rx%3D%222%22/%3E%3Crect%20width%3D%2220%22%20height%3D%228%22%20x%3D%222%22%20y%3D%2214%22%20rx%3D%222%22/%3E%3Cpath%20d%3D%22M6%206h.01M6%2018h.01%22/%3E%3C/svg%3E",
+    "type": "svg"
+  },
+  {
+    "id": "icon-b8a65aa0658306",
+    "label": "AlertCircle / CircleAlert",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-alert.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-alert.js",
+    "type": "icon",
+    "variants": ["AlertCircle", "CircleAlert"]
+  },
+  {
+    "id": "icon-94823813a33997",
+    "label": "AlertTriangle / TriangleAlert",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/triangle-alert.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/triangle-alert.js",
+    "type": "icon",
+    "variants": ["AlertTriangle", "TriangleAlert"]
+  },
+  {
+    "id": "icon-21475955ee323c",
+    "label": "AlignCenter",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/text-align-center.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-center.js",
+    "type": "icon",
+    "variants": ["AlignCenter"]
+  },
+  {
+    "id": "icon-e0a94de74cdc93",
+    "label": "AlignJustify",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/text-align-justify.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-justify.js",
+    "type": "icon",
+    "variants": ["AlignJustify"]
+  },
+  {
+    "id": "icon-d29c7cf37c07b6",
+    "label": "AlignLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/text-align-start.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-start.js",
+    "type": "icon",
+    "variants": ["AlignLeft"]
+  },
+  {
+    "id": "icon-894337cd80bbef",
+    "label": "AlignRight",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/text-align-end.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/text-align-end.js",
+    "type": "icon",
+    "variants": ["AlignRight"]
+  },
+  {
+    "id": "icon-b62bf5b7777ce5",
+    "label": "Archive",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/archive.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/archive.js",
+    "type": "icon",
+    "variants": ["Archive"]
+  },
+  {
+    "id": "icon-a58487ac8515f6",
+    "label": "ArrowDown",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-down.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-down.js",
+    "type": "icon",
+    "variants": ["ArrowDown"]
+  },
+  {
+    "id": "icon-10fd8b8ca70539",
+    "label": "ArrowDownAZ",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-down-a-z.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-down-a-z.js",
+    "type": "icon",
+    "variants": ["ArrowDownAZ"]
+  },
+  {
+    "id": "icon-7e9f8fd10935b1",
+    "label": "ArrowLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-left.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-left.js",
+    "type": "icon",
+    "variants": ["ArrowLeft"]
+  },
+  {
+    "id": "icon-a50f89f86b69d8",
+    "label": "ArrowLeftRight",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-left-right.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-left-right.js",
+    "type": "icon",
+    "variants": ["ArrowLeftRight"]
+  },
+  {
+    "id": "icon-f12be4ed75b0e2",
+    "label": "ArrowRight",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-right.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-right.js",
+    "type": "icon",
+    "variants": ["ArrowRight"]
+  },
+  {
+    "id": "icon-419ed9cc5a73ea",
+    "label": "ArrowRightLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-right-left.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-right-left.js",
+    "type": "icon",
+    "variants": ["ArrowRightLeft"]
+  },
+  {
+    "id": "icon-d492ec524edec9",
+    "label": "ArrowUp",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-up.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-up.js",
+    "type": "icon",
+    "variants": ["ArrowUp"]
+  },
+  {
+    "id": "icon-45eb1175aeec1a",
+    "label": "ArrowUpRight",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/arrow-up-right.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/arrow-up-right.js",
+    "type": "icon",
+    "variants": ["ArrowUpRight"]
+  },
+  {
+    "id": "icon-8207245660e217",
+    "label": "AtSign",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/at-sign.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/at-sign.js",
+    "type": "icon",
+    "variants": ["AtSign"]
+  },
+  {
+    "id": "icon-cb421e8d3bcca4",
+    "label": "AudioLines",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/audio-lines.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/audio-lines.js",
+    "type": "icon",
+    "variants": ["AudioLines"]
+  },
+  {
+    "id": "icon-54e9cccb0fbec3",
+    "label": "AudioWaveform",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/audio-waveform.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/audio-waveform.js",
+    "type": "icon",
+    "variants": ["AudioWaveform"]
+  },
+  {
+    "id": "icon-d8ed0fb9b504ea",
+    "label": "Award",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/award.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/award.js",
+    "type": "icon",
+    "variants": ["Award"]
+  },
+  {
+    "id": "icon-00f3d18fac38e4",
+    "label": "BadgeDollarSign",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/badge-dollar-sign.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/badge-dollar-sign.js",
+    "type": "icon",
+    "variants": ["BadgeDollarSign"]
+  },
+  {
+    "id": "icon-08fc52ed6d01c9",
+    "label": "Ban",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/ban.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/ban.js",
+    "type": "icon",
+    "variants": ["Ban"]
+  },
+  {
+    "id": "icon-81464ee9133b74",
+    "label": "BarChart3",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chart-column.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chart-column.js",
+    "type": "icon",
+    "variants": ["BarChart3"]
+  },
+  {
+    "id": "icon-de5fd7116178aa",
+    "label": "Bell",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/bell.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bell.js",
+    "type": "icon",
+    "variants": ["Bell"]
+  },
+  {
+    "id": "icon-143bd167ac704b",
+    "label": "Bold",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/bold.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bold.js",
+    "type": "icon",
+    "variants": ["Bold"]
+  },
+  {
+    "id": "icon-c157c385db4804",
+    "label": "Bolt",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/bolt.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bolt.js",
+    "type": "icon",
+    "variants": ["Bolt"]
+  },
+  {
+    "id": "icon-b0b22d880f918e",
+    "label": "BookmarkCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/bookmark-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bookmark-check.js",
+    "type": "icon",
+    "variants": ["BookmarkCheck"]
+  },
+  {
+    "id": "icon-439e5965a99196",
+    "label": "BookOpen",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/book-open.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/book-open.js",
+    "type": "icon",
+    "variants": ["BookOpen"]
+  },
+  {
+    "id": "icon-5e35177f0507c4",
+    "label": "Bot",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/bot.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/bot.js",
+    "type": "icon",
+    "variants": ["Bot"]
+  },
+  {
+    "id": "icon-e758d0e5aff904",
+    "label": "Braces",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/braces.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/braces.js",
+    "type": "icon",
+    "variants": ["Braces"]
+  },
+  {
+    "id": "icon-e8f34f646d3ca2",
+    "label": "Brain",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/brain.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/brain.js",
+    "type": "icon",
+    "variants": ["Brain"]
+  },
+  {
+    "id": "icon-47780b8824e0e6",
+    "label": "BrainCircuit",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/brain-circuit.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/brain-circuit.js",
+    "type": "icon",
+    "variants": ["BrainCircuit"]
+  },
+  {
+    "id": "icon-05d688be6af7de",
+    "label": "Briefcase",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/briefcase.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/briefcase.js",
+    "type": "icon",
+    "variants": ["Briefcase"]
+  },
+  {
+    "id": "icon-af94fb7120dbde",
+    "label": "BriefcaseBusiness",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/briefcase-business.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/briefcase-business.js",
+    "type": "icon",
+    "variants": ["BriefcaseBusiness"]
+  },
+  {
+    "id": "icon-a41e1946971a2c",
+    "label": "Building2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/building-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/building-2.js",
+    "type": "icon",
+    "variants": ["Building2"]
+  },
+  {
+    "id": "icon-ae0c97b2717b47",
+    "label": "CalendarClock",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/calendar-clock.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-clock.js",
+    "type": "icon",
+    "variants": ["CalendarClock"]
+  },
+  {
+    "id": "icon-c74ded7f93db2f",
+    "label": "CalendarDays",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/calendar-days.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-days.js",
+    "type": "icon",
+    "variants": ["CalendarDays"]
+  },
+  {
+    "id": "icon-86ed381667650e",
+    "label": "CalendarRange",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/calendar-range.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/calendar-range.js",
+    "type": "icon",
+    "variants": ["CalendarRange"]
+  },
+  {
+    "id": "icon-c29d207caf490a",
+    "label": "Camera",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/camera.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/camera.js",
+    "type": "icon",
+    "variants": ["Camera"]
+  },
+  {
+    "id": "icon-74037530a0931d",
+    "label": "CameraOff",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/camera-off.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/camera-off.js",
+    "type": "icon",
+    "variants": ["CameraOff"]
+  },
+  {
+    "id": "icon-81e0f95103f3f3",
+    "label": "ChartNoAxesColumnIncreasing",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chart-no-axes-column-increasing.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chart-no-axes-column-increasing.js",
+    "type": "icon",
+    "variants": ["ChartNoAxesColumnIncreasing"]
+  },
+  {
+    "id": "icon-adb281117f96d7",
+    "label": "Check / CheckIcon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/check.js",
+    "type": "icon",
+    "variants": ["Check", "CheckIcon"]
+  },
+  {
+    "id": "icon-452f3848311d68",
+    "label": "CheckCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/check-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/check-check.js",
+    "type": "icon",
+    "variants": ["CheckCheck"]
+  },
+  {
+    "id": "icon-63b94043c664fc",
+    "label": "CheckCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-check-big.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-check-big.js",
+    "type": "icon",
+    "variants": ["CheckCircle"]
+  },
+  {
+    "id": "icon-29e35dede0e4e9",
+    "label": "CheckCircle2 / CircleCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-check.js",
+    "type": "icon",
+    "variants": ["CheckCircle2", "CircleCheck"]
+  },
+  {
+    "id": "icon-963485b5ef083d",
+    "label": "ChevronDown",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chevron-down.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-down.js",
+    "type": "icon",
+    "variants": ["ChevronDown"]
+  },
+  {
+    "id": "icon-e3cfd6c7647087",
+    "label": "ChevronLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chevron-left.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-left.js",
+    "type": "icon",
+    "variants": ["ChevronLeft"]
+  },
+  {
+    "id": "icon-2fb89e62c7ed61",
+    "label": "ChevronRight / ChevronRightIcon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chevron-right.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevron-right.js",
+    "type": "icon",
+    "variants": ["ChevronRight", "ChevronRightIcon"]
+  },
+  {
+    "id": "icon-14b76368c7fc98",
+    "label": "ChevronsUpDown",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/chevrons-up-down.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/chevrons-up-down.js",
+    "type": "icon",
+    "variants": ["ChevronsUpDown"]
+  },
+  {
+    "id": "icon-2e5c5f4b9079c9",
+    "label": "Circle / CircleIcon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle.js",
+    "type": "icon",
+    "variants": ["Circle", "CircleIcon"]
+  },
+  {
+    "id": "icon-d91c77e04d2167",
+    "label": "CircleDashed",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-dashed.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-dashed.js",
+    "type": "icon",
+    "variants": ["CircleDashed"]
+  },
+  {
+    "id": "icon-8c6204f58cf6fd",
+    "label": "CircleDot",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-dot.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-dot.js",
+    "type": "icon",
+    "variants": ["CircleDot"]
+  },
+  {
+    "id": "icon-ff2dda66c509b9",
+    "label": "CircleSlash",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-slash.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-slash.js",
+    "type": "icon",
+    "variants": ["CircleSlash"]
+  },
+  {
+    "id": "icon-c7fe8ffe805e2b",
+    "label": "Clipboard",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/clipboard.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard.js",
+    "type": "icon",
+    "variants": ["Clipboard"]
+  },
+  {
+    "id": "icon-552d425065d519",
+    "label": "ClipboardCopy",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/clipboard-copy.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard-copy.js",
+    "type": "icon",
+    "variants": ["ClipboardCopy"]
+  },
+  {
+    "id": "icon-070d09acac8ae1",
+    "label": "ClipboardPaste",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/clipboard-paste.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clipboard-paste.js",
+    "type": "icon",
+    "variants": ["ClipboardPaste"]
+  },
+  {
+    "id": "icon-8f015b19fb9d94",
+    "label": "Clock",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/clock.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clock.js",
+    "type": "icon",
+    "variants": ["Clock"]
+  },
+  {
+    "id": "icon-91ed7ec7f55707",
+    "label": "Clock3",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/clock-3.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/clock-3.js",
+    "type": "icon",
+    "variants": ["Clock3"]
+  },
+  {
+    "id": "icon-8d406ae1e90a24",
+    "label": "Cloud",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/cloud.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cloud.js",
+    "type": "icon",
+    "variants": ["Cloud"]
+  },
+  {
+    "id": "icon-34d6e4a4b805c1",
+    "label": "Code2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/code-xml.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/code-xml.js",
+    "type": "icon",
+    "variants": ["Code2"]
+  },
+  {
+    "id": "icon-1476aaf5c3980f",
+    "label": "Coffee",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/coffee.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/coffee.js",
+    "type": "icon",
+    "variants": ["Coffee"]
+  },
+  {
+    "id": "icon-a7997f5780198c",
+    "label": "Coins",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/coins.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/coins.js",
+    "type": "icon",
+    "variants": ["Coins"]
+  },
+  {
+    "id": "icon-8c77ace82fe6b3",
+    "label": "Columns2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/columns-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/columns-2.js",
+    "type": "icon",
+    "variants": ["Columns2"]
+  },
+  {
+    "id": "icon-352a9036319c34",
+    "label": "Compass",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/compass.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/compass.js",
+    "type": "icon",
+    "variants": ["Compass"]
+  },
+  {
+    "id": "icon-62edb997fb3498",
+    "label": "Copy",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/copy.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/copy.js",
+    "type": "icon",
+    "variants": ["Copy"]
+  },
+  {
+    "id": "icon-423eaa2ba87b5c",
+    "label": "CornerDownLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/corner-down-left.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/corner-down-left.js",
+    "type": "icon",
+    "variants": ["CornerDownLeft"]
+  },
+  {
+    "id": "icon-5333b7d2fd2c68",
+    "label": "CornerDownRight",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/corner-down-right.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/corner-down-right.js",
+    "type": "icon",
+    "variants": ["CornerDownRight"]
+  },
+  {
+    "id": "icon-32f68532e63dcf",
+    "label": "Cpu",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/cpu.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cpu.js",
+    "type": "icon",
+    "variants": ["Cpu"]
+  },
+  {
+    "id": "icon-066be64b6b2935",
+    "label": "Crown",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/crown.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/crown.js",
+    "type": "icon",
+    "variants": ["Crown"]
+  },
+  {
+    "id": "icon-adf444412224d2",
+    "label": "Database",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/database.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/database.js",
+    "type": "icon",
+    "variants": ["Database"]
+  },
+  {
+    "id": "icon-85aff6a45a0d93",
+    "label": "DoorOpen",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/door-open.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/door-open.js",
+    "type": "icon",
+    "variants": ["DoorOpen"]
+  },
+  {
+    "id": "icon-ead91670595b18",
+    "label": "Download",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/download.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/download.js",
+    "type": "icon",
+    "variants": ["Download"]
+  },
+  {
+    "id": "icon-57106da233f198",
+    "label": "ExternalLink",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/external-link.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/external-link.js",
+    "type": "icon",
+    "variants": ["ExternalLink"]
+  },
+  {
+    "id": "icon-7c2264e7c1b5f8",
+    "label": "Eye",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/eye.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/eye.js",
+    "type": "icon",
+    "variants": ["Eye"]
+  },
+  {
+    "id": "icon-81459b2324e1e0",
+    "label": "EyeOff",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/eye-off.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/eye-off.js",
+    "type": "icon",
+    "variants": ["EyeOff"]
+  },
+  {
+    "id": "icon-335b61f0794d51",
+    "label": "File",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file.js",
+    "type": "icon",
+    "variants": ["File"]
+  },
+  {
+    "id": "icon-3df8329abaad67",
+    "label": "FileArchive",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file-archive.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-archive.js",
+    "type": "icon",
+    "variants": ["FileArchive"]
+  },
+  {
+    "id": "icon-2cb459ca503eea",
+    "label": "FileImage",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file-image.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-image.js",
+    "type": "icon",
+    "variants": ["FileImage"]
+  },
+  {
+    "id": "icon-29f032a045608c",
+    "label": "FilePlus2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file-plus-corner.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-plus-corner.js",
+    "type": "icon",
+    "variants": ["FilePlus2"]
+  },
+  {
+    "id": "icon-7d2b2846362cd0",
+    "label": "Files",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/files.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/files.js",
+    "type": "icon",
+    "variants": ["Files"]
+  },
+  {
+    "id": "icon-0d632cf88b02d6",
+    "label": "FileText",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file-text.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-text.js",
+    "type": "icon",
+    "variants": ["FileText"]
+  },
+  {
+    "id": "icon-8bc44b86c58219",
+    "label": "FileWarning",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/file-exclamation-point.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/file-exclamation-point.js",
+    "type": "icon",
+    "variants": ["FileWarning"]
+  },
+  {
+    "id": "icon-52c2c7bf5c887c",
+    "label": "Folder",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/folder.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder.js",
+    "type": "icon",
+    "variants": ["Folder"]
+  },
+  {
+    "id": "icon-31de05c7d7a264",
+    "label": "FolderGit2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/folder-git-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-git-2.js",
+    "type": "icon",
+    "variants": ["FolderGit2"]
+  },
+  {
+    "id": "icon-4a679807d38a4a",
+    "label": "FolderInput",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/folder-input.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-input.js",
+    "type": "icon",
+    "variants": ["FolderInput"]
+  },
+  {
+    "id": "icon-8c9e792cd48a8c",
+    "label": "FolderOpen",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/folder-open.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-open.js",
+    "type": "icon",
+    "variants": ["FolderOpen"]
+  },
+  {
+    "id": "icon-a3c4549d2e62d8",
+    "label": "FolderTree",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/folder-tree.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/folder-tree.js",
+    "type": "icon",
+    "variants": ["FolderTree"]
+  },
+  {
+    "id": "icon-94558ce4ba3df4",
+    "label": "Gauge",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/gauge.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/gauge.js",
+    "type": "icon",
+    "variants": ["Gauge"]
+  },
+  {
+    "id": "icon-f34ecfa426ab09",
+    "label": "Gem",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/gem.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/gem.js",
+    "type": "icon",
+    "variants": ["Gem"]
+  },
+  {
+    "id": "icon-f41462a95e245c",
+    "label": "GitBranch",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/git-branch.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/git-branch.js",
+    "type": "icon",
+    "variants": ["GitBranch"]
+  },
+  {
+    "id": "icon-a12b281c5afe5b",
+    "label": "Github",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/github.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/github.js",
+    "type": "icon",
+    "variants": ["Github"]
+  },
+  {
+    "id": "icon-892d14798518a1",
+    "label": "GitMerge",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/git-merge.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/git-merge.js",
+    "type": "icon",
+    "variants": ["GitMerge"]
+  },
+  {
+    "id": "icon-c1607eaba88b52",
+    "label": "Globe",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/globe.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/globe.js",
+    "type": "icon",
+    "variants": ["Globe"]
+  },
+  {
+    "id": "icon-be864f6cd928eb",
+    "label": "GraduationCap",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/graduation-cap.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/graduation-cap.js",
+    "type": "icon",
+    "variants": ["GraduationCap"]
+  },
+  {
+    "id": "icon-cb134fdf3bfa45",
+    "label": "Grid2X2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/grid-2x2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/grid-2x2.js",
+    "type": "icon",
+    "variants": ["Grid2X2"]
+  },
+  {
+    "id": "icon-171aa74c33d7e8",
+    "label": "HardDrive",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/hard-drive.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/hard-drive.js",
+    "type": "icon",
+    "variants": ["HardDrive"]
+  },
+  {
+    "id": "icon-0a6d38d96e85e1",
+    "label": "Hash",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/hash.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/hash.js",
+    "type": "icon",
+    "variants": ["Hash"]
+  },
+  {
+    "id": "icon-06e575609425b2",
+    "label": "Headphones",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/headphones.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/headphones.js",
+    "type": "icon",
+    "variants": ["Headphones"]
+  },
+  {
+    "id": "icon-9129eb8923e72d",
+    "label": "Heart",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/heart.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/heart.js",
+    "type": "icon",
+    "variants": ["Heart"]
+  },
+  {
+    "id": "icon-27e06801e61d03",
+    "label": "HelpCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-question-mark.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-question-mark.js",
+    "type": "icon",
+    "variants": ["HelpCircle"]
+  },
+  {
+    "id": "icon-913a809c017622",
+    "label": "History",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/history.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/history.js",
+    "type": "icon",
+    "variants": ["History"]
+  },
+  {
+    "id": "icon-9ca6299b74e5f2",
+    "label": "Home",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/house.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/house.js",
+    "type": "icon",
+    "variants": ["Home"]
+  },
+  {
+    "id": "icon-f83f1059027260",
+    "label": "Image / ImageIcon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/image.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/image.js",
+    "type": "icon",
+    "variants": ["Image", "ImageIcon"]
+  },
+  {
+    "id": "icon-aa38e1578a98db",
+    "label": "Inbox",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/inbox.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/inbox.js",
+    "type": "icon",
+    "variants": ["Inbox"]
+  },
+  {
+    "id": "icon-f962972555ad8c",
+    "label": "Info",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/info.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/info.js",
+    "type": "icon",
+    "variants": ["Info"]
+  },
+  {
+    "id": "icon-b61b97b4a5fd77",
+    "label": "Italic",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/italic.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/italic.js",
+    "type": "icon",
+    "variants": ["Italic"]
+  },
+  {
+    "id": "icon-4e6834618fad0d",
+    "label": "Keyboard",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/keyboard.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/keyboard.js",
+    "type": "icon",
+    "variants": ["Keyboard"]
+  },
+  {
+    "id": "icon-318a4708b8ba76",
+    "label": "KeyRound",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/key-round.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/key-round.js",
+    "type": "icon",
+    "variants": ["KeyRound"]
+  },
+  {
+    "id": "icon-bc2ba00aeab4e0",
+    "label": "Landmark",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/landmark.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/landmark.js",
+    "type": "icon",
+    "variants": ["Landmark"]
+  },
+  {
+    "id": "icon-b18ff2639f718a",
+    "label": "Languages",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/languages.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/languages.js",
+    "type": "icon",
+    "variants": ["Languages"]
+  },
+  {
+    "id": "icon-ef2ba88564de14",
+    "label": "Laptop",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/laptop.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/laptop.js",
+    "type": "icon",
+    "variants": ["Laptop"]
+  },
+  {
+    "id": "icon-74d787da695cff",
+    "label": "Layers",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/layers.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/layers.js",
+    "type": "icon",
+    "variants": ["Layers"]
+  },
+  {
+    "id": "icon-ef74f537f73fbc",
+    "label": "LayoutGrid",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/layout-grid.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/layout-grid.js",
+    "type": "icon",
+    "variants": ["LayoutGrid"]
+  },
+  {
+    "id": "icon-74aaf6568b8b36",
+    "label": "Lightbulb",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/lightbulb.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lightbulb.js",
+    "type": "icon",
+    "variants": ["Lightbulb"]
+  },
+  {
+    "id": "icon-7810ce6834ae2c",
+    "label": "Link",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/link.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/link.js",
+    "type": "icon",
+    "variants": ["Link"]
+  },
+  {
+    "id": "icon-712b05e92d298d",
+    "label": "Link2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/link-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/link-2.js",
+    "type": "icon",
+    "variants": ["Link2"]
+  },
+  {
+    "id": "icon-8e4decd0714feb",
+    "label": "List",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/list.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list.js",
+    "type": "icon",
+    "variants": ["List"]
+  },
+  {
+    "id": "icon-fe8d9db0d53e43",
+    "label": "ListChecks",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/list-checks.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-checks.js",
+    "type": "icon",
+    "variants": ["ListChecks"]
+  },
+  {
+    "id": "icon-f725f71440b6c2",
+    "label": "ListFilter",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/list-filter.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-filter.js",
+    "type": "icon",
+    "variants": ["ListFilter"]
+  },
+  {
+    "id": "icon-f0908f9144bfe9",
+    "label": "ListOrdered",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/list-ordered.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/list-ordered.js",
+    "type": "icon",
+    "variants": ["ListOrdered"]
+  },
+  {
+    "id": "icon-d03eb6c75bade6",
+    "label": "Loader",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/loader.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/loader.js",
+    "type": "icon",
+    "variants": ["Loader"]
+  },
+  {
+    "id": "icon-31108a7870c354",
+    "label": "Loader2 / LoaderCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/loader-circle.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/loader-circle.js",
+    "type": "icon",
+    "variants": ["Loader2", "LoaderCircle"]
+  },
+  {
+    "id": "icon-01ca48bf44b23f",
+    "label": "Lock",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/lock.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lock.js",
+    "type": "icon",
+    "variants": ["Lock"]
+  },
+  {
+    "id": "icon-b13f1fa7644f1e",
+    "label": "LockKeyhole",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/lock-keyhole.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/lock-keyhole.js",
+    "type": "icon",
+    "variants": ["LockKeyhole"]
+  },
+  {
+    "id": "icon-79f01a0d4778b1",
+    "label": "LogOut",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/log-out.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/log-out.js",
+    "type": "icon",
+    "variants": ["LogOut"]
+  },
+  {
+    "id": "icon-b0b7aa1e990715",
+    "label": "Mail",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/mail.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mail.js",
+    "type": "icon",
+    "variants": ["Mail"]
+  },
+  {
+    "id": "icon-9e2a50574b9b57",
+    "label": "MailCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/mail-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mail-check.js",
+    "type": "icon",
+    "variants": ["MailCheck"]
+  },
+  {
+    "id": "icon-05bcae1b8124b8",
+    "label": "Maximize2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/maximize-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/maximize-2.js",
+    "type": "icon",
+    "variants": ["Maximize2"]
+  },
+  {
+    "id": "icon-28e272de6d7813",
+    "label": "Megaphone",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/megaphone.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/megaphone.js",
+    "type": "icon",
+    "variants": ["Megaphone"]
+  },
+  {
+    "id": "icon-486b5331311fb8",
+    "label": "MessageCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-circle.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-circle.js",
+    "type": "icon",
+    "variants": ["MessageCircle"]
+  },
+  {
+    "id": "icon-bbb23664b4c636",
+    "label": "MessageCircleQuestion",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-circle-question-mark.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-circle-question-mark.js",
+    "type": "icon",
+    "variants": ["MessageCircleQuestion"]
+  },
+  {
+    "id": "icon-deb9566b81a7de",
+    "label": "MessageSquare",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-square.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square.js",
+    "type": "icon",
+    "variants": ["MessageSquare"]
+  },
+  {
+    "id": "icon-a0e8503cf8e996",
+    "label": "MessageSquareDashed",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-square-dashed.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-dashed.js",
+    "type": "icon",
+    "variants": ["MessageSquareDashed"]
+  },
+  {
+    "id": "icon-c8f0b3524f0749",
+    "label": "MessageSquareReply",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-square-reply.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-reply.js",
+    "type": "icon",
+    "variants": ["MessageSquareReply"]
+  },
+  {
+    "id": "icon-8f95d729b8a9ba",
+    "label": "MessageSquareText",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-square-text.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-text.js",
+    "type": "icon",
+    "variants": ["MessageSquareText"]
+  },
+  {
+    "id": "icon-5916516e3708ef",
+    "label": "MessageSquareWarning",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/message-square-warning.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/message-square-warning.js",
+    "type": "icon",
+    "variants": ["MessageSquareWarning"]
+  },
+  {
+    "id": "icon-14fa64295ae692",
+    "label": "MessagesSquare",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/messages-square.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/messages-square.js",
+    "type": "icon",
+    "variants": ["MessagesSquare"]
+  },
+  {
+    "id": "icon-eafd4bede9a0ed",
+    "label": "Mic",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/mic.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mic.js",
+    "type": "icon",
+    "variants": ["Mic"]
+  },
+  {
+    "id": "icon-5a12771d167e2e",
+    "label": "MicOff",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/mic-off.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mic-off.js",
+    "type": "icon",
+    "variants": ["MicOff"]
+  },
+  {
+    "id": "icon-7be193a7101247",
+    "label": "Microchip",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/microchip.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/microchip.js",
+    "type": "icon",
+    "variants": ["Microchip"]
+  },
+  {
+    "id": "icon-fb29f91e015c3c",
+    "label": "Minimize2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/minimize-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/minimize-2.js",
+    "type": "icon",
+    "variants": ["Minimize2"]
+  },
+  {
+    "id": "icon-e5f86480b6d3d0",
+    "label": "Minus",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/minus.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/minus.js",
+    "type": "icon",
+    "variants": ["Minus"]
+  },
+  {
+    "id": "icon-4cd610d9a3129d",
+    "label": "Monitor",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/monitor.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/monitor.js",
+    "type": "icon",
+    "variants": ["Monitor"]
+  },
+  {
+    "id": "icon-d024d3cc9f146f",
+    "label": "Moon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/moon.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/moon.js",
+    "type": "icon",
+    "variants": ["Moon"]
+  },
+  {
+    "id": "icon-b2f434c0fd6f0e",
+    "label": "MoreHorizontal",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/ellipsis.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/ellipsis.js",
+    "type": "icon",
+    "variants": ["MoreHorizontal"]
+  },
+  {
+    "id": "icon-240d12af8c53ca",
+    "label": "MousePointerClick",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/mouse-pointer-click.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/mouse-pointer-click.js",
+    "type": "icon",
+    "variants": ["MousePointerClick"]
+  },
+  {
+    "id": "icon-cbff02e9f6022d",
+    "label": "Music",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/music.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/music.js",
+    "type": "icon",
+    "variants": ["Music"]
+  },
+  {
+    "id": "icon-0d5fb8688093c9",
+    "label": "Network",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/network.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/network.js",
+    "type": "icon",
+    "variants": ["Network"]
+  },
+  {
+    "id": "icon-0fc0c87545127f",
+    "label": "NotebookPen",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/notebook-pen.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/notebook-pen.js",
+    "type": "icon",
+    "variants": ["NotebookPen"]
+  },
+  {
+    "id": "icon-27f1062e4619c9",
+    "label": "Orbit",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/orbit.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/orbit.js",
+    "type": "icon",
+    "variants": ["Orbit"]
+  },
+  {
+    "id": "icon-ec42b3b3f0f211",
+    "label": "Package",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/package.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/package.js",
+    "type": "icon",
+    "variants": ["Package"]
+  },
+  {
+    "id": "icon-eb5d2928b708dd",
+    "label": "Palette",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/palette.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/palette.js",
+    "type": "icon",
+    "variants": ["Palette"]
+  },
+  {
+    "id": "icon-6d9c7b958d245c",
+    "label": "PanelRightClose",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/panel-right-close.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panel-right-close.js",
+    "type": "icon",
+    "variants": ["PanelRightClose"]
+  },
+  {
+    "id": "icon-52fc0cceeccb08",
+    "label": "PanelRightOpen",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/panel-right-open.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panel-right-open.js",
+    "type": "icon",
+    "variants": ["PanelRightOpen"]
+  },
+  {
+    "id": "icon-d5b89eaba36f58",
+    "label": "PanelsTopLeft",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/panels-top-left.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/panels-top-left.js",
+    "type": "icon",
+    "variants": ["PanelsTopLeft"]
+  },
+  {
+    "id": "icon-6b52dd30cee7b9",
+    "label": "Paperclip",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/paperclip.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/paperclip.js",
+    "type": "icon",
+    "variants": ["Paperclip"]
+  },
+  {
+    "id": "icon-b2388f634ec5ca",
+    "label": "Pause",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/pause.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pause.js",
+    "type": "icon",
+    "variants": ["Pause"]
+  },
+  {
+    "id": "icon-12c2b3e355b1b7",
+    "label": "Pencil",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/pencil.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pencil.js",
+    "type": "icon",
+    "variants": ["Pencil"]
+  },
+  {
+    "id": "icon-4b6490dc85169a",
+    "label": "PencilLine",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/pencil-line.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pencil-line.js",
+    "type": "icon",
+    "variants": ["PencilLine"]
+  },
+  {
+    "id": "icon-a7a4096a864842",
+    "label": "PenLine",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/pen-line.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/pen-line.js",
+    "type": "icon",
+    "variants": ["PenLine"]
+  },
+  {
+    "id": "icon-c52dcf0eb00e84",
+    "label": "Phone",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/phone.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/phone.js",
+    "type": "icon",
+    "variants": ["Phone"]
+  },
+  {
+    "id": "icon-92dce557cb7640",
+    "label": "PlaneTakeoff",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/plane-takeoff.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/plane-takeoff.js",
+    "type": "icon",
+    "variants": ["PlaneTakeoff"]
+  },
+  {
+    "id": "icon-2b64603547fe5a",
+    "label": "Play",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/play.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/play.js",
+    "type": "icon",
+    "variants": ["Play"]
+  },
+  {
+    "id": "icon-6306e437831601",
+    "label": "Plus",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/plus.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/plus.js",
+    "type": "icon",
+    "variants": ["Plus"]
+  },
+  {
+    "id": "icon-1245abff101665",
+    "label": "Quote",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/quote.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/quote.js",
+    "type": "icon",
+    "variants": ["Quote"]
+  },
+  {
+    "id": "icon-3e04557ee6280f",
+    "label": "Radio",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/radio.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/radio.js",
+    "type": "icon",
+    "variants": ["Radio"]
+  },
+  {
+    "id": "icon-b1ea4462df2e13",
+    "label": "Receipt",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/receipt.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/receipt.js",
+    "type": "icon",
+    "variants": ["Receipt"]
+  },
+  {
+    "id": "icon-f08d0e9e59bac3",
+    "label": "Redo2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/redo-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/redo-2.js",
+    "type": "icon",
+    "variants": ["Redo2"]
+  },
+  {
+    "id": "icon-97201fa4478439",
+    "label": "RefreshCw",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/refresh-cw.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/refresh-cw.js",
+    "type": "icon",
+    "variants": ["RefreshCw"]
+  },
+  {
+    "id": "icon-863db9b5194a50",
+    "label": "RemoveFormatting",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/remove-formatting.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/remove-formatting.js",
+    "type": "icon",
+    "variants": ["RemoveFormatting"]
+  },
+  {
+    "id": "icon-673abd0dfcfa6e",
+    "label": "Rocket",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/rocket.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rocket.js",
+    "type": "icon",
+    "variants": ["Rocket"]
+  },
+  {
+    "id": "icon-47c7e2760e3698",
+    "label": "RotateCcw",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/rotate-ccw.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rotate-ccw.js",
+    "type": "icon",
+    "variants": ["RotateCcw"]
+  },
+  {
+    "id": "icon-7cdce378a8485b",
+    "label": "RotateCw",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/rotate-cw.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/rotate-cw.js",
+    "type": "icon",
+    "variants": ["RotateCw"]
+  },
+  {
+    "id": "icon-588923acc777a7",
+    "label": "Search",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/search.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/search.js",
+    "type": "icon",
+    "variants": ["Search"]
+  },
+  {
+    "id": "icon-bf46727a7aa800",
+    "label": "SearchX",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/search-x.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/search-x.js",
+    "type": "icon",
+    "variants": ["SearchX"]
+  },
+  {
+    "id": "icon-e5c8b5e60de416",
+    "label": "Send",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/send.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/send.js",
+    "type": "icon",
+    "variants": ["Send"]
+  },
+  {
+    "id": "icon-9b4f6b42a01b12",
+    "label": "SendHorizonal",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/send-horizontal.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/send-horizontal.js",
+    "type": "icon",
+    "variants": ["SendHorizonal"]
+  },
+  {
+    "id": "icon-0ef16fe56771ce",
+    "label": "Server",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/server.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/server.js",
+    "type": "icon",
+    "variants": ["Server"]
+  },
+  {
+    "id": "icon-fff0c72be38cd1",
+    "label": "Settings2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/settings-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/settings-2.js",
+    "type": "icon",
+    "variants": ["Settings2"]
+  },
+  {
+    "id": "icon-39de2e7ddb9a36",
+    "label": "Shapes",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/shapes.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shapes.js",
+    "type": "icon",
+    "variants": ["Shapes"]
+  },
+  {
+    "id": "icon-3017aa58153516",
+    "label": "Share2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/share-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/share-2.js",
+    "type": "icon",
+    "variants": ["Share2"]
+  },
+  {
+    "id": "icon-25c701b133ede4",
+    "label": "ShieldAlert",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/shield-alert.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-alert.js",
+    "type": "icon",
+    "variants": ["ShieldAlert"]
+  },
+  {
+    "id": "icon-bb5f8a536f18ee",
+    "label": "ShieldCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/shield-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-check.js",
+    "type": "icon",
+    "variants": ["ShieldCheck"]
+  },
+  {
+    "id": "icon-188cc43b72f075",
+    "label": "ShieldX",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/shield-x.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shield-x.js",
+    "type": "icon",
+    "variants": ["ShieldX"]
+  },
+  {
+    "id": "icon-5191c8acca9fbf",
+    "label": "ShoppingCart",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/shopping-cart.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/shopping-cart.js",
+    "type": "icon",
+    "variants": ["ShoppingCart"]
+  },
+  {
+    "id": "icon-f882cc8bf58db8",
+    "label": "Slack",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/slack.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/slack.js",
+    "type": "icon",
+    "variants": ["Slack"]
+  },
+  {
+    "id": "icon-ec7b9f54c275d6",
+    "label": "SlidersHorizontal",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/sliders-horizontal.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sliders-horizontal.js",
+    "type": "icon",
+    "variants": ["SlidersHorizontal"]
+  },
+  {
+    "id": "icon-ead9f36d5778d0",
+    "label": "Sparkles",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/sparkles.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sparkles.js",
+    "type": "icon",
+    "variants": ["Sparkles"]
+  },
+  {
+    "id": "icon-dbc95ba4d5b3ad",
+    "label": "SplitSquareHorizontal",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/square-split-horizontal.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square-split-horizontal.js",
+    "type": "icon",
+    "variants": ["SplitSquareHorizontal"]
+  },
+  {
+    "id": "icon-fb549c981c4075",
+    "label": "Square",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/square.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square.js",
+    "type": "icon",
+    "variants": ["Square"]
+  },
+  {
+    "id": "icon-c28a046a9039fb",
+    "label": "Star",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/star.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/star.js",
+    "type": "icon",
+    "variants": ["Star"]
+  },
+  {
+    "id": "icon-2c23b4bb9a6e3d",
+    "label": "StopCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-stop.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-stop.js",
+    "type": "icon",
+    "variants": ["StopCircle"]
+  },
+  {
+    "id": "icon-8d6bbf86cccfc5",
+    "label": "Store",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/store.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/store.js",
+    "type": "icon",
+    "variants": ["Store"]
+  },
+  {
+    "id": "icon-c5d759651583d5",
+    "label": "Strikethrough",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/strikethrough.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/strikethrough.js",
+    "type": "icon",
+    "variants": ["Strikethrough"]
+  },
+  {
+    "id": "icon-a5e0a5c5934bd7",
+    "label": "Sun",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/sun.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/sun.js",
+    "type": "icon",
+    "variants": ["Sun"]
+  },
+  {
+    "id": "icon-70cda5386da58e",
+    "label": "Table2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/table-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/table-2.js",
+    "type": "icon",
+    "variants": ["Table2"]
+  },
+  {
+    "id": "icon-cffdf91bc353f9",
+    "label": "Tags",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/tags.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/tags.js",
+    "type": "icon",
+    "variants": ["Tags"]
+  },
+  {
+    "id": "icon-3e110703d687a6",
+    "label": "Target",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/target.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/target.js",
+    "type": "icon",
+    "variants": ["Target"]
+  },
+  {
+    "id": "icon-132bc32e077f58",
+    "label": "Terminal",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/terminal.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/terminal.js",
+    "type": "icon",
+    "variants": ["Terminal"]
+  },
+  {
+    "id": "icon-7eb6b546b24501",
+    "label": "TerminalSquare",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/square-terminal.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/square-terminal.js",
+    "type": "icon",
+    "variants": ["TerminalSquare"]
+  },
+  {
+    "id": "icon-d2304631c141cf",
+    "label": "Timer",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/timer.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/timer.js",
+    "type": "icon",
+    "variants": ["Timer"]
+  },
+  {
+    "id": "icon-7921b896b00188",
+    "label": "Trash",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/trash.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trash.js",
+    "type": "icon",
+    "variants": ["Trash"]
+  },
+  {
+    "id": "icon-c16a838ecb857e",
+    "label": "Trash2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/trash-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trash-2.js",
+    "type": "icon",
+    "variants": ["Trash2"]
+  },
+  {
+    "id": "icon-0b9171a8b47e28",
+    "label": "TrendingUp",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/trending-up.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/trending-up.js",
+    "type": "icon",
+    "variants": ["TrendingUp"]
+  },
+  {
+    "id": "icon-9ae640cdf75325",
+    "label": "Type",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/type.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/type.js",
+    "type": "icon",
+    "variants": ["Type"]
+  },
+  {
+    "id": "icon-dadd6b8e11eede",
+    "label": "Underline",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/underline.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/underline.js",
+    "type": "icon",
+    "variants": ["Underline"]
+  },
+  {
+    "id": "icon-faac6288c32239",
+    "label": "Undo2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/undo-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/undo-2.js",
+    "type": "icon",
+    "variants": ["Undo2"]
+  },
+  {
+    "id": "icon-d2e3078369eaa8",
+    "label": "Unplug",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/unplug.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/unplug.js",
+    "type": "icon",
+    "variants": ["Unplug"]
+  },
+  {
+    "id": "icon-182e921b5427eb",
+    "label": "UploadCloud",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/cloud-upload.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/cloud-upload.js",
+    "type": "icon",
+    "variants": ["UploadCloud"]
+  },
+  {
+    "id": "icon-18d4c1bfef70e8",
+    "label": "User",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/user.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user.js",
+    "type": "icon",
+    "variants": ["User"]
+  },
+  {
+    "id": "icon-94a431b60ab5a9",
+    "label": "UserCheck",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/user-check.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-check.js",
+    "type": "icon",
+    "variants": ["UserCheck"]
+  },
+  {
+    "id": "icon-fb3684c23e26c2",
+    "label": "UserPlus",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/user-plus.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-plus.js",
+    "type": "icon",
+    "variants": ["UserPlus"]
+  },
+  {
+    "id": "icon-c8bb0c4c392ac8",
+    "label": "UserRound",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/user-round.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/user-round.js",
+    "type": "icon",
+    "variants": ["UserRound"]
+  },
+  {
+    "id": "icon-ea8cf3d1982645",
+    "label": "Users",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/users.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/users.js",
+    "type": "icon",
+    "variants": ["Users"]
+  },
+  {
+    "id": "icon-0efb7864020ef0",
+    "label": "UsersRound",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/users-round.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/users-round.js",
+    "type": "icon",
+    "variants": ["UsersRound"]
+  },
+  {
+    "id": "icon-11c897b928ca68",
+    "label": "Video",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/video.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/video.js",
+    "type": "icon",
+    "variants": ["Video"]
+  },
+  {
+    "id": "icon-cfdd3b94bfe784",
+    "label": "Volume2",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/volume-2.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/volume-2.js",
+    "type": "icon",
+    "variants": ["Volume2"]
+  },
+  {
+    "id": "icon-94d521d78e034c",
+    "label": "Wand2 / WandSparkles",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/wand-sparkles.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wand-sparkles.js",
+    "type": "icon",
+    "variants": ["Wand2", "WandSparkles"]
+  },
+  {
+    "id": "icon-9f286779e9cca1",
+    "label": "WifiOff",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/wifi-off.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wifi-off.js",
+    "type": "icon",
+    "variants": ["WifiOff"]
+  },
+  {
+    "id": "icon-fcba53471fb8c3",
+    "label": "Workflow",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/workflow.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/workflow.js",
+    "type": "icon",
+    "variants": ["Workflow"]
+  },
+  {
+    "id": "icon-401662101423f8",
+    "label": "Wrench",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/wrench.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/wrench.js",
+    "type": "icon",
+    "variants": ["Wrench"]
+  },
+  {
+    "id": "icon-dd0d6201d799ca",
+    "label": "X / XIcon",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/x.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/x.js",
+    "type": "icon",
+    "variants": ["X", "XIcon"]
+  },
+  {
+    "id": "icon-ae4e1daa38ba48",
+    "label": "XCircle",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/circle-x.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/circle-x.js",
+    "type": "icon",
+    "variants": ["XCircle"]
+  },
+  {
+    "id": "icon-1edf37094079b1",
+    "label": "Zap",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/zap.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zap.js",
+    "type": "icon",
+    "variants": ["Zap"]
+  },
+  {
+    "id": "icon-7bf85d636c626d",
+    "label": "ZoomIn",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/zoom-in.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zoom-in.js",
+    "type": "icon",
+    "variants": ["ZoomIn"]
+  },
+  {
+    "id": "icon-94a9c66b8f1178",
+    "label": "ZoomOut",
+    "group": "Lucide icons",
+    "source": "node_modules/lucide-solid/dist/esm/icons/zoom-out.js",
+    "url": "http://localhost:3000/node_modules/lucide-solid/dist/esm/icons/zoom-out.js",
+    "type": "icon",
+    "variants": ["ZoomOut"]
+  },
+  {
+    "id": "icon-579ceb27467eaf",
+    "label": "CalendarIcon",
+    "group": "Provider logos",
+    "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.calendar",
+    "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.calendar",
+    "type": "icon",
+    "variants": ["calendar"]
+  },
+  {
+    "id": "asset-cbe13b0860458b",
+    "label": "Discord",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["discord"]
+  },
+  {
+    "id": "icon-7025d7ea0c9b7b",
+    "label": "DocsIcon",
+    "group": "Provider logos",
+    "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.docs",
+    "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.docs",
+    "type": "icon",
+    "variants": ["docs"]
+  },
+  {
+    "id": "icon-222cdcb80a3059",
+    "label": "DriveIcon",
+    "group": "Provider logos",
+    "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.drive",
+    "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.drive",
+    "type": "icon",
+    "variants": ["drive"]
+  },
+  {
+    "id": "asset-1df2e833043a2e",
+    "label": "GitHub",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["github"]
+  },
+  {
+    "id": "icon-08829f182902eb",
+    "label": "GmailIcon",
+    "group": "Provider logos",
+    "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.gmail",
+    "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.gmail",
+    "type": "icon",
+    "variants": ["gmail"]
+  },
+  {
+    "id": "asset-f98fe59d8d9fb4",
+    "label": "Google Messages",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["googlemessages"]
+  },
+  {
+    "id": "asset-b82759dc70077e",
+    "label": "Messenger",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["messenger"]
+  },
+  {
+    "id": "icon-aac833bd448ae7",
+    "label": "SheetsIcon",
+    "group": "Provider logos",
+    "source": "src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.sheets",
+    "url": "http://localhost:3000/src/components/apps/GoogleIcons.tsx#GOOGLE_APP_ICONS.sheets",
+    "type": "icon",
+    "variants": ["sheets"]
+  },
+  {
+    "id": "icon-3cf92d036d4be8",
+    "label": "SiAnthropic",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiAnthropic",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiAnthropic",
+    "type": "icon"
+  },
+  {
+    "id": "icon-065e43178bea07",
+    "label": "SiApple",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiApple",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiApple",
+    "type": "icon"
+  },
+  {
+    "id": "icon-8eea1b276a07e8",
+    "label": "SiBytedance",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiBytedance",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiBytedance",
+    "type": "icon"
+  },
+  {
+    "id": "icon-6b5641853431a3",
+    "label": "SiChutes",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiChutes",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiChutes",
+    "type": "icon"
+  },
+  {
+    "id": "icon-efc91b6384a0b9",
+    "label": "SiClaude",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiClaude",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiClaude",
+    "type": "icon"
+  },
+  {
+    "id": "icon-382f4fdfc004eb",
+    "label": "SiCursor",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiCursor",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiCursor",
+    "type": "icon"
+  },
+  {
+    "id": "icon-c60046ec1018fd",
+    "label": "SiDeepseek",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiDeepseek",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiDeepseek",
+    "type": "icon"
+  },
+  {
+    "id": "icon-027796ce53a431",
+    "label": "SiEngy",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiEngy",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiEngy",
+    "type": "icon"
+  },
+  {
+    "id": "icon-ae47e77c06b9cd",
+    "label": "SiGemini",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGemini",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGemini",
+    "type": "icon"
+  },
+  {
+    "id": "icon-5ef868109a10d2",
+    "label": "SiGithub",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGithub",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGithub",
+    "type": "icon"
+  },
+  {
+    "id": "icon-3d72444b1d3033",
+    "label": "SiGM",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGM",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGM",
+    "type": "icon"
+  },
+  {
+    "id": "asset-8fc9ff88f55144",
+    "label": "Signal",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["signal"]
+  },
+  {
+    "id": "icon-afd0ac568a5ed7",
+    "label": "SiGoogle",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGoogle",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGoogle",
+    "type": "icon"
+  },
+  {
+    "id": "icon-0e2f8b0cee4c3c",
+    "label": "SiGoogleColor",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGoogleColor",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGoogleColor",
+    "type": "icon"
+  },
+  {
+    "id": "icon-70a241d6a70899",
+    "label": "SiGrok",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiGrok",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiGrok",
+    "type": "icon"
+  },
+  {
+    "id": "icon-2b5a1245b0bc48",
+    "label": "SiInception",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiInception",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiInception",
+    "type": "icon"
+  },
+  {
+    "id": "icon-2164cc204d3ebb",
+    "label": "SiKimi",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiKimi",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiKimi",
+    "type": "icon"
+  },
+  {
+    "id": "icon-76456cd12ef37a",
+    "label": "SiMistral",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiMistral",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiMistral",
+    "type": "icon"
+  },
+  {
+    "id": "icon-97ec8c5ca66754",
+    "label": "SiMoonshot",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiMoonshot",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiMoonshot",
+    "type": "icon"
+  },
+  {
+    "id": "icon-56c602cdf919ce",
+    "label": "SiNvidia",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiNvidia",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiNvidia",
+    "type": "icon"
+  },
+  {
+    "id": "icon-20e568d6c44827",
+    "label": "SiOpenai",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiOpenai",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiOpenai",
+    "type": "icon"
+  },
+  {
+    "id": "icon-df2d16dd08e186",
+    "label": "SiOpencode",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiOpencode",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiOpencode",
+    "type": "icon"
+  },
+  {
+    "id": "icon-3c50fbc4058968",
+    "label": "SiOpenrouter",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiOpenrouter",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiOpenrouter",
+    "type": "icon"
+  },
+  {
+    "id": "icon-3d100ebdb81c81",
+    "label": "SiQwen",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiQwen",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiQwen",
+    "type": "icon"
+  },
+  {
+    "id": "icon-d9091a2cb87872",
+    "label": "SiSlackColor",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiSlackColor",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiSlackColor",
+    "type": "icon"
+  },
+  {
+    "id": "icon-6eadfa4def9fce",
+    "label": "SiTwitter",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiTwitter",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiTwitter",
+    "type": "icon"
+  },
+  {
+    "id": "icon-1beee12f713731",
+    "label": "SiX",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiX",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiX",
+    "type": "icon"
+  },
+  {
+    "id": "icon-294d897f8a5632",
+    "label": "SiZhipu",
+    "group": "Provider logos",
+    "source": "src/lib/brand-icons.tsx#SiZhipu",
+    "url": "http://localhost:3000/src/lib/brand-icons.tsx#SiZhipu",
+    "type": "icon"
+  },
+  {
+    "id": "asset-0dec21646c54f9",
+    "label": "Slack",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["slack"]
+  },
+  {
+    "id": "asset-d9f726deb1c3d7",
+    "label": "Telegram",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["telegram"]
+  },
+  {
+    "id": "asset-59b6654db8585f",
+    "label": "WhatsApp",
+    "group": "Provider logos",
+    "source": "src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "url": "http://localhost:3000/src/components/connectors/ConnectorLogo.tsx#ConnectorLogo",
+    "type": "icon",
+    "variants": ["whatsapp"]
+  },
+  {
+    "id": "svg-592bb2f43c4465",
+    "label": "notion",
+    "group": "Provider package assets",
+    "source": "node_modules/@lobehub/icons-static-svg/icons/notion.svg",
+    "url": "http://localhost:3000/node_modules/@lobehub/icons-static-svg/icons/notion.svg",
+    "type": "svg"
+  },
+  {
+    "id": "svg-13d5e347561808",
+    "label": "perplexity color",
+    "group": "Provider package assets",
+    "source": "node_modules/@lobehub/icons-static-svg/icons/perplexity-color.svg",
+    "url": "http://localhost:3000/node_modules/@lobehub/icons-static-svg/icons/perplexity-color.svg",
+    "type": "svg"
+  },
+  {
+    "id": "image-f5bfd0f5157052",
+    "label": "hermesagent",
+    "group": "src / assets / integrations",
+    "source": "src/assets/integrations/hermesagent.jpg",
+    "url": "http://localhost:3000/src/assets/integrations/hermesagent.jpg",
+    "type": "image"
+  },
+  {
+    "id": "svg-7de55ea5f6b7db",
+    "label": "openclaw",
+    "group": "src / assets / integrations",
+    "source": "src/assets/integrations/openclaw.svg",
+    "url": "http://localhost:3000/src/assets/integrations/openclaw.svg",
+    "type": "svg"
+  }
+]

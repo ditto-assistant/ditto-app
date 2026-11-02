@@ -28,14 +28,16 @@ function flushOneRAF(): boolean {
 }
 
 /**
- * Flush the triple-nested requestAnimationFrame chain
- * used by withScrollPreservation. Each flush triggers one
- * callback which registers the next nested one.
+ * Flush the requestAnimationFrame chain used by withScrollPreservation:
+ * 1–2) double-deferred capture before reading scroll metrics + action + queue restore
+ * 3–5) three nested RAFs that apply restoration
  */
-function flushTripleRAF() {
-  flushOneRAF() // outer RAF
-  flushOneRAF() // middle RAF
-  flushOneRAF() // inner RAF
+function flushScrollPreservationRAFs() {
+  flushOneRAF()
+  flushOneRAF()
+  flushOneRAF()
+  flushOneRAF()
+  flushOneRAF()
 }
 
 /**
@@ -104,6 +106,7 @@ describe("scroll-preservation", () => {
   afterEach(() => {
     vi.useRealTimers()
     document.body.innerHTML = ""
+    window.__dittoChatStreamReaderSnapshot = null
     globalThis.requestAnimationFrame = originalRAF
   })
 
@@ -114,18 +117,28 @@ describe("scroll-preservation", () => {
     it("should execute the action callback", () => {
       const action = vi.fn()
       withScrollPreservation(action)
+      expect(action).not.toHaveBeenCalled()
+      flushOneRAF()
+      expect(action).not.toHaveBeenCalled()
+      flushOneRAF()
       expect(action).toHaveBeenCalledOnce()
     })
 
     it("should execute the action even when no scroll container exists", () => {
       const action = vi.fn()
       withScrollPreservation(action)
+      flushOneRAF()
+      flushOneRAF()
       expect(action).toHaveBeenCalledOnce()
     })
 
     it("should use default selector '.messages-scroll-view'", () => {
       const querySpy = vi.spyOn(document, "querySelector")
       withScrollPreservation(() => {})
+      expect(querySpy).not.toHaveBeenCalled()
+      flushOneRAF()
+      expect(querySpy).not.toHaveBeenCalled()
+      flushOneRAF()
       expect(querySpy).toHaveBeenCalledWith(".messages-scroll-view")
       querySpy.mockRestore()
     })
@@ -133,6 +146,8 @@ describe("scroll-preservation", () => {
     it("should accept a custom scroll selector", () => {
       const querySpy = vi.spyOn(document, "querySelector")
       withScrollPreservation(() => {}, "#my-scroll-container")
+      flushOneRAF()
+      flushOneRAF()
       expect(querySpy).toHaveBeenCalledWith("#my-scroll-container")
       querySpy.mockRestore()
     })
@@ -152,10 +167,35 @@ describe("scroll-preservation", () => {
       })
 
       withScrollPreservation(() => {}, ".messages-scroll-view")
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
-      // Should have queried before action and again during restore
-      expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(2)
+      // Scroll capture + restore, plus message-height capture + finalize
+      expect(calls.filter((s) => s === ".messages-scroll-view").length).toBe(4)
+    })
+
+    it("should use an explicit stream reader snapshot when deferred capture has already reset", () => {
+      const { state } = createScrollContainer(".messages-scroll-view", {
+        scrollTop: 0,
+        scrollHeight: 2200,
+        clientHeight: 600,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 500,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1100,
+        fractionFromTop: 500 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".messages-scroll-view", 2200)
+      })
+      flushScrollPreservationRAFs()
+
+      expect(state.scrollTop).toBe(500)
     })
   })
 
@@ -174,14 +214,14 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // Was at bottom → scroll to new bottom: 1200 - 400 = 800
       expect(state.scrollTop).toBe(800)
     })
 
-    it("should detect 'at bottom' within BOTTOM_TOLERANCE (20px)", () => {
-      // maxScroll = 600, scrollTop = 585 → distance = 15 < 20 ✓
+    it("should detect 'at bottom' within near-bottom gap (150px)", () => {
+      // maxScroll = 600, scrollTop = 585 → distance = 15 < 150 ✓
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 585,
         scrollHeight: 1000,
@@ -191,13 +231,31 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       expect(state.scrollTop).toBe(800) // 1200 - 400
     })
 
-    it("should NOT detect 'at bottom' when beyond BOTTOM_TOLERANCE", () => {
-      // maxScroll = 600, scrollTop = 570 → distance = 30 > 20 ✗
+    it("should NOT detect 'at bottom' when clearly reading history", () => {
+      // maxScroll = 600, scrollTop = 400 → distance = 200 > 150 ✗
+      const { state } = createScrollContainer(".messages-scroll-view", {
+        scrollTop: 400,
+        scrollHeight: 1000,
+        clientHeight: 400,
+      })
+
+      withScrollPreservation(() => {
+        setScrollHeight(".messages-scroll-view", 1200)
+      })
+      flushScrollPreservationRAFs()
+
+      // ratio = 400/600, newMaxScroll = 800
+      const expected = (400 / 600) * 800
+      expect(state.scrollTop).toBe(expected)
+    })
+
+    it("should detect at bottom when within 150px of bottom (streaming lag)", () => {
+      // maxScroll = 600, scrollTop = 570 → distance = 30 < 150 ✓ (was false with 20px only)
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 570,
         scrollHeight: 1000,
@@ -207,14 +265,13 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
-      // ratio = 570/600 = 0.95, newMaxScroll = 800 → 0.95 * 800 = 760
-      expect(state.scrollTop).toBe(760)
+      expect(state.scrollTop).toBe(800)
     })
 
-    it("should detect at boundary: distance = 19 (< 20, within tolerance)", () => {
-      // maxScroll = 600, scrollTop = 581 → distance = 19 < 20 ✓
+    it("should detect at boundary: distance small (within 150px)", () => {
+      // maxScroll = 600, scrollTop = 581 → distance = 19 < 150 ✓
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 581,
         scrollHeight: 1000,
@@ -224,15 +281,15 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       expect(state.scrollTop).toBe(800)
     })
 
-    it("should NOT detect at boundary: distance = 20 (not < 20)", () => {
-      // maxScroll = 600, scrollTop = 580 → distance = 20, NOT strictly < 20
+    it("should use ratio path when beyond 150px from bottom", () => {
+      // maxScroll = 600, scrollTop = 440 → distance = 160 > 150
       const { state } = createScrollContainer(".messages-scroll-view", {
-        scrollTop: 580,
+        scrollTop: 440,
         scrollHeight: 1000,
         clientHeight: 400,
       })
@@ -240,10 +297,9 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
-      // Uses ratio: 580/600 ≈ 0.9667, newMaxScroll = 800
-      const expected = (580 / 600) * 800
+      const expected = (440 / 600) * 800
       expect(state.scrollTop).toBeCloseTo(expected, 5)
     })
 
@@ -258,7 +314,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 800)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // Treated as "at bottom" → scroll to new bottom: 800 - 400 = 400
       expect(state.scrollTop).toBe(400)
@@ -280,7 +336,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1400)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio = 0.5, newMaxScroll = 1400 - 400 = 1000 → 0.5 * 1000 = 500
       expect(state.scrollTop).toBe(500)
@@ -296,7 +352,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1500)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       expect(state.scrollTop).toBe(0)
     })
@@ -312,7 +368,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 2000)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio = 200/800 = 0.25, newMaxScroll = 2000-200 = 1800 → 0.25*1800 = 450
       expect(state.scrollTop).toBe(450)
@@ -330,7 +386,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 800)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // Was at bottom → scroll to new bottom: 800-400 = 400
       expect(state.scrollTop).toBe(400)
@@ -347,12 +403,10 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 300)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
-      // newMaxScroll = 300 - 400 = -100, wasAtBottom = true
-      // container.scrollTop = -100 (browsers clamp this to 0)
-      // We just verify it was set (browsers would clamp it)
-      expect(state.scrollTop).toBe(-100) // set directly; browsers would clamp
+      // wasAtBottom = true; newMaxScroll = max(0, 300 - 400) = 0 → bottom is 0
+      expect(state.scrollTop).toBe(0)
     })
 
     it("should handle small fractional scroll ratios", () => {
@@ -366,7 +420,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 20000)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio ≈ 0.000111, newMaxScroll = 19000 → ≈ 2.111
       const expected = (1 / 9000) * 19000
@@ -395,7 +449,7 @@ describe("scroll-preservation", () => {
         document.body.innerHTML = ""
       })
 
-      expect(() => flushTripleRAF()).not.toThrow()
+      expect(() => flushScrollPreservationRAFs()).not.toThrow()
     })
 
     it("should not throw when container appears only after action", () => {
@@ -407,13 +461,27 @@ describe("scroll-preservation", () => {
         })
       })
 
-      expect(() => flushTripleRAF()).not.toThrow()
+      expect(() => flushScrollPreservationRAFs()).not.toThrow()
     })
 
     it("should gracefully handle container missing at both capture and restore", () => {
       // No container at all
       withScrollPreservation(() => {})
-      expect(() => flushTripleRAF()).not.toThrow()
+      expect(() => flushScrollPreservationRAFs()).not.toThrow()
+    })
+
+    it("should not force scrollTop to 0 when the container only exists after the action", () => {
+      let state: { scrollTop: number }
+      withScrollPreservation(() => {
+        const created = createScrollContainer(".messages-scroll-view", {
+          scrollTop: 120,
+          scrollHeight: 2000,
+          clientHeight: 400,
+        })
+        state = created.state
+      })
+      flushScrollPreservationRAFs()
+      expect(state!.scrollTop).toBe(120)
     })
   })
 
@@ -431,12 +499,36 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".custom-scroll", 1200)
       }, ".custom-scroll")
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
-      // distance = 600-500 = 100 > 20 → NOT at bottom
-      // ratio = 500/600 ≈ 0.8333, newMaxScroll = 800
-      const expected = (500 / 600) * 800
-      expect(state.scrollTop).toBeCloseTo(expected, 5)
+      // distance = 600-500 = 100 < 150 → at bottom → pin to new bottom
+      expect(state.scrollTop).toBe(800)
+    })
+
+    it("should ignore chat stream snapshots for custom selectors", () => {
+      const { state } = createScrollContainer(".custom-scroll", {
+        scrollTop: 500,
+        scrollHeight: 1000,
+        clientHeight: 400,
+      })
+      window.__dittoChatStreamReaderSnapshot = {
+        scrollTop: 250,
+        scrollHeight: 2200,
+        clientHeight: 600,
+        maxScroll: 1600,
+        distanceFromBottom: 1350,
+        fractionFromTop: 250 / 1600,
+        wasAtBottom: false,
+        wasAtTop: false,
+      }
+
+      withScrollPreservation(() => {
+        setScrollHeight(".custom-scroll", 1200)
+      }, ".custom-scroll")
+      flushScrollPreservationRAFs()
+
+      // Custom containers should preserve from their own captured metrics.
+      expect(state.scrollTop).toBe(800)
     })
 
     it("should work with an ID selector", () => {
@@ -449,7 +541,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight("#scroll-area", 1200)
       }, "#scroll-area")
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // At bottom → new bottom: 1200 - 400 = 800
       expect(state.scrollTop).toBe(800)
@@ -471,7 +563,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // Other container untouched
       expect(otherState.scrollTop).toBe(100)
@@ -493,7 +585,7 @@ describe("scroll-preservation", () => {
 
       // First call - triggers the restore path which sets a 100ms timeout
       withScrollPreservation(() => {})
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       const callCountBefore = clearTimeoutSpy.mock.calls.length
 
@@ -514,7 +606,7 @@ describe("scroll-preservation", () => {
       })
 
       withScrollPreservation(() => {})
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       const has100msTimeout = setTimeoutSpy.mock.calls.some(
         ([, delay]) => delay === 100
@@ -531,7 +623,7 @@ describe("scroll-preservation", () => {
       })
 
       withScrollPreservation(() => {})
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // Let the 100ms cleanup timeout fire
       vi.advanceTimersByTime(100)
@@ -557,9 +649,9 @@ describe("scroll-preservation", () => {
   })
 
   // ========================================================================
-  // Triple requestAnimationFrame
+  // requestAnimationFrame chain (deferred capture + triple restore)
   // ========================================================================
-  describe("triple requestAnimationFrame", () => {
+  describe("requestAnimationFrame chain", () => {
     it("should not restore scroll before RAFs have flushed", () => {
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 600,
@@ -590,7 +682,7 @@ describe("scroll-preservation", () => {
       expect(state.scrollTop).toBe(600) // Still unchanged
     })
 
-    it("should not restore scroll after only two RAFs", () => {
+    it("should not restore scroll after only four RAFs", () => {
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 600,
         scrollHeight: 1000,
@@ -601,12 +693,14 @@ describe("scroll-preservation", () => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
 
-      flushOneRAF() // First RAF
-      flushOneRAF() // Second RAF
+      flushOneRAF() // Defer outer
+      flushOneRAF() // Capture + action + restore chain start
+      flushOneRAF() // Restore RAF 1
+      flushOneRAF() // Restore RAF 2
       expect(state.scrollTop).toBe(600) // Still unchanged
     })
 
-    it("should restore scroll after all three RAFs", () => {
+    it("should restore scroll after all five RAFs", () => {
       const { state } = createScrollContainer(".messages-scroll-view", {
         scrollTop: 600,
         scrollHeight: 1000,
@@ -617,11 +711,11 @@ describe("scroll-preservation", () => {
         setScrollHeight(".messages-scroll-view", 1200)
       })
 
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
       expect(state.scrollTop).toBe(800) // New bottom
     })
 
-    it("should register exactly one RAF callback per call", () => {
+    it("should register one RAF at a time through the full chain", () => {
       createScrollContainer(".messages-scroll-view", {
         scrollTop: 0,
         scrollHeight: 500,
@@ -630,13 +724,19 @@ describe("scroll-preservation", () => {
 
       expect(rafCallbacks.length).toBe(0)
       withScrollPreservation(() => {})
-      expect(rafCallbacks.length).toBe(1) // Outer RAF queued
+      expect(rafCallbacks.length).toBe(1) // Deferred capture RAF queued
 
       flushOneRAF()
-      expect(rafCallbacks.length).toBe(1) // Middle RAF queued
+      expect(rafCallbacks.length).toBe(1) // Second defer + capture RAF
 
       flushOneRAF()
-      expect(rafCallbacks.length).toBe(1) // Inner RAF queued
+      expect(rafCallbacks.length).toBe(1) // Restore step 1 queued
+
+      flushOneRAF()
+      expect(rafCallbacks.length).toBe(1) // Restore step 2 queued
+
+      flushOneRAF()
+      expect(rafCallbacks.length).toBe(1) // Restore step 3 queued
 
       flushOneRAF()
       expect(rafCallbacks.length).toBe(0) // All done
@@ -659,7 +759,7 @@ describe("scroll-preservation", () => {
         // Sidebar opens → text reflows → height increases
         setScrollHeight(".messages-scroll-view", 2400)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio = 400/1400 ≈ 0.2857, newMaxScroll = 1800
       const expected = (400 / 1400) * 1800
@@ -676,7 +776,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 2500)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // At bottom → new bottom: 2500 - 600 = 1900
       expect(state.scrollTop).toBe(1900)
@@ -692,7 +792,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 700)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio = 300/600 = 0.5, newMaxScroll = 300 → 0.5*300 = 150
       expect(state.scrollTop).toBe(150)
@@ -735,7 +835,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 800)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // maxScroll was negative → distance < 20 → wasAtBottom
       // new bottom: 800 - 400 = 400
@@ -753,7 +853,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         setScrollHeight(".messages-scroll-view", 55000)
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // distance = 49400 - 5000 = 44400 > 20 → NOT at bottom
       // ratio = 5000/49400 ≈ 0.1012, newMaxScroll = 54400
@@ -771,7 +871,7 @@ describe("scroll-preservation", () => {
       withScrollPreservation(() => {
         // No change to scrollHeight
       })
-      flushTripleRAF()
+      flushScrollPreservationRAFs()
 
       // ratio = 300/600 = 0.5, newMaxScroll = 600 → 300 (unchanged)
       expect(state.scrollTop).toBe(300)

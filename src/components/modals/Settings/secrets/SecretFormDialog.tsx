@@ -1,0 +1,496 @@
+import { createEffect, createSignal, For, Show } from "solid-js"
+import { toast } from "@/lib/toast"
+import type { SecretMetadata } from "@/api/secrets"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
+import { msg, T, useT } from "@/i18n"
+import { cn } from "@/lib/utils"
+import {
+  usePatchSecret,
+  usePutSecret,
+  useSecretsVocabulary,
+} from "@/hooks/useSecrets"
+import {
+  accessModeDescription,
+  accessModeLabel,
+  parseList,
+  surfaceLabel,
+  tierDescription,
+  tierLabel,
+} from "./secretsFormat"
+
+interface SecretFormDialogProps {
+  open: boolean
+  /** Present when editing; absent when creating. */
+  secret?: SecretMetadata
+  onClose: () => void
+}
+
+interface SecretAccessPolicy {
+  accessMode: string
+  allowedHosts: readonly string[]
+  allowedSurfaces: readonly string[]
+}
+
+const MODE_STRICTNESS: Record<string, number> = {
+  always: 0,
+  session: 1,
+  ask: 2,
+}
+
+const widensAllowlist = (
+  before: readonly string[],
+  next: readonly string[]
+): boolean => {
+  // An empty stored allowlist already means unrestricted. Adding entries to it
+  // narrows access, even though those entries are technically "new" strings.
+  if (before.length === 0) return false
+  // Moving from a restricted list to empty removes the restriction entirely.
+  return next.length === 0 || next.some((value) => !before.includes(value))
+}
+
+export const widensSecretAccess = (
+  before: SecretAccessPolicy,
+  next: SecretAccessPolicy
+): boolean =>
+  widensAllowlist(before.allowedHosts, next.allowedHosts) ||
+  widensAllowlist(before.allowedSurfaces, next.allowedSurfaces) ||
+  (MODE_STRICTNESS[next.accessMode] ?? 2) <
+    (MODE_STRICTNESS[before.accessMode] ?? 2)
+
+/**
+ * Create a secret, or edit an existing one's policy.
+ *
+ * The two modes are genuinely different operations against the backend, not one
+ * form with a flag:
+ *
+ *   - CREATE writes ciphertext, so it needs the value and the passphrase.
+ *   - EDIT changes policy only and never touches the ciphertext, so it does NOT
+ *     need the passphrase, and deliberately does not offer to change the value.
+ *     That asymmetry is the product: tightening an allowlist should never be
+ *     the harder action.
+ *
+ * The one case an edit does need the passphrase is a WIDENING one (adding a
+ * host or surface, or loosening the access mode). We detect that client-side to
+ * decide whether to show the field, but the server re-derives it against the
+ * stored policy under a compare-and-swap, so a client that lies gets refused.
+ */
+export default function SecretFormDialog(props: SecretFormDialogProps) {
+  const t = useT()
+  const vocabulary = useSecretsVocabulary()
+  const putSecret = usePutSecret()
+  const patchSecret = usePatchSecret()
+
+  const isEdit = () => props.secret !== undefined
+
+  const [name, setName] = createSignal("")
+  const [scope, setScope] = createSignal("")
+  const [value, setValue] = createSignal("")
+  const [description, setDescription] = createSignal("")
+  const [tier, setTier] = createSignal("standard")
+  const [accessMode, setAccessMode] = createSignal("ask")
+  const [hosts, setHosts] = createSignal("")
+  const [surfaces, setSurfaces] = createSignal<string[]>([])
+  const [passphrase, setPassphrase] = createSignal("")
+
+  // Names are also ${secrets.NAME} references, so keep the backend's grammar.
+  const validName = () => /^[A-Z][A-Z0-9_]{0,63}$/.test(name().trim())
+
+  // Reset from props on every open so a second edit never inherits the first.
+  createEffect(
+    () => [props.open, props.secret] as const,
+    ([, s]) => {
+      setName(s?.name ?? "")
+      setScope(s?.scope ?? "")
+      setDescription(s?.description ?? "")
+      setTier(s?.tier ?? "standard")
+      setAccessMode(s?.accessMode ?? "ask")
+      setHosts((s?.allowedHosts ?? []).join(", "))
+      setSurfaces(s?.allowedSurfaces ?? [])
+      setValue("")
+      setPassphrase("")
+    }
+  )
+
+  const availableSurfaces = () => {
+    if (vocabulary.isPending || !vocabulary.isSuccess) return []
+    return vocabulary.data?.surfaces ?? []
+  }
+  const availableTiers = () => {
+    if (vocabulary.isPending || !vocabulary.isSuccess)
+      return ["standard", "sealed"]
+    return vocabulary.data?.tiers ?? ["standard", "sealed"]
+  }
+  const availableModes = () => {
+    if (vocabulary.isPending || !vocabulary.isSuccess)
+      return ["ask", "session", "always"]
+    return vocabulary.data?.accessModes ?? ["ask", "session", "always"]
+  }
+
+  /**
+   * Whether this edit widens access, which is what the passphrase gates.
+   * Mirrors the server's rule: a host set that is not a subset of the old one,
+   * a surface set that is not a subset, or a less strict access mode.
+   */
+  const widensAccess = () => {
+    const before = props.secret
+    if (!before) return false
+    return widensSecretAccess(before, {
+      accessMode: accessMode(),
+      allowedHosts: parseList(hosts()),
+      allowedSurfaces: surfaces(),
+    })
+  }
+
+  const pending = () => putSecret.isPending || patchSecret.isPending
+
+  const toggleSurface = (surface: string) => {
+    setSurfaces((prev) =>
+      prev.includes(surface)
+        ? prev.filter((s) => s !== surface)
+        : [...prev, surface]
+    )
+  }
+
+  const submit = (e: Event) => {
+    e.preventDefault()
+    if (!name().trim()) {
+      toast.error(t(msg("Give the secret a name")))
+      return
+    }
+    if (!isEdit() && !validName()) {
+      toast.error(
+        t(
+          msg(
+            "Use a name like BLOCKMACHINE_API_KEY: start with a letter, then use letters, numbers, or underscores (up to 64 characters)."
+          )
+        )
+      )
+      return
+    }
+    if (isEdit()) {
+      void patchSecret
+        .mutate({
+          name: name().trim(),
+          scope: scope().trim(),
+          description: description().trim(),
+          accessMode: accessMode(),
+          allowedHosts: parseList(hosts()),
+          allowedSurfaces: surfaces(),
+          passphrase: widensAccess() ? passphrase() : undefined,
+        })
+        .then(() => props.onClose())
+        .catch(() => {})
+      return
+    }
+    if (!value()) {
+      toast.error(t(msg("Paste the secret value")))
+      return
+    }
+    if (!passphrase()) {
+      toast.error(t(msg("Enter your vault passphrase")))
+      return
+    }
+    void putSecret
+      .mutate({
+        passphrase: passphrase(),
+        name: name().trim(),
+        scope: scope().trim(),
+        value: value(),
+        description: description().trim(),
+        tier: tier(),
+        accessMode: accessMode(),
+        allowedHosts: parseList(hosts()),
+        allowedSurfaces: surfaces(),
+      })
+      .then(() => props.onClose())
+      .catch(() => {})
+  }
+
+  return (
+    <Dialog open={props.open} onOpenChange={(o) => !o && props.onClose()}>
+      <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            <Show when={isEdit()} fallback={<T>Add a secret</T>}>
+              <T>Edit access</T>
+            </Show>
+          </DialogTitle>
+          <DialogDescription>
+            <Show
+              when={isEdit()}
+              fallback={
+                <T>
+                  Ditto encrypts the value with your passphrase and never shows
+                  it back to you or to a model.
+                </T>
+              }
+            >
+              <T>
+                Change where Ditto may use this secret. The value stays as it
+                is.
+              </T>
+            </Show>
+          </DialogDescription>
+        </DialogHeader>
+
+        <form onSubmit={submit} class="space-y-4">
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label for="secret-name" class="text-sm font-medium">
+                <T>Name</T>
+              </label>
+              <Input
+                id="secret-name"
+                placeholder="BLOCKMACHINE_API_KEY"
+                value={name()}
+                onInput={(e) => {
+                  const input = e.currentTarget
+                  const original = input.value
+                  const start = input.selectionStart
+                  const end = input.selectionEnd
+                  const mapOffset = (offset: number | null) =>
+                    offset === null
+                      ? null
+                      : original.slice(0, offset).toUpperCase().length
+                  input.value = original.toUpperCase()
+                  input.setSelectionRange(mapOffset(start), mapOffset(end))
+                  setName(input.value)
+                }}
+                maxlength={64}
+                autocapitalize="characters"
+                spellcheck={false}
+                aria-describedby="secret-name-help"
+                aria-invalid={
+                  !isEdit() && name().trim().length > 0 && !validName()
+                    ? "true"
+                    : "false"
+                }
+                disabled={isEdit() || pending()}
+                required
+              />
+              <p id="secret-name-help" class="text-xs text-muted-foreground">
+                <T>
+                  Start with a letter; use letters, numbers, or underscores (up
+                  to 64 characters). Letters become uppercase. For example:
+                  BLOCKMACHINE_API_KEY.
+                </T>
+              </p>
+            </div>
+            <div class="space-y-1.5">
+              <label for="secret-scope" class="text-sm font-medium">
+                <T>Project</T>
+              </label>
+              <Input
+                id="secret-scope"
+                placeholder={t(msg("Leave empty for all projects"))}
+                value={scope()}
+                onInput={(e) => setScope(e.currentTarget.value)}
+                disabled={isEdit() || pending()}
+              />
+            </div>
+          </div>
+
+          <Show when={!isEdit()}>
+            <div class="space-y-1.5">
+              <label for="secret-value" class="text-sm font-medium">
+                <T>Value</T>
+              </label>
+              <Textarea
+                id="secret-value"
+                rows={3}
+                class="font-mono text-sm"
+                placeholder={t(
+                  msg("Paste the key, token, or connection string")
+                )}
+                value={value()}
+                onInput={(e) => setValue(e.currentTarget.value)}
+                disabled={pending()}
+                required
+              />
+            </div>
+          </Show>
+
+          <div class="space-y-1.5">
+            <label for="secret-description" class="text-sm font-medium">
+              <T>Note</T>
+            </label>
+            <Input
+              id="secret-description"
+              placeholder={t(msg("What is this for?"))}
+              value={description()}
+              onInput={(e) => setDescription(e.currentTarget.value)}
+              disabled={pending()}
+            />
+          </div>
+
+          <Show when={!isEdit()}>
+            <fieldset class="space-y-2">
+              <legend class="text-sm font-medium">
+                <T>Who can open it</T>
+              </legend>
+              <div class="flex gap-2">
+                <For each={availableTiers()}>
+                  {(option) => (
+                    <button
+                      type="button"
+                      onClick={() => setTier(option)}
+                      aria-pressed={tier() === option ? "true" : "false"}
+                      class={cn(
+                        "flex-1 rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                        tier() === option
+                          ? "border-primary bg-primary/5"
+                          : "hover:bg-accent"
+                      )}
+                    >
+                      <span class="font-medium">{tierLabel(option)}</span>
+                      <span class="mt-0.5 block text-xs text-muted-foreground">
+                        {tierDescription(option)}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </fieldset>
+          </Show>
+
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-medium">
+              <T>When Ditto may use it</T>
+            </legend>
+            <div class="space-y-1.5">
+              <For each={availableModes()}>
+                {(option) => (
+                  <button
+                    type="button"
+                    onClick={() => setAccessMode(option)}
+                    aria-pressed={accessMode() === option ? "true" : "false"}
+                    class={cn(
+                      "block w-full rounded-md border px-3 py-2 text-left text-sm transition-colors",
+                      accessMode() === option
+                        ? "border-primary bg-primary/5"
+                        : "hover:bg-accent"
+                    )}
+                  >
+                    <span class="font-medium">{accessModeLabel(option)}</span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {accessModeDescription(option)}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </fieldset>
+
+          <fieldset class="space-y-2">
+            <legend class="text-sm font-medium">
+              <T>Where Ditto may use it</T>
+            </legend>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Pick none to allow every surface. Picking some restricts it to
+                those.
+              </T>
+            </p>
+            <div class="flex flex-wrap gap-2">
+              <For each={availableSurfaces()}>
+                {(surface) => (
+                  <button
+                    type="button"
+                    onClick={() => toggleSurface(surface)}
+                    aria-pressed={
+                      surfaces().includes(surface) ? "true" : "false"
+                    }
+                    class={cn(
+                      "rounded-full border px-3 py-1 text-xs transition-colors",
+                      surfaces().includes(surface)
+                        ? "border-primary bg-primary/10 font-medium"
+                        : "hover:bg-accent"
+                    )}
+                  >
+                    {surfaceLabel(surface)}
+                  </button>
+                )}
+              </For>
+            </div>
+          </fieldset>
+
+          <div class="space-y-1.5">
+            <label for="secret-hosts" class="text-sm font-medium">
+              <T>Allowed destinations</T>
+            </label>
+            <Input
+              id="secret-hosts"
+              placeholder="api.stripe.com, *.example.com"
+              value={hosts()}
+              onInput={(e) => setHosts(e.currentTarget.value)}
+              disabled={pending()}
+            />
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Ditto refuses to send this secret anywhere else. Leave empty to
+                allow any destination.
+              </T>
+            </p>
+          </div>
+
+          <Show when={!isEdit() || widensAccess()}>
+            <div class="space-y-1.5">
+              <label for="secret-passphrase" class="text-sm font-medium">
+                <T>Vault passphrase</T>
+              </label>
+              <Input
+                id="secret-passphrase"
+                type="password"
+                autocomplete="current-password"
+                value={passphrase()}
+                onInput={(e) => setPassphrase(e.currentTarget.value)}
+                disabled={pending()}
+              />
+              <Show when={isEdit()}>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    This change gives the secret more reach, so it needs your
+                    passphrase. Narrowing access never does.
+                  </T>
+                </p>
+              </Show>
+            </div>
+          </Show>
+
+          <DialogFooter class="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={props.onClose}
+              disabled={pending()}
+            >
+              <T>Cancel</T>
+            </Button>
+            <Button type="submit" disabled={pending()}>
+              <Show
+                when={pending()}
+                fallback={
+                  <Show when={isEdit()} fallback={<T>Save secret</T>}>
+                    <T>Save changes</T>
+                  </Show>
+                }
+              >
+                <T>Saving…</T>
+              </Show>
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const VoiceSchema = z.object({
+const VoiceSchema = z.object({
   name: z.string(),
   languageCodes: z.array(z.string()),
   ssmlGender: z.string(),
@@ -12,4 +12,3 @@ export const VoicesResponseSchema = z.object({
 })
 
 export type Voice = z.infer<typeof VoiceSchema>
-export type VoicesResponse = z.infer<typeof VoicesResponseSchema>

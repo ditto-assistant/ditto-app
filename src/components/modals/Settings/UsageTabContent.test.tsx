@@ -1,0 +1,116 @@
+/// <reference lib="dom" />
+import { createStore, flush } from "solid-js"
+import { render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import UsageTabContent from "./UsageTabContent"
+
+const mocks = vi.hoisted(() => ({
+  userQuery: {
+    data: { balance: 2_500_000_000 } as { balance?: number } | undefined,
+    dataUpdatedAt: 1,
+    fetchStatus: "idle" as "idle" | "fetching",
+    isError: false,
+    isPending: false,
+    isSuccess: true,
+  },
+}))
+
+vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
+  default: () => <div>API keys content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
+  default: (props: { showBalance?: boolean }) => (
+    <div data-show-balance={String(props.showBalance)}>
+      Billing checkout content
+    </div>
+  ),
+}))
+
+let balanceData = () => mocks.userQuery.data
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    ...mocks.userQuery,
+    get data() {
+      return balanceData()
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "usage-test-user" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "main",
+}))
+
+vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
+  default: () => <div>Receipts content</div>,
+}))
+
+describe("UsageTabContent", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    balanceData = () => mocks.userQuery.data
+    mocks.userQuery.data = { balance: 2_500_000_000 }
+    mocks.userQuery.isPending = false
+    mocks.userQuery.isError = false
+    mocks.userQuery.fetchStatus = "idle"
+  })
+
+  it("shows usage controls and billing content", () => {
+    render(() => <UsageTabContent />)
+
+    expect(screen.getByText("API keys content")).toBeInTheDocument()
+    expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("Billing checkout content")).toHaveAttribute(
+      "data-show-balance",
+      "false"
+    )
+    const disclosure = screen.getByText("Your provider keys").closest("details")
+    expect(disclosure).not.toHaveAttribute("open")
+    expect(disclosure).toContainElement(screen.getByText("API keys content"))
+    expect(
+      screen
+        .getByText("Billing checkout content")
+        .compareDocumentPosition(disclosure!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      screen.getByText(/own key is free in Ditto: no credits\s+and no markup/i)
+    ).toBeInTheDocument()
+  })
+
+  it("updates the balance when settled query data reconciles in place", () => {
+    const [data, setData] = createStore({ balance: 2_500_000_000 })
+    balanceData = () => data
+    render(() => <UsageTabContent />)
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+
+    setData((draft) => {
+      draft.balance = 3_750_000_000
+    })
+    flush()
+    expect(screen.getByText("$3.75")).toBeInTheDocument()
+    expect(screen.queryByText("$2.50")).toBeNull()
+  })
+
+  it("does not present an unavailable balance as zero", () => {
+    mocks.userQuery.data = undefined
+    render(() => <UsageTabContent />)
+
+    expect(screen.getByText("—")).toBeInTheDocument()
+    expect(screen.queryByText("$0.00")).toBeNull()
+  })
+
+  it("shows a settled fallback when the user query is idle and pending", () => {
+    mocks.userQuery.data = undefined
+    mocks.userQuery.isPending = true
+    render(() => <UsageTabContent />)
+
+    expect(screen.getByText("—")).toBeInTheDocument()
+    expect(screen.queryByText("$0.00")).toBeNull()
+  })
+})

@@ -1,0 +1,7 @@
+interface:
+  display_name: "e18e Remediation"
+  short_description: "Reduce duplicate deps and package bloat safely"
+  default_prompt: "Use $e18e-remediation to run the analyzer, remediate high-yield duplicate dependencies, and verify the before/after metrics."
+
+policy:
+  allow_implicit_invocation: true

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer chat replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Follow an answer in order",
+          "description": "In compact chat, the assistant’s explanations between steps now stay in sequence inside the step details. The final answer remains below those steps, so it is easier to follow how the assistant put the reply together."
+        }
+      ]
+    }
+  ]
+}

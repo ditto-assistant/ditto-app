@@ -1,0 +1,385 @@
+/** One source of truth for the simulator API and local capture/replay pages.
+ * These are named presentation scenarios, not a claim about every payload. */
+const cases = [
+  [
+    "whatsapp-approval",
+    "WhatsApp reply approval",
+    "permissions",
+    "Synthetic send; slow background refresh after a confirmed response.",
+  ],
+  [
+    "whatsapp-uncertain",
+    "WhatsApp delivery uncertain",
+    "permissions",
+    "Synthetic uncertain receipt; never claims delivery or resends.",
+  ],
+  [
+    "dialog-feedback-flag",
+    "Report response",
+    "general",
+    "Production report dialog with Harmful selected; sample submission only.",
+  ],
+  [
+    "dialog-personality-info",
+    "Personality guidance",
+    "general",
+    "Production personality guidance in the shared drawer.",
+  ],
+  [
+    "dialog-ai-consent-error",
+    "AI permission could not be saved",
+    "permissions",
+    "Production AI consent details and error; no permission is changed.",
+  ],
+  [
+    "receipt",
+    "Small receipt",
+    "general",
+    "3 seconds; no close control or history entry.",
+  ],
+  [
+    "card-receipt",
+    "Card result receipt",
+    "general",
+    "Gen UI card results use the shared drawer; no separate receipt above the composer.",
+  ],
+  [
+    "loading",
+    "Operation in progress",
+    "general",
+    "Progress and cancellation while the operation is pending.",
+  ],
+  [
+    "import-completed",
+    "Operation completed",
+    "general",
+    "The same import entry after success.",
+  ],
+  ["success", "Success with Undo", "general", "5-second reversible receipt."],
+  [
+    "error",
+    "Error with recovery",
+    "general",
+    "Failure copy and safe sample recovery actions.",
+  ],
+  [
+    "action-pending",
+    "Recovery in progress",
+    "general",
+    "The production action pending state, held by a local callback.",
+  ],
+  ["warning", "Warning", "general", "A connection needs attention."],
+  [
+    "update-ready",
+    "Update available",
+    "updates",
+    "Optional update; update activation is simulated.",
+  ],
+  [
+    "update-required",
+    "Update required",
+    "updates",
+    "Required update without dismissal.",
+  ],
+  [
+    "update-applying",
+    "Update activating",
+    "updates",
+    "Real activation pending state; no reload or worker action.",
+  ],
+  [
+    "update-error",
+    "Update activation failed",
+    "updates",
+    "Real activation failure and retry controls.",
+  ],
+  [
+    "update-required-applying",
+    "Required update activating",
+    "updates",
+    "The production critical update while activation is pending; no Later or close control.",
+  ],
+  [
+    "update-required-error",
+    "Required update failed",
+    "updates",
+    "The production critical update failure with Retry update, without Later or close control.",
+  ],
+  [
+    "update-completed",
+    "Update installed",
+    "updates",
+    "Installed version with release notes.",
+  ],
+  [
+    "history-updates",
+    "Available and installed updates in history",
+    "updates",
+    "Both production update entries in the bell drawer: Update now and release notes.",
+  ],
+  [
+    "history-update-applying",
+    "Update activating in history",
+    "updates",
+    "The real update entry and disabled activation action in notification history.",
+  ],
+  [
+    "history-update-error",
+    "Update failure in history",
+    "updates",
+    "The real update error and retry action in notification history.",
+  ],
+  [
+    "release-notes",
+    "Release notes",
+    "updates",
+    "The production release-note reading drawer.",
+  ],
+  [
+    "release-notes-loading",
+    "Release notes loading",
+    "updates",
+    "The actual loading fallback.",
+  ],
+  [
+    "release-notes-error",
+    "Release notes failed",
+    "updates",
+    "First load failure with Try again.",
+  ],
+  [
+    "release-notes-retry-error",
+    "Release notes retry failed",
+    "updates",
+    "Repeated failure with safe Reload Ditto recovery.",
+  ],
+  [
+    "release-notes-reloading",
+    "Reloading after release-note failure",
+    "updates",
+    "Actual repeated-load fallback with Reloading… pending and no dismissal; no real reload.",
+  ],
+  [
+    "release-notes-reload-error",
+    "Release-note reload failed",
+    "updates",
+    "Actual repeated-load fallback with the update service's activation error and retry control.",
+  ],
+  [
+    "release-notes-unavailable",
+    "Release notes unavailable",
+    "updates",
+    "No published notes for this version.",
+  ],
+  [
+    "approval",
+    "Tool approval arrival",
+    "approvals",
+    "Real approval metadata and production Allow / Don't run controls.",
+  ],
+  [
+    "approval-history",
+    "Tool approval in history",
+    "approvals",
+    "The same live decision in the bell drawer.",
+  ],
+  [
+    "approval-pending",
+    "Allowing a tool",
+    "approvals",
+    "Real pending ownership disables both decision buttons.",
+  ],
+  [
+    "approval-declining",
+    "Declining a tool",
+    "approvals",
+    "Real decline pending label and disabled controls.",
+  ],
+  [
+    "approval-expired",
+    "Expired tool approval",
+    "approvals",
+    "Expired request shown without stale decision controls; sample server state.",
+  ],
+  [
+    "approval-decided",
+    "Approval decided elsewhere",
+    "approvals",
+    "Already-decided request shown without decision controls; sample server state.",
+  ],
+  [
+    "approval-approved",
+    "Tool approval completed",
+    "approvals",
+    "Production approval helper completes against a local response and shows its success receipt; no real tool executes.",
+  ],
+  [
+    "approval-declined",
+    "Tool approval declined",
+    "approvals",
+    "Production decline helper completes against a local response and shows that the tool was not run.",
+  ],
+  [
+    "approval-uncertain",
+    "Tool decision not confirmed",
+    "approvals",
+    "A simulated failed response through the production decision helper; no tool executes.",
+  ],
+  [
+    "live-consent",
+    "Live Mode feedback consent",
+    "approvals",
+    "Actual Live Mode consent component with sample report title and summary.",
+  ],
+  [
+    "live-consent-tool",
+    "Live Mode tool consent",
+    "approvals",
+    "Actual generic tool consent; callbacks only record the sample choice.",
+  ],
+  [
+    "permission",
+    "Enable native notifications",
+    "permissions",
+    "Actual app permission explanation; no OS permission request.",
+  ],
+  [
+    "permission-pending",
+    "Notification permission pending",
+    "permissions",
+    "Actual busy state with all choices disabled.",
+  ],
+  [
+    "permission-error",
+    "Notification permission failed",
+    "permissions",
+    "Actual permission-request failure with retry choices.",
+  ],
+  [
+    "workflow-question",
+    "Workflow question fields",
+    "workflows",
+    "Actual notification question: radio, numeric, and text fields.",
+  ],
+  [
+    "workflow-validation",
+    "Workflow answer validation",
+    "workflows",
+    "An invalid sample number exposes the production validation message.",
+  ],
+  [
+    "workflow-pending",
+    "Workflow answer sending",
+    "workflows",
+    "Actual mutation pending state; the local response stays held.",
+  ],
+  [
+    "workflow-failure",
+    "Workflow answer failed",
+    "workflows",
+    "Actual rejected mutation and classified error; the question remains unanswered.",
+  ],
+  [
+    "confirmation",
+    "Confirmation",
+    "general",
+    "A decision using the production confirmation provider.",
+  ],
+  [
+    "confirmation-error",
+    "Confirmation failed",
+    "general",
+    "A safe local callback fails; nothing is deleted.",
+  ],
+  [
+    "confirmation-pending",
+    "Confirmation pending",
+    "general",
+    "A safe local callback stays pending; nothing is deleted.",
+  ],
+  [
+    "history",
+    "Notification history",
+    "history",
+    "Durable entries in the existing bell drawer.",
+  ],
+  [
+    "history-empty",
+    "Empty notification history",
+    "history",
+    "The actual empty history state.",
+  ],
+  [
+    "history-expanded",
+    "Expanded error details",
+    "history",
+    "The actual error detail with one set of recovery actions.",
+  ],
+  [
+    "history-pending",
+    "History recovery pending",
+    "history",
+    "Expanded error detail while its sample recovery remains pending.",
+  ],
+  ["long-message", "Long message", "general", "Long copy and action wrapping."],
+  [
+    "queue",
+    "Queued notifications",
+    "general",
+    "Two receipts and one warning, presented by the real queue.",
+  ],
+] as const
+
+export type FeedbackReviewState = (typeof cases)[number][0]
+export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
+  id,
+  label,
+  title: label,
+  group,
+  caption,
+  timing: [
+    "receipt",
+    "card-receipt",
+    "success",
+    "update-ready",
+    "update-completed",
+  ].includes(id)
+    ? caption
+    : `${caption} Held for review; use Next to continue.`,
+  timed: [
+    "receipt",
+    "card-receipt",
+    "success",
+    "update-ready",
+    "update-completed",
+  ].includes(id),
+  hold: ![
+    "receipt",
+    "card-receipt",
+    "success",
+    "update-ready",
+    "update-completed",
+    "queue",
+  ].includes(id),
+  source:
+    id === "card-receipt"
+      ? "src/components/files/cardSurfaceState.ts"
+      : id === "dialog-feedback-flag"
+        ? "src/components/chat-message/FeedbackFlagDialog.tsx"
+        : id === "dialog-personality-info"
+          ? "src/components/PersonalityInfoDialog.tsx"
+          : id === "dialog-ai-consent-error"
+            ? "src/components/AIDataConsentDialog.tsx"
+            : group === "permissions"
+              ? "src/components/NativeNotificationPermissionPrompt.tsx"
+              : group === "workflows"
+                ? "src/components/workflows/NotificationRunQuestion.tsx"
+                : id.startsWith("live-consent")
+                  ? "src/components/LiveModeApprovalDialog.tsx"
+                  : group === "approvals"
+                    ? "src/components/notifications/NotificationsPanel.tsx"
+                    : group === "updates"
+                      ? "src/components/UpdateNotification.tsx"
+                      : "src/simulator/feedbackReview.ts",
+}))
+export const feedbackReviewStates = feedbackReviewCases.map((state) => state.id)

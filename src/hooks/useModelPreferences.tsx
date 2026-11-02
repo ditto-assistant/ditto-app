@@ -1,23 +1,53 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
+import { queryData } from "@/lib/queryData"
+import type { User as FirebaseUser } from "firebase/auth"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
-import { User } from "@/api/getUser"
+import { type Accessor, createMemo } from "solid-js"
+import { normalizeUserHandle, type User } from "@/api/getUser"
 import {
   updateUserPreferences,
   UserPreferencesUpdate,
 } from "@/api/userPreferences"
+import { autoModelId, DEFAULT_AUTO_LEVEL, isAutoModel } from "@/lib/autoModel"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { ModelPreferences } from "@/types/llm"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "./useUser"
+
+export function mergeUserProfileUpdate(
+  currentUser: User | undefined,
+  nextUser: User
+): User {
+  const normalizedNextUser = normalizeUserHandle(nextUser)
+  const currentHandle = currentUser
+    ? normalizeUserHandle(currentUser).handle
+    : ""
+
+  if (normalizedNextUser.handle || !currentHandle) {
+    return normalizedNextUser
+  }
+
+  return {
+    ...normalizedNextUser,
+    username:
+      normalizedNextUser.username?.trim() ||
+      currentUser?.username?.trim() ||
+      currentHandle,
+    handle: currentHandle,
+  }
+}
 
 /**
  * Hook for accessing and updating model preferences.
  *
  * This hook derives preferences from the user query using createMemo,
  * eliminating the query waterfall that existed when using a separate query
- * with `enabled: !!user() && !userQuery.isLoading`.
+ * with `enabled: !!user() && !userQuery.isLoading && !userQuery.isPending`.
  */
-export function useModelPreferences() {
+export function useModelPreferences(
+  kgId?: Accessor<string | undefined>,
+  autoOnly?: Accessor<boolean>
+) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -28,17 +58,18 @@ export function useModelPreferences() {
   // Derive model preferences from user profile data using createMemo
   // This eliminates the query waterfall since we're not creating a dependent query
   const preferences = createMemo((): ModelPreferences => {
-    // Return defaults if user data not loaded yet
-    if (userQuery.isLoading || !userQuery.data) {
-      return DEFAULT_PREFERENCES
-    }
+    // Return defaults only before the first profile payload arrives. During
+    // background refetches, keep deriving from cached user data so the model
+    // picker and handle-gated surfaces do not briefly fall back.
+    const profile = userQuery.isPending ? undefined : queryData(userQuery)
+    if (!profile && !autoOnly?.()) return { ...DEFAULT_PREFERENCES }
 
     // Start with defaults
     let modelPreferences = { ...DEFAULT_PREFERENCES }
 
     // Add API preferences if available
-    if (userQuery.data.preferences) {
-      const prefs = userQuery.data.preferences
+    if (profile?.preferences) {
+      const prefs = profile.preferences
 
       if (prefs.preferredModels) {
         // Update main model
@@ -47,86 +78,63 @@ export function useModelPreferences() {
         }
       }
 
-      // Update memory preferences (only shortTermMemoryCount is user-configurable)
-      if (prefs.memory) {
-        modelPreferences.memory = {
-          ...modelPreferences.memory,
-          shortTermMemoryCount:
-            prefs.memory.shortTermMemoryCount ??
-            modelPreferences.memory.shortTermMemoryCount,
-        }
+      // Update reasoning effort preference
+      if (prefs.reasoningEffort !== undefined) {
+        modelPreferences.reasoningEffort = prefs.reasoningEffort
       }
     }
 
+    if (autoOnly?.() && !isAutoModel(modelPreferences.mainModel)) {
+      modelPreferences.mainModel = autoModelId(DEFAULT_AUTO_LEVEL)
+      modelPreferences.reasoningEffort = ""
+    }
     return modelPreferences
   })
 
   // Update preferences mutation with optimistic updates on user cache
   const mutation = useMutation(() => ({
-    mutationFn: async (newPreferences: Partial<ModelPreferences>) => {
-      if (!user()?.uid) throw new Error("No user")
+    mutationFn: async (
+      newPreferences: Partial<ModelPreferences> & {
+        billingKGID?: string
+        actor: FirebaseUser
+      }
+    ) => {
       const userPreferencesUpdate: UserPreferencesUpdate = {}
       if (newPreferences.mainModel) {
         userPreferencesUpdate.preferredModels = {
           mainModel: newPreferences.mainModel,
         }
       }
-      if (newPreferences.memory) {
-        userPreferencesUpdate.memory = newPreferences.memory
+      if (newPreferences.reasoningEffort !== undefined) {
+        userPreferencesUpdate.reasoningEffort = newPreferences.reasoningEffort
       }
       // Update backend if there's anything to update
       if (Object.keys(userPreferencesUpdate).length > 0) {
-        return await updateUserPreferences(userPreferencesUpdate)
+        return await updateUserPreferences(
+          userPreferencesUpdate,
+          newPreferences.billingKGID,
+          newPreferences.actor
+        )
       }
       return null
     },
-    onMutate: async (newPreferences) => {
-      // Cancel any outgoing refetches on user query
-      await queryClient.cancelQueries({
-        queryKey: ["user", user()?.uid],
-      })
-
-      // Snapshot current user for rollback
-      const previousUser = queryClient.getQueryData(["user", user()?.uid])
-
-      // Optimistically update the user cache with new preferences
-      queryClient.setQueryData(
-        ["user", user()?.uid],
-        (old: User | undefined) => {
-          if (!old) return old
-          return {
-            ...old,
-            preferences: {
-              ...old.preferences,
-              preferredModels: newPreferences.mainModel
-                ? { mainModel: newPreferences.mainModel }
-                : old.preferences?.preferredModels,
-              memory: newPreferences.memory
-                ? { ...old.preferences?.memory, ...newPreferences.memory }
-                : old.preferences?.memory,
-            },
-          }
-        }
-      )
-
-      return { previousUser }
-    },
-    onSuccess: (data) => {
-      if (data) {
-        queryClient.setQueryData(["user", user()?.uid], data)
+    // KG selects the authorizing payer; preferences remain actor-global on the server.
+    onSuccess: (data, newPreferences) => {
+      const userId = newPreferences.actor.uid
+      if (data && userId) {
+        queryClient.setQueryData(
+          ["user", userId],
+          (current: User | undefined) => mergeUserProfileUpdate(current, data)
+        )
       }
     },
-    onError: (error, _newPreferences, context) => {
-      // Rollback to previous user on error
-      if (context?.previousUser) {
-        queryClient.setQueryData(["user", user()?.uid], context.previousUser)
-      }
+    onError: (error) => {
       console.error("Preference update error:", error)
     },
-    onSettled: () => {
+    onSettled: (_data, _error, newPreferences) => {
       // Invalidate user query to ensure consistency
       queryClient.invalidateQueries({
-        queryKey: ["user", user()?.uid],
+        queryKey: ["user", newPreferences.actor.uid],
       })
     },
   }))
@@ -136,10 +144,65 @@ export function useModelPreferences() {
     get preferences() {
       return preferences() // Call the memo accessor
     },
-    updatePreferences: mutation.mutate,
-    get isLoading() {
-      return userQuery.isLoading // Only depends on userQuery now
+    updatePreferences: (newPreferences: Partial<ModelPreferences>) => {
+      const actor = user()
+      if (!actor) return
+      const billingKGID = kgId?.()
+      const variables = {
+        ...newPreferences,
+        actor,
+        ...(billingKGID ? { billingKGID } : {}),
+      }
+      void (async () => {
+        const userId = actor.uid
+        await queryClient.cancelQueries({ queryKey: ["user", userId] })
+        await optimisticMutate(
+          () => {
+            const previousUser = queryClient.getQueryData<User>([
+              "user",
+              userId,
+            ])
+            queryClient.setQueryData(
+              ["user", userId],
+              (old: User | undefined) => {
+                if (!old) return old
+                return {
+                  ...old,
+                  preferences: {
+                    ...old.preferences,
+                    preferredModels: newPreferences.mainModel
+                      ? {
+                          ...old.preferences?.preferredModels,
+                          mainModel: newPreferences.mainModel,
+                        }
+                      : old.preferences?.preferredModels,
+                    reasoningEffort:
+                      newPreferences.reasoningEffort !== undefined
+                        ? newPreferences.reasoningEffort
+                        : old.preferences?.reasoningEffort,
+                  },
+                }
+              }
+            )
+            return () => {
+              if (previousUser)
+                queryClient.setQueryData(["user", userId], previousUser)
+            }
+          },
+          () => mutation.mutate(variables)
+        )
+      })().catch(() => {})
     },
+    get isLoading() {
+      return userQuery.isPending
+    },
+    get isError() {
+      return userQuery.isError
+    },
+    get error() {
+      return userQuery.error
+    },
+    refetch: userQuery.refetch,
     get isPending() {
       return mutation.isPending
     },

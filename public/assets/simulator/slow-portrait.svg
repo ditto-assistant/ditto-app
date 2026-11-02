@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1600" role="img" aria-labelledby="title desc">
+  <title id="title">Portrait simulator image</title>
+  <desc id="desc">A tall test image for chat attachment layout stability.</desc>
+  <rect width="900" height="1600" fill="#f6efe7"/>
+  <rect x="78" y="82" width="744" height="1436" rx="48" fill="#ffffff" stroke="#6b4a2f" stroke-width="12"/>
+  <rect x="146" y="180" width="608" height="220" rx="30" fill="#d8b58e"/>
+  <rect x="146" y="460" width="608" height="90" rx="24" fill="#6b4a2f"/>
+  <rect x="146" y="610" width="608" height="90" rx="24" fill="#a9825c"/>
+  <rect x="146" y="760" width="608" height="90" rx="24" fill="#d8b58e"/>
+  <rect x="146" y="1080" width="250" height="250" rx="36" fill="#6b4a2f"/>
+  <rect x="454" y="1080" width="300" height="250" rx="36" fill="#a9825c"/>
+</svg>

@@ -1,0 +1,471 @@
+import { flush } from "solid-js"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it } from "vitest"
+import type { TokenUsage } from "@/api/LLM"
+import { TokenUsageDisplay } from "./TokenUsageDisplay"
+
+afterEach(cleanup)
+
+const baseUsage: TokenUsage = {
+  model: "anthropic/claude-sonnet-5",
+  agentTurns: 3,
+  inputTokens: 120_000,
+  cachedInputTokens: 90_000,
+  outputTokens: 2_500,
+  reasoningTokens: 700,
+  embeddingCharacters: 350,
+  costCredits: 8_300_000, // $0.0083
+  billed: true,
+  costAvailable: true,
+}
+
+describe("TokenUsageDisplay", () => {
+  it("shows only the cost until the user expands usage details", () => {
+    render(() => <TokenUsageDisplay usage={baseUsage} />)
+    const trigger = screen.getByRole("button")
+    expect(trigger.textContent).toBe("$0.0083")
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(screen.queryByText("Total tokens")).toBeNull()
+  })
+
+  it("expands to the exact breakdown including cache and reasoning shares", () => {
+    render(() => <TokenUsageDisplay usage={baseUsage} />)
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByText("122,500")).toBeTruthy()
+    expect(screen.getByText("120,000")).toBeTruthy()
+    expect(screen.getByText("2,500")).toBeTruthy()
+    expect(screen.getByText("350")).toBeTruthy()
+    expect(screen.getByText(/75% from cache/)).toBeTruthy()
+    expect(screen.getByText(/incl\. 700 reasoning/)).toBeTruthy()
+    expect(screen.getByText("Embedding billable characters")).toBeTruthy()
+    expect(screen.getByText("anthropic/claude-sonnet-5")).toBeTruthy()
+    expect(screen.getByText(/3 model calls, with input re-sent/)).toBeTruthy()
+    const trigger = screen.getByRole("button")
+    expect(trigger.getAttribute("aria-expanded")).toBe("true")
+    fireEvent.click(trigger)
+    flush()
+    expect(trigger.getAttribute("aria-expanded")).toBe("false")
+    expect(trigger.textContent).toBe("$0.0083")
+    expect(screen.queryByText("Total tokens")).toBeNull()
+  })
+
+  it("labels BYOK messages instead of showing a platform cost", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          billed: false,
+          costAvailable: false,
+          byok: true,
+          costCredits: 0,
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain(
+      "Billed by your provider"
+    )
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getAllByText("Billed by your provider")).toHaveLength(2)
+  })
+
+  it("does not fabricate a zero cost when a billed cost is unavailable", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, costAvailable: false, costCredits: 0 }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain("Cost unavailable")
+    expect(screen.queryByText("$0.00")).toBeNull()
+  })
+
+  it("labels an unpriced message without claiming a Ditto charge", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          billed: false,
+          costAvailable: false,
+          costCredits: 0,
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain("No Ditto charge")
+    expect(screen.queryByText("$0.00")).toBeNull()
+  })
+
+  it("shows the waived cost when Ditto covers a feedback turn", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          billed: false,
+          costCredits: 0,
+          coveredByDitto: true,
+          coveredCostCredits: 8_300_000,
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain(
+      "$0.0083 covered by Ditto"
+    )
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByText("Would have cost")).toBeTruthy()
+    expect(screen.getByText("$0 · Covered by Ditto")).toBeTruthy()
+  })
+
+  it("omits the steps note for single-call messages", () => {
+    render(() => <TokenUsageDisplay usage={{ ...baseUsage, agentTurns: 1 }} />)
+    expect(screen.getByRole("button").textContent).not.toContain("steps")
+  })
+
+  it("shows the estimated input composition when provided", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          estimatedInputBreakdown: {
+            systemPromptTokens: 4_000,
+            toolSchemaTokens: 6_000,
+            historyTokens: 30_000,
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByText(/First-call input \(estimated\)/)).toBeTruthy()
+    expect(screen.getByText("system 4.0K")).toBeTruthy()
+    expect(screen.getByText("tools 6.0K")).toBeTruthy()
+    expect(screen.getByText("history 30.0K")).toBeTruthy()
+  })
+
+  it("explains a multi-attempt model mismatch in order", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            requestedModel: "openai/gpt-5.6-luna",
+            finalModel: "openai/gpt-5.4-mini",
+            finalProvider: "openrouter",
+            totalAttempts: 2,
+            attempts: [
+              {
+                ordinal: 1,
+                routeKind: "native_provider",
+                requestedModel: "openai/gpt-5.6-luna",
+                canonicalModel: "openai/gpt-5.6-luna",
+                provider: "openai",
+                apiSurface: "chat_completions",
+                outcome: "failed_pre_output",
+                durationMs: 120,
+                errorSummary: "Provider rejected the request",
+              },
+              {
+                ordinal: 2,
+                routeKind: "stable_cross_model",
+                requestedModel: "openai/gpt-5.6-luna",
+                canonicalModel: "openai/gpt-5.4-mini",
+                provider: "openrouter",
+                apiSurface: "chat_completions",
+                outcome: "succeeded",
+                durationMs: 850,
+                finalBilled: true,
+              },
+            ],
+          },
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toBe("$0.0083")
+    expect(screen.queryByText("2 tries")).toBeNull()
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(
+      screen.getByText(
+        /Requested openai\/gpt-5.6-luna; completed with openai\/gpt-5.4-mini/
+      )
+    ).toBeTruthy()
+    expect(screen.getByText("2 tries")).toBeTruthy()
+    expect(screen.getByText(/Try 1/)).toBeTruthy()
+    expect(screen.getByText(/Try 2 · Final billed attempt/)).toBeTruthy()
+    expect(
+      screen.getByRole("region", { name: "Model execution attempts" })
+    ).toBeTruthy()
+  })
+
+  const autoExecution = (reason: string, level = "quick") => ({
+    routing: { mode: "auto", level, tier: "strong", reason, decisionMs: 180 },
+    requestedModel: "openai/gpt-6.1-sol",
+    finalModel: "openai/gpt-6.1-sol",
+    finalProvider: "openrouter",
+    totalAttempts: 1,
+    attempts: [
+      {
+        ordinal: 1,
+        routeKind: "primary",
+        requestedModel: "openai/gpt-6.1-sol",
+        canonicalModel: "openai/gpt-6.1-sol",
+        provider: "openrouter",
+        outcome: "succeeded",
+        durationMs: 4200,
+        finalBilled: true,
+      },
+    ],
+  })
+
+  it("names Auto's model beside the cost, and in the details why and how long", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution("hard") }}
+      />
+    ))
+
+    // Collapsed, the reply shows its cost and the model Auto gave it, named
+    // without its vendor prefix and without an "Auto picked" label.
+    expect(screen.getByRole("button")).toHaveTextContent("$0.0083")
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "· gpt-6.1-sol"
+    )
+    expect(screen.getByRole("button").textContent).not.toContain("picked")
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Tuned by Auto · Quick")
+    expect(auto).toHaveTextContent("A hard question, so a stronger model.")
+    // The model that answered and the time it took stay in plain view.
+    expect(screen.getAllByText(/openai\/gpt-6\.1-sol/).length).toBeGreaterThan(
+      0
+    )
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    // The model was chosen, not fallen back to: no fallback notice.
+    expect(screen.queryByText(/after provider fallback/)).toBeNull()
+  })
+
+  it("lists the reasoning Auto chose in the details", () => {
+    const execution = autoExecution("simple")
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            routing: { ...execution.routing, effort: "medium" },
+          },
+        }}
+      />
+    ))
+    expect(screen.getByText("Reasoning")).toBeInTheDocument()
+    expect(screen.getByText("Medium")).toBeInTheDocument()
+  })
+
+  it("names the capability Auto chose, weighted by rung", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{ ...baseUsage, execution: autoExecution("hard") }}
+      />
+    ))
+    expect(screen.getByText("Capability")).toBeInTheDocument()
+    const tier = screen.getByTestId("token-usage-tier")
+    expect(tier).toHaveTextContent(/^Strong$/)
+    expect(tier).toHaveAttribute("data-tier", "2")
+  })
+
+  it.each([
+    ["simple", "A simple message, so the fastest model."],
+    ["standard", "Everyday work at this Auto level."],
+    ["continuing", "Stayed on this conversation's model."],
+    [
+      "unavailable",
+      "The usual model isn't available to you, so another answered.",
+    ],
+    ["undecided", "Used this Auto level's usual model."],
+    ["a-reason-from-a-newer-backend", "Used this Auto level's usual model."],
+  ])("explains the %s reason in plain words", (reason, sentence) => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: autoExecution(reason, "balanced") }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+
+    const auto = screen.getByTestId("token-usage-auto")
+    expect(auto).toHaveTextContent("Auto · Balanced")
+    expect(auto).toHaveTextContent(sentence)
+  })
+
+  it("shows no Auto line for a model the user picked", () => {
+    const { routing: _routing, ...picked } = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: picked }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+  })
+
+  it("names no model when the one that answered is not known", () => {
+    const { finalModel: _finalModel, ...execution } = autoExecution("hard")
+    render(() => <TokenUsageDisplay usage={{ ...baseUsage, execution }} />)
+
+    expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
+      "· Auto"
+    )
+  })
+
+  it("shows no total time when some attempts are not listed", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            totalAttempts: execution.attempts.length + 1,
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
+
+  it("does not call a reply Auto's when its routing is in another mode", () => {
+    const execution = autoExecution("hard")
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...execution,
+            routing: { ...execution.routing!, mode: "" },
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+
+    expect(screen.queryByTestId("token-usage-auto-summary")).toBeNull()
+    expect(screen.queryByTestId("token-usage-auto")).toBeNull()
+  })
+
+  it("shows a measured time of zero, and no time when none was measured", () => {
+    const execution = autoExecution("hard")
+    const timed = (durationMs: number | undefined) => ({
+      ...execution,
+      attempts: [{ ...execution.attempts[0]!, durationMs }],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: timed(0) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("0.0 s")
+    unmount()
+
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: timed(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+  })
+
+  it("shows the total time only when every attempt was timed", () => {
+    const execution = autoExecution("hard")
+    const first = execution.attempts[0]!
+    const attempts = (second: number | undefined) => ({
+      ...execution,
+      totalAttempts: 2,
+      attempts: [
+        { ...first, outcome: "failed", durationMs: 1200 },
+        { ...first, ordinal: 2, durationMs: second },
+      ],
+    })
+    const { unmount } = render(() => (
+      <TokenUsageDisplay usage={{ ...baseUsage, execution: attempts(3000) }} />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByTestId("token-usage-time")).toHaveTextContent("4.2 s")
+    unmount()
+
+    // One attempt has no time: 1.2 s would be shown as the total, and it is
+    // not. Each attempt's own time is still listed with it.
+    render(() => (
+      <TokenUsageDisplay
+        usage={{ ...baseUsage, execution: attempts(undefined) }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.queryByTestId("token-usage-time")).toBeNull()
+    expect(screen.getByText(/failed · 1\.2 s/)).toBeInTheDocument()
+  })
+
+  it("keeps a lone fallback reason, unlisted tries, and a missing provider visible", () => {
+    const execution = autoExecution("hard")
+    const { finalProvider: _provider, ...withoutProvider } = execution
+    const { unmount } = render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            ...withoutProvider,
+            totalAttempts: 1,
+            attempts: [
+              {
+                ...execution.attempts[0]!,
+                fallbackReason: "Primary route was saturated",
+              },
+            ],
+          },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByText("Primary route was saturated")).toBeInTheDocument()
+    expect(screen.getByText(/provider unavailable/)).toBeInTheDocument()
+    unmount()
+
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: { ...execution, totalAttempts: 3, attempts: [] },
+        }}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.getByText("3 tries")).toBeInTheDocument()
+    expect(screen.queryByText(/provider unavailable/)).toBeNull()
+  })
+})
+
+it("keeps the billing summary shrinkable for narrow chat rails", () => {
+  const { container } = render(() => (
+    <TokenUsageDisplay usage={{ ...baseUsage, byok: true, billed: false }} />
+  ))
+  const summary = container.querySelector(".chat-token-usage-summary")!
+  expect(summary).not.toHaveClass("min-w-max")
+  expect(summary).not.toHaveClass("shrink-0")
+})

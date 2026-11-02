@@ -1,0 +1,24 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "just",
+      "runtimeExecutable": "just",
+      "runtimeArgs": ["start"],
+      "port": 3000
+    },
+    {
+      "name": "simulator",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": [
+        "run",
+        "simulator",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "3199"
+      ],
+      "port": 3199
+    }
+  ]
+}

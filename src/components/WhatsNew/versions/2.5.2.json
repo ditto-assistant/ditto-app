@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect Apps Directly from Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start app authorization from a connection card",
+          "description": "Choose an app on a chat connection card to begin its sign-in flow directly. The connection offer now behaves consistently with app tiles, while keeping the authorization tied to the account that started it—even if you navigate elsewhere or open another tab."
+        }
+      ]
+    }
+  ]
+}

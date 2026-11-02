@@ -1,0 +1,4 @@
+interface:
+  display_name: "ChatFeed Scroll Stability"
+  short_description: "Guardrails and simulator validation for Ditto ChatFeed scroll regressions"
+  default_prompt: "Use the ChatFeed scroll stability skill before editing Ditto chat scrolling, streaming, conversation cache updates, image message layout, sidebar layout, or simulator scroll tests."

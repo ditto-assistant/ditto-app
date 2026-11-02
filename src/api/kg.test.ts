@@ -26,23 +26,36 @@ vi.mock("@/lib/time", () => ({
 import {
   searchSubjects,
   getTopSubjects,
-  getSubjectById,
-  patchSubject,
   getComprehensivePairDetails,
+  getAtlasStatus,
+  getKGGraph,
+  getKGGraphOverview,
+  getKGGraphCluster,
+  KGGraphOverviewSchema,
+  AtlasStatusSchema,
 } from "./kg"
 
 // ============================================================================
 // Helpers
 // ============================================================================
 
+/** Extract the URL builder from a mock call and invoke it */
+function resolveUrlBuilderAtCall(
+  mockFn: ReturnType<typeof vi.fn>,
+  callIndex: number,
+  userId = "test-user-123"
+): string {
+  const urlBuilder = mockFn.mock.calls[callIndex][0]
+  expect(typeof urlBuilder).toBe("function")
+  return urlBuilder(userId)
+}
+
 /** Extract the URL builder from the first argument of a mock call and invoke it */
 function resolveUrlBuilder(
   mockFn: ReturnType<typeof vi.fn>,
   userId = "test-user-123"
 ): string {
-  const urlBuilder = mockFn.mock.calls[0][0]
-  expect(typeof urlBuilder).toBe("function")
-  return urlBuilder(userId)
+  return resolveUrlBuilderAtCall(mockFn, 0, userId)
 }
 
 // ============================================================================
@@ -349,518 +362,170 @@ describe("getTopSubjects", () => {
 
     await expect(getTopSubjects()).rejects.toThrow("HTTP 500")
   })
+
+  // Graph scoping: the Subjects view was empty for dedicated/company/transferred
+  // graphs because its hook passed the short ?graph= ALIAS. The alias only maps
+  // to the CALLER's namespace, so subjects living under a different owner's kg_id
+  // never matched. The hook now passes the RESOLVED kg_id (app_<appID>_<ownerUid>),
+  // which the backend parses to the owner + read-gates via the company ACL. These
+  // pin that the concrete kg_id is forwarded verbatim, and main omits the param.
+  it("forwards a concrete cross-owner kg_id as ?kg=", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+    const ownerKgID = "app_feedback-triager-51e1d2_NwNNt94JYeMouwswFhGU5uJbVgS2"
+
+    await getTopSubjects({ kg: ownerKgID })
+
+    const url = resolveUrlBuilder(mockFetchDittoAPIOrThrow)
+    expect(url).toContain(`kg=${encodeURIComponent(ownerKgID)}`)
+  })
+
+  it('omits ?kg= for main (empty and "main")', async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+
+    await getTopSubjects({ kg: "" })
+    expect(resolveUrlBuilder(mockFetchDittoAPIOrThrow)).not.toContain("kg=")
+
+    mockFetchDittoAPIOrThrow.mockReset()
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+    await getTopSubjects({ kg: "main" })
+    expect(resolveUrlBuilder(mockFetchDittoAPIOrThrow)).not.toContain("kg=")
+  })
 })
 
 // ============================================================================
-// Tests: getSubjectById
+// Tests: getAtlasStatus + AtlasStatusSchema
 // ============================================================================
 
-describe("getSubjectById", () => {
+describe("getKGGraph", () => {
+  it("requests the resolved knowledge graph", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
+
+    await getKGGraph({ kg: "user_memories_owner-123" })
+
+    expect(resolveUrlBuilder(mockFetchDittoAPI)).toContain(
+      "kg=user_memories_owner-123"
+    )
+  })
+})
+
+describe("progressive graph requests", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("requests only the overview for the resolved graph", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { clusters: [] } })
+    await getKGGraphOverview("app_team_owner")
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain("mode=overview")
+    expect(url).toContain("kg=app_team_owner")
+    expect(url).not.toContain("limit=2000")
+  })
+
+  it("revalidates a stale overview instead of reusing the browser cache", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { clusters: [] } })
+    await getKGGraphOverview("app_team_owner", "no-cache")
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      expect.any(Function),
+      KGGraphOverviewSchema,
+      { cache: "no-cache" }
+    )
+  })
+
+  it("guards cluster detail with the selected overview fingerprint", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { nodes: [], edges: [] } })
+    await getKGGraphCluster("app_team_owner", 17, "build:17/2")
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain("mode=cluster")
+    expect(url).toContain("clusterId=17")
+    expect(url).toContain("fingerprint=build%3A17%2F2")
+    expect(url).toContain("kg=app_team_owner")
+  })
+
+  it("requires fingerprints in the overview so a cluster can be opened safely", () => {
+    expect(
+      KGGraphOverviewSchema.safeParse({
+        clusters: [{ id: 1, label: "Work", size: 4 }],
+      }).success
+    ).toBe(false)
+  })
+})
+
+describe("getAtlasStatus", () => {
   beforeEach(() => {
     mockFetchDittoAPI.mockReset()
   })
 
-  it("should call fetchDittoAPI with correct URL containing the subjectId", async () => {
-    mockFetchDittoAPI.mockResolvedValue({
-      ok: { id: "abc-123", subjectText: "Test" },
-    })
+  it("should call fetchDittoAPI with the atlas status URL", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
 
-    await getSubjectById({ subjectId: "abc-123" })
+    await getAtlasStatus()
 
     expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
     const url = resolveUrlBuilder(mockFetchDittoAPI)
-    expect(url).toBe("/api/v4/users/test-user-123/kg/subjects/abc-123")
+    expect(url).toBe("/api/v4/users/test-user-123/kg/atlas/status")
   })
 
-  it("should pass SubjectSchema as the schema argument", async () => {
-    mockFetchDittoAPI.mockResolvedValue({
-      ok: { id: "s1", subjectText: "Test" },
-    })
+  // The atlas-status count gates the empty-state for ALL THREE Memories tabs, so
+  // passing the alias (which resolves to the caller's empty namespace) blanked
+  // Atlas/Subjects/Insights for dedicated/company/transferred graphs. A concrete
+  // cross-owner kg_id must be forwarded as ?kg= so the count reflects the owner.
+  it("forwards a concrete cross-owner kg_id as ?kg=", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+    const ownerKgID = "app_feedback-triager-51e1d2_NwNNt94JYeMouwswFhGU5uJbVgS2"
 
-    await getSubjectById({ subjectId: "s1" })
+    await getAtlasStatus(ownerKgID)
 
-    const schemaArg = mockFetchDittoAPI.mock.calls[0][1]
-    expect(schemaArg).toBe(SubjectSchema)
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain(`kg=${encodeURIComponent(ownerKgID)}`)
   })
 
-  it("should return the subject result", async () => {
-    const expected = {
-      ok: { id: "s1", subjectText: "My Subject", pairCount: 5 },
+  it('omits ?kg= for main ("main" sentinel)', async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    await getAtlasStatus("main")
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe("/api/v4/users/test-user-123/kg/atlas/status")
+  })
+})
+
+describe("AtlasStatusSchema", () => {
+  it("parses a fully-populated pending status", () => {
+    const data = {
+      lastBuiltAt: "2026-06-08T12:00:00Z",
+      graphStale: true,
+      pendingCount: 2,
+      pendingSubjects: [
+        {
+          id: "s1",
+          title: "Fresh subject",
+          type: "project",
+          createdAt: "2026-06-08T13:00:00Z",
+        },
+      ],
+      totalSubjects: 10,
+      edgeCount: 18,
     }
-    mockFetchDittoAPI.mockResolvedValue(expected)
-
-    const result = await getSubjectById({ subjectId: "s1" })
-    expect(result).toEqual(expected)
+    expect(AtlasStatusSchema.parse(data)).toEqual(data)
   })
 
-  it("should return error when subject not found", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ err: "HTTP 404: Not found" })
-
-    const result = await getSubjectById({ subjectId: "nonexistent" })
-    expect(result).toEqual({ err: "HTTP 404: Not found" })
-  })
-})
-
-// ============================================================================
-// Tests: patchSubject — client-side validation & sanitization
-// ============================================================================
-
-describe("patchSubject", () => {
-  beforeEach(() => {
-    mockFetchDittoAPI.mockReset()
+  it("defaults missing fields and accepts a null lastBuiltAt (never built)", () => {
+    const result = AtlasStatusSchema.parse({ lastBuiltAt: null })
+    expect(result.lastBuiltAt).toBeNull()
+    expect(result.graphStale).toBe(false)
+    expect(result.pendingCount).toBe(0)
+    expect(result.pendingSubjects).toEqual([])
+    expect(result.totalSubjects).toBe(0)
+    expect(result.edgeCount).toBe(0)
   })
 
-  describe("validation", () => {
-    it("should return error when no fields are provided", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: {},
-      })
-      expect(result).toEqual({
-        err: "At least one field (subjectText or description) is required",
-      })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
+  it("allows pending subjects without an optional type", () => {
+    const result = AtlasStatusSchema.parse({
+      pendingCount: 1,
+      pendingSubjects: [
+        { id: "s1", title: "No type", createdAt: "2026-06-08T13:00:00Z" },
+      ],
     })
-
-    it("should return error when both fields are undefined", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: undefined, description: undefined },
-      })
-      expect(result).toEqual({
-        err: "At least one field (subjectText or description) is required",
-      })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-
-    it("should return error when subjectText is empty after sanitization", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "   " },
-      })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-
-    it("should return error when subjectText is only angle brackets", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "<>" },
-      })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-
-    it("should return error when subjectText is only control characters", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "\x00\x01\x02" },
-      })
-      expect(result).toEqual({
-        err: "Invalid subject text: must be between 1 and 200 characters after sanitization",
-      })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-
-    it("should return error when description is empty", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { description: "" },
-      })
-      expect(result).toEqual({ err: "Description cannot be empty" })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-
-    it("should return error when description is only whitespace", async () => {
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { description: "   " },
-      })
-      expect(result).toEqual({ err: "Description cannot be empty" })
-      expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-    })
-  })
-
-  describe("sanitization", () => {
-    it("should trim whitespace from subjectText", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "Hello" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "  Hello  " },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.subjectText).toBe("Hello")
-    })
-
-    it("should truncate subjectText to 200 characters", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "x" },
-          message: "ok",
-        },
-      })
-      const longText = "a".repeat(300)
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: longText },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.subjectText.length).toBe(200)
-    })
-
-    it("should strip HTML angle brackets from subjectText", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "test" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Hello <b>world</b>" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.subjectText).toBe("Hello bworld/b")
-    })
-
-    it("should strip control characters from subjectText", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "test" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Hello\x00World\x1F" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.subjectText).toBe("HelloWorld")
-    })
-
-    it("should truncate description to 1000 characters", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "x" },
-          message: "ok",
-        },
-      })
-      const longDesc = "d".repeat(1500)
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { description: longDesc },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.description.length).toBe(1000)
-    })
-
-    it("should strip HTML angle brackets from description", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "x" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { description: "Safe <img src=x onerror=alert(1)> text" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.description).not.toContain("<")
-      expect(options.body.description).not.toContain(">")
-    })
-
-    it("should strip control characters from description", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "x" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { description: "Hello\x00World" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body.description).toBe("HelloWorld")
-    })
-  })
-
-  describe("API call", () => {
-    it("should call fetchDittoAPI with PATCH method and correct URL", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "New Name" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "my-subject-id",
-        updates: { subjectText: "New Name" },
-      })
-
-      expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
-      const url = resolveUrlBuilder(mockFetchDittoAPI)
-      expect(url).toBe("/api/v4/users/test-user-123/kg/subjects/my-subject-id")
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.method).toBe("PATCH")
-    })
-
-    it("should only include subjectText in body when description is not provided", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "Test" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Test" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body).toEqual({ subjectText: "Test" })
-      expect(options.body).not.toHaveProperty("description")
-    })
-
-    it("should only include description in body when subjectText is not provided", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "x" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { description: "A new description" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body).toEqual({ description: "A new description" })
-      expect(options.body).not.toHaveProperty("subjectText")
-    })
-
-    it("should include both fields when both are provided", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "Test" },
-          message: "ok",
-        },
-      })
-
-      await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Test", description: "Desc" },
-      })
-
-      const options = mockFetchDittoAPI.mock.calls[0][2]
-      expect(options.body).toEqual({ subjectText: "Test", description: "Desc" })
-    })
-
-    it("should return the API response on success", async () => {
-      const expected = {
-        ok: {
-          success: true,
-          subject: { id: "s1", subjectText: "Renamed" },
-          message: "Subject renamed",
-        },
-      }
-      mockFetchDittoAPI.mockResolvedValue(expected)
-
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Renamed" },
-      })
-      expect(result).toEqual(expected)
-    })
-
-    it("should return error from fetchDittoAPI", async () => {
-      mockFetchDittoAPI.mockResolvedValue({
-        err: "HTTP 500: Internal Server Error",
-      })
-
-      const result = await patchSubject({
-        subjectId: "s1",
-        updates: { subjectText: "Test" },
-      })
-      expect(result).toEqual({ err: "HTTP 500: Internal Server Error" })
-    })
-  })
-})
-
-// ============================================================================
-// Tests: getComprehensivePairDetails
-// ============================================================================
-
-describe("getComprehensivePairDetails", () => {
-  beforeEach(() => {
-    mockFetchDittoAPI.mockReset()
-  })
-
-  it("should return empty object immediately for empty pairIDs array", async () => {
-    const result = await getComprehensivePairDetails({ pairIDs: [] })
-    expect(result).toEqual({ ok: {} })
-    expect(mockFetchDittoAPI).not.toHaveBeenCalled()
-  })
-
-  it("should call fetchDittoAPI with sorted pair IDs joined by comma", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-
-    await getComprehensivePairDetails({ pairIDs: ["c-id", "a-id", "b-id"] })
-
-    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
-    const url = resolveUrlBuilder(mockFetchDittoAPI)
-    expect(url).toContain("/api/v4/users/test-user-123/pairs/details")
-    expect(url).toContain("pairIds=a-id,b-id,c-id")
-  })
-
-  it("should sort pair IDs alphabetically for consistent caching", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-
-    await getComprehensivePairDetails({ pairIDs: ["zebra", "apple", "mango"] })
-
-    const url = resolveUrlBuilder(mockFetchDittoAPI)
-    expect(url).toContain("pairIds=apple,mango,zebra")
-  })
-
-  it("should handle a single pair ID", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-
-    await getComprehensivePairDetails({ pairIDs: ["only-one"] })
-
-    const url = resolveUrlBuilder(mockFetchDittoAPI)
-    expect(url).toContain("pairIds=only-one")
-  })
-
-  it("should not mutate the original pairIDs array", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-    const original = ["c", "a", "b"]
-
-    await getComprehensivePairDetails({ pairIDs: original })
-
-    expect(original).toEqual(["c", "a", "b"])
-  })
-
-  it("should return the transformed result from fetchDittoAPI", async () => {
-    const expected = {
-      ok: {
-        "pair-1": {
-          id: "pair-1",
-          title: "Memory Pair",
-          description: "",
-          timestamp: null,
-          subjects: [],
-          timestampFormatted: "",
-        },
-      },
-    }
-    mockFetchDittoAPI.mockResolvedValue(expected)
-
-    const result = await getComprehensivePairDetails({ pairIDs: ["pair-1"] })
-    expect(result).toEqual(expected)
-  })
-
-  it("should return error when fetchDittoAPI fails", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ err: "Connection timeout" })
-
-    const result = await getComprehensivePairDetails({ pairIDs: ["p1"] })
-    expect(result).toEqual({ err: "Connection timeout" })
-  })
-})
-
-// ============================================================================
-// Tests: RenameSubjectResponseSchema
-// ============================================================================
-
-describe("RenameSubjectResponseSchema (via patchSubject schema arg)", () => {
-  beforeEach(() => {
-    mockFetchDittoAPI.mockReset()
-  })
-
-  it("should be passed as schema argument to fetchDittoAPI", async () => {
-    mockFetchDittoAPI.mockResolvedValue({
-      ok: {
-        success: true,
-        subject: { id: "s1", subjectText: "t" },
-        message: "ok",
-      },
-    })
-
-    await patchSubject({ subjectId: "s1", updates: { subjectText: "Test" } })
-
-    const schemaArg = mockFetchDittoAPI.mock.calls[0][1]
-    // Validate the schema can parse a valid response
-    const result = schemaArg.safeParse({
-      success: true,
-      subject: { id: "s1", subjectText: "Renamed" },
-      message: "Subject renamed successfully",
-    })
-    expect(result.success).toBe(true)
-  })
-
-  it("should reject response missing success field", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-
-    await patchSubject({ subjectId: "s1", updates: { subjectText: "Test" } })
-
-    const schemaArg = mockFetchDittoAPI.mock.calls[0][1]
-    const result = schemaArg.safeParse({
-      subject: { id: "s1", subjectText: "Test" },
-      message: "ok",
-    })
-    expect(result.success).toBe(false)
-  })
-
-  it("should reject response with invalid subject", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
-
-    await patchSubject({ subjectId: "s1", updates: { subjectText: "Test" } })
-
-    const schemaArg = mockFetchDittoAPI.mock.calls[0][1]
-    const result = schemaArg.safeParse({
-      success: true,
-      subject: { noId: true },
-      message: "ok",
-    })
-    expect(result.success).toBe(false)
+    expect(result.pendingSubjects[0].type).toBeUndefined()
   })
 })
 

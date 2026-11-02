@@ -1,0 +1,424 @@
+import { describe, expect, it } from "vitest"
+import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
+  ResponseValidationError,
+} from "@/types/errors"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { buildErrorFeedbackPrompt } from "./errorFeedback"
+import {
+  formatErrorDetails,
+  handleRefusalMessage,
+  toUserFacingError,
+  workflowInvalidReason,
+} from "./userFacingError"
+
+const RAW =
+  'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1/chat/completions": 503 {"org":"org_9f2x"}'
+
+function response(
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {}
+): [Response, string] {
+  return [
+    { status, headers: new Headers(headers) } as unknown as Response,
+    typeof body === "string" ? body : JSON.stringify(body),
+  ]
+}
+
+describe("toUserFacingError", () => {
+  it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
+    const ue = toUserFacingError({
+      code: "live_connection_failed",
+      message: RAW,
+    })
+    expect(ue.message).toContain("Automatic retries have stopped")
+    expect(ue.message).not.toMatch(/out of credits|exhausted|billing_ledger/)
+    expect(ue.action).toBe("retry")
+    expect(ue.technical).toContain("billing_ledger")
+    expect(
+      toUserFacingError({ code: "live_connection_failed", status: 402 }).action
+    ).toBe("add_credits")
+  })
+  it("offers retry when the provider URL lookup is temporarily unavailable", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 503,
+        code: "provider_base_url_lookup_unavailable",
+        message: RAW,
+      })
+    )
+    expect(ue.action).toBe("retry")
+    expect(ue.message).toContain("Try saving again")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("explains provider URL rejection without exposing backend detail", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 400,
+        code: "provider_base_url_invalid",
+        message: RAW,
+      })
+    )
+    expect(ue.action).toBe("fix_input")
+    expect(ue.message).toContain("public HTTP or HTTPS")
+    expect(ue.message).not.toContain("billing_ledger")
+    expect(ue.reportable).toBe(false)
+    expect(ue.retryable).toBe(false)
+  })
+  it("never puts backend or provider text in the title or message", () => {
+    const errors = [
+      new Error(RAW),
+      new DittoHTTPError(500, `HTTP 500: ${RAW}`, { bodyText: RAW }),
+      new DittoBackendError({ status: 502, message: RAW }),
+      new ResponseValidationError(`Invalid response: ${RAW}`),
+    ]
+    for (const error of errors) {
+      const ue = toUserFacingError(error)
+      for (const leak of ["billing_ledger", "openrouter", "org_9f2x"]) {
+        expect(ue.title).not.toContain(leak)
+        expect(ue.message).not.toContain(leak)
+      }
+      // ...but keeps it for the developer console.
+      expect(ue.technical).toContain("billing_ledger")
+    }
+  })
+
+  it("puts what the user can do first", () => {
+    expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    expect(
+      toUserFacingError(
+        new DittoBackendError({ status: 402, message: "payment required" })
+      ).action
+    ).toBe("add_credits")
+    expect(
+      toUserFacingError(
+        new DittoBackendError({
+          status: 422,
+          message: "x",
+          code: "provider_key_undecryptable",
+        })
+      ).action
+    ).toBe("update_settings")
+  })
+
+  it("sends a missing Ditto handle to Settings instead of asking for access", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 403,
+        message: "Claim a Ditto handle in Settings to create links.",
+        code: "handle_required",
+        action: "update_settings",
+      })
+    )
+    expect(ue.action).toBe("update_settings")
+    expect(ue.title).toBe("Claim a Ditto handle first")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("offers feedback only when the user cannot fix it", () => {
+    expect(toUserFacingError(new Error("boom")).reportable).toBe(true)
+    expect(toUserFacingError(new AuthRequiredError()).reportable).toBe(false)
+  })
+
+  it("prefers the backend's action over the inferred one", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 422,
+        message: "Reconnect Slack",
+        code: "connector_action_required",
+        action: "reconnect",
+      })
+    )
+    expect(ue.action).toBe("reconnect")
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("maps chat failure codes without reading the stored error text", () => {
+    const ue = toUserFacingError({
+      code: "provider_unavailable",
+      ref: "d3k1q8a0p8m2hs2k3l0g",
+      error: RAW,
+    })
+    expect(ue.message).not.toContain("openrouter")
+    expect(ue.retryable).toBe(true)
+    expect(ue.referenceId).toBe("d3k1q8a0p8m2hs2k3l0g")
+  })
+
+  it("uses the operation as the title", () => {
+    const ue = toUserFacingError(new Error("x"), undefined, {
+      operation: "Couldn't rename the chat",
+    })
+    expect(ue.title).toBe("Couldn't rename the chat")
+  })
+})
+
+// Every Apply on a parked workflow action used to toast "HTTP 500: failed to
+// run recipe" (prod, 2026-09-27) and say nothing about the action.
+describe("workflow approval errors", () => {
+  it("says the action is still waiting when it could not run", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(503, {
+          message: "The approved action couldn't be run right now.",
+          code: "workflow_action_not_run",
+          action: "retry",
+          ref: "dasi86vrfp5quv5q7rt0",
+          status: 503,
+        })
+      ),
+      undefined,
+      { operation: "Couldn't apply this action" }
+    )
+    expect(ue.title).toBe("Couldn't apply this action")
+    expect(ue.message).toContain("still waiting for your approval")
+    expect(ue.action).toBe("retry")
+    expect(ue.referenceId).toBe("dasi86vrfp5quv5q7rt0")
+  })
+
+  it("tells the user a run that ended cannot take the action", () => {
+    const ue = toUserFacingError(
+      parseDittoErrorResponse(
+        ...response(409, {
+          message: "This workflow run has already ended.",
+          code: "workflow_run_ended",
+          status: 409,
+        })
+      )
+    )
+    expect(ue.title).toBe("This workflow run already ended")
+    expect(ue.message).toContain("Reject it to clear it")
+    expect(ue.reportable).toBe(false)
+  })
+})
+
+// Create/update answer 400 workflow_invalid with a sentence written for the
+// person; the editor shows it next to Create. Nothing else is ever shown raw.
+describe("workflow validation errors", () => {
+  const invalid = (body: Record<string, unknown>) =>
+    parseDittoErrorResponse(
+      ...response(400, { code: "workflow_invalid", status: 400, ...body })
+    )
+  const reason = "Step 2 reads web pages without asking. Allow it on that step."
+
+  it("gives the editor the backend's readable reason", () => {
+    expect(workflowInvalidReason(invalid({ message: reason }))).toBe(reason)
+  })
+
+  it("never offers raw text for any other code", () => {
+    for (const code of ["invalid_request", "internal_error", undefined]) {
+      const err = parseDittoErrorResponse(
+        ...response(400, { message: RAW, code, status: 400 })
+      )
+      expect(workflowInvalidReason(err)).toBeUndefined()
+    }
+    expect(workflowInvalidReason(new Error(RAW))).toBeUndefined()
+  })
+
+  it("offers nothing when the message is empty or a dump", () => {
+    expect(workflowInvalidReason(invalid({ message: "  " }))).toBeUndefined()
+    expect(
+      workflowInvalidReason(invalid({ message: `${RAW}\n  at stack` }))
+    ).toBeUndefined()
+  })
+
+  it("elsewhere, says the workflow needs a change without the backend text", () => {
+    const ue = toUserFacingError(invalid({ message: reason }))
+    expect(ue.title).toBe("This workflow needs a change")
+    expect(ue.message).not.toContain("Step 2")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+  })
+})
+
+describe("error references", () => {
+  it("reads the ref from the body", () => {
+    const err = parseDittoErrorResponse(
+      ...response(500, {
+        message: "unknown error",
+        code: "internal_error",
+        ref: "d3k1q8a0p8m2hs2k3l0g",
+        status: 500,
+      })
+    )
+    expect(toUserFacingError(err).referenceId).toBe("d3k1q8a0p8m2hs2k3l0g")
+  })
+
+  it("falls back to the Request-Id header", () => {
+    const err = parseDittoErrorResponse(
+      ...response(503, "<html>bad gateway</html>", {
+        "Request-Id": "hdr0ref0000000000000",
+        "Content-Type": "text/html",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.referenceId).toBe("hdr0ref0000000000000")
+    expect(ue.action).toBe("retry")
+  })
+
+  it("copies the reference, not the raw error", () => {
+    const ue = toUserFacingError(
+      new DittoBackendError({
+        status: 500,
+        message: RAW,
+        code: "internal_error",
+        ref: "d3k1q8a0p8m2hs2k3l0g",
+      })
+    )
+    const details = formatErrorDetails(ue, { where: "Settings" })
+    expect(details.split("\n")[0]).toBe("Reference: d3k1q8a0p8m2hs2k3l0g")
+    expect(details).not.toContain("billing_ledger")
+
+    const prompt = buildErrorFeedbackPrompt(ue, "Settings")
+    expect(prompt).toContain("file_feedback_for_team")
+    expect(prompt).toContain("Reference: d3k1q8a0p8m2hs2k3l0g")
+    expect(prompt).not.toContain("billing_ledger")
+  })
+})
+
+describe("handle refusals (DITTO-1774)", () => {
+  const refusal = (status: number, code: string, message: string) =>
+    new DittoBackendError({ status, code, action: "fix_input", message })
+
+  it.each([
+    [400, "username_reserved", "That handle is reserved. Try another one."],
+    [409, "username_taken", "That handle is already taken. Try another one."],
+    [400, "username_invalid", "Use 3-20 letters, numbers, or underscores."],
+    [
+      409,
+      "username_cooldown",
+      "You can change your handle once every 30 days.",
+    ],
+  ])("maps %i %s to the app's own copy", (status, code, copy) => {
+    const error = refusal(status, code, `${RAW} username is reserved`)
+    const ue = toUserFacingError(error)
+    expect(ue.message).toBe(copy)
+    expect(ue.reportable).toBe(false)
+    expect(`${ue.title} ${ue.message}`).not.toContain("HTTP")
+    expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
+    expect(handleRefusalMessage(error)).toBe(copy)
+  })
+
+  it("a taken handle is not read as an edit conflict", () => {
+    const ue = toUserFacingError(refusal(409, "username_taken", "taken"))
+    expect(ue.title).toBe("Choose a different handle")
+    expect(ue.action).toBe("fix_input")
+  })
+
+  it("leaves faults and uncoded refusals to notifyError", () => {
+    expect(
+      handleRefusalMessage(
+        new DittoBackendError({
+          status: 400,
+          code: "bad_request",
+          message: "username is reserved",
+        })
+      )
+    ).toBeUndefined()
+    expect(
+      handleRefusalMessage(new DittoBackendError({ status: 500, message: RAW }))
+    ).toBeUndefined()
+    expect(handleRefusalMessage(new Error("Failed to fetch"))).toBeUndefined()
+  })
+})
+
+// DITTO-1965: a Telegram connect refusal used to toast "Couldn't connect
+// telegram: HTTP 422: ...". Each one now says what to do, picked from the code.
+describe("chat app connect refusals", () => {
+  const refusal = (
+    status: number,
+    body: Record<string, unknown>,
+    ref = "req-ditto-1965"
+  ) =>
+    parseDittoErrorResponse(
+      ...response(status, { status, ref, ...body }, { "request-id": ref })
+    )
+
+  it("asks for the country code when Telegram rejects the number", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "telegram_phone_invalid",
+        action: "fix_input",
+        message: "PHONE_NUMBER_INVALID private-provider-sentinel",
+      }),
+      undefined,
+      { operation: "Couldn't connect Telegram" }
+    )
+    expect(ue.title).toBe("Couldn't connect Telegram")
+    expect(ue.message).toContain("including the country code")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(`${ue.title} ${ue.message}`).not.toMatch(
+      /HTTP 422|PHONE_NUMBER_INVALID|sentinel/
+    )
+  })
+
+  it("says how many minutes Telegram wants the person to wait", () => {
+    const ue = toUserFacingError(
+      refusal(429, {
+        code: "telegram_rate_limited",
+        action: "wait",
+        retryAfterMs: 12 * 60_000 - 500,
+        message: "x",
+      })
+    )
+    expect(ue.title).toBe("Telegram is limiting login attempts")
+    expect(ue.message).toBe("Try again in 12 minutes.")
+    expect(ue.action).toBe("wait")
+    expect(ue.message).not.toMatch(/HTTP 429|a few seconds/)
+  })
+
+  it("falls back to a plain wait when Telegram gave no duration", () => {
+    const ue = toUserFacingError(
+      refusal(429, { code: "telegram_rate_limited", message: "x" })
+    )
+    expect(ue.message).toBe("Wait a while, then try again.")
+  })
+
+  it.each([
+    ["telegram_phone_banned", /Telegram support/],
+    ["telegram_code_invalid", /Check the code Telegram sent/],
+    ["telegram_code_expired", /get a new code/],
+    ["telegram_password_invalid", /two-step verification password/],
+    ["telegram_no_account", /Create an account in the Telegram app/],
+    ["connect_session_expired", /Start connecting again/],
+  ])("explains %s", (code, copy) => {
+    const ue = toUserFacingError(refusal(422, { code, message: "raw" }))
+    expect(ue.message).toMatch(copy)
+    expect(ue.reportable).toBe(false)
+    expect(ue.message).not.toMatch(/HTTP 422|raw/)
+  })
+
+  it("shows the backend's own copy for a sanctioned connector action", () => {
+    const copy =
+      "Telegram wants this account to add a login email before it sends a code. Add one in Telegram's settings (Privacy and Security), then start over."
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_action_required",
+        action: "fix_input",
+        message: copy,
+      })
+    )
+    expect(ue.message).toBe(copy)
+    expect(ue.title).not.toMatch(/HTTP/)
+  })
+
+  it("keeps an unclassified connector failure reportable with its reference", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_failed",
+        message:
+          "The connection couldn't complete that request. Try again, or send feedback if it keeps happening.",
+      })
+    )
+    expect(ue.reportable).toBe(true)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(ue.message).not.toMatch(/HTTP 422/)
+  })
+})

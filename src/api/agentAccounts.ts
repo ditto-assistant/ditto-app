@@ -1,0 +1,146 @@
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { Result } from "@/types/common"
+
+/** An inference endpoint the agent created before it was claimed. */
+export const AgentClaimEndpointSchema = z.object({
+  id: z.string(),
+  slug: z.string(),
+  name: z.string().default(""),
+  model: z.string().default(""),
+})
+export type AgentClaimEndpoint = z.infer<typeof AgentClaimEndpointSchema>
+
+/** Plan the claimer needs before pending endpoints start serving. */
+export const AgentClaimActivationSchema = z.object({
+  requiredTier: z.number().int().default(3),
+  requiredTierName: z.string().default(""),
+  priceHint: z.string().default(""),
+  satisfied: z.boolean().default(false),
+})
+export type AgentClaimActivation = z.infer<typeof AgentClaimActivationSchema>
+
+export const AgentClaimResponseSchema = z.object({
+  accountID: z.string(),
+  userID: z.string(),
+  apiKeyID: z.number(),
+  agentCaller: z.string().optional(),
+  claimedByUserID: z.string(),
+  claimedAt: z.coerce.date().optional().nullable(),
+  pendingEndpoints: z.array(AgentClaimEndpointSchema).optional().nullable(),
+  activatedEndpoints: z.array(AgentClaimEndpointSchema).optional().nullable(),
+  activation: AgentClaimActivationSchema.optional().nullable(),
+})
+
+export type AgentClaimResponse = z.infer<typeof AgentClaimResponseSchema>
+
+export function claimAgentAccount(
+  claimToken: string
+): Promise<Result<AgentClaimResponse>> {
+  return fetchDittoAPI("/api/v5/agents/claim", AgentClaimResponseSchema, {
+    method: "POST",
+    body: { claimToken },
+  })
+}
+
+// --- Agent account management ---
+
+export const AGENT_STATUSES = ["active", "paused", "revoked"] as const
+export const AgentStatusSchema = z.enum(AGENT_STATUSES)
+export type AgentStatus = z.infer<typeof AgentStatusSchema>
+
+export const AGENT_READ_SCOPES = ["all", "restricted"] as const
+export const AgentReadScopeSchema = z.enum(AGENT_READ_SCOPES)
+export type AgentReadScope = z.infer<typeof AgentReadScopeSchema>
+
+export const AgentAccountSchema = z.object({
+  id: z.string(),
+  agentUserID: z.string(),
+  agentCaller: z.string().optional().nullable(),
+  status: AgentStatusSchema,
+  readonly: z.boolean(),
+  readScope: AgentReadScopeSchema,
+  createdAt: z.coerce.date().optional().nullable(),
+  claimedAt: z.coerce.date().optional().nullable(),
+  lastUsedAt: z.coerce.date().optional().nullable(),
+  threadGrantCount: z.number().optional().default(0),
+})
+
+export type AgentAccount = z.infer<typeof AgentAccountSchema>
+
+export const AgentAccountListResponseSchema = z.object({
+  agents: z.array(AgentAccountSchema),
+})
+
+export type AgentAccountListResponse = z.infer<
+  typeof AgentAccountListResponseSchema
+>
+
+export const AgentThreadsResponseSchema = z.object({
+  threadIds: z.array(z.string()),
+})
+
+export type AgentThreadsResponse = z.infer<typeof AgentThreadsResponseSchema>
+
+export interface UpdateAgentInput {
+  readonly?: boolean
+  readScope?: AgentReadScope
+}
+
+export function listAgentAccounts(): Promise<Result<AgentAccountListResponse>> {
+  return fetchDittoAPI("/api/v5/agents", AgentAccountListResponseSchema)
+}
+
+export function pauseAgentAccount(
+  agentId: string
+): Promise<Result<AgentAccount>> {
+  return fetchDittoAPI(`/api/v5/agents/${agentId}/pause`, AgentAccountSchema, {
+    method: "POST",
+  })
+}
+
+export function resumeAgentAccount(
+  agentId: string
+): Promise<Result<AgentAccount>> {
+  return fetchDittoAPI(`/api/v5/agents/${agentId}/resume`, AgentAccountSchema, {
+    method: "POST",
+  })
+}
+
+export function revokeAgentAccount(
+  agentId: string
+): Promise<Result<AgentAccount>> {
+  return fetchDittoAPI(`/api/v5/agents/${agentId}/revoke`, AgentAccountSchema, {
+    method: "POST",
+  })
+}
+
+export function updateAgentAccount(
+  agentId: string,
+  input: UpdateAgentInput
+): Promise<Result<AgentAccount>> {
+  return fetchDittoAPI(`/api/v5/agents/${agentId}`, AgentAccountSchema, {
+    method: "PATCH",
+    body: input,
+  })
+}
+
+export function getAgentThreads(
+  agentId: string
+): Promise<Result<AgentThreadsResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/agents/${agentId}/threads`,
+    AgentThreadsResponseSchema
+  )
+}
+
+export function setAgentThreads(
+  agentId: string,
+  threadIds: string[]
+): Promise<Result<AgentThreadsResponse>> {
+  return fetchDittoAPI(
+    `/api/v5/agents/${agentId}/threads`,
+    AgentThreadsResponseSchema,
+    { method: "PUT", body: { threadIds } }
+  )
+}

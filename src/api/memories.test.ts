@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   getMemoryById,
-  getTopMemorySubjects,
   MemorySchema,
   searchMemoriesWithDetails,
 } from "./memories"
@@ -97,21 +96,41 @@ function makeExternalMemory(overrides: Record<string, unknown> = {}) {
   }
 }
 
-function makeGraphSubject(overrides: Record<string, unknown> = {}) {
-  return {
-    id: "subj-001",
-    title: "TypeScript",
-    pairCount: 10,
-    description: "Programming language",
-    ...overrides,
-  }
-}
-
 // ============================================================================
 // Schema Tests: MemorySchema
 // ============================================================================
 
 describe("MemorySchema", () => {
+  it("preserves app-event provenance alongside MCP provenance", () => {
+    for (const messageOrigin of ["mcp", "app_connected", "agent_welcome"]) {
+      expect(
+        MemorySchema.parse({ ...makeMemory(), messageOrigin }).messageOrigin
+      ).toBe(messageOrigin)
+    }
+  })
+  it("retains history content while ignoring unknown delivery origins", () => {
+    const sample = {
+      ...makeMemory(),
+      input: [{ type: "text", content: "Keep the history text" }],
+      messageOrigin: "future-surface",
+    }
+    const parsed = MemorySchema.parse(sample)
+    expect(parsed.id).toBe(sample.id)
+    expect(parsed.input).toEqual(sample.input)
+    expect(parsed.messageOrigin).toBeUndefined()
+  })
+
+  it("preserves inference provenance through conversation validation", () => {
+    const sourceContext = JSON.stringify({
+      v: 1,
+      kind: "tool_round",
+      traceId: "trace-1",
+      sessionId: "session-1",
+    })
+    expect(
+      MemorySchema.parse(makeMemory({ sourceContext })).sourceContext
+    ).toBe(sourceContext)
+  })
   it("parses a valid memory with all fields", () => {
     const memory = makeMemory({
       input: [{ type: "text", content: "Hello" }],
@@ -149,6 +168,101 @@ describe("MemorySchema", () => {
     const memory = makeMemory({ timestamp: 1706745600000 })
     const result = MemorySchema.parse(memory)
     expect(result.timestamp).toBeInstanceOf(Date)
+  })
+
+  it("accepts a failed turn's tokenUsage with execution.attempts: null", () => {
+    // A failed LLM turn (e.g. a BYOK provider credit error) serializes
+    // execution.attempts as null with totalAttempts: 0. This must not fail
+    // validation — one such pair would otherwise blank the whole thread.
+    const memory = makeMemory({
+      tokenUsage: {
+        model: "anthropic/claude-sonnet-5",
+        agentTurns: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costCredits: 0,
+        billed: false,
+        costAvailable: false,
+        execution: {
+          requestedModel: "anthropic/claude-sonnet-5",
+          finalProvider: "anthropic-byok",
+          totalAttempts: 0,
+          attempts: null,
+        },
+      },
+    })
+    const result = MemorySchema.parse(memory)
+    expect(result.tokenUsage?.execution?.attempts).toEqual([])
+  })
+
+  it("drops an odd Auto routing block instead of rejecting the memory", () => {
+    const usage = (routing: unknown) =>
+      makeMemory({
+        tokenUsage: {
+          model: "openai/gpt-6-luna",
+          agentTurns: 1,
+          inputTokens: 1,
+          outputTokens: 1,
+          costCredits: 0,
+          billed: false,
+          costAvailable: false,
+          execution: {
+            routing,
+            requestedModel: "ditto/auto",
+            totalAttempts: 1,
+            attempts: [],
+          },
+        },
+      })
+
+    // Missing fields default rather than reject the pair.
+    expect(
+      MemorySchema.parse(usage({ level: "quick" })).tokenUsage?.execution
+        ?.routing
+    ).toEqual({
+      mode: "",
+      level: "quick",
+      tier: "",
+      reason: "",
+      decisionMs: 0,
+    })
+    // Auto's saved choice survives the parse, so the finished reply's header
+    // matches the live one.
+    expect(
+      MemorySchema.parse(
+        usage({
+          mode: "auto",
+          level: "quick",
+          model: "openai/gpt-6-luna",
+          effort: "none",
+        })
+      ).tokenUsage?.execution?.routing
+    ).toMatchObject({ model: "openai/gpt-6-luna", effort: "none" })
+    // A routing block of the wrong shape is dropped; the memory still parses.
+    const odd = MemorySchema.parse(usage({ mode: 7, level: ["quick"] }))
+    expect(odd.tokenUsage?.execution?.routing).toBeUndefined()
+    expect(odd.tokenUsage?.execution?.requestedModel).toBe("ditto/auto")
+    expect(
+      MemorySchema.parse(usage("auto")).tokenUsage?.execution?.routing
+    ).toBeUndefined()
+  })
+
+  it("keeps tokenUsage.stopped so a saved stopped turn keeps its marker", () => {
+    // The chat rebuilds "You stopped this response." from this flag after a
+    // refetch or reload; stripping it here made the marker vanish (#2845).
+    const memory = makeMemory({
+      tokenUsage: {
+        model: "openai/gpt-5.6-luna",
+        agentTurns: 0,
+        inputTokens: 1200,
+        outputTokens: 340,
+        costCredits: 12,
+        billed: true,
+        costAvailable: true,
+        stopped: true,
+      },
+    })
+    expect(MemorySchema.parse(memory).tokenUsage?.stopped).toBe(true)
   })
 
   it("applies default 0 for score when missing", () => {
@@ -250,6 +364,34 @@ describe("MemorySchema", () => {
     const result = MemorySchema.parse(memory)
     expect(result.input).toHaveLength(1)
     expect(result.output).toHaveLength(1)
+  })
+
+  it("parses backend tool call output without content fields", () => {
+    const memory = makeMemory({
+      output: [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "call-1",
+            name: "search_memories",
+            args: `{"query":"ditto"}`,
+          },
+        },
+        {
+          type: "tool_result",
+          toolCallResponse: {
+            id: "call-1",
+            output: `{"items":[]}`,
+          },
+        },
+      ],
+    })
+
+    const result = MemorySchema.parse(memory)
+    expect(result.output?.[0].content).toBe("")
+    expect(result.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
+    expect(result.output?.[1].content).toBe("")
+    expect(result.output?.[1].toolCallResponse?.output).toBe(`{"items":[]}`)
   })
 
   it("rejects missing required field: id", () => {
@@ -544,124 +686,6 @@ describe("API functions", () => {
       expect(url).toContain("queries=single")
     })
   })
-
-  // --------------------------------------------------------------------------
-  // getTopMemorySubjects
-  // --------------------------------------------------------------------------
-
-  describe("getTopMemorySubjects", () => {
-    it("calls fetchDittoAPIOrThrow with correct URL (no params)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects()
-
-      expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      // Default limit is 7, so no limit param is appended
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("does not include limit param when limit is 7 (default)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 7 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("includes limit param when limit differs from default", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 15 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe(
-        "/api/v4/users/u1/memories/top-subjects?limit=15"
-      )
-    })
-
-    it("includes stripImages param when option is set", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ stripImages: true })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      expect(urlBuilder("u1")).toBe(
-        "/api/v4/users/u1/memories/top-subjects?stripImages=true"
-      )
-    })
-
-    it("includes both limit and stripImages params", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 20, stripImages: true })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      const url = urlBuilder("u1")
-      expect(url).toContain("limit=20")
-      expect(url).toContain("stripImages=true")
-    })
-
-    it("does not include limit when limit is 0 (falsy)", async () => {
-      mockFetchDittoAPIOrThrow.mockResolvedValue({
-        memories: [],
-        details: {},
-        subjects: [],
-        externalMemories: [],
-      })
-
-      await getTopMemorySubjects({ limit: 0 })
-
-      const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
-      // limit 0 is falsy, so the condition `options.limit && options.limit !== 7` is false
-      expect(urlBuilder("u1")).toBe("/api/v4/users/u1/memories/top-subjects")
-    })
-
-    it("returns the result from fetchDittoAPIOrThrow", async () => {
-      const response = {
-        memories: [makeMemory()],
-        details: { "pair-001": makeSearchPair() },
-        subjects: [makeGraphSubject()],
-        externalMemories: [],
-      }
-      mockFetchDittoAPIOrThrow.mockResolvedValue(response)
-
-      const result = await getTopMemorySubjects()
-      expect(result).toEqual(response)
-    })
-
-    it("propagates errors from fetchDittoAPIOrThrow", async () => {
-      mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Server error"))
-
-      await expect(getTopMemorySubjects()).rejects.toThrow("Server error")
-    })
-  })
 })
 
 // ============================================================================
@@ -784,6 +808,61 @@ describe("Schema integration", () => {
       })
       expect(result.success).toBe(false)
     })
+
+    // zod strips unknown keys, so a missing field here is invisible in the
+    // retrieval panel rather than a type error — pin the arm provenance.
+    it("keeps hybrid retrieval provenance on seed memories", () => {
+      const memory = makeMemory({
+        seedMemories: [
+          makeSeedMemory({
+            retrievedBy: "lexical",
+            lexicalScore: 0.0607,
+            lexicalRank: 1,
+            vectorRank: 0,
+          }),
+        ],
+      })
+      const seed = MemorySchema.parse(memory).seedMemories![0]
+      expect(seed.retrievedBy).toBe("lexical")
+      expect(seed.lexicalScore).toBe(0.0607)
+      expect(seed.lexicalRank).toBe(1)
+    })
+
+    it("keeps the matched snippet and term count", () => {
+      const memory = makeMemory({
+        seedMemories: [
+          makeSeedMemory({
+            retrievedBy: "hybrid",
+            lexicalSnippet: "the \ue000Kubernetes\ue001 rollback",
+            lexicalTerms: 2,
+          }),
+        ],
+      })
+      const seed = MemorySchema.parse(memory).seedMemories![0]
+      expect(seed.lexicalSnippet).toContain("\ue000")
+      expect(seed.lexicalTerms).toBe(2)
+    })
+
+    it("keeps arm provenance on a search result itself", () => {
+      const result = MemorySchema.parse({
+        ...makeMemory(),
+        retrievedBy: "lexical",
+        lexicalSnippet: "an \ue000exact\ue001 term",
+        lexicalRank: 2,
+        lexicalTerms: 1,
+      })
+      expect(result.retrievedBy).toBe("lexical")
+      expect(result.lexicalRank).toBe(2)
+      expect(result.lexicalSnippet).toContain("exact")
+    })
+
+    it("rejects an unknown retrievedBy arm", () => {
+      const result = MemorySchema.safeParse({
+        ...makeMemory(),
+        seedMemories: [{ pairID: "s1", retrievedBy: "telepathy" }],
+      })
+      expect(result.success).toBe(false)
+    })
   })
 
   describe("retrievalMetadata schema edge cases", () => {
@@ -807,6 +886,19 @@ describe("Schema integration", () => {
         },
       })
       expect(result.success).toBe(false)
+    })
+
+    it("keeps the hybrid flag and keyword-hit count", () => {
+      const result = MemorySchema.parse({
+        ...makeMemory(),
+        retrievalMetadata: {
+          ...makeRetrievalMetadata(),
+          hybrid: true,
+          lexicalHits: 3,
+        },
+      })
+      expect(result.retrievalMetadata!.hybrid).toBe(true)
+      expect(result.retrievalMetadata!.lexicalHits).toBe(3)
     })
   })
 })

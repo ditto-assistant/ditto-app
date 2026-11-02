@@ -1,15 +1,35 @@
+@import "./document-fonts.css";
 @import "tailwindcss";
+/* Desktop migration provenance and the Electron main process are not web UI;
+   keep Tailwind from generating utilities out of their text. */
+@source not "../../docs/desktop-migration";
+@source not "../../desktop";
 @import "./variables.css";
+@import "./brand-kit-themes.css";
 @import "./buttons.css";
 @import "./platform/ios.css";
+@import "./platform/android.css";
 @import "tw-animate-css";
+@import "./brand-kit-fonts.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 * {
   box-sizing: border-box;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
+}
+
+/* Generative cards are operational surfaces, not entrance animations. Keep
+   every state and control immediately available, including future card kinds
+   registered through GenerativeCardRuntime. */
+.generative-card-runtime,
+.generative-card-runtime *,
+.generative-card-runtime *::before,
+.generative-card-runtime *::after {
+  animation: none !important;
+  scroll-behavior: auto !important;
+  transition: none !important;
 }
 
 *::-webkit-scrollbar {
@@ -49,10 +69,21 @@ body {
 
 body {
   overscroll-behavior: none;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
-    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-    sans-serif;
+  font-family: var(
+    --font-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Inter",
+    "Segoe UI",
+    "Roboto",
+    "Oxygen",
+    "Ubuntu",
+    "Cantarell",
+    "Fira Sans",
+    "Droid Sans",
+    "Helvetica Neue",
+    sans-serif
+  );
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background-color: var(--background-primary);
@@ -61,6 +92,49 @@ body {
   position: relative;
   width: 100%;
   touch-action: pan-y;
+  /* Text-spacing axis — inherited by descendants that don't set their own. */
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+/* Per-role chat typography. Applied to the user / agent message text blocks so
+   each role can pick its own font family + style independently. */
+.chat-text-user {
+  font-family: var(--font-user, var(--font-ui));
+  font-style: var(--font-user-style, normal);
+}
+
+.chat-text-agent {
+  font-family: var(--font-agent, var(--font-ui));
+  font-style: var(--font-agent-style, normal);
+}
+
+/* Chat content honors the text-spacing axis even where Tailwind's prose plugin
+   would otherwise pin its own line-height. These rules are unlayered, so they
+   win over Tailwind's layered `prose` line-heights regardless of specificity. */
+.chat-text-user,
+.chat-text-agent,
+.chat-text-user :where(p, li, ul, ol, blockquote),
+.chat-text-agent :where(p, li, ul, ol, blockquote) {
+  line-height: var(--line-height-base, 1.6);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+@layer utilities {
+  .font-serif {
+    font-family:
+      "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
+  }
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+.font-heading {
+  font-family: "Lora", "Georgia", "Cambria", "Times New Roman", "Times", serif;
 }
 
 /* iOS safe area background - match header/footer gradient in light mode */
@@ -68,21 +142,14 @@ body {
 /* background-attachment: fixed keeps the background stationary and extends into safe area */
 html:not(.dark),
 html:not(.dark) body {
-  background:
-    linear-gradient(
-      135deg,
-      rgba(100, 120, 200, 0.08) 0%,
-      rgba(60, 180, 120, 0.08) 50%,
-      rgba(200, 160, 50, 0.08) 100%
-    ),
-    rgba(255, 255, 255, 1);
+  background: var(--background);
   background-attachment: fixed;
 }
 
 /* Dark mode uses the standard dark background */
 html.dark,
 html.dark body {
-  background: #121212;
+  background: var(--background);
   background-attachment: fixed;
 }
 
@@ -126,8 +193,8 @@ html.dark body {
 
 /* iOS: Use dvh which properly adjusts for keyboard */
 body.platform-ios .app {
-  height: 100dvh;
   height: 100svh; /* Fallback for older iOS */
+  height: 100dvh;
 }
 
 /* Android: Use vh with JS-calculated fallback - dvh is unreliable on Android */
@@ -139,6 +206,39 @@ body.platform-android .app {
 /* Android PWA specifically needs the JS-calculated height */
 body.platform-android.platform-pwa .app {
   height: calc(var(--vh, 1vh) * 100);
+}
+
+/* The UA scheme must follow the app theme (not the OS preference): Android
+ * PWAs derive system-bar styling and default control colors from it. Mirrors
+ * the inline style set by applyAppearance / the index.html bootstrap. */
+html.light {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+/* Native apps (and Android PWAs on edge-to-edge Chrome) render under the OS
+ * status/cutout area. Keep that strip owned by app chrome so scrollable content
+ * cannot bleed above TopBar and the status bar always sits on the theme
+ * background. */
+body.platform-native .app,
+body.platform-android.platform-pwa .app {
+  background: var(--background);
+}
+
+body.platform-native .app::before,
+body.platform-android.platform-pwa .app::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 20;
+  height: env(safe-area-inset-top, 0px);
+  pointer-events: none;
+  background: var(--background);
 }
 
 /* Android textarea internal scrolling fix
@@ -196,23 +296,23 @@ code {
     @apply ring-2 ring-primary ring-offset-2 ring-offset-background;
   }
 
-  /* Global gradient title classes */
+  /* Retired gradient title helpers. Keep class names for call sites, render as solid theme-aware text. */
   .gradient-title {
-    @apply text-transparent bg-clip-text;
-    background-image: var(--gradient-title-light);
+    color: var(--foreground);
+    background-image: none;
   }
 
   .dark .gradient-title {
-    background-image: var(--gradient-title-dark);
+    color: var(--foreground);
   }
 
   .gradient-header {
-    @apply text-transparent bg-clip-text;
-    background-image: var(--gradient-header-light);
+    color: var(--foreground);
+    background-image: none;
   }
 
   .dark .gradient-header {
-    background-image: var(--gradient-header-dark);
+    color: var(--foreground);
   }
 
   /* Kobalte Skeleton styles */
@@ -224,7 +324,7 @@ code {
     @apply animate-pulse;
   }
 
-  /* Audio player range slider styles - Premium Glass Morphism */
+  /* Audio player range slider styles */
   input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
@@ -236,13 +336,10 @@ code {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
+    background: var(--slider-thumb-background);
     cursor: pointer;
     border: 2.5px solid var(--primary);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.8),
-      0 2px 8px rgba(0, 0, 0, 0.25),
-      0 0 0 0 transparent;
+    box-shadow: var(--slider-thumb-shadow);
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
@@ -250,57 +347,40 @@ code {
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #ffffff 0%, #f5f5f5 100%);
+    background: var(--slider-thumb-background);
     cursor: pointer;
     border: 2.5px solid var(--primary);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.8),
-      0 2px 8px rgba(0, 0, 0, 0.25),
-      0 0 0 0 transparent;
+    box-shadow: var(--slider-thumb-shadow);
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
   input[type="range"]::-webkit-slider-thumb:hover {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3px;
     transform: scale(1.15);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 1),
-      0 4px 12px rgba(0, 0, 0, 0.3),
-      0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+    box-shadow: var(--slider-thumb-hover-shadow);
   }
 
   input[type="range"]::-moz-range-thumb:hover {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3px;
     transform: scale(1.15);
-    box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 1),
-      0 4px 12px rgba(0, 0, 0, 0.3),
-      0 0 0 4px color-mix(in srgb, var(--primary) 15%, transparent);
+    box-shadow: var(--slider-thumb-hover-shadow);
   }
 
   input[type="range"]:active::-webkit-slider-thumb {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3.5px;
     border-color: var(--primary);
     transform: scale(1.2);
-    box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 1),
-      0 4px 16px rgba(0, 0, 0, 0.4),
-      0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent),
-      0 0 12px color-mix(in srgb, var(--primary) 40%, transparent);
+    box-shadow: var(--slider-thumb-active-shadow);
   }
 
   input[type="range"]:active::-moz-range-thumb {
-    background: linear-gradient(135deg, #ffffff 0%, #e8e8e8 100%);
+    background: var(--slider-thumb-background);
     border-width: 3.5px;
     border-color: var(--primary);
     transform: scale(1.2);
-    box-shadow:
-      0 0 0 2px rgba(255, 255, 255, 1),
-      0 4px 16px rgba(0, 0, 0, 0.4),
-      0 0 0 6px color-mix(in srgb, var(--primary) 25%, transparent),
-      0 0 12px color-mix(in srgb, var(--primary) 40%, transparent);
+    box-shadow: var(--slider-thumb-active-shadow);
   }
 }

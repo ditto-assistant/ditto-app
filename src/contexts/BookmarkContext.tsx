@@ -1,15 +1,18 @@
-import { createContext, type JSX, useContext } from "solid-js"
-import { toast } from "sonner-solid"
+import { createContext, createEffect, useContext } from "solid-js"
+import { toast } from "@/lib/toast"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
-  useBookmarks,
-  useCreateBookmark,
-  useDefaultCollection,
-  useDeleteBookmark,
-} from "@/hooks/useBookmarks"
+  useAgentArtifactsInfinite,
+  useCreateAgentArtifact,
+  useDeleteAgentArtifact,
+} from "@/hooks/useAgentArtifacts"
+import { msg, useT } from "@/i18n"
+import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import type { JSX } from "@solidjs/web"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -18,7 +21,7 @@ interface BookmarkContextType {
   toggleBookmark: (pairId: string) => Promise<void>
 }
 
-const BookmarkContext = createContext<BookmarkContextType>()
+const BookmarkContext = createContext<BookmarkContextType | null>(null)
 
 /**
  * Provides a single shared bookmark query + mutations for the entire app.
@@ -26,22 +29,69 @@ const BookmarkContext = createContext<BookmarkContextType>()
  * its own query subscriber, causing N refetches on invalidation and scroll jank.
  */
 export function BookmarkProvider(props: { children: JSX.Element }) {
-  const bookmarksQuery = useBookmarks()
-  const createBookmark = useCreateBookmark()
-  const deleteBookmark = useDeleteBookmark()
-  const { getDefaultCollectionId } = useDefaultCollection()
+  const t = useT()
+  const { activeThreadId } = useThreads()
+  const agentId = () => activeThreadId() ?? "main"
+  const artifactsQuery = useAgentArtifactsInfinite(
+    agentId,
+    () => ({ artifactType: "bookmark" }),
+    () => 100
+  )
+  const createArtifact = useCreateAgentArtifact()
+  const deleteArtifact = useDeleteAgentArtifact()
   const modal = useModal()
 
+  /**
+   * Bookmarks have no home in the V2 Folders surface — every V2 file category
+   * filters them out — so the saved-conversation library is still the legacy
+   * artifact browser. What this must NOT do is what it used to: above 1280px
+   * it flipped `rightSidebarOpen`, a signal nothing has rendered since
+   * `DesktopLayout` was removed, so "View Library" silently did nothing on a
+   * desktop window.
+   */
+  const openBookmarksLibrary = () => {
+    requestArtifactWorkspaceMode("bookmarks")
+    modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
+  }
+
+  const bookmarkArtifacts = () =>
+    (artifactsQuery.isPending
+      ? []
+      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+    ).filter(
+      (artifact) =>
+        artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
+    )
+
+  createEffect(
+    () =>
+      !artifactsQuery.isPending &&
+      artifactsQuery.hasNextPage &&
+      !artifactsQuery.isFetchingNextPage,
+    (fetchNext) => {
+      if (fetchNext) void artifactsQuery.fetchNextPage()
+    }
+  )
+
+  const bookmarkConversationId = (artifact: {
+    metadata?: Record<string, unknown>
+  }) => {
+    const value = artifact.metadata?.conversationId
+    return typeof value === "string" ? value : ""
+  }
+
   const isBookmarked = (pairId: string): boolean => {
-    if (bookmarksQuery.isLoading) return false
-    const bookmarks = bookmarksQuery.data || []
-    return bookmarks.some((b) => b.conversation_id === pairId)
+    if (artifactsQuery.isPending) return false
+    return bookmarkArtifacts().some(
+      (artifact) => bookmarkConversationId(artifact) === pairId
+    )
   }
 
   const getBookmarkId = (pairId: string): string | null => {
-    if (bookmarksQuery.isLoading) return null
-    const bookmarks = bookmarksQuery.data || []
-    const bookmark = bookmarks.find((b) => b.conversation_id === pairId)
+    if (artifactsQuery.isPending) return null
+    const bookmark = bookmarkArtifacts().find(
+      (artifact) => bookmarkConversationId(artifact) === pairId
+    )
     return bookmark?.id || null
   }
 
@@ -54,11 +104,10 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     if (isBookmarked(pairId)) {
       const id = getBookmarkId(pairId)
       if (id) {
-        deleteBookmark.mutate(id)
+        deleteArtifact.mutate({ agentId: agentId(), artifactId: id })
       }
     } else {
       try {
-        const collectionId = await getDefaultCollectionId()
         const pair = await fetchSingleMemory(pairId)
 
         const extractText = (parts: any[] | undefined): string | undefined => {
@@ -69,36 +118,35 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
             .join("")
         }
 
-        createBookmark.mutate(
-          {
-            collection_id: collectionId,
-            conversation_id: pairId,
-            user_message: extractText(pair.input),
-            assistant_message: extractText(pair.output),
+        const userMessage = extractText(pair.input)
+        const assistantMessage = extractText(pair.output)
+
+        await createArtifact.mutate({
+          agentId: agentId(),
+          artifactType: "bookmark",
+          conversationId: pairId,
+          userMessage,
+          assistantMessage,
+          title: userMessage || assistantMessage || "Saved conversation",
+          metadata: { source: "ditto-app" },
+        })
+        toast.success(t(msg("Saved to artifacts")), {
+          action: {
+            label: t(msg("View Library")),
+            onClick: openBookmarksLibrary,
           },
-          {
-            onSuccess: () => {
-              toast.success("Saved to Bookmarked", {
-                action: {
-                  label: "View Library",
-                  onClick: () =>
-                    modal.createOpenHandler(ModalId.artifacts, "library")(),
-                },
-              })
-            },
-          }
-        )
+        })
       } catch (error) {
         console.error("Failed to bookmark:", error)
-        toast.error("Failed to bookmark conversation")
+        toast.error(t(msg("Failed to bookmark conversation")))
       }
     }
   }
 
   return (
-    <BookmarkContext.Provider value={{ isBookmarked, toggleBookmark }}>
+    <BookmarkContext value={{ isBookmarked, toggleBookmark }}>
       {props.children}
-    </BookmarkContext.Provider>
+    </BookmarkContext>
   )
 }
 

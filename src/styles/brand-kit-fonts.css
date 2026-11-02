@@ -1,0 +1,163 @@
+/* Ditto Brand Local retains the Display 3.1 text outlines and adds an opt-in
+   ss20 Wordmark style. Assets and both OFL notices come from brand-kit a22d0d4.
+   These are three static faces, not a variable font: never synthesize weights. */
+@font-face {
+  font-family: "Ditto Brand Local";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Ditto Brand Local";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Medium.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Ditto Brand Local";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Bold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+}
+
+/* For consumers without stylistic-set support. Ordinary text must never use
+   this restricted face; it contains only the letters needed by the wordmark. */
+@font-face {
+  font-family: "Ditto Brand Local Wordmark";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Wordmark.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+:root {
+  --font-brand:
+    "Ditto Brand Local", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    sans-serif;
+  --app-font: var(--font-brand);
+}
+
+/* The V2 sheets load with lazy surfaces, so the html qualifier keeps those
+   older OS-only font declarations from replacing the supplied brand face.
+   Chat text still reads --font-user / --font-agent from its own role classes. */
+html :is(.product-shell, .portal-scope, .auth-shell, .settings-detail) {
+  font-family: var(--font-brand);
+  font-weight: 400;
+  font-synthesis: none;
+  font-feature-settings: normal;
+}
+
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(button, label, summary, th, [role="tab"], [role="menuitem"]) {
+  font-family: var(--font-brand);
+  font-weight: 600;
+  font-synthesis: none;
+}
+
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(strong, b, .font-medium, .font-semibold) {
+  font-weight: 600;
+}
+
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(h1, h2, h3, h4, h5, h6, .font-heading, .header-title):not(
+    :where(.chat-text-user *, .chat-text-agent *)
+  ) {
+  font-family: var(--font-brand);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(h1, h2, h3, h4, h5, h6, .header-title)
+  :is(strong, b) {
+  font-weight: 800;
+}
+
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(
+    .card-indicator-count,
+    .chat-filter-count,
+    .unread-count,
+    .connector-folder-count,
+    .external-agents-count,
+    .tabular-nums
+  ) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Legacy tracked uppercase labels are ordinary UI labels in the kit. */
+html
+  :is(.product-shell, .portal-scope, .auth-shell)
+  :is(
+    .attention-eyebrow,
+    .gen-ui-eyebrow,
+    .files-sidebar-eyebrow,
+    .surface-landing-heading > p:first-child
+  ) {
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+/* The kit has no italic face. Preserve the user's chat italic setting and
+   authored emphasis, while keeping chrome and the wordmark unsynthesized. */
+html :is(.chat-text-user, .chat-text-agent) {
+  font-synthesis: style;
+}
+
+.ditto-body,
+.ditto-heading,
+.ditto-title,
+.ditto-wordmark {
+  font-family: var(--font-brand);
+  font-synthesis: none;
+  font-style: normal;
+}
+
+.ditto-body {
+  font-weight: 400;
+  line-height: 1.6;
+  letter-spacing: normal;
+  font-feature-settings: normal;
+}
+
+.ditto-heading {
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  font-feature-settings: normal;
+}
+
+.ditto-title {
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  font-feature-settings: normal;
+}
+
+/* DittoLogo owns readiness and its exact-outline fallback. This feature is
+   never applied to the app root or ordinary occurrences of Ditto / DITTO. */
+.ditto-wordmark {
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0;
+  font-kerning: normal;
+  font-feature-settings: "ss20" 1;
+  text-transform: none;
+  white-space: nowrap;
+}

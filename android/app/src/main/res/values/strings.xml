@@ -2,6 +2,6 @@
 <resources>
     <string name="app_name">Ditto</string>
     <string name="title_activity_main">Ditto</string>
-    <string name="package_name">ai.heyditto.assistant</string>
-    <string name="custom_url_scheme">ai.heyditto.assistant</string>
+    <string name="package_name">ai.omniaura.ditto</string>
+    <string name="custom_url_scheme">ai.omniaura.ditto</string>
 </resources>

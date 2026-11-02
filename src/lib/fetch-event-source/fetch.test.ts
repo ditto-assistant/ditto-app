@@ -511,7 +511,7 @@ describe("fetch-event-source/fetch", () => {
     })
 
     it("should not retry if the request was aborted", async () => {
-      const { response, controller } = createHangingResponse()
+      const { response: _response, controller } = createHangingResponse()
       const mockFetch = vi
         .fn()
         .mockImplementation((_url: string, init: RequestInit) => {

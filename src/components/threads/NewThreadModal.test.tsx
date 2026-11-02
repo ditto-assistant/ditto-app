@@ -1,0 +1,1130 @@
+import { flush } from "solid-js"
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
+import { toast } from "@/lib/toast"
+
+const mockCreateThread = vi.fn()
+const mockUpdateThread = vi.fn()
+const mockSetEditingSession = vi.fn()
+const mockSetActiveThreadId = vi.fn()
+const mockCreateCloseHandler = vi.fn(() => vi.fn())
+const mockTrack = vi.fn()
+const mockFocusMainInput = vi.fn()
+const mockFetch = vi.fn()
+const mockToolsEnabled = vi.fn()
+let mockEditingSession: Session | null = null
+let mockKgID: string | undefined = ""
+let mockOpeningContext: "agent" | undefined
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (...args: unknown[]) => mockFetch(...args),
+}))
+
+const mockTopSubjects = [
+  { id: "top-1", subjectText: "Finance", description: "" },
+]
+
+const mockSearchState = {
+  subjects: [{ id: "subj-1", subjectText: "React", description: "" }],
+  memories: [{ id: "mem-1" }],
+  externalMemories: [],
+  pairDetails: {
+    "mem-1": {
+      subjects: [{ subjectText: "Budget" }],
+      description: "Monthly budget review",
+      timestampFormatted: "Yesterday",
+    },
+  },
+  isSearching: false,
+  searchTerm: null as string | null,
+  error: null as string | null,
+  search: vi.fn(async () => {}),
+  clear: vi.fn(),
+}
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    Brain: Icon,
+    FileText: Icon,
+    Lightbulb: Icon,
+    Search: Icon,
+    Tag: Icon,
+    X: Icon,
+    Check: Icon,
+    ChevronDown: Icon,
+    Lock: Icon,
+    Wrench: Icon,
+  }
+})
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => false,
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: {
+    success: vi.fn(),
+    error: vi.fn(),
+  },
+}))
+
+vi.mock("@/components/modals/Modal", () => ({
+  default: (props: { title: string; children: JSX.Element }) => (
+    <div>
+      <h1>{props.title}</h1>
+      {props.children}
+    </div>
+  ),
+}))
+
+vi.mock("@/components/ui/button", () => ({
+  Button: (props: {
+    children: JSX.Element
+    onClick?: () => void
+    disabled?: boolean
+    variant?: string
+    size?: string
+  }) => (
+    <button onClick={props.onClick} disabled={props.disabled}>
+      {props.children}
+    </button>
+  ),
+}))
+
+vi.mock("@/components/ui/skeleton", () => ({
+  Skeleton: () => <div data-testid="skeleton" />,
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 1 },
+  useModal: () => ({
+    createCloseHandler: mockCreateCloseHandler,
+    getModalState: () => ({ openingContext: mockOpeningContext }),
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    createThread: mockCreateThread,
+    updateThread: mockUpdateThread,
+    editingSession: () => mockEditingSession,
+    setEditingSession: mockSetEditingSession,
+    setActiveThreadId: mockSetActiveThreadId,
+  }),
+}))
+
+vi.mock("@/hooks/useTopSubjects", () => ({
+  useTopSubjects: () => ({
+    isLoading: () => false,
+    topSubjects: () => mockTopSubjects,
+  }),
+}))
+
+vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
+  useUnifiedMemorySearch: () => mockSearchState,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-123" }),
+  }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mockKgID,
+}))
+
+vi.mock("@/hooks/useAgentTools", () => ({
+  useRequestCompanyMCPConnectionAccess: () => ({
+    isPending: false,
+    mutate: vi.fn(),
+  }),
+  useAgentTools: (enabled: () => boolean) => {
+    mockToolsEnabled(enabled())
+    return {
+      isPending: false,
+      isLoading: false,
+      isSuccess: true,
+      isError: false,
+      data: {
+        workspaceKind: "personal",
+        personalConnectionPolicy: "allow_all",
+        connections: [],
+        tools: [
+          {
+            name: "search_web",
+            label: "Search Web",
+            description: "Search live sources",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "read_links",
+            label: "Read Links",
+            description: "Read linked pages",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "browser_navigate",
+            label: "Browser Navigate",
+            description: "Navigate the browser",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "create_image",
+            label: "Create Image",
+            description: "Generate an image",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "fetch_memories",
+            label: "Fetch Memories",
+            description: "Fetch full memory text",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "create_workflow",
+            label: "Create Workflow",
+            description: "Create a workflow",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "artifacts",
+            label: "Artifacts",
+            description: "Create and edit artifacts",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "generate_docx",
+            label: "Generate Docx",
+            description: "Create a Word document",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "gen_ui",
+            label: "Gen UI",
+            description: "Show interactive app controls",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "discover_capabilities",
+            label: "Discover Capabilities",
+            description: "Explain Ditto features",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "file_feedback_for_team",
+            label: "File Feedback For Team",
+            description: "Draft product feedback",
+            group: "ditto",
+            connectionId: "",
+            connectionName: "",
+            personalConnection: false,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "github__get_file_contents",
+            label: "Get File Contents",
+            description: "Read a GitHub file",
+            group: "github",
+            connectionId: "github-app",
+            connectionName: "GitHub",
+            personalConnection: true,
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "composio__notion__notion_search_pages",
+            label: "Search Pages",
+            description: "Search pages in Notion",
+            group: "composio",
+            connectionId: "notion",
+            connectionName: "Notion",
+            personalConnection: true,
+            access: "read_only",
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "composio__notion__notion_create_page",
+            label: "Create Page",
+            description: "Create a page in Notion",
+            group: "composio",
+            connectionId: "notion",
+            connectionName: "Notion",
+            personalConnection: true,
+            access: "write",
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "composio__notion__notion_delete_page",
+            label: "Delete Page",
+            description: "Delete a page in Notion",
+            group: "composio",
+            connectionId: "notion",
+            connectionName: "Notion",
+            personalConnection: true,
+            access: "destructive",
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "composio__jira__jira_search_issues",
+            label: "Search Issues",
+            description: "Search Jira issues",
+            group: "composio",
+            connectionId: "jira",
+            connectionName: "Jira",
+            personalConnection: true,
+            access: "read_only",
+            available: true,
+            blockedReason: "",
+          },
+          {
+            name: "composio__jira__jira_delete_issue",
+            label: "Delete Issue",
+            description: "Delete an issue in Jira",
+            group: "composio",
+            connectionId: "jira",
+            connectionName: "Jira",
+            personalConnection: true,
+            access: "destructive",
+            available: true,
+            blockedReason: "",
+          },
+        ],
+      },
+    }
+  },
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
+}))
+
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    focusMainInput: mockFocusMainInput,
+  }),
+}))
+
+import { NewThreadModal } from "@/components/threads/NewThreadModal"
+import type { JSX } from "@solidjs/web"
+
+describe("NewThreadModal", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    mockCreateThread.mockReset()
+    mockUpdateThread.mockReset()
+    mockSetEditingSession.mockReset()
+    mockSetActiveThreadId.mockReset()
+    mockCreateCloseHandler.mockClear()
+    mockTrack.mockReset()
+    mockFocusMainInput.mockReset()
+    mockEditingSession = null
+    mockKgID = ""
+    mockOpeningContext = undefined
+    mockFetch.mockReset()
+    mockToolsEnabled.mockReset()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
+    mockSearchState.search.mockClear()
+    mockSearchState.clear.mockClear()
+  })
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    flush()
+    vi.useRealTimers()
+  })
+
+  it.each([
+    ["agent", "New agent", "Agent name", "Create agent"],
+    [undefined, "New Ditto", "Ditto name", "Create Ditto"],
+  ] as const)(
+    "keeps the %s entry point terminology throughout creation",
+    (context, heading, field, action) => {
+      mockOpeningContext = context
+      render(() => <NewThreadModal />)
+      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument()
+      expect(screen.getByRole("textbox", { name: field })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: action })).toBeInTheDocument()
+      expect(
+        screen.queryByText(context === "agent" ? "Ditto name" : "Agent name")
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it.each(["normal", "subagent", undefined] as const)(
+    "renames an owned %s chat without agent configuration writes",
+    async (threadKind) => {
+      mockEditingSession = {
+        id: "child-chat",
+        agentId: "coding-agent",
+        threadKind,
+        title: "claude-code 0badf00d",
+        type: "external",
+        status: "active",
+        pinned: false,
+        metadata: { allowed_tools: ["search_web"], thought_train_id: 42 },
+        createdAt: "2026-09-16T12:00:00Z",
+        updatedAt: "2026-09-16T12:00:00Z",
+      }
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      expect(mockToolsEnabled).toHaveBeenCalledWith(false)
+      expect(
+        screen.getByRole("heading", { name: "Edit chat" })
+      ).toBeInTheDocument()
+      const input = screen.getByRole("textbox", { name: "Chat name" })
+      expect(input).toHaveValue("claude-code 0badf00d")
+      expect(screen.queryByText("Ditto name")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("radio", { name: /Limited access/i })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByPlaceholderText("Search subjects or memories...")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Notes")).not.toBeInTheDocument()
+      fireEvent.input(input, { target: { value: "Investigate latency" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      flush()
+      await Promise.resolve()
+      expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
+        title: "Investigate latency",
+      })
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["main", undefined] as const)(
+    "keeps agent settings for a %s main thread",
+    async (threadKind) => {
+      mockEditingSession = {
+        id: "agent-main",
+        agentId: "agent-main",
+        threadKind,
+        title: "Coding agent",
+        type: "chat",
+        status: "active",
+        pinned: false,
+        metadata: { allowed_tools: ["search_web"] },
+        createdAt: "2026-09-16T12:00:00Z",
+        updatedAt: "2026-09-16T12:00:00Z",
+      }
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      expect(mockToolsEnabled).toHaveBeenCalledWith(true)
+      expect(
+        screen.getByRole("heading", { name: "Edit Ditto" })
+      ).toBeInTheDocument()
+      expect(screen.getByRole("textbox", { name: "Ditto name" })).toHaveValue(
+        "Coding agent"
+      )
+      expect(
+        screen.getByRole("radio", { name: /Limited access/i })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByPlaceholderText("Search subjects or memories...")
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      flush()
+      await Promise.resolve()
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
+        title: "Coding agent",
+        allowedTools: ["search_web"],
+      })
+    }
+  )
+
+  it("keeps the search text after adding a subject from search results", async () => {
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "rea" } })
+    flush()
+
+    expect(screen.getByRole("button", { name: "React" })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "React" }))
+    flush()
+
+    expect(input).toHaveValue("rea")
+    expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
+  })
+
+  const editableAgent = (metadata: Session["metadata"] = {}): Session => ({
+    id: "research-main",
+    agentId: "research-agent",
+    threadKind: "main",
+    title: "Research",
+    type: "chat",
+    status: "active",
+    pinned: false,
+    metadata,
+    createdAt: "2026-09-16T12:00:00Z",
+    updatedAt: "2026-09-16T12:00:00Z",
+  })
+
+  it("loads agent details and existing context without rewriting unchanged items", async () => {
+    mockEditingSession = editableAgent({
+      thought_train_id: 42,
+      description: "Research papers",
+      allowed_tools: ["search_web"],
+      provider: "claude-code",
+    })
+    mockFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          thought_trains: [
+            {
+              id: 42,
+              name: "Research",
+              items: [
+                {
+                  id: 1,
+                  item_type: "subject",
+                  reference_id: "subject-1",
+                  label: "Economics",
+                },
+                {
+                  id: 2,
+                  item_type: "note",
+                  reference_id: "note-1",
+                  label: "Sources",
+                  content: "Always cite sources",
+                },
+              ],
+            },
+          ],
+        })
+      )
+    )
+    render(() => <NewThreadModal />)
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    await vi.waitFor(() =>
+      expect(screen.getByText("Always cite sources")).toBeInTheDocument()
+    )
+    expect(
+      screen.getByLabelText("Remove subject Economics")
+    ).toBeInTheDocument()
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Review primary sources" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
+        "research-main",
+        {
+          title: "Research",
+          allowedTools: ["search_web"],
+          metadata: {
+            thought_train_id: 42,
+            description: "Review primary sources",
+            allowed_tools: ["search_web"],
+            provider: "claude-code",
+          },
+        }
+      )
+    )
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps unavailable context visible as an error and disables saves until a successful retry", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch.mockResolvedValueOnce(
+      new Response("unavailable", { status: 503 })
+    )
+    render(() => <NewThreadModal />)
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Ditto context could not be loaded"
+      )
+    )
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          thought_trains: [{ id: 42, name: "Research", items: [] }],
+        })
+      )
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry loading context" })
+    )
+    flush()
+    await vi.waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save Changes" })
+      ).not.toBeDisabled()
+    )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("does not replace a missing existing train with a new empty configuration", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ thought_trains: [] }))
+    )
+    render(() => <NewThreadModal />)
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toBeInTheDocument()
+    )
+    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+  })
+
+  it("does not save a stale editor into a different Space", async () => {
+    mockEditingSession = editableAgent()
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Unsaved research details" },
+    })
+    flush()
+    mockKgID = "app_other_space"
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+  })
+
+  it("preserves another member's context binding when editing shared-agent details", async () => {
+    mockEditingSession = editableAgent({
+      thought_train_id: 42,
+      thought_train_owner_uid: "original-owner",
+      provider: "claude-code",
+    })
+    render(() => <NewThreadModal />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "context owned by another member"
+    )
+    expect(
+      screen.queryByPlaceholderText("Search subjects or memories...")
+    ).not.toBeInTheDocument()
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
+      target: { value: "Shared research" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
+        "research-main",
+        {
+          title: "Research",
+          allowedTools: [],
+          metadata: {
+            thought_train_id: 42,
+            thought_train_owner_uid: "original-owner",
+            provider: "claude-code",
+            description: "Shared research",
+          },
+        }
+      )
+    )
+    expect(mockFetch).not.toHaveBeenCalled()
+  })
+
+  it("freezes editable controls during an in-flight save so late notes cannot be discarded", async () => {
+    mockEditingSession = editableAgent()
+    let finishSave!: () => void
+    mockUpdateThread.mockReturnValue(
+      new Promise<void>((resolve) => {
+        finishSave = resolve
+      })
+    )
+    render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
+    expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled()
+    expect(
+      screen.getByPlaceholderText("Search subjects or memories...")
+    ).toBeDisabled()
+    expect(
+      screen.getByPlaceholderText("e.g. Focus on my work experience in SF...")
+    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+    finishSave()
+    await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
+  })
+
+  it("retries failed context writes without duplicating a successfully created train or losing connector metadata", async () => {
+    mockEditingSession = editableAgent({
+      provider: "claude-code",
+      allowed_tools: ["search_web"],
+    })
+    mockFetch
+      .mockResolvedValueOnce(new Response(JSON.stringify({ id: 77 })))
+      .mockResolvedValueOnce(new Response("failed", { status: 503 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 78, reference_id: "server-note" }))
+      )
+    render(() => <NewThreadModal />)
+    fireEvent.input(
+      screen.getByPlaceholderText("e.g. Focus on my work experience in SF..."),
+      { target: { value: "Use primary sources" } }
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    flush()
+    await vi.waitFor(() =>
+      expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
+        "research-main",
+        {
+          title: "Research",
+          allowedTools: ["search_web"],
+          metadata: {
+            provider: "claude-code",
+            allowed_tools: ["search_web"],
+            description: "",
+            thought_train_id: 77,
+          },
+        }
+      )
+    )
+    expect(mockFetch).toHaveBeenCalledTimes(3)
+    expect(
+      mockFetch.mock.calls.filter(([url]) =>
+        String(url).endsWith("/thought-trains")
+      )
+    ).toHaveLength(1)
+  })
+
+  it("keeps the search text after adding a memory from search results", async () => {
+    render(() => <NewThreadModal />)
+
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "bud" } })
+    flush()
+
+    expect(screen.getByRole("button", { name: /Budget/i })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Budget/i }))
+    flush()
+
+    expect(input).toHaveValue("bud")
+    expect(screen.getByLabelText("Remove memory Budget")).toBeInTheDocument()
+  })
+
+  it("focuses the main composer after creating an agent", async () => {
+    mockCreateThread.mockResolvedValue({ id: "thread-123" })
+
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
+    flush()
+    await Promise.resolve()
+
+    expect(mockCreateThread).toHaveBeenCalledOnce()
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({ allowedTools: [] })
+    )
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("keeps default permissions summarized until the user opens them", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+
+    expect(screen.getByText("All current and future connections")).toBeVisible()
+    expect(
+      screen.getByRole("radiogroup", { name: "Tool access" })
+    ).not.toBeVisible()
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+
+    expect(screen.getByRole("radio", { name: /All tools/i })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+  })
+
+  it("adds multiline instructions without treating a normal Enter as submission", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockResolvedValue({ id: "research-agent" })
+    render(() => <NewThreadModal />)
+    const input = screen.getByRole("textbox", {
+      name: "Add a note or instruction",
+    })
+    const instructions =
+      "Cite original sources.\nSeparate facts from assumptions."
+
+    fireEvent.input(input, { target: { value: instructions } })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(input).toHaveValue(instructions)
+    expect(
+      screen.queryByRole("button", { name: /Remove note/i })
+    ).not.toBeInTheDocument()
+    expect(mockCreateThread).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true })
+    flush()
+    expect(input).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+    await vi.waitFor(() =>
+      expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
+        title: undefined,
+        thoughtTrainItems: [
+          {
+            type: "note",
+            referenceId: expect.any(String),
+            label: instructions.slice(0, 50),
+            content: instructions,
+          },
+        ],
+        allowedTools: [],
+      })
+    )
+  })
+
+  it("retains and saves a fixed allowlist after collapsing tool permissions", async () => {
+    mockCreateThread.mockResolvedValue({ id: "thread-123" })
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    )
+    flush()
+    const limitedAccess = screen.getByRole("radio", {
+      name: /Limited access/i,
+    })
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    expect(
+      screen.getByRole("radio", { name: /Limited access/i })
+    ).not.toBeVisible()
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    expect(screen.getByRole("radio", { name: /Limited access/i })).toBe(
+      limitedAccess
+    )
+    expect(
+      screen.getByRole("button", { name: /Enable Get File Contents/i })
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
+    flush()
+    await Promise.resolve()
+
+    expect(mockCreateThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        allowedTools: [
+          "search_web",
+          "read_links",
+          "browser_navigate",
+          "create_image",
+          "fetch_memories",
+          "create_workflow",
+          "artifacts",
+          "generate_docx",
+          "gen_ui",
+          "discover_capabilities",
+          "file_feedback_for_team",
+          "composio__notion__notion_search_pages",
+          "composio__notion__notion_create_page",
+          "composio__notion__notion_delete_page",
+          "composio__jira__jira_search_issues",
+          "composio__jira__jira_delete_issue",
+        ],
+      })
+    )
+  })
+
+  it("keeps individual tool controls behind a source disclosure", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
+
+    expect(
+      screen.queryByRole("button", { name: /Disable Get File Contents/i })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("switch", { name: "GitHub tools" })).toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
+    flush()
+
+    expect(
+      screen.getByRole("button", { name: /Disable Get File Contents/i })
+    ).toBeInTheDocument()
+    expect(screen.queryAllByRole("checkbox")).toHaveLength(0)
+  })
+
+  it("organizes Ditto tools into capability disclosures", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/i }))
+    flush()
+
+    expect(
+      screen.getByRole("switch", { name: "Browser category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Memory category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Research category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Images category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Documents category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Workflows category" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "App assistance category" })
+    ).toBeChecked()
+    expect(screen.queryByText("More")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Browser Navigate" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Browser/ }))
+    flush()
+
+    expect(
+      screen.getByRole("button", { name: "Disable Browser Navigate" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Disable Fetch Memories" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("switch", { name: "Browser category" }))
+    flush()
+
+    expect(
+      screen.getByRole("button", { name: "Enable Browser Navigate" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+    flush()
+
+    expect(
+      screen.queryByRole("button", { name: "Enable Browser Navigate" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Disable Fetch Memories" })
+    ).toBeInTheDocument()
+  })
+
+  it("organizes connected apps into app and action controls", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
+    expect(
+      screen.getByRole("switch", { name: "Connected apps tools" })
+    ).toBeChecked()
+    expect(screen.queryByText("Notion")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+    flush()
+
+    expect(
+      screen.getByRole("switch", {
+        name: "Read-only connected app tools",
+      })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Write connected app tools" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Jira actions" })).toBeChecked()
+    expect(
+      screen.queryByRole("button", { name: "Disable Create Page" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: /Notion/ }))
+    flush()
+
+    expect(
+      screen.getByRole("switch", { name: "Notion Read-only actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    ).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Notion Destructive actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Page" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Notion Write actions" })
+    )
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Enable Create Page" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Disable Search Pages" })
+    ).toBeInTheDocument()
+  })
+
+  it("re-enables an access level only for apps that are already on", () => {
+    render(() => <NewThreadModal />)
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
+    flush()
+
+    fireEvent.click(screen.getByRole("switch", { name: "Jira actions" }))
+    flush()
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    flush()
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).not.toBeChecked()
+
+    fireEvent.click(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    )
+    flush()
+    expect(
+      screen.getByRole("switch", {
+        name: "Destructive connected app tools",
+      })
+    ).toBeChecked()
+    expect(screen.getByRole("switch", { name: "Notion actions" })).toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira actions" })
+    ).not.toBeChecked()
+
+    fireEvent.click(screen.getByRole("button", { name: /Jira/ }))
+    flush()
+    expect(
+      screen.getByRole("switch", { name: "Jira Read-only actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("switch", { name: "Jira Destructive actions" })
+    ).not.toBeChecked()
+    expect(
+      screen.getByRole("button", { name: "Enable Delete Issue" })
+    ).toBeInTheDocument()
+  })
+})

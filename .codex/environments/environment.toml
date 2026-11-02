@@ -1,0 +1,59 @@
+version = 1
+name = "Ditto app"
+
+[setup]
+script = '''
+set -euo pipefail
+
+worktree="${CODEX_WORKTREE_PATH:-$PWD}"
+
+cd "$worktree"
+worktree="$(pwd -P)"
+
+find_bun() {
+  if [ -n "${BUN_BIN:-}" ] && [ -x "$BUN_BIN" ]; then
+    printf '%s\n' "$BUN_BIN"
+    return 0
+  fi
+
+  if command -v bun >/dev/null 2>&1; then
+    command -v bun
+    return 0
+  fi
+
+  home_dir="${HOME:-}"
+  for bun_candidate in "$home_dir/.bun/bin/bun" /opt/homebrew/bin/bun /usr/local/bin/bun; do
+    if [ -n "$bun_candidate" ] && [ -x "$bun_candidate" ]; then
+      printf '%s\n' "$bun_candidate"
+      return 0
+    fi
+  done
+
+  echo "bun not found; install Bun or set BUN_BIN to its absolute path." >&2
+  exit 127
+}
+
+bun_bin="$(find_bun)"
+
+./scripts/sync-dev-env-secret.sh
+
+if [ -x node_modules/.bin/vite ] && [ -x node_modules/.bin/vitest ]; then
+  echo "node_modules already exists; skipping dependency install."
+else
+  echo "Installing dependencies with $bun_bin..."
+  HUSKY=0 "$bun_bin" install --frozen-lockfile
+  echo "Dependency install complete."
+fi
+'''
+
+[cleanup]
+script = '''
+set -euo pipefail
+
+worktree="${CODEX_WORKTREE_PATH:-$PWD}"
+
+cd "$worktree"
+
+rm -rf node_modules
+rm -f .env.local .env.development.local .env.firebase
+'''

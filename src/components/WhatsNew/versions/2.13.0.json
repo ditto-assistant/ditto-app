@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Chat replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse reply details without losing your place",
+          "description": "Expanded reply details now stay in a bounded, scrollable panel, so long replies take up less of the conversation. While a reply is streaming, the panel follows new steps until you scroll back to read earlier ones."
+        },
+        {
+          "type": "new",
+          "title": "See which memories informed a reply",
+          "description": "When Ditto recalls memories for a reply, a compact summary appears above it. Open the summary to browse the recalled memories, with retrieval scores available one tap further."
+        },
+        {
+          "type": "improved",
+          "title": "Follow a reply as it gets started",
+          "description": "Pending replies now show typing dots, and when Auto is choosing how to respond, you’ll see that tuning status and its choice before the reply begins."
+        }
+      ]
+    }
+  ]
+}

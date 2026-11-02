@@ -1,5 +1,6 @@
 import { PlaneTakeoff, X } from "lucide-solid"
 import { createEffect, onCleanup, Show } from "solid-js"
+import { createHotkey } from "@/lib/hotkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -11,6 +12,8 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT } from "@/i18n"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -24,12 +27,58 @@ export default function ComposeModal() {
     isOpen,
     setIsOpen,
     closeComposeModal,
+    focusMainInput,
   } = useComposeContext()
+  const t = useT()
   const { isMobile, isMac } = getPlatformInfo()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef: HTMLTextAreaElement | undefined
+  let modalFocusTimer: number | undefined
+  let returnFocusFrame: number | undefined
+  let wasOpen = false
+
+  const clearModalFocusTimer = () => {
+    if (modalFocusTimer === undefined) return
+
+    window.clearTimeout(modalFocusTimer)
+    modalFocusTimer = undefined
+  }
+
+  const cancelReturnFocusFrame = () => {
+    if (returnFocusFrame === undefined) return
+
+    window.cancelAnimationFrame(returnFocusFrame)
+    returnFocusFrame = undefined
+  }
+
+  const scheduleModalFocus = () => {
+    clearModalFocusTimer()
+    modalFocusTimer = window.setTimeout(() => {
+      modalFocusTimer = undefined
+      if (!isOpen() || !textAreaRef?.isConnected) return
+
+      textAreaRef.focus()
+    }, 50)
+  }
+
+  const scheduleMainInputFocus = () => {
+    cancelReturnFocusFrame()
+    returnFocusFrame = window.requestAnimationFrame(() => {
+      returnFocusFrame = undefined
+      if (isOpen()) return
+
+      focusMainInput()
+    })
+  }
 
   const handleChange = (e: Event & { currentTarget: HTMLTextAreaElement }) => {
     setMessage(e.currentTarget.value)
+  }
+
+  // Apple platforms bind Home/End to document scrolling, so the keys page the
+  // surface behind this modal instead of moving the caret. Claim them here too.
+  const handleKeyDown = (e: KeyboardEvent) => {
+    handleLineBoundaryKeyDown(e)
   }
 
   const handleFormSubmit = (e: SubmitEvent) => {
@@ -40,42 +89,57 @@ export default function ComposeModal() {
     closeComposeModal()
   }
 
-  // Handle keyboard shortcuts (Cmd/Ctrl+Enter)
-  createEffect(() => {
-    if (!isOpen()) return // Only listen when modal is open
-
-    const handleKeyDown = (e: KeyboardEvent) => {
+  // Handle keyboard shortcuts (Cmd/Ctrl+Enter) — only fires when modal textarea is focused
+  createHotkey(
+    "Mod+Enter",
+    (e) => {
       // Only trigger if focus is on this modal's textarea
       if (document.activeElement !== textAreaRef) return
-
-      if (!isMobile && (e.metaKey || e.ctrlKey) && e.key === "Enter") {
-        e.preventDefault()
-        if (message().trim()) {
-          handleSubmit()
-          closeComposeModal()
-        }
+      e.preventDefault()
+      if (message().trim()) {
+        handleSubmit()
+        closeComposeModal()
       }
+    },
+    () => ({ enabled: isOpen() && !isMobile, ignoreInputs: false })
+  )
+
+  // Focus the textarea when the modal opens and return focus after any close path.
+  createEffect(isOpen, (open) => {
+    if (open) {
+      wasOpen = true
+      cancelReturnFocusFrame()
+      scheduleModalFocus()
+      return clearModalFocusTimer
     }
 
-    window.addEventListener("keydown", handleKeyDown)
-    onCleanup(() => window.removeEventListener("keydown", handleKeyDown))
-  })
-
-  // Focus the textarea when the modal opens
-  createEffect(() => {
-    if (isOpen() && textAreaRef) {
-      // Small delay to ensure modal is fully rendered
-      setTimeout(() => {
-        textAreaRef?.focus()
-      }, 50)
+    clearModalFocusTimer()
+    if (wasOpen) {
+      wasOpen = false
+      scheduleMainInputFocus()
     }
   })
+
+  onCleanup(() => {
+    clearModalFocusTimer()
+    cancelReturnFocusFrame()
+  })
+
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open)
+  }
 
   return (
     <Show when={isOpen()}>
-      <Dialog open={isOpen()} onOpenChange={setIsOpen}>
+      <Dialog open={isOpen()} onOpenChange={handleOpenChange}>
         <DialogContent
           hideCloseButton
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+          }}
           class={cn(
             "bg-background flex flex-col overflow-hidden gap-0",
             isMobile
@@ -98,29 +162,31 @@ export default function ComposeModal() {
               class="h-10 px-4 flex items-center gap-2"
             >
               <X class="h-5 w-5" />
-              <span>Close</span>
+              <span>
+                <T>Close</T>
+              </span>
             </DialogClose>
             <Button
               type="submit"
               form="compose-form"
               variant="default"
               size="default"
-              class={cn(
-                "bg-linear-to-r from-primary to-blue-400",
-                "flex items-center gap-2",
-                "h-10 px-6"
-              )}
+              class={cn("flex items-center gap-2", "h-10 px-6")}
               disabled={isWaitingForResponse() || !message().trim()}
             >
               <PlaneTakeoff class="h-5 w-5" />
-              <span>Send</span>
+              <span>
+                <T>Send</T>
+              </span>
               {!isMobile && (
                 <span class="text-xs opacity-75">{isMac ? "⌘" : "Ctrl+"}↵</span>
               )}
             </Button>
-            <DialogTitle class="sr-only">Compose Message</DialogTitle>
+            <DialogTitle class="sr-only">
+              <T>Compose Message</T>
+            </DialogTitle>
             <DialogDescription class="sr-only">
-              Type your message in the text area below and press Send.
+              <T>Type your message in the text area below and press Send.</T>
             </DialogDescription>
           </DialogHeader>
 
@@ -133,10 +199,10 @@ export default function ComposeModal() {
             >
               <Textarea
                 ref={textAreaRef}
-                autofocus
                 value={message()}
                 onInput={handleChange}
-                placeholder="Message Ditto"
+                onKeyDown={handleKeyDown}
+                placeholder={t(msg("Message Ditto"))}
                 spellcheck={true}
                 class="text-foreground placeholder:text-muted-foreground/70 resize-none border-none focus-visible:ring-0 p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 w-full"
               />

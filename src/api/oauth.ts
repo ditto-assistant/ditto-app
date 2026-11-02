@@ -1,4 +1,6 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
+import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -6,30 +8,247 @@ export const OAuthAuthorizeResponseSchema = z.object({
   redirect_url: z.string(),
 })
 
-export type OAuthAuthorizeResponse = z.infer<
-  typeof OAuthAuthorizeResponseSchema
->
+type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
 export type OAuthAuthorizeRequest = {
+  authorization_duration_seconds: number
   client_id: string
   redirect_uri: string
   code_challenge: string
   code_challenge_method: string
   response_type: string
   scope?: string
+  /**
+   * RFC 8707 resource indicator from the authorize request. Bound to the code
+   * at consent; the token exchange must name the same resource, so dropping
+   * it here makes every non-MCP client fail with invalid_grant.
+   */
+  resource?: string
   state: string
+  /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
+  spend_limit_tokens?: number
+  /** Opt-in scopes (partner CRM) the person ticked; any other is dropped. */
+  confirmed_scopes?: string[]
+  /** OIDC nonce — bound to the auth code and echoed into the id_token. */
+  nonce?: string
+  /** Display name for this connection (stateful MCP OAuth grant). */
+  connection_name?: string
+  /** Chat agent the connection writes into; mutually exclusive with new_agent_name. */
+  agent_id?: string
+  /** Selected agents; must include agent_id, the sole destination for new activity. */
+  agent_ids?: string[]
+  /** Create a new agent with this name and attach the connection to it. */
+  new_agent_name?: string
+  /** Implicit-session cooldown for tool activity, in seconds. */
+  session_cooldown_seconds?: number
+}
+
+/** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
+export const OAuthGrantSchema = z.object({
+  id: z.string(),
+  clientId: z.string().default(""),
+  name: z.string().default(""),
+  agentId: z.string().nullable().default(null),
+  agentIds: z.array(z.string()).default([]),
+  scope: z.string().default(""),
+  spendLimitTokens: z.number().optional(),
+  spentTokens: z.number().optional(),
+  spendPeriod: z.literal("daily").optional(),
+  authorizationExpiresAt: z.coerce.date().nullable().default(null),
+  createdAt: z.coerce.date(),
+  lastUsedAt: z.coerce.date().nullable().default(null),
+  revokedAt: z.coerce.date().nullable().default(null),
+})
+export type OAuthGrant = z.infer<typeof OAuthGrantSchema>
+
+export const OAuthGrantsResponseSchema = z.object({
+  grants: z.array(OAuthGrantSchema).default([]),
+})
+
+export interface UpdateOAuthGrantInput {
+  name?: string
+  agentId?: string | null
+}
+
+/**
+ * What the consent screen may show about a registered app: its name, icon,
+ * links, the app's own reason per requested scope, and the Router endpoints
+ * it exposes. Public (no auth); GET /api/v5/consent-profile/{app_id}.
+ */
+export const ConsentProfileSchema = z.object({
+  appID: z.string(),
+  name: z.string().default(""),
+  iconUrl: z.string().optional(),
+  description: z.string().optional(),
+  landingURL: z.string().optional(),
+  appURL: z.string().optional(),
+  ownerName: z.string().optional(),
+  enabled: z.boolean().default(true),
+  rationale: z.record(z.string(), z.string()).default({}),
+  endpoints: z
+    .array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        model: z.string().optional(),
+        billing: z.string().optional(),
+      })
+    )
+    .default([]),
+})
+export type ConsentProfile = z.infer<typeof ConsentProfileSchema>
+
+export async function getConsentProfile(
+  clientId: string,
+  apiBaseOverride?: string
+): Promise<ConsentProfile | null> {
+  const res = await fetchDittoAPI(
+    consentAPIURL(
+      `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+      apiBaseOverride
+    ),
+    ConsentProfileSchema
+  )
+  if (res.err) return null
+  return res.ok ?? null
+}
+
+/**
+ * How the consent screen should treat the signed-in account for a client:
+ * outside the app's audience (`allowed` false), signing in from outside the
+ * owning organization (`external`), or a member of an organization that
+ * trusts the app (`trusted`), who skips consent. Advisory: the authorize call
+ * re-checks all of it.
+ */
+export const ConsentContextSchema = z.object({
+  isApp: z.boolean().default(false),
+  allowed: z.boolean().default(true),
+  member: z.boolean().default(false),
+  external: z.boolean().default(false),
+  trusted: z.boolean().default(false),
+  visibility: z.string().optional(),
+  ownerName: z.string().optional(),
+})
+
+export type ConsentContext = z.infer<typeof ConsentContextSchema>
+
+export async function getConsentContext(
+  clientId: string,
+  apiBaseOverride?: string
+): Promise<ConsentContext | null> {
+  const res = await fetchDittoAPI(
+    consentAPIURL(
+      `/api/v2/oauth/consent-context?client_id=${encodeURIComponent(clientId)}`,
+      apiBaseOverride
+    ),
+    ConsentContextSchema
+  )
+  // An older backend has no such route: behave as before rather than block.
+  if (res.err) return null
+  return res.ok ?? null
+}
+
+/**
+ * Keep consent metadata, agent choices and authorization on the same backend.
+ * The override comes from the consent link, so only a Ditto-operated API host
+ * is honoured; anything else falls back to the app's own API.
+ */
+export function consentAPIURL(path: string, apiBaseOverride?: string): string {
+  const base = trustedLinkAPIBaseURL(apiBaseOverride)
+  return base ? `${base}${path}` : path
+}
+
+// Native-app schemes the backend accepts as a redirect_uri at all
+// (isAllowedCursorMCPRedirectURI). Everything else it registers is https or
+// loopback http.
+const NATIVE_APP_REDIRECT_SCHEMES = new Set(["cursor:"])
+
+const LOOPBACK_HOSTNAMES = ["localhost", "127.0.0.1", "[::1]"]
+
+/**
+ * Whether the consent page may navigate to a redirect the backend returned for
+ * `redirectUri`, the redirect_uri it validated against the client's
+ * registration. Only https, loopback http, or a supported native-app scheme,
+ * and only the same scheme, host and path as that redirect_uri: the backend
+ * appends the code or error to it and never points anywhere else. Unknown
+ * schemes (intent:, ms-msdt:, javascript:, data:, …) are always refused.
+ */
+export function isNavigableOAuthRedirect(
+  value: string,
+  redirectUri: string
+): boolean {
+  let url: URL
+  let registered: URL
+  try {
+    url = new URL(value)
+    registered = new URL(redirectUri)
+  } catch {
+    return false
+  }
+  if (
+    url.protocol !== registered.protocol ||
+    url.host !== registered.host ||
+    url.pathname !== registered.pathname ||
+    url.username ||
+    url.password
+  )
+    return false
+  if (url.protocol === "https:") return true
+  if (url.protocol === "http:") return LOOPBACK_HOSTNAMES.includes(url.hostname)
+  return NATIVE_APP_REDIRECT_SCHEMES.has(url.protocol)
+}
+
+export function updateOAuthGrant(
+  grantId: string,
+  input: UpdateOAuthGrantInput
+): Promise<Result<OAuthGrant>> {
+  return fetchDittoAPI(
+    `/api/v2/oauth/grants/${encodeURIComponent(grantId)}`,
+    OAuthGrantSchema,
+    { method: "PATCH", body: input }
+  )
+}
+
+export function revokeOAuthGrant(grantId: string): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v2/oauth/grants/${encodeURIComponent(grantId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
 }
 
 export function createOAuthAuthorize(
   req: OAuthAuthorizeRequest,
   /** Override API base URL (e.g. https://staging-api.heyditto.ai for staging consent) */
-  apiBaseOverride?: string
+  apiBaseOverride?: string,
+  actingUser?: User
 ): Promise<Result<OAuthAuthorizeResponse>> {
-  const url = apiBaseOverride
-    ? `${apiBaseOverride.replace(/\/+$/, "")}/api/v2/oauth/authorize`
-    : "/api/v2/oauth/authorize"
+  const url = consentAPIURL("/api/v2/oauth/authorize", apiBaseOverride)
   return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
     method: "POST",
     body: req,
+    user: actingUser,
   })
+}
+
+type OAuthDenyRequest = {
+  client_id: string
+  redirect_uri: string
+  state: string
+}
+
+/**
+ * Declines a consent request. The backend returns the access_denied redirect
+ * only for a redirect_uri registered to the client; the page never builds it
+ * from its own query string.
+ */
+export function denyOAuthAuthorize(
+  req: OAuthDenyRequest,
+  apiBaseOverride?: string
+): Promise<Result<OAuthAuthorizeResponse>> {
+  return fetchDittoAPI(
+    consentAPIURL("/api/v2/oauth/deny", apiBaseOverride),
+    OAuthAuthorizeResponseSchema,
+    { method: "POST", body: req }
+  )
 }

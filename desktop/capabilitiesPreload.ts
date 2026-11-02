@@ -1,0 +1,59 @@
+import { ipcRenderer } from "electron"
+import type { IpcRendererEvent } from "electron"
+
+// Every call names the signed-in Ditto uid; the main process keeps each
+// account's local data in its own directory.
+const call = (method: string, uid: string, ...args: unknown[]) =>
+  ipcRenderer.invoke("desktop:capabilities", method, uid, ...args)
+
+export const capabilitiesBridge = {
+  memoryStatus: (uid: string) => call("memory.status", uid),
+  memoryScan: (uid: string) => call("memory.scan", uid),
+  memorySearch: (uid: string, query: string) =>
+    call("memory.search", uid, query),
+  memoryChooseRoot: (uid: string) => call("memory.choose-root", uid),
+  memoryRemoveRoot: (uid: string, root: string) =>
+    call("memory.remove-root", uid, root),
+  memoryExport: (uid: string) => call("memory.export", uid),
+  piStatus: (uid: string) => call("pi.status", uid),
+  piChooseWorkspace: (uid: string) => call("pi.choose-workspace", uid),
+  piDefaultWorkspace: (uid: string) => call("pi.default-workspace", uid),
+  piRun: (uid: string, prompt: string, sessionId?: string) =>
+    call("pi.run", uid, prompt, sessionId),
+  piCancel: (uid: string) => call("pi.cancel", uid),
+  piLogin: (uid: string) => call("pi.login", uid),
+  enginesStatus: (uid: string) => call("engines.status", uid),
+  enginesUpdate: (uid: string, provider: string) =>
+    call("engines.update", uid, provider),
+  enginesLogin: (uid: string, provider: string) =>
+    call("engines.login", uid, provider),
+  terminalOpen: (uid: string, key: string, cols: number, rows: number) =>
+    call("terminal.open", uid, key, cols, rows),
+  terminalWrite: (uid: string, key: string, data: string) =>
+    call("terminal.write", uid, key, data),
+  terminalResize: (uid: string, key: string, cols: number, rows: number) =>
+    call("terminal.resize", uid, key, cols, rows),
+  terminalClose: (uid: string, key: string) => call("terminal.close", uid, key),
+  browserStatus: (uid: string) => call("browser.status", uid),
+  browserShow: (
+    uid: string,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => call("browser.show", uid, bounds),
+  browserHide: (uid: string) => call("browser.hide", uid),
+  browserNavigate: (uid: string, url: string) =>
+    call("browser.navigate", uid, url),
+  browserBack: (uid: string) => call("browser.back", uid),
+  browserForward: (uid: string) => call("browser.forward", uid),
+  browserReload: (uid: string) => call("browser.reload", uid),
+  omnisynthStatus: (uid: string) => call("omnisynth.status", uid),
+  omnisynthSetAccess: (uid: string, enabled: boolean) =>
+    call("omnisynth.set-access", uid, enabled),
+  omnisynthLaunch: (uid: string) => call("omnisynth.launch", uid),
+  onEvent(callback: (event: unknown) => void) {
+    const listener = (_event: IpcRendererEvent, value: unknown) =>
+      callback(value)
+    ipcRenderer.on("desktop:capability-event", listener)
+    return () =>
+      ipcRenderer.removeListener("desktop:capability-event", listener)
+  },
+}

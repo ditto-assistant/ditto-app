@@ -1,88 +1,59 @@
-import { Crown, MemoryStick, Skull, SlidersHorizontal } from "lucide-solid"
+import { msg, useT } from "@/i18n"
 
 /**
- * Skeleton placeholder for Settings modal while lazy loading.
- * Shows tab bar with 4 tabs and content area placeholders.
- * Uses plain Tailwind divs for guaranteed synchronous rendering.
- * Subtle 2s pulse animation - no aggressive scaling.
+ * Skeleton placeholder for the settings surface while lazy loading.
+ * The persistent app sidebar already owns settings navigation, so this
+ * fallback intentionally avoids rendering any tab labels or icons.
  */
 export default function SettingsSkeleton() {
+  const t = useT()
   return (
-    <div class="flex flex-col h-full">
-      {/* Tab bar skeleton - matches Modal's tab styling */}
-      <div class="flex border-b border-border px-2 pt-2">
-        {/* Account tab (active) */}
-        <div class="flex items-center gap-1.5 px-3 py-2 border-b-2 border-primary text-primary">
-          <Crown size={16} class="opacity-60" />
-          <span class="text-sm font-medium opacity-60">Account</span>
-        </div>
-        {/* Models tab */}
-        <div class="flex items-center gap-1.5 px-3 py-2 text-muted-foreground">
-          <SlidersHorizontal size={16} class="opacity-40" />
-          <span class="text-sm opacity-40">Models</span>
-        </div>
-        {/* Memory tab */}
-        <div class="flex items-center gap-1.5 px-3 py-2 text-muted-foreground">
-          <MemoryStick size={16} class="opacity-40" />
-          <span class="text-sm opacity-40">Memory</span>
-        </div>
-        {/* Danger Zone tab */}
-        <div class="flex items-center gap-1.5 px-3 py-2 text-muted-foreground">
-          <Skull size={16} class="opacity-40" />
-          <span class="text-sm opacity-40">Danger Zone</span>
-        </div>
-      </div>
+    <div
+      class="flex h-full min-h-0 flex-col bg-background text-foreground"
+      role="status"
+      aria-label={t(msg("Loading settings"))}
+    >
+      <div class="min-h-0 flex-1 overflow-hidden p-6">
+        <div class="mx-auto flex h-full max-w-5xl flex-col gap-8">
+          <div class="space-y-3">
+            <div class="h-7 w-36 rounded bg-muted/70 animate-skeleton-pulse" />
+            <div class="h-4 w-56 rounded bg-muted/55 animate-skeleton-pulse" />
+          </div>
 
-      {/* Content area - Account tab skeleton (default view) */}
-      <div class="flex-1 p-4 space-y-6 overflow-auto">
-        {/* Subscription status card skeleton */}
-        <div class="border border-border rounded-lg p-4 space-y-4">
-          <div class="flex items-center gap-3">
-            <div class="h-10 w-10 bg-muted/60 rounded-full animate-skeleton-pulse" />
-            <div class="flex-1 space-y-2">
-              <div class="h-5 w-32 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="h-4 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
+          <div class="flex items-center justify-between gap-4 border-b border-border pb-6">
+            <div class="flex min-w-0 items-center gap-4">
+              <div class="h-14 w-14 shrink-0 rounded-full bg-muted/65 animate-skeleton-pulse" />
+              <div class="min-w-0 space-y-2">
+                <div class="h-5 w-32 rounded bg-muted/65 animate-skeleton-pulse" />
+                <div class="h-4 w-52 rounded bg-muted/50 animate-skeleton-pulse" />
+              </div>
+            </div>
+            <div class="h-9 w-24 shrink-0 rounded-md bg-muted/55 animate-skeleton-pulse" />
+          </div>
+
+          <div class="space-y-5">
+            <div class="space-y-2">
+              <div class="h-5 w-28 rounded bg-muted/65 animate-skeleton-pulse" />
+              <div class="h-4 w-32 rounded bg-muted/50 animate-skeleton-pulse" />
+            </div>
+            <div class="space-y-2">
+              <div class="h-5 w-24 rounded bg-muted/65 animate-skeleton-pulse" />
+              <div class="h-4 w-72 max-w-full rounded bg-muted/50 animate-skeleton-pulse" />
+            </div>
+            <div class="space-y-2">
+              <div class="h-5 w-16 rounded bg-muted/65 animate-skeleton-pulse" />
+              <div class="h-12 w-full rounded-md border border-dashed border-border bg-muted/25 animate-skeleton-pulse" />
             </div>
           </div>
-          <div class="h-px bg-border" />
-          <div class="grid grid-cols-2 gap-4">
-            <div class="space-y-1">
-              <div class="h-3 w-16 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="h-5 w-24 bg-muted/60 rounded animate-skeleton-pulse" />
+
+          <div class="mt-auto border-t border-border pt-6">
+            <div class="flex items-center justify-between gap-4">
+              <div class="space-y-2">
+                <div class="h-5 w-32 rounded bg-muted/65 animate-skeleton-pulse" />
+                <div class="h-4 w-96 max-w-full rounded bg-muted/45 animate-skeleton-pulse" />
+              </div>
+              <div class="h-8 w-20 rounded-md bg-muted/55 animate-skeleton-pulse" />
             </div>
-            <div class="space-y-1">
-              <div class="h-3 w-20 bg-muted/60 rounded animate-skeleton-pulse" />
-              <div class="h-5 w-28 bg-muted/60 rounded animate-skeleton-pulse" />
-            </div>
-          </div>
-        </div>
-
-        {/* Token balance card skeleton */}
-        <div class="border border-border rounded-lg p-4 space-y-3">
-          <div class="flex items-center justify-between">
-            <div class="h-5 w-28 bg-muted/60 rounded animate-skeleton-pulse" />
-            <div class="h-8 w-20 bg-muted/60 rounded-md animate-skeleton-pulse" />
-          </div>
-          <div class="h-2 w-full bg-muted/60 rounded-full animate-skeleton-pulse" />
-          <div class="flex justify-between">
-            <div class="h-4 w-24 bg-muted/60 rounded animate-skeleton-pulse" />
-            <div class="h-4 w-16 bg-muted/60 rounded animate-skeleton-pulse" />
-          </div>
-        </div>
-
-        {/* Action buttons skeleton */}
-        <div class="space-y-3">
-          <div class="h-10 w-full bg-muted/60 rounded-md animate-skeleton-pulse" />
-          <div class="h-10 w-full bg-muted/60 rounded-md animate-skeleton-pulse" />
-        </div>
-
-        {/* Theme/preferences section skeleton */}
-        <div class="border border-border rounded-lg p-4 space-y-4">
-          <div class="h-5 w-24 bg-muted/60 rounded animate-skeleton-pulse" />
-          <div class="flex gap-3">
-            <div class="h-10 w-20 bg-muted/60 rounded-md animate-skeleton-pulse" />
-            <div class="h-10 w-20 bg-muted/60 rounded-md animate-skeleton-pulse" />
-            <div class="h-10 w-20 bg-muted/60 rounded-md animate-skeleton-pulse" />
           </div>
         </div>
       </div>

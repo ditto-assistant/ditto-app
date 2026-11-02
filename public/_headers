@@ -1,0 +1,11 @@
+/sw.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/workbox-*.js
+  Cache-Control: no-cache, no-store, must-revalidate
+
+/.well-known/apple-app-site-association
+  Content-Type: application/json
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

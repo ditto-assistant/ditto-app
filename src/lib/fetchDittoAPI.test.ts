@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "./fetchDittoAPI"
+import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
+  ErrorPaymentRequired,
+  ProblemDetailError,
+  ResponseValidationError,
+} from "@/types/errors"
 
 // ============================================================================
 // Mock Setup
@@ -66,6 +74,24 @@ function mockResponseWithTextError(status: number): Response {
     text: vi.fn().mockRejectedValue(new Error("text read failed")),
     clone: vi.fn(),
   } as unknown as Response
+}
+
+function expectErrorResult(
+  result: { err?: Error },
+  options: {
+    type?: new (...args: never[]) => Error
+    message: string
+    status?: number
+  }
+) {
+  expect(result.err).toBeDefined()
+  expect(result.err?.message).toBe(options.message)
+  if (options.type) {
+    expect(result.err).toBeInstanceOf(options.type)
+  }
+  if (options.status !== undefined) {
+    expect(result.err).toHaveProperty("status", options.status)
+  }
 }
 
 // ============================================================================
@@ -428,7 +454,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/protected", SimpleSchema)
 
-      expect(result).toEqual({ err: "User not logged in" })
+      expectErrorResult(result, {
+        type: AuthRequiredError,
+        message: "User not logged in",
+        status: 401,
+      })
     })
 
     it("should return payment required error for 402", async () => {
@@ -438,8 +468,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/premium", SimpleSchema)
 
-      expect(result).toEqual({
-        err: "Payment Required. Please check your token balance.",
+      expect(result.err).toBe(ErrorPaymentRequired)
+      expectErrorResult(result, {
+        type: DittoBackendError,
+        message: "Payment Required. Please check your account balance.",
+        status: 402,
       })
     })
 
@@ -450,7 +483,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result).toEqual({ err: "HTTP 400: Invalid parameters" })
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 400: Invalid parameters",
+        status: 400,
+      })
     })
 
     it("should return error with status and text for 403 Forbidden", async () => {
@@ -460,7 +497,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/admin", SimpleSchema)
 
-      expect(result).toEqual({ err: "HTTP 403: Access denied" })
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 403: Access denied",
+        status: 403,
+      })
     })
 
     it("should return error with status and text for 404 Not Found", async () => {
@@ -470,7 +511,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/missing", SimpleSchema)
 
-      expect(result).toEqual({ err: "HTTP 404: Resource not found" })
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 404: Resource not found",
+        status: 404,
+      })
     })
 
     it("should return error with status and text for 500 Internal Server Error", async () => {
@@ -480,7 +525,11 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/broken", SimpleSchema)
 
-      expect(result).toEqual({ err: "HTTP 500: Internal server error" })
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 500: Internal server error",
+        status: 500,
+      })
     })
 
     it("should return error with status and text for 503 Service Unavailable", async () => {
@@ -493,8 +542,10 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/maintenance", SimpleSchema)
 
-      expect(result).toEqual({
-        err: "HTTP 503: Service temporarily unavailable",
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 503: Service temporarily unavailable",
+        status: 503,
       })
     })
 
@@ -505,8 +556,23 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/broken", SimpleSchema)
 
-      expect(result).toEqual({ err: "HTTP 500: Unknown error" })
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message: "HTTP 500: Unknown error",
+        status: 500,
+      })
     })
+
+    it.each(["<head><script>private token</script>", "not JSON"])(
+      "turns a successful malformed body into an actionable error",
+      async (body) => {
+        mockFetchWithDittoHeaders.mockResolvedValue(mockResponse(body))
+        const result = await fetchDittoAPI("/api/action", SimpleSchema)
+        expect(result.err).toBeInstanceOf(ResponseValidationError)
+        expect(result.err?.message).toContain("current server")
+        expect(result.err?.message).not.toContain(body)
+      }
+    )
 
     it("should handle HTML error responses", async () => {
       const htmlError = "<html><body><h1>502 Bad Gateway</h1></body></html>"
@@ -516,7 +582,64 @@ describe("fetchDittoAPI", () => {
 
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result.err).toContain("HTTP 502:")
+      expectErrorResult(result, {
+        type: DittoHTTPError,
+        message:
+          "HTTP 502: The service is temporarily unavailable. Please try again shortly.",
+        status: 502,
+      })
+    })
+
+    it("should preserve structured backend errors", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse(
+          {
+            status: 429,
+            message: "rate limit exceeded - 24 hours between assessments",
+          },
+          {
+            status: 429,
+            ok: false,
+            headers: { "content-type": "application/json" },
+          }
+        )
+      )
+
+      const result = await fetchDittoAPI("/api/personality", SimpleSchema)
+
+      expectErrorResult(result, {
+        type: DittoBackendError,
+        message: "HTTP 429: rate limit exceeded - 24 hours between assessments",
+        status: 429,
+      })
+    })
+
+    it("should preserve problem detail responses", async () => {
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        mockResponse(
+          {
+            type: "https://heyditto.ai/problems/region-blocked",
+            title: "Region Blocked",
+            status: 451,
+            detail:
+              "Ditto is not available in your region due to regulatory restrictions.",
+            country: "IR",
+          },
+          {
+            status: 451,
+            ok: false,
+            headers: { "content-type": "application/problem+json" },
+          }
+        )
+      )
+
+      const result = await fetchDittoAPI("/api/v4/region/status", SimpleSchema)
+
+      expect(result.err).toBeInstanceOf(ProblemDetailError)
+      expect(result.err?.message).toBe(
+        "Ditto is not available in your region due to regulatory restrictions."
+      )
+      expect(result.err).toHaveProperty("status", 451)
     })
   })
 
@@ -535,10 +658,21 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Invalid response:")
+      expect(result.err).toBeInstanceOf(ResponseValidationError)
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
       expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining("[fetchDittoAPI] Zod validation failed"),
-        expect.anything()
+        "[fetchDittoAPI] Response validation failed",
+        expect.objectContaining({
+          path: "http://localhost:3400/api/users/123",
+          issues: expect.arrayContaining([
+            expect.objectContaining({
+              path: "id",
+              code: "invalid_type",
+            }),
+          ]),
+        })
       )
     })
 
@@ -552,7 +686,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error when response has missing required fields", async () => {
@@ -565,7 +701,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should return error for invalid email format in schema", async () => {
@@ -577,7 +715,9 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/users/123", UserSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should pass valid data through Zod schema unchanged", async () => {
@@ -605,7 +745,9 @@ describe("fetchDittoAPI", () => {
 
       // Strict schema should fail on extra fields
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Invalid response:")
+      expect(result.err?.message).toContain(
+        "this version of the app doesn't understand"
+      )
     })
 
     it("should accept extra fields with standard (non-strict) schema", async () => {
@@ -636,7 +778,10 @@ describe("fetchDittoAPI", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result).toEqual({ err: "Failed to fetch" })
+      expectErrorResult(result, {
+        type: TypeError,
+        message: "Failed to fetch",
+      })
     })
 
     it("should handle abort errors", async () => {
@@ -647,7 +792,9 @@ describe("fetchDittoAPI", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const result = await fetchDittoAPI("/api/slow", SimpleSchema)
 
-      expect(result).toEqual({ err: "The operation was aborted" })
+      expectErrorResult(result, {
+        message: "The operation was aborted",
+      })
     })
 
     it("should handle non-Error exceptions", async () => {
@@ -656,7 +803,7 @@ describe("fetchDittoAPI", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result).toEqual({ err: "Unknown error occurred" })
+      expectErrorResult(result, { message: "Unknown error occurred" })
     })
 
     it("should handle null exception", async () => {
@@ -665,7 +812,7 @@ describe("fetchDittoAPI", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result).toEqual({ err: "Unknown error occurred" })
+      expectErrorResult(result, { message: "Unknown error occurred" })
     })
 
     it("should handle undefined exception", async () => {
@@ -674,7 +821,7 @@ describe("fetchDittoAPI", () => {
       vi.spyOn(console, "error").mockImplementation(() => {})
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
-      expect(result).toEqual({ err: "Unknown error occurred" })
+      expectErrorResult(result, { message: "Unknown error occurred" })
     })
 
     it("should handle JSON parse errors from response", async () => {
@@ -693,7 +840,8 @@ describe("fetchDittoAPI", () => {
       const result = await fetchDittoAPI("/api/test", SimpleSchema)
 
       expect(result.err).toBeDefined()
-      expect(result.err).toContain("Unexpected token")
+      expect(result.err).toBeInstanceOf(ResponseValidationError)
+      expect(result.err?.message).toContain("current server")
     })
   })
 
@@ -702,7 +850,7 @@ describe("fetchDittoAPI", () => {
   // --------------------------------------------------------------------------
 
   describe("error logging", () => {
-    it("should log Zod validation errors with path info", async () => {
+    it("should log Zod validation errors with path and issue summaries", async () => {
       mockFetchWithDittoHeaders.mockResolvedValue(
         mockResponse({ invalid: true })
       )
@@ -712,10 +860,27 @@ describe("fetchDittoAPI", () => {
       await fetchDittoAPI("/api/v2/users/123", UserSchema)
 
       expect(consoleSpy).toHaveBeenCalledWith(
-        expect.stringContaining(
-          "[fetchDittoAPI] Zod validation failed: for path http://localhost:3400/api/v2/users/123"
-        ),
-        expect.anything()
+        "[fetchDittoAPI] Response validation failed",
+        expect.objectContaining({
+          path: "http://localhost:3400/api/v2/users/123",
+          issues: expect.arrayContaining([
+            expect.objectContaining({
+              path: "id",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+            expect.objectContaining({
+              path: "name",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+            expect.objectContaining({
+              path: "email",
+              code: "invalid_type",
+              message: expect.any(String),
+            }),
+          ]),
+        })
       )
     })
 
@@ -888,7 +1053,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/premium", SimpleSchema)
-      ).rejects.toThrow("Payment Required. Please check your token balance.")
+      ).rejects.toThrow("Payment Required. Please check your account balance.")
     })
 
     it("should throw on 500 Server Error", async () => {
@@ -920,7 +1085,7 @@ describe("fetchDittoAPIOrThrow", () => {
 
       await expect(
         fetchDittoAPIOrThrow("/api/users/123", UserSchema)
-      ).rejects.toThrow("Invalid response:")
+      ).rejects.toThrow("this version of the app doesn't understand")
     })
   })
 

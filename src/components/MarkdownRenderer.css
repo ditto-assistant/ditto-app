@@ -8,11 +8,7 @@
   min-width: 0;
 }
 
-/* 
- * Link styling with WCAG AA compliant contrast ratios
- * Light mode: #2563eb - Passes contrast check against white background
- * Dark mode: #93c5fd - Passes contrast check against dark backgrounds
- */
+/* Link styling with theme-aware WCAG AA contrast. */
 .markdown-content a {
   color: var(--text-link);
   text-decoration: underline;
@@ -25,69 +21,89 @@
 }
 
 /* Memory link styling - Notion-inspired */
-.markdown-content a.memory-link,
-.markdown-content button.memory-link,
-.markdown-content button.memory-link-button {
+:is(.markdown-content, .artifact-markdown-preview) a.memory-link,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--text-link);
+  color: var(--construction-purple);
   text-decoration: none;
-  background-color: var(--muted);
-  padding: 2px 6px;
-  border-radius: 4px;
-  border: 1px solid var(--border);
+  background-color: var(--card);
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: none;
+  box-shadow: var(--shadow-surface);
+  ring: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
-  font-weight: 500;
+  font-weight: 700;
   cursor: pointer;
   font-family: inherit;
-  font-size: inherit;
+  font-size: 0.9em;
   line-height: inherit;
 }
 
-.markdown-content a.memory-link:hover,
-.markdown-content button.memory-link:hover,
-.markdown-content button.memory-link-button:hover {
-  background-color: var(--muted);
-  border-color: var(--text-link);
-  opacity: 1;
+:is(.markdown-content, .artifact-markdown-preview) a.memory-link:hover,
+:is(.markdown-content, .artifact-markdown-preview) button.memory-link:hover,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -2px rgba(16, 16, 25, 0.1);
+  background-color: var(--card);
   text-decoration: none;
 }
 
 /* Focus styles for keyboard navigation (memory links) */
-.markdown-content button.memory-link-button:focus-visible {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
   border-color: var(--text-link);
 }
 
-.markdown-content a.memory-link .memory-link-icon,
-.markdown-content button.memory-link .memory-link-icon,
-.markdown-content button.memory-link-button .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-link
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button
+  .memory-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content a.memory-link:hover .memory-link-icon,
-.markdown-content button.memory-link:hover .memory-link-icon,
-.markdown-content button.memory-link-button:hover .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-link:hover
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link:hover
+  .memory-link-icon,
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover
+  .memory-link-icon {
   opacity: 1;
 }
 
 /* Loading state for memory link button */
-.markdown-content button.memory-link-button.loading {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading {
   opacity: 0.7;
   cursor: wait;
   pointer-events: none;
 }
 
 /* Spinner animation for memory link loading */
-.markdown-content button.memory-link-button.loading .memory-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading
+  .memory-link-icon {
   display: none;
 }
 
-.markdown-content button.memory-link-button.loading::before {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button.loading::before {
   content: "";
   display: inline-block;
   width: 12px;
@@ -106,12 +122,12 @@
   }
 }
 
-/* Subject link styling - similar to memory links but with teal accent */
-.markdown-content button.subject-link-button {
+/* Artifact link styling */
+:is(.markdown-content, .artifact-markdown-preview) button.artifact-link-button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #0d9488; /* teal-600 */
+  color: var(--text-link);
   text-decoration: none;
   background-color: var(--muted);
   padding: 2px 6px;
@@ -125,42 +141,129 @@
   line-height: inherit;
 }
 
-.markdown-content button.subject-link-button:hover {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:hover {
   background-color: var(--muted);
-  border-color: #0d9488;
+  border-color: var(--text-link);
   opacity: 1;
   text-decoration: none;
 }
 
-/* Focus styles for keyboard navigation (subject links) */
-.markdown-content button.subject-link-button:focus-visible {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
-  border-color: #0d9488;
+  border-color: var(--text-link);
 }
 
-.markdown-content button.subject-link-button .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button
+  .artifact-link-icon {
   flex-shrink: 0;
   opacity: 0.7;
   transition: opacity 0.2s ease;
 }
 
-.markdown-content button.subject-link-button:hover .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button:hover
+  .artifact-link-icon {
   opacity: 1;
 }
 
-/* Loading state for subject link button */
-.markdown-content button.subject-link-button.loading {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading {
   opacity: 0.7;
   cursor: wait;
   pointer-events: none;
 }
 
-.markdown-content button.subject-link-button.loading .subject-link-icon {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading
+  .artifact-link-icon {
   display: none;
 }
 
-.markdown-content button.subject-link-button.loading::before {
+:is(.markdown-content, .artifact-markdown-preview)
+  button.artifact-link-button.loading::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: memory-link-spin 0.6s linear infinite;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+/* Subject link styling */
+:is(.markdown-content, .artifact-markdown-preview) button.subject-link-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--construction-blue);
+  text-decoration: none;
+  background-color: var(--card);
+  padding: 3px 8px;
+  border-radius: 10px;
+  border: none;
+  box-shadow: var(--shadow-surface);
+  ring: 1px solid rgba(0, 0, 0, 0.05);
+  transition: all 0.2s ease;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 0.9em;
+  line-height: inherit;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px -2px rgba(16, 16, 25, 0.1);
+  background-color: var(--card);
+  text-decoration: none;
+}
+
+/* Focus styles for keyboard navigation (subject links) */
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  border-color: var(--construction-blue);
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button
+  .subject-link-icon {
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover
+  .subject-link-icon {
+  opacity: 1;
+}
+
+/* Loading state for subject link button */
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading {
+  opacity: 0.7;
+  cursor: wait;
+  pointer-events: none;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading
+  .subject-link-icon {
+  display: none;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button.loading::before {
   content: "";
   display: inline-block;
   width: 12px;
@@ -174,28 +277,37 @@
 }
 
 /* Dark mode subject link styling */
-.dark .markdown-content button.subject-link-button {
-  color: #5eead4; /* teal-300 */
-  background-color: var(--muted);
-  border-color: var(--border);
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button {
+  color: var(--construction-blue);
+  background-color: var(--card);
+  border: none;
 }
 
-.dark .markdown-content button.subject-link-button:hover {
-  background-color: var(--muted);
-  border-color: #5eead4;
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.subject-link-button:hover {
+  background-color: var(--card);
 }
 
 /* Dark mode memory link styling */
-.dark .markdown-content a.memory-link,
-.dark .markdown-content button.memory-link,
-.dark .markdown-content button.memory-link-button {
+.dark :is(.markdown-content, .artifact-markdown-preview) a.memory-link,
+.dark :is(.markdown-content, .artifact-markdown-preview) button.memory-link,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button {
   background-color: var(--muted);
   border-color: var(--border);
 }
 
-.dark .markdown-content a.memory-link:hover,
-.dark .markdown-content button.memory-link:hover,
-.dark .markdown-content button.memory-link-button:hover {
+.dark :is(.markdown-content, .artifact-markdown-preview) a.memory-link:hover,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link:hover,
+.dark
+  :is(.markdown-content, .artifact-markdown-preview)
+  button.memory-link-button:hover {
   background-color: var(--muted);
   border-color: var(--text-link);
 }
@@ -212,11 +324,115 @@
   opacity: 0.85;
 }
 
+/* Compact context mentions mirror the composer's pretty-link treatment. */
+:is(.markdown-content, .artifact-markdown-preview) .context-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--primary);
+  text-decoration: none;
+  background-color: color-mix(in srgb, var(--primary) 15%, transparent);
+  padding: 0 2px;
+  border-radius: 3px;
+  font-weight: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  white-space: nowrap;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  a.memory-mention[data-memory-unavailable] {
+  color: var(--muted-foreground);
+  background-color: var(--muted);
+  text-decoration: line-through;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) a.memory-mention:hover,
+:is(.markdown-content, .artifact-markdown-preview) a.repo-mention:hover {
+  background-color: color-mix(in srgb, var(--primary) 22%, transparent);
+  text-decoration: none;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon {
+  display: inline-flex;
+  width: 0.9em;
+  height: 0.9em;
+  flex: 0 0 0.9em;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 3px;
+  object-fit: contain;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) .app-mention-icon {
+  position: relative;
+}
+
+:is(.markdown-content, .artifact-markdown-preview) .context-mention-icon > svg {
+  width: 100%;
+  height: 100%;
+}
+
+/* Connected integration mention badge — routing context, not a navigation link. */
+:is(.markdown-content, .artifact-markdown-preview) .integration-mention {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--foreground);
+  background-color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  font-weight: 600;
+  font-size: 0.85em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  flex-shrink: 0;
+  border: 1.5px solid currentColor;
+  opacity: 0.6;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-app::before {
+  transform: rotate(45deg);
+  border-radius: 1px;
+}
+
+:is(.markdown-content, .artifact-markdown-preview)
+  .integration-mention-mcp::before {
+  border-radius: 999px;
+}
+
 /* Basic text styles with improved readability */
 .markdown-content p {
   margin: 0.5em 0;
   line-height: 1.5;
   color: var(--foreground);
+}
+
+.markdown-html-block {
+  display: block;
+  margin: 0.5em 0;
+  overflow-wrap: anywhere;
+}
+
+.markdown-html-inline {
+  overflow-wrap: anywhere;
 }
 
 /* Ensure bullets and numbers are visible regardless of global styles */
@@ -243,10 +459,12 @@
   display: inline-flex;
   align-items: stretch;
   max-width: 100%;
-  background-color: var(--more-muted);
-  border: 1px solid var(--border);
-  border-radius: 3px;
+  background-color: var(--construction-highlight-light);
+  border: none;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+  border-radius: 4px;
   overflow: hidden;
+  margin: 0 2px;
 }
 
 /* Inline code styling */
@@ -337,6 +555,19 @@
   margin: 0;
   padding: 0;
   display: inline;
+}
+
+/* GFM task lists ("- [ ] item"): the checkbox is the marker, not a bullet */
+.markdown-content li:has(> input[type="checkbox"]),
+.markdown-content li:has(> p > input[type="checkbox"]) {
+  list-style-type: none;
+}
+
+.markdown-content li > input[type="checkbox"],
+.markdown-content li > p > input[type="checkbox"] {
+  margin: 0 0.5em 0 -1.4em;
+  vertical-align: -0.1em;
+  accent-color: var(--primary);
 }
 
 /* Ensure that ordered and unordered lists have correct spacing */
@@ -529,6 +760,33 @@
   box-sizing: border-box;
 }
 
+.code-block-header,
+.artifact-markdown-preview pre .code-block-header {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--more-muted) 84%, var(--card));
+  padding: 0 44px 0 12px;
+}
+
+.code-language-label {
+  display: inline-flex;
+  max-width: 12rem;
+  align-items: center;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
 .code-container {
   overflow-x: auto; /* Enable horizontal scrolling */
   overflow-y: hidden;
@@ -591,7 +849,7 @@
 /* Button container to keep it fixed in position */
 .copy-button-container {
   position: absolute;
-  top: 8px;
+  top: 6px;
   right: 8px;
   z-index: 10;
 }
@@ -680,14 +938,253 @@
   line-height: 1.3;
 }
 
+.markdown-content h1 {
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.55rem;
+  font-weight: 700;
+}
+
+.markdown-content h2 {
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.markdown-content h3 {
+  font-size: 1.1rem;
+  font-weight: 650;
+}
+
+.markdown-content h4,
+.markdown-content h5,
+.markdown-content h6 {
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.markdown-content.artifact-markdown-preview h1:first-child,
+.markdown-content.artifact-markdown-preview h2:first-child,
+.markdown-content.artifact-markdown-preview h3:first-child,
+.markdown-content.artifact-markdown-preview h4:first-child,
+.markdown-content.artifact-markdown-preview h5:first-child,
+.markdown-content.artifact-markdown-preview h6:first-child,
+.markdown-content.artifact-markdown-preview > *:first-child {
+  margin-top: 0;
+}
+
+.markdown-content.artifact-markdown-preview > *:last-child {
+  margin-bottom: 0;
+}
+
+/* Tighter spacing for artifact preview — documents read better with less air */
+.markdown-content.artifact-markdown-preview h1,
+.markdown-content.artifact-markdown-preview h2,
+.markdown-content.artifact-markdown-preview h3,
+.markdown-content.artifact-markdown-preview h4,
+.markdown-content.artifact-markdown-preview h5,
+.markdown-content.artifact-markdown-preview h6 {
+  margin-top: 0.65em;
+  margin-bottom: 0.2em;
+  line-height: 1.25;
+}
+
+.markdown-content.artifact-markdown-preview h1 {
+  padding-bottom: 0.25rem;
+}
+
+/* Collapse extra space between adjacent block elements */
+.markdown-content.artifact-markdown-preview h1 + p,
+.markdown-content.artifact-markdown-preview h2 + p,
+.markdown-content.artifact-markdown-preview h3 + p,
+.markdown-content.artifact-markdown-preview h4 + p,
+.markdown-content.artifact-markdown-preview h5 + p,
+.markdown-content.artifact-markdown-preview h6 + p,
+.markdown-content.artifact-markdown-preview h1 + ul,
+.markdown-content.artifact-markdown-preview h2 + ul,
+.markdown-content.artifact-markdown-preview h3 + ul,
+.markdown-content.artifact-markdown-preview h4 + ul,
+.markdown-content.artifact-markdown-preview h5 + ul,
+.markdown-content.artifact-markdown-preview h6 + ul,
+.markdown-content.artifact-markdown-preview h1 + ol,
+.markdown-content.artifact-markdown-preview h2 + ol,
+.markdown-content.artifact-markdown-preview h3 + ol,
+.markdown-content.artifact-markdown-preview h4 + ol,
+.markdown-content.artifact-markdown-preview h5 + ol,
+.markdown-content.artifact-markdown-preview h6 + ol {
+  margin-top: 0.15em;
+}
+
+.markdown-content.artifact-markdown-preview p {
+  margin: 0.25em 0;
+}
+
+.markdown-content.artifact-markdown-preview ul,
+.markdown-content.artifact-markdown-preview ol {
+  margin-top: 0.25em;
+  margin-bottom: 0.25em;
+}
+
+.markdown-content.artifact-markdown-preview li {
+  margin: 0.1em 0;
+}
+
+.markdown-content.artifact-markdown-preview li > ul,
+.markdown-content.artifact-markdown-preview li > ol {
+  margin-top: 0.1em;
+  margin-bottom: 0.1em;
+}
+
+.markdown-content.artifact-markdown-preview pre,
+.artifact-markdown-preview pre.editable-code-block {
+  margin: 0.65em 0;
+}
+
+.artifact-markdown-preview pre.editable-code-block {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--more-muted);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 6%, transparent);
+}
+
+.artifact-markdown-preview pre.editable-code-block code {
+  display: block;
+  overflow-x: auto;
+  padding: 14px 16px 16px;
+  color: var(--foreground);
+  font-family:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+  font-size: 0.875em;
+  line-height: 1.55;
+  tab-size: 2;
+  white-space: pre;
+}
+
+.markdown-content.artifact-markdown-preview blockquote {
+  margin: 0.4em 0;
+}
+
+.markdown-content.artifact-markdown-preview .table-wrapper {
+  margin: 0.5em 0;
+}
+
+.markdown-content.artifact-markdown-preview br + br {
+  display: none;
+}
+
+/* Blank lines in markdown source are structural paragraph separators per
+   the CommonMark spec — they carry no visual content. The WYSIWYG loader
+   tags each blank-source-line placeholder with data-markdown-blank so it
+   round-trips through save/load while staying invisible here. Only the
+   loader's placeholders are hidden; an empty <p><br></p> created by the
+   user pressing Enter (no attribute) stays visible so the cursor never
+   disappears mid-edit. Selector is .artifact-markdown-preview alone (no
+   .markdown-content prefix) because the WYSIWYG editor's contenteditable
+   div only carries the artifact-markdown-preview class. */
+.artifact-markdown-preview p[data-markdown-blank]:empty,
+.artifact-markdown-preview p[data-markdown-blank]:has(> br:only-child) {
+  display: none;
+}
+
 /* Enhance blockquote styling for better light mode visibility */
 .markdown-content blockquote {
-  border-left: 4px solid var(--border-strong);
-  padding-left: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 0.75rem 1rem;
   margin-left: 0;
   margin-right: 0;
+  background: var(--muted);
   color: var(--muted-foreground);
   font-style: italic;
+}
+
+/* Blockquote copy control — quotes get a copy button like code blocks */
+.blockquote-wrapper {
+  position: relative;
+  margin: 0.5em 0;
+}
+
+.markdown-content .blockquote-wrapper > blockquote {
+  margin: 0; /* the wrapper owns the vertical rhythm */
+  padding-right: 2.75rem; /* keep quote text clear of the copy button */
+}
+
+.quote-copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+/* The chip stays 28px so it does not crowd the quote, but a finger needs 44px.
+   On touch pointers an invisible centred pseudo-element supplies that target
+   without changing what the eye sees; mouse pointers keep the exact hit area. */
+@media (pointer: coarse) {
+  .quote-copy-button::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+}
+
+.blockquote-wrapper:hover .quote-copy-button,
+.blockquote-wrapper:focus-within .quote-copy-button,
+.quote-copy-button.copied {
+  opacity: 1;
+}
+
+/* Touch devices have no hover — keep the button visible */
+@media (hover: none) {
+  .quote-copy-button {
+    opacity: 1;
+  }
+}
+
+.quote-copy-button:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+.quote-copy-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+.quote-copy-button.copied {
+  color: var(--primary);
+}
+
+/* Nested quotes: only the outermost quote offers copy (the outer button
+   already copies the full quote, nested buttons would just stack up) */
+.markdown-content blockquote .quote-copy-button {
+  display: none;
+}
+
+.markdown-content blockquote .blockquote-wrapper > blockquote {
+  padding-right: 1rem; /* restore normal padding where no button renders */
 }
 
 /* Table styling with enhanced borders */
@@ -939,14 +1436,64 @@
   overflow-wrap: normal;
 }
 
-/* Fallback: make raw tables horizontally scrollable within the bubble */
-.markdown-content table {
+/* Raw markdown tables from chat messages should read as defined data blocks. */
+.markdown-content table:not(.markdown-table) {
   display: block;
-  max-width: 100%;
   width: max-content; /* allow table to exceed bubble width so scrolling engages */
+  max-width: 100%;
+  margin: 0.875rem 0;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
-  border-collapse: collapse;
+  border: 1px solid var(--border);
+  border-collapse: separate;
+  border-spacing: 0;
+  border-radius: 8px;
+  background: var(--card);
+  box-shadow: var(--shadow-surface);
+}
+
+.markdown-content table:not(.markdown-table) thead {
+  background: color-mix(in oklch, var(--muted) 82%, var(--primary) 18%);
+}
+
+.markdown-content table:not(.markdown-table) th,
+.markdown-content table:not(.markdown-table) td {
+  min-width: 9rem;
+  padding: 0.625rem 0.75rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content table:not(.markdown-table) th {
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.markdown-content table:not(.markdown-table) td {
+  color: var(--foreground);
+}
+
+.markdown-content table:not(.markdown-table) tbody tr:nth-child(even) td {
+  background: color-mix(in oklch, var(--muted) 28%, transparent);
+}
+
+.markdown-content table:not(.markdown-table) tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown-content table:not(.markdown-table) th:last-child,
+.markdown-content table:not(.markdown-table) td:last-child {
+  border-right: 0;
+}
+
+.dark .markdown-content table:not(.markdown-table) {
+  background: color-mix(in oklch, var(--card) 88%, var(--background) 12%);
 }
 
 /* Consolidated scrollbar styles for better performance */

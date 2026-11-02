@@ -3,6 +3,7 @@ import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { T, Var } from "@/i18n"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
 
@@ -37,24 +38,24 @@ interface DISCResultsProps {
 const DISCResults = (props: DISCResultsProps) => {
   const getDimensionColor = (id: string, _percentage: number) => {
     const colors = {
-      d: "bg-red-500",
-      i: "bg-yellow-500",
-      s: "bg-green-500",
-      c: "bg-blue-500",
+      d: "bg-[var(--construction-red)]",
+      i: "bg-[var(--construction-highlight)]",
+      s: "bg-[var(--construction-green)]",
+      c: "bg-[var(--construction-blue)]",
     }
     return colors[id as keyof typeof colors] || "bg-gray-500"
   }
 
   const getStyleColor = (id: string) => {
     const colors = {
-      d: "bg-red-100 text-red-800 border-red-200",
-      i: "bg-yellow-100 text-yellow-800 border-yellow-200",
-      s: "bg-green-100 text-green-800 border-green-200",
-      c: "bg-blue-100 text-blue-800 border-blue-200",
+      d: "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm",
+      i: "bg-[var(--construction-highlight-light)] text-[var(--construction-highlight-text)] border-[var(--construction-highlight)]/20 shadow-sm",
+      s: "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm",
+      c: "bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)] border-[var(--construction-blue)]/20 shadow-sm",
     }
     return (
       colors[id as keyof typeof colors] ||
-      "bg-gray-100 text-gray-800 border-gray-200"
+      "bg-muted text-muted-foreground border-border"
     )
   }
 
@@ -67,11 +68,13 @@ const DISCResults = (props: DISCResultsProps) => {
           class="flex items-center gap-2"
         >
           <ArrowLeft class="h-4 w-4" />
-          Back
+          <T>Back</T>
         </Button>
         <div class="flex items-center gap-2">
-          <Award class="h-5 w-5 text-green-600" />
-          <h2 class="text-xl font-semibold">DISC Personality Results</h2>
+          <Award class="h-5 w-5 text-[var(--construction-green-text)]" />
+          <h2 class="text-xl font-semibold">
+            <T>DISC Personality Results</T>
+          </h2>
         </div>
       </div>
 
@@ -79,7 +82,9 @@ const DISCResults = (props: DISCResultsProps) => {
         {/* Profile Summary */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Your DISC Profile</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Your DISC Profile</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-4">
             <h3 class="text-xl font-semibold text-center">
@@ -102,7 +107,9 @@ const DISCResults = (props: DISCResultsProps) => {
                 >
                   {props.results.primary_style.id.toUpperCase()}
                 </Badge>
-                <CardTitle class="text-lg">Primary Style</CardTitle>
+                <CardTitle class="text-lg">
+                  <T>Primary Style</T>
+                </CardTitle>
               </div>
             </CardHeader>
             <CardContent>
@@ -124,7 +131,9 @@ const DISCResults = (props: DISCResultsProps) => {
                 >
                   {props.results.secondary_style.id.toUpperCase()}
                 </Badge>
-                <CardTitle class="text-lg">Secondary Style</CardTitle>
+                <CardTitle class="text-lg">
+                  <T>Secondary Style</T>
+                </CardTitle>
               </div>
             </CardHeader>
             <CardContent>
@@ -141,7 +150,9 @@ const DISCResults = (props: DISCResultsProps) => {
         {/* Dimension Scores */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Dimension Breakdown</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Dimension Breakdown</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">
             <For each={Object.entries(props.results.dimension_scores)}>
@@ -156,12 +167,14 @@ const DISCResults = (props: DISCResultsProps) => {
                     </div>
                     <div class="flex items-center gap-2">
                       <span class="text-sm text-muted-foreground">
-                        Score: {dimension.score}
+                        <T>
+                          Score: <Var>{dimension.score}</Var>
+                        </T>
                       </span>
                       <span class="font-semibold">{dimension.percentage}%</span>
                     </div>
                   </div>
-                  <div class="h-3 bg-muted rounded-full overflow-hidden">
+                  <div class="h-3 bg-secondary/30 rounded-full overflow-hidden">
                     <div
                       class={`h-full rounded-full transition-all ${getDimensionColor(dimId, dimension.percentage)}`}
                       style={{ width: `${dimension.percentage}%` }}

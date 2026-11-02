@@ -1,9 +1,118 @@
 import { type ClassValue, clsx } from "clsx"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { twMerge } from "tailwind-merge"
+
+const MIME_BY_EXTENSION: Record<string, string> = {
+  aac: "audio/aac",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  csv: "text/csv",
+  flac: "audio/flac",
+  gif: "image/gif",
+  heic: "image/heic",
+  heif: "image/heif",
+  jpeg: "image/jpeg",
+  jpg: "image/jpeg",
+  m4a: "audio/m4a",
+  markdown: "text/markdown",
+  md: "text/markdown",
+  mdown: "text/markdown",
+  mp3: "audio/mpeg",
+  oga: "audio/ogg",
+  ogg: "audio/ogg",
+  opus: "audio/opus",
+  pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  png: "image/png",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  wav: "audio/wav",
+  webm: "audio/webm",
+  webp: "image/webp",
+}
+
+function normalizeMimeType(type: string): string {
+  return type.trim().toLowerCase().split(";")[0] ?? ""
+}
+
+function isGenericMimeType(type: string): boolean {
+  const normalizedType = normalizeMimeType(type)
+  return (
+    normalizedType === "" ||
+    normalizedType === "application/octet-stream" ||
+    normalizedType.endsWith("/*")
+  )
+}
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
+}
+
+// Preferred extension where several map to one MIME type.
+const PREFERRED_EXTENSION_BY_MIME: Record<string, string> = {
+  "audio/mpeg": "mp3",
+  "audio/ogg": "ogg",
+  "image/jpeg": "jpg",
+  "image/tiff": "tiff",
+  "text/markdown": "md",
+}
+
+/** The conventional file extension for a MIME type, or null when unknown. */
+export function extensionForMimeType(type: string): string | null {
+  const normalized = normalizeMimeType(type)
+  if (!normalized) return null
+  if (PREFERRED_EXTENSION_BY_MIME[normalized]) {
+    return PREFERRED_EXTENSION_BY_MIME[normalized]
+  }
+  for (const [extension, mime] of Object.entries(MIME_BY_EXTENSION)) {
+    if (mime === normalized) return extension
+  }
+  return null
+}
+
+export function inferMimeTypeFromFilename(name: string): string | null {
+  const match = /\.([^.]+)$/.exec(name)
+  if (!match) return null
+
+  return MIME_BY_EXTENSION[match[1].toLowerCase()] ?? null
+}
+
+export function getEffectiveFileType(file: File): string {
+  const normalizedType = normalizeMimeType(file.type)
+  if (!isGenericMimeType(normalizedType)) {
+    return normalizedType
+  }
+
+  return inferMimeTypeFromFilename(file.name) ?? normalizedType
+}
+
+export function isImageFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("image/")
+}
+
+export function isPDFFile(file: File): boolean {
+  return getEffectiveFileType(file) === "application/pdf"
+}
+
+export function isDocxFile(file: File): boolean {
+  return (
+    getEffectiveFileType(file) ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.name.toLowerCase().endsWith(".docx")
+  )
+}
+
+export function isMarkdownFile(file: File): boolean {
+  const type = getEffectiveFileType(file)
+  return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isCsvFile(file: File): boolean {
+  return getEffectiveFileType(file) === "text/csv"
+}
+
+export function isAudioFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("audio/")
 }
 
 // File size limits

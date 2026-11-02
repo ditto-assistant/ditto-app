@@ -1,0 +1,571 @@
+{
+  "meta": {
+    "id": "operator-workspace",
+    "name": "Operator Workspace",
+    "description": "A founder/operator using Ditto as an agentic operating system across files, projects, live sessions, and connected tools."
+  },
+  "user": {
+    "balance": 250000,
+    "email": "maya@northstarlabs.ai",
+    "firstName": "Maya",
+    "lastName": "Rivera",
+    "username": "mayarivera",
+    "subscriptionStatus": "active",
+    "cancelAtPeriodEnd": false,
+    "planTier": 1,
+    "preferences": {
+      "preferredModels": {
+        "mainModel": "claude-3-5-sonnet-v2",
+        "programmerModel": "claude-3-5-sonnet-v2",
+        "imageModel": "dall-e-3",
+        "imageModelSize": "1024x1024"
+      },
+      "theme": "light",
+      "tools": {
+        "imageGeneration": true,
+        "googleSearch": true,
+        "readLinks": true
+      },
+      "reasoningEffort": "medium"
+    }
+  },
+  "topMemorySubjects": {
+    "memories": [
+      {
+        "id": "pair-drive-rollout",
+        "score": 0.95,
+        "timestamp": "2026-03-20T14:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Turn the Drive access notes, CASA requirements, and founder update into a launch-ready rollout memo."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "I pulled from the CASA notes, launch checklist, and investor memo. Recommendation: keep the default connection on selected-file access, then reserve restricted full Drive access for vetted workspaces that need cross-folder recall.\n\n**Launch order**\n- Start with selected-file workflows for design partners\n- Add admin-visible scope copy before OAuth\n- Keep deletion and retention language beside the connector setup\n- Publish the investor note after the first three partner imports are complete"
+          }
+        ]
+      },
+      {
+        "id": "pair-launch-partners",
+        "score": 0.88,
+        "timestamp": "2026-03-18T09:15:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "What changed since the last launch partner call, and what should the research agent read before tomorrow?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "The main change is security review timing: two partners want a plain-English explanation of restricted scopes before they connect shared Drives.\n\nHave the Research agent read:\n\n- `drive-access-rollout.md`\n- `partner-objections.csv`\n- `casa-security-notes.pdf`\n\nI also found unresolved questions around folder-level consent, audit trails, and workspace offboarding."
+          }
+        ]
+      },
+      {
+        "id": "pair-live-board-update",
+        "score": 0.82,
+        "timestamp": "2026-03-15T19:45:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Start a live mode session and help me talk through the board update."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Live mode is ready. I have the investor one-pager, Drive rollout memo, and partner checklist in context, so we can turn the rollout decision into a concise board update. After the session, I can save the summary back to this workspace and create follow-up tasks."
+          }
+        ]
+      },
+      {
+        "id": "pair-backend-capacity",
+        "score": 0.75,
+        "timestamp": "2026-03-12T21:00:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Summarize the backend capacity notes before we invite the next batch of design partners."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Capacity looks ready for a staged rollout. The healthcheck notes show the API and agent pipeline are stable under the current preview load, but we should keep partner onboarding in small batches until the passive capacity probes are visible in the dashboard.\n\nOpen follow-ups: document expected import latency, alert on failed connector syncs, and add a daily review slot for partner workspaces."
+          }
+        ]
+      },
+      {
+        "id": "pair-artifact-publishing",
+        "score": 0.7,
+        "timestamp": "2026-03-10T11:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Make the launch memo something I can share publicly without exposing private workspace details."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "I converted the internal memo into a public artifact with private partner names removed, replaced sensitive timeline details with rollout phases, and kept the useful learnings: selected-file access first, restricted scopes only when justified, and clear deletion language beside connector setup."
+          }
+        ]
+      }
+    ],
+    "details": {
+      "pair-drive-rollout": {
+        "id": "pg-1",
+        "firestorePairId": "pair-drive-rollout",
+        "title": "Drive Access Rollout Memo",
+        "description": "Decision memo for selected-file access, restricted scopes, CASA review, and partner rollout copy",
+        "timestamp": "2026-03-20T14:30:00Z",
+        "subjects": [
+          {
+            "id": "subj-drive-access",
+            "subjectText": "Drive Access",
+            "pairCount": 12,
+            "isKeySubject": true
+          },
+          {
+            "id": "subj-compliance",
+            "subjectText": "Compliance",
+            "pairCount": 8,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-launch-partners": {
+        "id": "pg-2",
+        "firestorePairId": "pair-launch-partners",
+        "title": "Launch Partner Checklist",
+        "description": "Partner onboarding plan, open security questions, and workspace-readiness notes",
+        "timestamp": "2026-03-18T09:15:00Z",
+        "subjects": [
+          {
+            "id": "subj-launch",
+            "subjectText": "Launch",
+            "pairCount": 9,
+            "isKeySubject": true
+          },
+          {
+            "id": "subj-operations",
+            "subjectText": "Operations",
+            "pairCount": 6,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-live-board-update": {
+        "id": "pg-3",
+        "firestorePairId": "pair-live-board-update",
+        "title": "Board Update Draft",
+        "description": "Live-mode outline for board-facing Drive access rollout language",
+        "timestamp": "2026-03-15T19:45:00Z",
+        "subjects": [
+          {
+            "id": "subj-fundraising",
+            "subjectText": "Fundraising",
+            "pairCount": 7,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-backend-capacity": {
+        "id": "pg-4",
+        "firestorePairId": "pair-backend-capacity",
+        "title": "Backend Capacity Notes",
+        "description": "Healthcheck and staged-onboarding notes for the next launch partner batch",
+        "timestamp": "2026-03-12T21:00:00Z",
+        "subjects": [
+          {
+            "id": "subj-infrastructure",
+            "subjectText": "Infrastructure",
+            "pairCount": 5,
+            "isKeySubject": true
+          }
+        ]
+      },
+      "pair-artifact-publishing": {
+        "id": "pg-5",
+        "firestorePairId": "pair-artifact-publishing",
+        "title": "Public Artifact Draft",
+        "description": "Public-facing writeup derived from internal rollout learnings",
+        "timestamp": "2026-03-10T11:30:00Z",
+        "subjects": [
+          {
+            "id": "subj-artifacts",
+            "subjectText": "Artifacts",
+            "pairCount": 4,
+            "isKeySubject": true
+          }
+        ]
+      }
+    },
+    "subjects": [
+      {
+        "id": "subj-drive-access",
+        "title": "Drive Access",
+        "pairCount": 12,
+        "description": "Google Drive connector decisions, scopes, and workspace access patterns"
+      },
+      {
+        "id": "subj-launch",
+        "title": "Launch",
+        "pairCount": 9,
+        "description": "Design partner onboarding and launch sequencing"
+      },
+      {
+        "id": "subj-compliance",
+        "title": "Compliance",
+        "pairCount": 8,
+        "description": "CASA review, restricted scopes, retention, and user trust"
+      },
+      {
+        "id": "subj-fundraising",
+        "title": "Fundraising",
+        "pairCount": 7,
+        "description": "Investor updates, board language, and operating narrative"
+      },
+      {
+        "id": "subj-operations",
+        "title": "Operations",
+        "pairCount": 6,
+        "description": "Founder operating rhythms, checklists, and partner follow-up"
+      },
+      {
+        "id": "subj-infrastructure",
+        "title": "Infrastructure",
+        "pairCount": 5,
+        "description": "Backend capacity, healthchecks, and production readiness"
+      },
+      {
+        "id": "subj-artifacts",
+        "title": "Artifacts",
+        "pairCount": 4,
+        "description": "Published memory artifacts and shareable operating docs"
+      }
+    ],
+    "externalMemories": [
+      {
+        "id": "ext-drive-rollout",
+        "source": "Google Drive",
+        "sourceContext": "Founder Ops workspace",
+        "title": "Drive rollout source notes",
+        "content": "Selected-file access should stay the default. Restricted full Drive access needs CASA-ready copy, deletion language, and an admin-visible rollout plan."
+      }
+    ]
+  },
+  "memories": {
+    "pair-drive-rollout": [
+      {
+        "id": "pair-drive-rollout",
+        "score": 0.95,
+        "timestamp": "2026-03-20T14:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "I need a Drive access rollout memo that balances product value with restricted-scope risk."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Recommended path: selected-file access by default, restricted full Drive access only for opted-in workspaces that need cross-folder recall. Add clear consent copy, deletion language, and admin review before launch."
+          }
+        ]
+      }
+    ],
+    "pair-launch-partners": [
+      {
+        "id": "pair-launch-partners",
+        "score": 0.88,
+        "timestamp": "2026-03-18T09:15:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Help me organize the launch partner checklist before the next onboarding batch."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Sequence the next batch by workspace size, confirm Drive consent language with each admin, and keep the first import review manual until connector alerts are in place."
+          }
+        ]
+      }
+    ],
+    "pair-live-board-update": [
+      {
+        "id": "pair-live-board-update",
+        "score": 0.82,
+        "timestamp": "2026-03-15T19:45:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Turn the Drive access decision into a board update."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Frame the rollout as a trust-preserving expansion: selected-file access launches first, restricted scopes remain gated, and partner evidence determines the broader connector path."
+          }
+        ]
+      }
+    ],
+    "pair-backend-capacity": [
+      {
+        "id": "pair-backend-capacity",
+        "score": 0.75,
+        "timestamp": "2026-03-12T21:00:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Do we have enough backend capacity for the next partner batch?"
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "Yes for a staged rollout. Keep batches small until connector failure alerts and passive capacity probes are visible in the dashboard."
+          }
+        ]
+      }
+    ],
+    "pair-artifact-publishing": [
+      {
+        "id": "pair-artifact-publishing",
+        "score": 0.7,
+        "timestamp": "2026-03-10T11:30:00Z",
+        "depth": 0,
+        "input": [
+          {
+            "type": "text",
+            "content": "Create a public-facing artifact from the simulator snapshot learnings."
+          }
+        ],
+        "output": [
+          {
+            "type": "text",
+            "content": "The public artifact should explain that snapshots now render the real app simulator, call out the removal of fake UI drift, and keep validation evidence concise."
+          }
+        ]
+      }
+    ]
+  },
+  "subjects": {
+    "results": [
+      {
+        "id": "subj-drive-access",
+        "subjectText": "Drive Access",
+        "description": "Google Drive connector decisions, scopes, and workspace access patterns",
+        "pairCount": 12
+      },
+      {
+        "id": "subj-launch",
+        "subjectText": "Launch",
+        "description": "Design partner onboarding and launch sequencing",
+        "pairCount": 9
+      },
+      {
+        "id": "subj-compliance",
+        "subjectText": "Compliance",
+        "description": "CASA review, restricted scopes, retention, and user trust",
+        "pairCount": 8
+      },
+      {
+        "id": "subj-fundraising",
+        "subjectText": "Fundraising",
+        "description": "Investor updates, board language, and operating narrative",
+        "pairCount": 7
+      },
+      {
+        "id": "subj-operations",
+        "subjectText": "Operations",
+        "description": "Founder operating rhythms, checklists, and partner follow-up",
+        "pairCount": 6
+      },
+      {
+        "id": "subj-infrastructure",
+        "subjectText": "Infrastructure",
+        "description": "Backend capacity, healthchecks, and production readiness",
+        "pairCount": 5
+      },
+      {
+        "id": "subj-artifacts",
+        "subjectText": "Artifacts",
+        "description": "Published memory artifacts and shareable operating docs",
+        "pairCount": 4
+      }
+    ],
+    "metadata": {
+      "limit": 15,
+      "offset": 0,
+      "totalCount": 7
+    }
+  },
+  "sessions": {
+    "items": [
+      {
+        "id": "session-founder-ops",
+        "title": "Founder Ops",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-20T14:00:00Z",
+        "updatedAt": "2026-03-20T15:30:00Z"
+      },
+      {
+        "id": "session-launch-partners",
+        "title": "Launch",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-18T09:00:00Z",
+        "updatedAt": "2026-03-18T10:00:00Z"
+      },
+      {
+        "id": "session-board-update",
+        "title": "Board Update",
+        "status": "active",
+        "metadata": null,
+        "createdAt": "2026-03-15T19:00:00Z",
+        "updatedAt": "2026-03-15T20:00:00Z"
+      }
+    ],
+    "nextCursor": ""
+  },
+  "conversations": [
+    {
+      "id": "pair-drive-rollout",
+      "score": 0.95,
+      "timestamp": "2026-03-20T14:30:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "I need a Drive access rollout memo."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Recommended path: selected-file access first, restricted full Drive access only when justified..."
+        }
+      ]
+    },
+    {
+      "id": "pair-launch-partners",
+      "score": 0.88,
+      "timestamp": "2026-03-18T09:15:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "Help me organize the launch partner checklist."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Sequence the next batch by workspace size and keep the first import review manual..."
+        }
+      ]
+    },
+    {
+      "id": "pair-live-board-update",
+      "score": 0.82,
+      "timestamp": "2026-03-15T19:45:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "Turn the Drive access decision into a board update."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Frame the rollout as a trust-preserving expansion..."
+        }
+      ]
+    },
+    {
+      "id": "pair-backend-capacity",
+      "score": 0.75,
+      "timestamp": "2026-03-12T21:00:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "Do we have enough backend capacity for the next partner batch?"
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "Yes for a staged rollout, with connector alerts still outstanding..."
+        }
+      ]
+    },
+    {
+      "id": "pair-artifact-publishing",
+      "score": 0.7,
+      "timestamp": "2026-03-10T11:30:00Z",
+      "depth": 0,
+      "input": [
+        {
+          "type": "text",
+          "content": "Create a public-facing artifact from the simulator snapshot learnings."
+        }
+      ],
+      "output": [
+        {
+          "type": "text",
+          "content": "The artifact should explain that snapshots now render the real app simulator..."
+        }
+      ]
+    }
+  ],
+  "cannedResponses": {
+    "default": "Based on the workspace context, I can help turn operating notes, launch partner calls, and saved artifacts into concrete next steps. In the full version of Ditto, I would draw on the entire knowledge graph and connected files to keep the answer grounded in your actual work.",
+    "triggers": [
+      {
+        "match": ["drive", "google drive", "scope", "restricted", "casa"],
+        "response": "Based on the Drive rollout notes, the safest product path is selected-file access by default, with restricted full Drive access reserved for opted-in workspaces that need cross-folder recall.\n\nBefore launch:\n- Keep consent copy beside OAuth\n- Explain retention and deletion in plain language\n- Route full-Drive requests through admin review\n- Collect partner evidence before broadening the default"
+      },
+      {
+        "match": ["partner", "launch", "pilot", "onboarding"],
+        "response": "The next partner batch is ready for a staged rollout. Sequence by workspace size, confirm connector permissions with the admin, and manually review the first import summary before the workspace goes fully live."
+      },
+      {
+        "match": ["investor", "board", "fundraising", "update"],
+        "response": "For the board update, frame the Drive rollout as a trust-preserving expansion: selected-file access launches first, restricted scopes stay gated, and partner evidence determines the broader connector path."
+      },
+      {
+        "match": ["capacity", "backend", "healthcheck", "infrastructure"],
+        "response": "Capacity is acceptable for a staged launch. Keep batches small until connector failure alerts and passive capacity probes are visible in the dashboard, then expand partner onboarding."
+      },
+      {
+        "match": ["artifact", "publish", "public", "share"],
+        "response": "The shareable artifact should keep private partner details out, summarize the real-app snapshot workflow, and include concise validation evidence so the public version is useful without exposing internal data."
+      },
+      {
+        "match": ["hello", "hi", "hey", "what's up", "how are you"],
+        "response": "Hey Maya. Here's what's on your radar:\n\n- Drive access memo: selected-file default, restricted scopes gated\n- Launch partners: next onboarding batch needs consent copy review\n- Board update: convert the rollout decision into investor-ready language\n- Infrastructure: connector alerts before broader rollout\n\nWhat should we work through first?"
+      }
+    ]
+  }
+}

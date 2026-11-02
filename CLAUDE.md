@@ -1,313 +1,14 @@
-# Ditto App - Development Guide
+@AGENTS.md
 
-## Essential Commands
+# Claude-specific directions
 
-- Build: `bun run build`
-- Dev server: assume the user is running their dev server already
-- Lint: `bun run lint` (oxlint)
-- Fix linting: `bun run lint:fix` (oxlint --fix)
-- Format: `bun run format` (oxfmt)
-- Format check: `bun run format:check` (oxfmt --check)
-- Create release notes: Use the `/release-notes` slash command
+## Delegating to Codex (gpt-5.5)
 
-## Project Structure
-
-- **src/api/**: API client code and external service integrations
-  - API endpoints with Zod validation (e.g., `services.ts`, `getBalance.ts`)
-  - Result type pattern for error handling
-- **src/components/**: Reusable UI components, organized by function
-- **src/components/ui/**: Low-level, generic UI components (buttons, modals, etc.)
-- **src/control/**: Core application logic, agent functionality, and flow controllers
-- **src/control/templates/**: Templates used for different agent capabilities
-- **src/hooks/**: Custom React hooks for shared functionality
-  - Data fetching hooks with React Query
-  - Pagination hooks (e.g., `useServices.tsx`)
-- **src/screens/**: Top-level page components
-- **src/styles/**: Global CSS, variables, and platform-specific styling
-- **src/types/**: TypeScript type definitions
-- **src/utils/**: Utility functions and helpers
-
-## Key Files & Components
-
-- **src/App.tsx**: Main application component with router configuration
-- **src/components/ChatFeed.jsx**: Main conversation display component
-- **src/components/ComposeModal.tsx**: Modal for composing longer messages
-- **src/components/SendMessage.jsx**: Primary user input component
-- **src/components/ui/modals/Modal.tsx**: Core resizable modal component with tab support, draggable and resizable windows
-- **src/hooks/useModal.tsx**: Central hook for managing modal state throughout the app
-- **src/control/agent.js**: Core agent logic and orchestration
-- **src/hooks/useConversationHistory.tsx**: Manages conversation state and history
-- **src/firebaseConfig.js**: Firebase configuration and initialization
-- **src/styles/variables.css**: Global CSS variables for consistent theming
-
-## React Patterns
-
-- **Context Providers**: Used for global state (e.g., ComposeProvider, AuthProvider)
-- **Custom Hooks**: Encapsulate complex logic and state management
-- **Functional Components**: All components use functional style with hooks
-- **Modal System**:
-  - Centralized modal management via useModal hook
-  - Modals are tracked by ID in a global state system
-  - Modal windows automatically close when not needed, avoiding state persistence issues
-- **Component Composition**: UI built through composition of smaller components
-
-## State Management Patterns
-
-### Don't Merge Distinct Boolean States
-
-When two boolean conditions seem similar but have different sources or semantics, keep them as separate signals. Merging them into one boolean can hide important state distinctions.
-
-**Example**: Stream status tracking in `SendMessage.tsx`
-
-```typescript
-// ❌ Bad: One boolean hides important distinction
-const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
-// Problem: Can't tell if THIS device is streaming (has SSE) vs detected via polling
-
-// ✅ Good: Separate states for different sources
-const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false) // THIS device has SSE
-const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false) // UI loading state
-
-// Now query can stay enabled for polling when !isLocalStreamActive
-// even while isWaitingForResponse is true (detected stream from other device)
-enabled: !!authUser()?.uid && !isLocalStreamActive()
-```
-
-**When to split states**:
-
-- Different sources (local action vs polling vs SSE)
-- Different lifecycles (one resets on completion, other resets on navigation)
-- Different consumers need different behaviors based on the distinction
-
-## Solid Query
-
-- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when accessing `.data` inside a Suspense boundary. Always guard `.data` access with `.isLoading` check to prevent unintended suspension:
-
-  ```typescript
-  // ❌ Triggers suspension - blocks entire component tree
-  const value = createMemo(() => query.data?.property)
-
-  // ✅ Safe - returns default while loading, no suspension
-  const value = createMemo(() =>
-    query.isLoading ? null : query.data?.property
-  )
-  ```
-
-- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`)
-- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns
-
-### Hooks Requiring isLoading Guards
-
-The following hooks return query objects. When accessing `.data` or derived accessors in `createMemo`, always guard with `.isLoading` to prevent unintended Suspense:
-
-| Hook              | Returns                            | Guard Pattern                          |
-| ----------------- | ---------------------------------- | -------------------------------------- |
-| `useSubjectGraph` | `{ data, isLoading, error }`       | `if (result.isLoading) return []`      |
-| `useTopSubjects`  | `{ subjects(), isLoading(), ... }` | `if (query.isLoading()) return []`     |
-| `useMemorySearch` | Query with data                    | `if (query.isLoading) return fallback` |
-| `useDittoQuery`   | Standard query                     | `if (query.isLoading) return fallback` |
-
-**Example from DesktopLayout.tsx (lines 117-136)**:
-
-```typescript
-// Guard .data access with .isLoading check to prevent Suspense from
-// blocking the entire layout
-const graphMemories = createMemo((): Memory[] => {
-  if (subjectGraphResult.isLoading) return []
-  const data = subjectGraphResult.data
-  if (!data) return []
-  return data.memories
-})
-```
-
-### useDittoQuery - Preferred Pattern for Data Fetching
-
-Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:
-
-**Features:**
-
-- Auto-disabled until user is authenticated (configurable via `requiresAuth: false`)
-- Automatic userId in query key for cache isolation
-- Built-in Zod validation with type inference from schema
-- Uses `fetchWithDittoHeaders` for consistent auth headers
-
-**Basic Usage:**
-
-```typescript
-import { useDittoQuery } from "@/lib/useDittoQuery"
-import { UserSchema } from "@/api/getUser"
-
-export function useUser() {
-  return useDittoQuery({
-    queryKey: "user",
-    url: (userId) => `/api/v2/users/${userId}`,
-    schema: UserSchema,
-    staleTime: 10 * 60 * 1000,
-  })
-}
-```
-
-**Public Endpoint (No Auth):**
-
-```typescript
-export function useSubscriptionTiers() {
-  return useDittoQuery({
-    queryKey: "subscriptionTiers",
-    url: "/api/v2/subscriptions",
-    schema: SubscriptionResponseSchema,
-    requiresAuth: false,
-  })
-}
-```
-
-**With Custom Enabled Logic:**
-
-```typescript
-export function useMemorySearch(searchTerm: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: ["memory-search", searchTerm()],
-    url: (userId) =>
-      `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
-    schema: MemorySearchResultSchema,
-    enabled: () => searchTerm().length >= 3,
-    fallback: { results: [], total: 0 },
-  })
-}
-```
-
-**Options Reference:**
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
-| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
-| `schema` | `ZodSchema` | required | Response validation schema |
-| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
-| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
-| `fallback` | `TData` | - | Value to return on validation failure |
-| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
-
-### Query Hook Decision Tree
-
-Use this to pick the right hook for any data-fetching need:
-
-```
-Is the data paginated / infinite scroll?
-├── Yes → createPaginatedQuery() from @/hooks/utils/queryHelpers
-│          (handles cursor-based pagination automatically)
-└── No → Is data from a Ditto API endpoint?
-         ├── Yes → useDittoQuery() — handles auth, Zod validation, userId in key
-         │         Does the data have a safe "empty" fallback?
-         │         ├── Yes → Add fallback: [] / fallback: null
-         │         │         (data is T[], never undefined — no null-check needed)
-         │         └── No  → Omit fallback
-         │                   (data is T | undefined — guard with isLoading)
-         └── No  → useQuery() directly from @tanstack/solid-query
-                   (e.g., browser APIs, third-party endpoints, custom fetchers)
-```
-
-**Mutation (write operations):** always use `createMutation()` — never use `useQuery` with POST/PUT.
-
-**Quick reference:**
-
-| Scenario | Hook |
-|----------|------|
-| Authenticated GET with Zod schema | `useDittoQuery({ requiresAuth: true })` |
-| Public GET with Zod schema | `useDittoQuery({ requiresAuth: false })` |
-| Conditional query (search, filter) | `useDittoQuery({ enabled: () => term().length >= 3 })` |
-| Paginated list (load more) | `createPaginatedQuery()` |
-| Custom fetch / browser API | `useQuery()` directly |
-| POST / PUT / DELETE | `createMutation()` |
-
-**Fallback guidance:**
-```typescript
-// ✅ Use fallback for list/collection endpoints — prevents undefined juggling
-const bookmarks = useDittoQuery({ ..., schema: BookmarkArraySchema, fallback: [] })
-bookmarks.data // Bookmark[] — always an array
-
-// ✅ Omit fallback for single-entity endpoints — undefined signals "not loaded yet"
-const profile = useDittoQuery({ ..., schema: ProfileSchema })
-profile.data // Profile | undefined — check isLoading before use
-```
-
-## Code Style Guidelines
-
-- **Formatting**: 2 spaces, double quotes, ES5 trailing commas
-- **TypeScript**: Strict mode enabled, use explicit types for function params and returns
-- **React**: Functional components with hooks, avoid class components
-- **Naming**: PascalCase for components/types, camelCase for variables/functions
-- **UI Components**: Use shadcn/ui components (install with `bun shadcn add <component>`)
-- **CSS**: Utility classes with Tailwind, avoid component-specific CSS files
-- **Error Handling**: Use try/catch for async operations, provide meaningful error messages
-- **Imports**: Group imports by external libs first, then internal modules
-- **Components**: Keep components focused on a single responsibility
-- **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
-- **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
-
-## Accessibility
-
-**We always build with accessibility in mind.** Every component should be usable by everyone.
-
-- **Semantic HTML First**: Use proper elements (`<button>`, `<h1>`-`<h6>`, `<nav>`, `<main>`) over generic `<div>`s. Screen readers rely on semantic structure.
-- **Keyboard Navigation**: All interactive elements must be keyboard accessible. Use `tabindex`, `onKeyDown` handlers, and focus management.
-- **ARIA Attributes**: Add `aria-label`, `aria-expanded`, `aria-controls`, `aria-describedby` where semantic HTML isn't enough.
-- **Focus Indicators**: Never remove focus outlines without providing an alternative. Use `focus-visible:` utilities.
-- **Color Contrast**: Ensure text meets WCAG contrast ratios. Don't rely on color alone to convey meaning.
-- **Interactive Targets**: Buttons and links should have adequate touch/click targets (min 44x44px on mobile).
-
-```typescript
-// ❌ Inaccessible - div with click handler, no keyboard support
-<div onClick={handleClick}>Click me</div>
-
-// ✅ Accessible - semantic button with proper attributes
-<button onClick={handleClick} aria-expanded={isOpen}>
-  Click me
-</button>
-
-// ✅ Accessible - heading hierarchy for screen reader navigation
-<h3 class="text-lg font-bold">{title}</h3>  // Not <div class="text-lg font-bold">
-```
-
-## Styling Tips
-
-- **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
-
-  ```typescript
-  // ❌ Old Tailwind v3 syntax
-  class="bg-gradient-to-r from-blue-500 to-blue-600"
-
-  // ✅ Tailwind v4 syntax
-  class="bg-linear-to-r from-blue-500 to-blue-600"
-  ```
-
-- **Button as Clickable Wrapper**: When using `<Button>` as a clickable container (not a styled button), use `variant="ghost"` with reset classes:
-
-  ```typescript
-  // ❌ Default Button adds bg-primary background
-  <Button class="w-full">...</Button>
-
-  // ✅ Ghost variant with reset for transparent clickable area
-  <Button variant="ghost" class="w-full p-0 h-auto">...</Button>
-  ```
-
-- **Full-Width Elements in Flex Containers**: Always add `w-full` to elements that should span full width, even in `flex-col` containers where stretch is default
-
-## UI Migration Best Practices
-
-- **Preservation of Scroll Behavior**: For components with complex scroll behavior (like ChatFeed):
-  - Preserve custom scroll implementations that handle infinite scrolling, position maintenance, and dynamic content loading
-  - Use a hybrid approach: keep core scroll functionality CSS while applying Tailwind for non-scroll-related styling
-  - Document preserved CSS files with explanatory comments
-- **CSS Transition Strategy**:
-  - Replace component-specific CSS files with Tailwind utility classes when possible
-  - Use `cn()` utility from `lib/utils.ts` for conditional class names
-  - Consolidate global animation keyframes into Tailwind or custom plugins
-  - Review and refactor global CSS in `src/styles/` to prevent Tailwind utility overrides
-
-- **Component Conversion**:
-  - Convert JSX components to TypeScript with proper interfaces and type definitions
-  - Replace MUI and other UI libraries with shadcn/ui equivalents
-  - Follow the pattern in components like ChatMessage.tsx and SendMessage.tsx for proper shadcn integration
-  - For complex components, use existing custom components (e.g., Modal.tsx) rather than shadcn primitives
+- If computer use is helpful for completing or verifying work, shell out to gpt-5.5 with Codex.
+- Delegate token-hungry, well-defined, engineering-heavy tasks to Codex via `codex exec` (Bash tool): bulk/mechanical work like clear-spec implementation, data analysis, migrations, whole-codebase sweeps.
+- Keep taste-heavy work (UI/UX, copy, API design) and anything needing conversation context with Claude.
+- Use the `codex` skill from ditto-internal-skills for the full playbook (prompt template, `--output-last-message` capture, workflow wrapper pattern, verification).
+- Verify Codex output with this repo's own checks before reporting back; use the `[codex]` PR-title prefix for commits produced from Codex output.
 
 ## Chrome-Based Testing Guidelines
 
@@ -349,27 +50,23 @@ For scroll behavior testing, capture screenshots **during streaming**, not after
 - The final state may look different from the mid-stream behavior you're testing
 - Use `getBoundingClientRect()` logging to verify positions during streaming
 
-### SolidJS Show Block Scope Issues
+### Solid 2 conditional lifetimes
 
-Variables defined inside `<Show>` blocks get reset when the block re-renders:
+A `Show` child scope is disposed when its condition becomes false; `Show keyed`
+also remounts on value identity changes. It does not rerun a React-style render
+on every truthy update. Keep state that must survive child disposal in the
+parent component and scope one-shot scroll guards to the message/thread ID.
+Default function children receive an accessor; keyed children receive a value.
+Use `For keyed={message => message.id}` for stable fetched-row DOM identity.
+See `.agents/skills/solidjs-patterns/rules/ditto.md` for boundary and lifecycle
+contracts, including deferred writes and unowned ref callbacks.
 
-```typescript
-// ❌ Bad: hasScrolledInitially resets on each Show re-render
-<Show when={optimisticMessage()}>
-  {(() => {
-    let hasScrolledInitially = false  // Resets when optimisticMessage updates!
-    // ...
-  })()}
-</Show>
+## Isolated Worktrees, Staging, and PR Previews
 
-// ✅ Good: Track at component level, survives re-renders
-let spacerCreatedForMessageId: string | null = null  // Outside Show block
-
-<Show when={optimisticMessage()}>
-  {(() => {
-    if (spacerCreatedForMessageId === currentMessageId) return  // Skip duplicate
-    spacerCreatedForMessageId = currentMessageId
-    // ...
-  })()}
-</Show>
-```
+- Never implement directly in the shared repo clone. Create task worktrees under `/Users/omarbarazanji/code/omar-workspace/` from the current `origin/main`, one branch/worktree per independently reviewable PR.
+- Before rebasing or removing a worktree, preserve unrelated files in a clearly named stash and verify `git status --short` is clean. Remove the task worktree when its PR closes; never discard another task's stash.
+- For backend changes, deploy with the repository staging workflow and select an explicit staging slot. Verify the workflow, migrations, target service, and a live health/auth response.
+- Pin a frontend PR preview to that backend by adding `[backend:staging-N]` to the PR title. Editing the marker rebuilds the Firebase preview with that backend compiled in.
+- Treat backend deployment, frontend preview deployment, CI, mergeability, and runtime QA as separate evidence. Report the exact staging slot and preview URL.
+- Run repository-native checks: `go tool xgo test -short` for backend packages and the relevant Bun lint, typecheck, unit, simulator-stability, and simulator-scroll checks for frontend changes.
+- Merge coordinated changes backend-first unless compatibility requires another order, then watch post-merge `main` CI and deployment workflows to completion.

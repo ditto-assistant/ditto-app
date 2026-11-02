@@ -3,6 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 // We need to test a module that caches state at module level.
 // Each test group will dynamically import the module after setting up mocks.
 
+const capacitorMock = vi.hoisted(() => ({
+  isNativePlatform: false,
+  platform: "web" as "android" | "ios" | "web",
+}))
+
+vi.mock("@capacitor/core", () => ({
+  Capacitor: {
+    isNativePlatform: () => capacitorMock.isNativePlatform,
+    getPlatform: () => capacitorMock.platform,
+  },
+}))
+
 // ============================================================================
 // Helpers to mock browser APIs
 // ============================================================================
@@ -50,12 +62,31 @@ function mockSafeAreaBottom(value: number) {
   const originalCreateElement = document.createElement.bind(document)
   const mockElement = originalCreateElement("div")
 
-  vi.spyOn(document, "createElement").mockReturnValue(mockElement)
-  vi.spyOn(document.body, "appendChild").mockReturnValue(mockElement)
-  vi.spyOn(document.body, "removeChild").mockReturnValue(mockElement)
+  vi.spyOn(document, "createElement").mockReturnValue(
+    mockElement as unknown as ReturnType<typeof document.createElement>
+  )
+  vi.spyOn(document.body, "appendChild").mockReturnValue(
+    mockElement as unknown as ReturnType<typeof document.createElement>
+  )
+  vi.spyOn(document.body, "removeChild").mockReturnValue(
+    mockElement as unknown as ReturnType<typeof document.createElement>
+  )
   vi.spyOn(window, "getComputedStyle").mockReturnValue({
     paddingBottom: `${value}px`,
   } as CSSStyleDeclaration)
+}
+
+function mockDesktopApp() {
+  Object.defineProperty(window, "dittoDesktop", {
+    value: {
+      platform: "electron",
+      openExternal: vi.fn(),
+      persistWindowStateForSmoke: vi.fn(),
+      onCommand: vi.fn(),
+    },
+    writable: true,
+    configurable: true,
+  })
 }
 
 // ============================================================================
@@ -65,10 +96,13 @@ function mockSafeAreaBottom(value: number) {
 describe("platform detection utilities", () => {
   beforeEach(() => {
     vi.resetModules()
+    capacitorMock.isNativePlatform = false
+    capacitorMock.platform = "web"
     // Default: desktop browser
     mockNavigator({})
     mockMatchMedia(false, false)
     mockSafeAreaBottom(0)
+    delete window.dittoDesktop
   })
 
   afterEach(() => {
@@ -97,7 +131,19 @@ describe("platform detection utilities", () => {
         expect(info.isAndroid).toBe(false)
         expect(info.isMac).toBe(false)
         expect(info.isPWA).toBe(false)
+        expect(info.isDesktopApp).toBe(false)
         expect(info.safeAreaBottom).toBe(0)
+      })
+
+      it("should detect Electron desktop app", async () => {
+        mockDesktopApp()
+
+        const { getPlatformInfo } = await import("./platform")
+        const info = getPlatformInfo()
+
+        expect(info.isDesktopApp).toBe(true)
+        expect(info.isPWA).toBe(false)
+        expect(info.isMobile).toBe(false)
       })
 
       it("should detect macOS desktop browser", async () => {
@@ -115,7 +161,31 @@ describe("platform detection utilities", () => {
         expect(info.isIOS).toBe(false)
         expect(info.isAndroid).toBe(false)
         expect(info.isMac).toBe(true)
+        expect(info.isSafari).toBe(false)
         expect(info.isPWA).toBe(false)
+      })
+
+      it("should detect Safari without mistaking Chromium for Safari", async () => {
+        mockNavigator({
+          userAgent:
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.6 Safari/605.1.15",
+          maxTouchPoints: 0,
+          platform: "MacIntel",
+        })
+
+        const { getPlatformInfo } = await import("./platform")
+        expect(getPlatformInfo().isSafari).toBe(true)
+
+        vi.resetModules()
+        mockNavigator({
+          userAgent:
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/127.0.0.0 Safari/537.36",
+          maxTouchPoints: 0,
+          platform: "MacIntel",
+        })
+
+        const chromiumPlatform = await import("./platform")
+        expect(chromiumPlatform.getPlatformInfo().isSafari).toBe(false)
       })
 
       it("should detect Linux desktop browser", async () => {
@@ -150,6 +220,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isIOS).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(false)
         expect(info.isAndroid).toBe(false)
         expect(info.isMac).toBe(true) // isMac includes iOS for Cmd key support
       })
@@ -167,6 +238,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isIOS).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(true)
         expect(info.isMac).toBe(true)
       })
 
@@ -197,6 +269,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isIOS).toBe(true) // MacIntel + maxTouchPoints > 1
+        expect(info.isTablet).toBe(true)
         expect(info.isMac).toBe(true)
       })
 
@@ -212,6 +285,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isIOS).toBe(false)
+        expect(info.isTablet).toBe(false)
         expect(info.isMac).toBe(true)
       })
     })
@@ -230,6 +304,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isAndroid).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(false)
         expect(info.isIOS).toBe(false)
         expect(info.isMac).toBe(false)
       })
@@ -247,6 +322,7 @@ describe("platform detection utilities", () => {
 
         expect(info.isAndroid).toBe(true)
         expect(info.isMobile).toBe(true)
+        expect(info.isTablet).toBe(true)
       })
 
       it("should detect Android with case-insensitive matching", async () => {
@@ -277,6 +353,7 @@ describe("platform detection utilities", () => {
         const info = getPlatformInfo()
 
         expect(info.isMobile).toBe(false) // Has touch but not mobile UA
+        expect(info.isTablet).toBe(false)
       })
 
       it("should NOT be mobile with mobile UA but no touch", async () => {
@@ -467,9 +544,15 @@ describe("platform detection utilities", () => {
         // Mock returns non-numeric paddingBottom
         const originalCreateElement = document.createElement.bind(document)
         const mockElement = originalCreateElement("div")
-        vi.spyOn(document, "createElement").mockReturnValue(mockElement)
-        vi.spyOn(document.body, "appendChild").mockReturnValue(mockElement)
-        vi.spyOn(document.body, "removeChild").mockReturnValue(mockElement)
+        vi.spyOn(document, "createElement").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
+        vi.spyOn(document.body, "appendChild").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
+        vi.spyOn(document.body, "removeChild").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
         vi.spyOn(window, "getComputedStyle").mockReturnValue({
           paddingBottom: "auto",
         } as CSSStyleDeclaration)
@@ -490,9 +573,15 @@ describe("platform detection utilities", () => {
         mockMatchMedia(false, false)
         const originalCreateElement = document.createElement.bind(document)
         const mockElement = originalCreateElement("div")
-        vi.spyOn(document, "createElement").mockReturnValue(mockElement)
-        vi.spyOn(document.body, "appendChild").mockReturnValue(mockElement)
-        vi.spyOn(document.body, "removeChild").mockReturnValue(mockElement)
+        vi.spyOn(document, "createElement").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
+        vi.spyOn(document.body, "appendChild").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
+        vi.spyOn(document.body, "removeChild").mockReturnValue(
+          mockElement as unknown as ReturnType<typeof document.createElement>
+        )
         vi.spyOn(window, "getComputedStyle").mockReturnValue({
           paddingBottom: "",
         } as CSSStyleDeclaration)
@@ -618,6 +707,13 @@ describe("platform detection utilities", () => {
       expect(getPlatformString()).toBe("web")
     })
 
+    it('should return "desktop" when running in Electron', async () => {
+      mockDesktopApp()
+
+      const { getPlatformString } = await import("./platform")
+      expect(getPlatformString()).toBe("desktop")
+    })
+
     it('should return "web" for desktop macOS browser', async () => {
       mockNavigator({
         userAgent:
@@ -643,6 +739,36 @@ describe("platform detection utilities", () => {
 
       const { getPlatformString } = await import("./platform")
       expect(getPlatformString()).toBe("pwa")
+    })
+
+    it('should return "android" for native Android', async () => {
+      capacitorMock.isNativePlatform = true
+      capacitorMock.platform = "android"
+      mockNavigator({
+        userAgent:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Mobile",
+        maxTouchPoints: 5,
+        platform: "Linux armv8l",
+      })
+      mockMatchMedia(false, false)
+
+      const { getPlatformString } = await import("./platform")
+      expect(getPlatformString()).toBe("android")
+    })
+
+    it('should return "ios" for native iOS', async () => {
+      capacitorMock.isNativePlatform = true
+      capacitorMock.platform = "ios"
+      mockNavigator({
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+        maxTouchPoints: 5,
+        platform: "iPhone",
+      })
+      mockMatchMedia(false, false)
+
+      const { getPlatformString } = await import("./platform")
+      expect(getPlatformString()).toBe("ios")
     })
   })
 
@@ -728,8 +854,10 @@ describe("platform detection utilities", () => {
       document.body.classList.add(
         "platform-ios",
         "platform-android",
+        "platform-native",
         "platform-pwa",
-        "platform-mobile"
+        "platform-mobile",
+        "platform-desktop-app"
       )
 
       mockNavigator({
@@ -746,8 +874,25 @@ describe("platform detection utilities", () => {
       // All should be removed for desktop
       expect(document.body.classList.contains("platform-ios")).toBe(false)
       expect(document.body.classList.contains("platform-android")).toBe(false)
+      expect(document.body.classList.contains("platform-native")).toBe(false)
       expect(document.body.classList.contains("platform-pwa")).toBe(false)
       expect(document.body.classList.contains("platform-mobile")).toBe(false)
+      expect(document.body.classList.contains("platform-desktop-app")).toBe(
+        false
+      )
+    })
+
+    it("should add platform-desktop-app class for Electron", async () => {
+      mockDesktopApp()
+
+      const { applyPlatformClasses } = await import("./platform")
+      applyPlatformClasses()
+
+      expect(document.body.classList.contains("platform-desktop-app")).toBe(
+        true
+      )
+      expect(document.body.classList.contains("platform-pwa")).toBe(false)
+      expect(document.body.classList.contains("platform-native")).toBe(false)
     })
 
     it("should not affect non-platform classes on body", async () => {
@@ -805,7 +950,9 @@ describe("platform detection utilities", () => {
       expect(info).toHaveProperty("isMobile")
       expect(info).toHaveProperty("isIOS")
       expect(info).toHaveProperty("isAndroid")
+      expect(info).toHaveProperty("isDesktopApp")
       expect(info).toHaveProperty("isMac")
+      expect(info).toHaveProperty("isSafari")
       expect(info).toHaveProperty("isPWA")
       expect(info).toHaveProperty("safeAreaBottom")
     })
@@ -820,7 +967,9 @@ describe("platform detection utilities", () => {
       expect(typeof info.isMobile).toBe("boolean")
       expect(typeof info.isIOS).toBe("boolean")
       expect(typeof info.isAndroid).toBe("boolean")
+      expect(typeof info.isDesktopApp).toBe("boolean")
       expect(typeof info.isMac).toBe("boolean")
+      expect(typeof info.isSafari).toBe("boolean")
       expect(typeof info.isPWA).toBe("boolean")
     })
 

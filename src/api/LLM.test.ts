@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
-import { ErrorPaymentRequired } from "@/types/errors"
+import {
+  ErrorPaymentRequired,
+  getModerationBlockedCategories,
+  ModerationBlockedError,
+} from "@/types/errors"
 import type { PromptV2Content, ToolCallInfo } from "./LLM"
 
 // ============================================================================
@@ -20,6 +23,7 @@ vi.mock("@/api/auth", () => ({
 
 const mockGetDeviceID = vi.fn(() => "test-device-id")
 vi.mock("@/lib/deviceId", () => ({
+  APP_VERSION: "1.0.0-test",
   getDeviceID: () => mockGetDeviceID(),
 }))
 
@@ -28,9 +32,21 @@ vi.mock("@/lib/time", () => ({
   getUserTimezoneOffset: () => mockGetUserTimezoneOffset(),
 }))
 
+const mockGetPlatformString = vi.fn(() => "web")
+vi.mock("@/lib/platform", () => ({
+  getPlatformString: () => mockGetPlatformString(),
+}))
+
 const mockFetchEventSource = vi.fn()
 vi.mock("@/lib/fetch-event-source", () => ({
   fetchEventSource: (...args: unknown[]) => mockFetchEventSource(...args),
+}))
+
+const mockGetNativeEventSourceFetch = vi.fn(
+  (): typeof fetch | undefined => undefined
+)
+vi.mock("@/lib/nativeStreamingFetch", () => ({
+  getNativeEventSourceFetch: () => mockGetNativeEventSourceFetch(),
 }))
 
 vi.mock("@/lib/fetch", () => ({
@@ -76,7 +92,12 @@ interface SSEMessage {
  */
 function simulateSSE(
   messages: SSEMessage[],
-  openResponse?: { status: number; ok: boolean; statusText?: string }
+  openResponse?: {
+    status: number
+    ok: boolean
+    statusText?: string
+    text?: () => Promise<string>
+  }
 ) {
   mockFetchEventSource.mockImplementation(async (_url: string, init: any) => {
     if (init.onopen) {
@@ -251,6 +272,7 @@ describe("prompt", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
     mockGetToken.mockResolvedValue(tokenSuccess())
     simulateSSE([])
     const mod = await import("./LLM")
@@ -302,7 +324,6 @@ describe("prompt", () => {
       input: [{ type: "text", content: "Hello, world!" }],
       personalitySummary: "friendly",
       timezoneOffset: -300,
-      deviceID: "test-device-id",
       memoryStats: "100 memories",
     })
   })
@@ -317,6 +338,102 @@ describe("prompt", () => {
     expect(body.memoryStats).toBe("")
   })
 
+  it("omits skipMemories when automatic recall uses the default behavior", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body).not.toHaveProperty("skipMemories")
+  })
+
+  it("serializes skipMemories only when automatic recall is disabled", async () => {
+    await promptFn({ input: [makeInput()], skipMemories: true })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.skipMemories).toBe(true)
+  })
+
+  it("serializes selected chat-app recall sources", async () => {
+    await promptFn({
+      input: [makeInput()],
+      memorySourceProviders: ["telegram", "slack"],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.memorySourceProviders).toEqual(["telegram", "slack"])
+  })
+
+  it("serializes connected integration mentions for backend resolution", async () => {
+    await promptFn({
+      input: [{ type: "text", content: "Use @app:notion" }],
+      contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.contextMentions).toEqual([
+      { type: "app", id: "notion", token: "@app:notion" },
+    ])
+  })
+
+  it("serializes the validated A2UI action without reshaping it", async () => {
+    const a2uiAction = {
+      version: "v0.9" as const,
+      action: {
+        name: "respond" as const,
+        surfaceId: "ui_board",
+        sourceComponentId: "action-0",
+        timestamp: "2026-08-09T18:30:00.000Z",
+        context: {
+          actionId: "approve",
+          response: "Approve the board-call brief.",
+        },
+      },
+    }
+
+    await promptFn({ input: [makeInput()], a2uiAction })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.a2uiAction).toEqual(a2uiAction)
+  })
+
+  it("omits A2UI action metadata from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("a2uiAction")
+  })
+
+  it("serializes the typed temporary-chat surface context", async () => {
+    await promptFn({
+      input: [makeInput()],
+      surfaceContext: { kind: "temporary_chat", version: 1 },
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.surfaceContext).toEqual({
+      kind: "temporary_chat",
+      version: 1,
+    })
+  })
+
+  it("omits surface context from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("surfaceContext")
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 
@@ -324,7 +441,20 @@ describe("prompt", () => {
     expect(init.headers).toEqual({
       "Content-Type": "application/json",
       Authorization: "Bearer test-token-123",
+      "X-Device-ID": "test-device-id",
+      "X-App-Version": "1.0.0-test",
+      "X-Platform": "web",
+      "X-Email": "test@example.com",
     })
+  })
+
+  it("sends native Android platform header when platform detection reports android", async () => {
+    mockGetPlatformString.mockReturnValue("android")
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("android")
   })
 
   it("sets openWhenHidden to true", async () => {
@@ -334,6 +464,43 @@ describe("prompt", () => {
     expect(init.openWhenHidden).toBe(true)
   })
 
+  it("uses the native streaming fetch adapter when available", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.fetch).toBe(nativeFetch)
+  })
+
+  it("opts native Android streaming into backend-owned obfuscated moderation", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("android")
+    expect(init.headers["X-Ditto-Android-Streaming-Moderation"]).toBe(
+      "obfuscated-v1"
+    )
+    expect(init.headers["X-Ditto-Android-Moderation-Debug"]).toBeUndefined()
+  })
+
+  it("does not opt iOS native streaming into Android segmented moderation", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("ios")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("ios")
+    expect(init.headers["X-Ditto-Android-Streaming-Moderation"]).toBeUndefined()
+  })
+
   it("sends method POST", async () => {
     await promptFn({ input: [makeInput()] })
 
@@ -341,12 +508,12 @@ describe("prompt", () => {
     expect(init.method).toBe("POST")
   })
 
-  it("uses device ID from getDeviceID()", async () => {
+  it("uses device ID from getDeviceID() in headers", async () => {
     mockGetDeviceID.mockReturnValue("custom-device")
     await promptFn({ input: [makeInput()] })
 
-    const body = JSON.parse(mockFetchEventSource.mock.calls[0][1].body)
-    expect(body.deviceID).toBe("custom-device")
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Device-ID"]).toBe("custom-device")
   })
 
   it("uses timezone offset from getUserTimezoneOffset()", async () => {
@@ -368,6 +535,8 @@ describe("prompt SSE events", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     mockGetToken.mockResolvedValue(tokenSuccess())
+    mockGetPlatformString.mockReturnValue("web")
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
     const mod = await import("./LLM")
     promptFn = mod.prompt
   })
@@ -400,6 +569,109 @@ describe("prompt SSE events", () => {
     expect(textCallback).toHaveBeenCalledTimes(2)
     expect(textCallback).toHaveBeenCalledWith("chunk1")
     expect(textCallback).toHaveBeenCalledWith("chunk2")
+  })
+
+  it("routes native Android obfuscated pending and approved chunks separately", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    const pendingTextCallback = vi.fn()
+    const approvedTextCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "hidden " }),
+      },
+      {
+        event: "chat.content.approved",
+        data: JSON.stringify({ data: "hidden " }),
+      },
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "tail" }),
+      },
+      {
+        event: "chat.content.approved",
+        data: JSON.stringify({ data: "tail" }),
+      },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      pendingTextCallback,
+      approvedTextCallback,
+    })
+
+    expect(result).toBe("hidden tail")
+    expect(pendingTextCallback.mock.calls.map(([chunk]) => chunk)).toEqual([
+      "hidden ",
+      "tail",
+    ])
+    expect(approvedTextCallback.mock.calls.map(([chunk]) => chunk)).toEqual([
+      "hidden ",
+      "tail",
+    ])
+  })
+
+  it("reveals full native Android obfuscated content after final moderation passes", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    const pendingTextCallback = vi.fn()
+    const approvedTextCallback = vi.fn()
+    const revealTextCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "maybe " }),
+      },
+      {
+        event: "chat.content.reveal_all",
+        data: JSON.stringify({ data: "maybe safe" }),
+      },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      pendingTextCallback,
+      approvedTextCallback,
+      revealTextCallback,
+    })
+
+    expect(result).toBe("maybe safe")
+    expect(pendingTextCallback).toHaveBeenCalledWith("maybe ")
+    expect(approvedTextCallback).not.toHaveBeenCalled()
+    expect(revealTextCallback).toHaveBeenCalledWith("maybe safe")
+  })
+
+  it("surfaces prompt.moderation without failing the stream", async () => {
+    const inputModerationCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "prompt.moderation",
+        data: JSON.stringify({
+          message: "Blocked by Android safety checks",
+          data: {
+            code: "moderation_blocked",
+            blockedCategories: ["sexual"],
+          },
+        }),
+      },
+      { event: "chat.content", data: JSON.stringify({ data: "Safe answer" }) },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      inputModerationCallback,
+    })
+
+    expect(result).toBe("Safe answer")
+    expect(inputModerationCallback).toHaveBeenCalledWith({
+      code: "moderation_blocked",
+      blockedCategories: ["sexual"],
+    })
   })
 
   it("handles chat.content with empty data field", async () => {
@@ -579,6 +851,61 @@ describe("prompt SSE events", () => {
     })
   })
 
+  it("preserves backend provenance for code-mode billing results", async () => {
+    const onToolResult = vi.fn()
+    const data = {
+      id: "code:parent:1",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    }
+    simulateSSE([{ event: "tool.result", data: JSON.stringify({ data }) }])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith(data)
+  })
+
+  it("preserves Go-cased backend tool provenance", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.result",
+        data: JSON.stringify({
+          data: {
+            ID: "direct-billing",
+            OriginToolName: "manage_billing",
+            Output: '{"kind":"billing_control"}',
+          },
+        }),
+      },
+    ])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "direct-billing",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    })
+  })
+  it("serializes object tool outputs before invoking onToolResult", async () => {
+    const onToolResult = vi.fn()
+    const resultData = {
+      id: "tc-1",
+      output: {
+        type: "artifact.edit_plan",
+        artifactId: "artifact-1",
+        baseRevision: 1,
+        operations: [{ type: "append", content: "Done" }],
+      },
+    }
+    simulateSSE([
+      { event: "tool.result", data: JSON.stringify({ data: resultData }) },
+    ])
+
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "tc-1",
+      output: JSON.stringify(resultData.output),
+    })
+  })
+
   it("does not invoke onToolResult when id is empty", async () => {
     const onToolResult = vi.fn()
     simulateSSE([
@@ -592,7 +919,7 @@ describe("prompt SSE events", () => {
     expect(onToolResult).not.toHaveBeenCalled()
   })
 
-  it("does not invoke onToolResult when output is empty", async () => {
+  it("invokes onToolResult for empty outputs so the call still completes", async () => {
     const onToolResult = vi.fn()
     simulateSSE([
       {
@@ -602,7 +929,9 @@ describe("prompt SSE events", () => {
     ])
 
     await promptFn({ input: [makeInput()], onToolResult })
-    expect(onToolResult).not.toHaveBeenCalled()
+    // An empty output is still a completion — dropping it left the tool call
+    // spinning forever in the UI.
+    expect(onToolResult).toHaveBeenCalledWith({ id: "tc-1", output: "" })
   })
 
   it("does not invoke onToolResult when data is null", async () => {
@@ -677,6 +1006,31 @@ describe("prompt SSE events", () => {
     )
   })
 
+  it("accepts artifact-backed image.completed payloads", async () => {
+    const onImageCompleted = vi.fn()
+    simulateSSE([
+      {
+        event: "image.completed",
+        data: JSON.stringify({
+          data: {
+            toolCallID: "tc-img-artifact",
+            artifact: {
+              title: "Generated cat",
+              downloadURL: "https://cdn.example.com/generated-cat.png",
+            },
+          },
+        }),
+      },
+    ])
+
+    await promptFn({ input: [makeInput()], onImageCompleted })
+    expect(onImageCompleted).toHaveBeenCalledWith(
+      "tc-img-artifact",
+      "https://cdn.example.com/generated-cat.png",
+      "Generated cat"
+    )
+  })
+
   it("does not invoke onImageCompleted when url is empty", async () => {
     const onImageCompleted = vi.fn()
     simulateSSE([
@@ -739,13 +1093,34 @@ describe("prompt SSE events", () => {
     expect(onSeedMemories).not.toHaveBeenCalled()
   })
 
+  // --- workflow.suggestion ---
+
+  // The suggestion is decided after the turn and arrives on the user stream
+  // (ChatSocketContext); an older backend's SSE copy is ignored.
+  it("ignores a workflow.suggestion event inside the turn", async () => {
+    const onUsage = vi.fn()
+    simulateSSE([
+      {
+        event: "workflow.suggestion",
+        data: JSON.stringify({
+          data: { pairId: "pair-1", suggestion: { status: "open" } },
+        }),
+      },
+    ])
+
+    await expect(
+      promptFn({ input: [makeInput()], onUsage })
+    ).resolves.not.toThrow()
+    expect(onUsage).not.toHaveBeenCalled()
+  })
+
   // --- tool.calls ---
 
   it("invokes onToolCalls with array of tool call info", async () => {
     const onToolCalls = vi.fn()
     const toolCalls: ToolCallInfo[] = [
-      { id: "tc-1", name: "web_search", args: { query: "test" } },
-      { id: "tc-2", name: "code_run", args: { code: "console.log(1)" } },
+      { id: "tc-1", name: "web_search", args: `{"query":"test"}` },
+      { id: "tc-2", name: "code_run", args: `{"code":"console.log(1)"}` },
     ]
     simulateSSE([
       { event: "tool.calls", data: JSON.stringify({ data: toolCalls }) },
@@ -784,6 +1159,23 @@ describe("prompt SSE events", () => {
 
     await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
       "Internal server error"
+    )
+  })
+
+  it("throws ModerationBlockedError on moderation-blocked SSE event", async () => {
+    simulateSSE([
+      {
+        event: "error",
+        data: JSON.stringify({
+          code: "moderation_blocked",
+          message: "Blocked by moderation",
+          blockedCategories: ["self-harm/intent"],
+        }),
+      },
+    ])
+
+    await expect(promptFn({ input: [makeInput()] })).rejects.toBeInstanceOf(
+      ModerationBlockedError
     )
   })
 
@@ -847,6 +1239,33 @@ describe("prompt error handling", () => {
     await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
       "HTTP 500: Internal Server Error"
     )
+  })
+
+  it("throws ModerationBlockedError for structured moderation HTTP response", async () => {
+    simulateSSE([], {
+      status: 451,
+      ok: false,
+      statusText: "Unavailable For Legal Reasons",
+      text: async () =>
+        JSON.stringify({
+          code: "moderation_blocked",
+          message: "Blocked by Android safety checks",
+          blockedCategories: ["self-harm", "violence"],
+        }),
+    })
+
+    let caught: unknown
+    try {
+      await promptFn({ input: [makeInput()] })
+    } catch (error) {
+      caught = error
+    }
+
+    expect(caught).toBeInstanceOf(ModerationBlockedError)
+    expect(getModerationBlockedCategories((caught as any).payload)).toEqual([
+      "self-harm",
+      "violence",
+    ])
   })
 
   it("throws ErrorPaymentRequired when onerror receives 402 message", async () => {
@@ -970,7 +1389,7 @@ describe("prompt complex scenarios", () => {
       {
         event: "tool.calls",
         data: JSON.stringify({
-          data: [{ id: "tc-1", name: "search", args: { q: "test" } }],
+          data: [{ id: "tc-1", name: "search", args: `{"q":"test"}` }],
         }),
       },
       {
@@ -1072,5 +1491,34 @@ describe("prompt complex scenarios", () => {
     expect(body.input).toHaveLength(2)
     expect(body.input[0].type).toBe("text")
     expect(body.input[1].type).toBe("image")
+  })
+})
+
+describe("prompt concurrent-send refusal (HTTP 208)", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The backend's single-prompt lock answers 208 Already Reported — a
+  // success-class status. response.ok is TRUE for it, so without an explicit
+  // check the refusal looked like an opened stream with zero events and the
+  // send resolved as an EMPTY SUCCESS (Search rendered "no answer" while the
+  // first, superseded request streamed the real card). Observed on staging-7:
+  // "request aborted: already streaming" answered three of four rapid sends.
+  it("rejects with a human message instead of resolving empty", async () => {
+    simulateSSE([], { status: 208, ok: true, statusText: "Already Reported" })
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      /already answering/i
+    )
   })
 })

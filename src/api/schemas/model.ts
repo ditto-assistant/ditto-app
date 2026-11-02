@@ -16,6 +16,7 @@ import { Model } from "@/types/llm"
  */
 const BaseModelCapabilitiesSchema = z.object({
   name: z.string() as z.ZodType<Model>,
+  openrouterName: z.string().optional(),
   displayName: z.string(),
   description: z.string(),
   version: z.string(),
@@ -34,6 +35,18 @@ const BaseModelCapabilitiesSchema = z.object({
   weaknesses: z.string(),
   avatarStyle: z.string(),
   minimumTier: z.number().optional().default(0),
+  catalogProvider: z
+    .enum([
+      "openrouter",
+      "gm",
+      "openai",
+      "anthropic",
+      "chutes",
+      "engy",
+      "google-ai",
+    ])
+    .optional(),
+  catalogLabel: z.string().optional(),
 })
 
 // ============================================================================
@@ -47,9 +60,21 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   supportsTools: z.boolean(),
   isDateTagged: z.boolean(),
   isDisabled: z.boolean().optional(),
+  inputModalities: z.array(z.string()).optional(),
   attachableImageCount: z.number(),
+  attachableFileCount: z.number().optional(),
+  attachableAudioFiles: z.number().optional(),
   costPerMillionInputTokens: z.number(),
   costPerMillionOutputTokens: z.number(),
+  hasCatalogPricing: z.boolean().optional(),
+  maxReasoningLevel: z.number().optional().default(0),
+  reasoningEfforts: z
+    .array(z.enum(["minimal", "low", "medium", "high", "xhigh"]))
+    .optional(),
+  zeroDataRetentionSupported: z.boolean().optional(),
+  recommended: z.boolean().optional(),
+  releaseTimestamp: z.number().optional(),
+  contextLength: z.number().optional(),
 })
 
 export type LLMModel = z.infer<typeof LLMModelSchema>
@@ -88,6 +113,8 @@ export const PaginatedResponseSchema = <T extends z.ZodTypeAny>(
     nextPage: z.number(),
     prevPage: z.number().optional(),
     pageSize: z.number(),
+    releaseWindowMonths: z.number().optional(),
+    releaseCutoff: z.number().optional(),
   })
 
 export type PaginatedLLMModels = z.infer<

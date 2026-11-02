@@ -1,3 +1,4 @@
+import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
 
 /**
@@ -29,4 +30,78 @@ export function getMemoryText(memory: Memory): {
   }
 
   return { prompt, response }
+}
+
+/**
+ * Whether this pair is an agent-saved memory (MCP save_memory, automation,
+ * passport import) rather than a typed chat turn. The backend computes this
+ * for the v2 conversations feed (`agentSaved`, always emitted — a present
+ * false is authoritative); the local heuristic — a finalized one-sided pair
+ * stamped with a source — only covers pairs the flag never reaches: pre-flag
+ * backends and optimistic sends. The fallback mirrors the backend's one-sided
+ * shape and excludes interactive artifact/realtime sources.
+ */
+export function isAgentSavedMemoryPair(
+  memory: Pick<
+    Memory,
+    "agentSaved" | "source" | "input" | "output" | "seedMemories"
+  >
+): boolean {
+  if (memory.agentSaved !== undefined) return memory.agentSaved
+
+  const source = memory.source?.trim().toLowerCase() ?? ""
+  return (
+    !!source &&
+    !source.startsWith("artifact_") &&
+    !source.startsWith("realtime") &&
+    !!memory.input?.length &&
+    !(memory.output && memory.output.length > 0) &&
+    !(memory.seedMemories && memory.seedMemories.length > 0)
+  )
+}
+
+/**
+ * Client-only placeholder id prefixes for message rows that have NOT been
+ * persisted as a durable pair yet. Optimistic local sends use `pending-<ts>`
+ * (see `addOptimisticMessage`) and remote WS-stream slots use `remote-<ts>`
+ * (see `startRemoteStream`) in `useConversationHistory`. A durable pair id is a
+ * bare UUID with no such prefix.
+ */
+const CLIENT_PLACEHOLDER_ID_PREFIXES = ["pending-", "remote-"] as const
+
+/**
+ * Whether `id` is a client-only placeholder for a not-yet-finalized message
+ * rather than a persisted pair id. Sending one of these to the delete endpoint
+ * yields a 404 and leaves the UI in a half-deleted state, so callers must guard
+ * against it and wait for finalization instead. See incident: a `remote-*` id
+ * was sent to `DELETE /conversations/:id`, 404'd, and blanked the thread view.
+ */
+export function isClientPlaceholderPairId(
+  id: string | null | undefined
+): boolean {
+  if (!id) return false
+  return CLIENT_PLACEHOLDER_ID_PREFIXES.some((prefix) => id.startsWith(prefix))
+}
+
+function fallbackTextContent(text?: string | null): ContentV2[] | undefined {
+  if (!text) return undefined
+  return [{ type: "text", content: text }]
+}
+
+export function memoryFromPairDetails(
+  pairId: string,
+  detail: ComprehensivePairDetails
+): Memory {
+  return {
+    id: pairId,
+    timestamp: detail.timestamp ? new Date(detail.timestamp) : new Date(),
+    input:
+      (detail.input as ContentV2[] | undefined) ??
+      fallbackTextContent(
+        detail.title && detail.title !== "Memory Pair" ? detail.title : ""
+      ),
+    output:
+      (detail.output as ContentV2[] | undefined) ??
+      fallbackTextContent(detail.description),
+  }
 }

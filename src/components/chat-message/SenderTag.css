@@ -1,0 +1,48 @@
+/* SenderTag — per-member colored attribution chip for shared-graph group chats.
+   --sender-hue is set inline (deterministic hash of the author uid); the
+   light/dark ramps only adjust lightness/alpha so the hue stays the member's. */
+
+.sender-tag {
+  display: inline-flex;
+  align-items: center;
+  max-width: 9rem;
+  /* The chip's label already ellipsizes, so let it give way when the meta row
+     runs short — on a narrow phone the full action rail sits in the same row
+     and must never be pushed off the edge. */
+  min-width: 0;
+  flex-shrink: 1;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  border: 1px solid hsl(var(--sender-hue) 60% 45% / 0.35);
+  background-color: hsl(var(--sender-hue) 80% 45% / 0.12);
+  color: hsl(var(--sender-hue) 65% 34%);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.dark .sender-tag {
+  border-color: hsl(var(--sender-hue) 60% 60% / 0.4);
+  background-color: hsl(var(--sender-hue) 70% 60% / 0.14);
+  color: hsl(var(--sender-hue) 70% 72%);
+}
+
+.sender-tag-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Colored-initials avatar fallback for other-author rows (we don't have their
+   photo; showing the VIEWER's avatar there would be wrong). */
+.sender-avatar-fallback {
+  background-color: hsl(var(--sender-hue) 70% 45% / 0.25);
+  color: hsl(var(--sender-hue) 65% 30%);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dark .sender-avatar-fallback {
+  background-color: hsl(var(--sender-hue) 60% 55% / 0.3);
+  color: hsl(var(--sender-hue) 70% 78%);
+}

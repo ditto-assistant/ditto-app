@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
-import { fetchSingleMemory } from "./getSingleMemory"
+import { fetchMemoryBySourcePairID, fetchSingleMemory } from "./getSingleMemory"
 
 // ============================================================================
 // Mock Setup
@@ -20,8 +19,8 @@ function makeSingleMemoryResponse(overrides: Record<string, unknown> = {}) {
   return {
     id: "memory-abc-123",
     timestamp: "2026-01-15T10:30:00Z",
-    input: [{ role: "user", content: "Hello" }],
-    output: [{ role: "assistant", content: "Hi there!" }],
+    input: [{ type: "text", content: "Hello" }],
+    output: [{ type: "text", content: "Hi there!" }],
     seedMemories: [
       {
         pairID: "pair-seed-1",
@@ -135,22 +134,28 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     expect(result.data.output).toBeUndefined()
   })
 
-  it("schema accepts input as an array of any type", async () => {
+  it("schema preserves the backend agentSaved provenance flag", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")
 
     const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    const data = {
-      id: "m1",
-      timestamp: "2026-01-15T10:30:00Z",
-      input: [1, "text", { nested: true }, null],
-    }
-    const result = schema.safeParse(data)
-    expect(result.success).toBe(true)
-    expect(result.data.input).toEqual([1, "text", { nested: true }, null])
+    expect(
+      schema.parse({
+        id: "m1",
+        timestamp: "2026-01-15T10:30:00Z",
+        agentSaved: true,
+      }).agentSaved
+    ).toBe(true)
+    expect(
+      schema.parse({
+        id: "m2",
+        timestamp: "2026-01-15T10:30:00Z",
+        agentSaved: false,
+      }).agentSaved
+    ).toBe(false)
   })
 
-  it("schema accepts output as an array of any type", async () => {
+  it("schema accepts input as an array of ContentV2 items", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")
 
@@ -158,10 +163,67 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     const data = {
       id: "m1",
       timestamp: "2026-01-15T10:30:00Z",
-      output: ["response text", { role: "assistant" }],
+      input: [
+        { type: "text", content: "Hello" },
+        { type: "image", content: "data:image/png;base64,abc" },
+      ],
     }
     const result = schema.safeParse(data)
     expect(result.success).toBe(true)
+    expect(result.data.input).toHaveLength(2)
+  })
+
+  it("schema accepts output as an array of ContentV2 items", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+    await fetchSingleMemory("pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const data = {
+      id: "m1",
+      timestamp: "2026-01-15T10:30:00Z",
+      output: [
+        { type: "text", content: "response text" },
+        { type: "text", content: "follow up" },
+      ],
+    }
+    const result = schema.safeParse(data)
+    expect(result.success).toBe(true)
+  })
+
+  it("schema accepts backend tool output without content fields", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+    await fetchSingleMemory("pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const data = {
+      id: "m1",
+      timestamp: "2026-01-15T10:30:00Z",
+      output: [
+        {
+          type: "tool_call",
+          toolCall: {
+            id: "call-1",
+            name: "search_memories",
+            args: `{"query":"ditto"}`,
+          },
+        },
+        {
+          type: "tool_result",
+          toolCallResponse: {
+            id: "call-1",
+            output: `{"items":[]}`,
+          },
+        },
+      ],
+    }
+    const result = schema.safeParse(data)
+    if (!result.success) throw result.error
+    expect(result.data.output).toHaveLength(2)
+    expect(result.data.output?.[0].content).toBe("")
+    expect(result.data.output?.[0].toolCall?.args).toBe(`{"query":"ditto"}`)
+    expect(result.data.output?.[1].toolCallResponse?.output).toBe(
+      `{"items":[]}`
+    )
   })
 
   it("schema accepts seedMemories as optional", async () => {
@@ -632,5 +694,78 @@ describe("fetchSingleMemory", () => {
 
     await expect(fetchSingleMemory("pair-1")).rejects.toThrow()
     expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+  })
+})
+
+// ============================================================================
+// API Function Tests: fetchMemoryBySourcePairID
+// ============================================================================
+
+describe("fetchMemoryBySourcePairID", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("returns the resolved value from fetchDittoAPIOrThrow", async () => {
+    const response = makeSingleMemoryResponse()
+    mockFetchDittoAPIOrThrow.mockResolvedValue(response)
+
+    const result = await fetchMemoryBySourcePairID("source-pair-123")
+    expect(result).toEqual(response)
+  })
+
+  it("uses the v5 canonical memory path without requiring a user ID", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-abc")
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof urlBuilder).toBe("function")
+    expect(urlBuilder("ignored-user-id")).toBe(
+      "/api/v5/memories/source-pair-abc"
+    )
+  })
+
+  it("encodes source pair IDs for path safety", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("pair/with/slashes")
+
+    const [urlBuilder] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(urlBuilder("user1")).toBe("/api/v5/memories/pair%2Fwith%2Fslashes")
+  })
+
+  it("passes the memory schema as the second argument", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const parsed = schema.parse({ memory: makeSingleMemoryResponse() })
+    expect(parsed.id).toBe("memory-abc-123")
+    expect(parsed.timestamp).toBeInstanceOf(Date)
+  })
+
+  it("rejects an unwrapped memory response from the v5 endpoint", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+
+    await fetchMemoryBySourcePairID("source-pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    const result = schema.safeParse(makeSingleMemoryResponse())
+    expect(result.success).toBe(false)
+  })
+
+  it("propagates errors from fetchDittoAPIOrThrow", async () => {
+    mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network failure"))
+
+    await expect(fetchMemoryBySourcePairID("source-pair-1")).rejects.toThrow(
+      "Network failure"
+    )
   })
 })

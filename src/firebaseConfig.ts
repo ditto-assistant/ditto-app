@@ -1,19 +1,26 @@
+import { getAPIBaseURL } from "@/lib/apiBase"
+
 const MODE = import.meta.env.MODE
 
-function getBaseURL(dittoEnv: string) {
-  switch (dittoEnv) {
-    case "development":
-      return "http://localhost:3400"
-    case "production":
-      return "https://api.heyditto.ai"
-    case "staging":
-      return "https://staging-api.heyditto.ai"
-    default:
-      return "https://api.heyditto.ai"
-  }
-}
+export {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
+  DEV_API_BASE_OPTIONS,
+  DEV_API_BASE_QUERY_PARAMS,
+  STAGING_API_BASE_OPTIONS,
+  clearConfiguredDevAPIBaseURL,
+  getAPIBaseURL,
+  getConfiguredDevAPIBaseURL,
+  getDefaultAPIBaseURL,
+  getDevAPIBaseOptionByURL,
+  getShareBaseURL,
+  isDevAPIBaseSelectionEnabled,
+  normalizeDevAPIBaseURL,
+  readDevAPIBaseURLFromSearch,
+  resolveShareURL,
+  setConfiguredDevAPIBaseURL,
+} from "@/lib/apiBase"
 
-export const BASE_URL = getBaseURL(MODE)
+export const BASE_URL = getAPIBaseURL()
 
 /**
  * Legacy routes object - Only keep routes that REQUIRE full URLs.
@@ -28,11 +35,17 @@ export const BASE_URL = getBaseURL(MODE)
  */
 export const routes = {
   // Stripe forms - require full URLs for HTML form action attribute
-  checkoutSession: BASE_URL + "/v1/stripe/checkout-session",
-  createPortalSession: BASE_URL + "/v1/stripe/portal-session",
+  get checkoutSession() {
+    return getAPIBaseURL() + "/v1/stripe/checkout-session"
+  },
+  get createPortalSession() {
+    return getAPIBaseURL() + "/v1/stripe/portal-session"
+  },
 
   // SSE streaming endpoint - used with fetchEventSource which needs full URL
-  promptV2: BASE_URL + "/api/v2/prompt",
+  get promptV2() {
+    return getAPIBaseURL() + "/api/v2/prompt"
+  },
 }
 
 // Firebase Configuration
@@ -41,16 +54,18 @@ export const routes = {
 //
 // For Local Development:
 //   Run `just dev-setup` to automatically pull the Firebase config from gcloud
-//   This creates .env.development.local with a localhost-only API key
+//   This pulls the dedicated local-QA config from Secret Manager for both
+//   development and staging dev-server modes. See docs/local-qa.md.
 //
 // For Production Builds:
 //   GitHub Actions uses repository secrets (VITE_FIREBASE_*)
-//   The production API key is restricted to heyditto.ai domains only
+//   Hosted builds use the existing production browser key and its API policy.
 //
 // Security Note:
-//   - Development key: Only works on localhost (http://localhost:* and http://127.0.0.1:*)
-//   - Production key: Only works on *.heyditto.ai and Firebase hosting domains
-//   - Both keys are protected by Firebase Security Rules on the backend
+//   - Local QA key: concrete localhost ports plus the Firebase OAuth helper
+//   - Legacy development key: concrete localhost ports only
+//   - Key restrictions identify permitted API usage; Firebase Auth and the
+//     application's authorization rules protect user data.
 
 export const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -63,11 +78,12 @@ export const firebaseConfig = {
   webSocketURL: import.meta.env.VITE_WEBSOCKET_URL,
 }
 
-// Validate configuration at startup
+// Validate configuration at startup (skip in simulator mode)
 if (
-  !firebaseConfig.apiKey ||
-  !firebaseConfig.authDomain ||
-  !firebaseConfig.projectId
+  MODE !== "simulator" &&
+  (!firebaseConfig.apiKey ||
+    !firebaseConfig.authDomain ||
+    !firebaseConfig.projectId)
 ) {
   console.error(
     "❌ Firebase configuration is incomplete. Did you run `just dev-setup`?"

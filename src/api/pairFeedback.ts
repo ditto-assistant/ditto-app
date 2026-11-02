@@ -14,9 +14,9 @@ export const FeedbackResponseSchema = z.object({
   message: z.string().optional(),
 })
 
-export type FeedbackResponse = z.infer<typeof FeedbackResponseSchema>
+type FeedbackResponse = z.infer<typeof FeedbackResponseSchema>
 
-export interface SubmitFeedbackRequest {
+interface SubmitFeedbackRequest {
   feedbackType: FeedbackType
   comment?: string
 }
@@ -26,10 +26,12 @@ export interface SubmitFeedbackRequest {
  */
 export function submitPairFeedback({
   pairId,
+  kgId,
   feedbackType,
   comment,
 }: {
   pairId: string
+  kgId?: string
   feedbackType: FeedbackType
   comment?: string
 }): Promise<Result<FeedbackResponse>> {
@@ -39,7 +41,8 @@ export function submitPairFeedback({
   }
 
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/pairs/${pairId}/feedback`,
+    (userId) =>
+      `/api/v4/users/${userId}/pairs/${pairId}/feedback?kg=${encodeURIComponent(kgId ?? "")}`,
     FeedbackResponseSchema,
     { method: "POST", body } as FetchDittoAPIOptions
   )
@@ -50,11 +53,14 @@ export function submitPairFeedback({
  */
 export function deletePairFeedback({
   pairId,
+  kgId,
 }: {
   pairId: string
+  kgId?: string
 }): Promise<Result<FeedbackResponse>> {
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/pairs/${pairId}/feedback`,
+    (userId) =>
+      `/api/v4/users/${userId}/pairs/${pairId}/feedback?kg=${encodeURIComponent(kgId ?? "")}`,
     FeedbackResponseSchema,
     { method: "DELETE" }
   )

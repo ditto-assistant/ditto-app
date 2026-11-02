@@ -1,5 +1,6 @@
 import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
+import { msg, useT } from "@/i18n"
 import { BigFiveResults } from "../types/assessmentTypes"
 
 interface BigFivePentagonProps {
@@ -7,6 +8,7 @@ interface BigFivePentagonProps {
 }
 
 export const BigFivePentagon = (props: BigFivePentagonProps) => {
+  const t = useT()
   // Make dimensions a getter for reactivity
   const dimensions = () => Object.entries(props.results.dimension_scores || {})
   const size = 120
@@ -57,11 +59,16 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
         height={size}
         class="drop-shadow-sm"
         role="img"
-        aria-label={`Big Five personality pentagon showing scores: ${dimensions()
-          .map(([key, dim]) => `${key}: ${dim.score.toFixed(1)}`)
-          .join(", ")}`}
+        aria-label={t(
+          msg("Big Five personality pentagon showing scores: {{scores}}"),
+          {
+            scores: dimensions()
+              .map(([key, dim]) => `${key}: ${dim.score.toFixed(1)}`)
+              .join(", "),
+          }
+        )}
       >
-        <title>Big Five Personality Pentagon Chart</title>
+        <title>{t(msg("Big Five Personality Pentagon Chart"))}</title>
 
         {/* Grid lines */}
         <polygon
@@ -75,9 +82,9 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
         {/* Data polygon */}
         <polygon
           points={getPolygonPoints(scores())}
-          fill="rgb(59 130 246)"
+          fill="var(--construction-red)"
           fill-opacity="0.3"
-          stroke="rgb(59 130 246)"
+          stroke="var(--construction-red)"
           stroke-width="2"
         />
 
@@ -104,7 +111,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
         </For>
 
         {/* Center dot */}
-        <circle cx={center} cy={center} r="2" fill="rgb(59 130 246)" />
+        <circle cx={center} cy={center} r="2" fill="var(--construction-red)" />
       </svg>
 
       <div class="flex flex-wrap gap-1 justify-center text-xs">

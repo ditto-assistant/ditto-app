@@ -3,6 +3,7 @@ import { For } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { T } from "@/i18n"
 import { AssessmentAnswer } from "../types/assessmentTypes"
 import AnswerCardViewer from "./AnswerCardViewer"
 
@@ -28,26 +29,26 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
   const getDimensionColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
-        return "bg-red-100 text-red-800 border-red-200"
+        return "bg-[var(--construction-red-light)] text-[var(--construction-red-text)] border-[var(--construction-red)]/20 shadow-sm"
       case "moderate":
-        return "bg-yellow-100 text-yellow-800 border-yellow-200"
+        return "bg-[var(--construction-highlight-light)] text-[var(--construction-highlight-text)] border-[var(--construction-highlight)]/20 shadow-sm"
       case "high":
-        return "bg-green-100 text-green-800 border-green-200"
+        return "bg-[var(--construction-green-light)] text-[var(--construction-green-text)] border-[var(--construction-green)]/20 shadow-sm"
       default:
-        return "bg-gray-100 text-gray-800 border-gray-200"
+        return "bg-muted text-muted-foreground border-border"
     }
   }
 
   const getProgressColor = (level: string) => {
     switch (level.toLowerCase()) {
       case "low":
-        return "bg-red-500"
+        return "bg-[var(--construction-red)]"
       case "moderate":
-        return "bg-yellow-500"
+        return "bg-[var(--construction-highlight)]"
       case "high":
-        return "bg-green-500"
+        return "bg-[var(--construction-green)]"
       default:
-        return "bg-gray-500"
+        return "bg-[var(--primary)]"
     }
   }
 
@@ -60,11 +61,13 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           class="flex items-center gap-2"
         >
           <ArrowLeft class="h-4 w-4" />
-          Back
+          <T>Back</T>
         </Button>
         <div class="flex items-center gap-2">
-          <TrendingUp class="h-5 w-5 text-blue-600" />
-          <h2 class="text-xl font-semibold">Big Five Personality Results</h2>
+          <TrendingUp class="h-5 w-5 text-[var(--construction-red-text)]" />
+          <h2 class="text-xl font-semibold">
+            <T>Big Five Personality Results</T>
+          </h2>
         </div>
       </div>
 
@@ -72,7 +75,9 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Summary */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Personality Summary</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Personality Summary</T>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <p class="text-muted-foreground leading-relaxed">
@@ -84,11 +89,13 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Dimension Scores */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Dimension Scores</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Dimension Scores</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">
             <For each={Object.entries(props.results.dimension_scores)}>
-              {([dimensionId, dimension]) => (
+              {([_dimensionId, dimension]) => (
                 <div class="space-y-2">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-3">
@@ -119,14 +126,18 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         {/* Detailed Descriptions */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-lg">Detailed Analysis</CardTitle>
+            <CardTitle class="text-lg">
+              <T>Detailed Analysis</T>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <div class="space-y-3">
               <For each={props.results.descriptions}>
                 {(description) => (
-                  <div class="p-3 bg-muted/50 rounded-lg border-l-4 border-l-blue-500">
-                    <p class="text-sm leading-relaxed">{description}</p>
+                  <div class="p-4 bg-secondary/30 rounded-xl border border-border">
+                    <p class="text-sm leading-relaxed text-foreground/90">
+                      {description}
+                    </p>
                   </div>
                 )}
               </For>

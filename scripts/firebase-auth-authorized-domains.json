@@ -1,0 +1,15 @@
+{
+  "authorizedDomains": [
+    "localhost",
+    "ditto-app-dev.firebaseapp.com",
+    "ditto-app-dev.web.app",
+    "heyditto.ai",
+    "app.heyditto.ai",
+    "assistant.heyditto.ai",
+    "staging-app.heyditto.ai",
+    "heydito.ai",
+    "app.heydito.ai",
+    "com.heyditto.assistant",
+    "staging-backend-22790208601.us-central1.run.app"
+  ]
+}

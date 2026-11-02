@@ -1,6 +1,9 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
+import { type Accessor, createMemo } from "solid-js"
 import { DEFAULT_USER_AVATAR } from "@/constants"
-import { useAuth } from "./useAuth"
+import { useAuth } from "@/hooks/useAuth"
+import { userAvatarSrc } from "@/lib/userAvatar"
 
 // Check if the Workbox service worker API is available
 const hasServiceWorker = "serviceWorker" in navigator && "caches" in window
@@ -17,19 +20,22 @@ const avatarCache = new Map<string, string>()
  */
 // Helper to preload avatars in the background
 export const preloadAvatar = (photoURL: string | null | undefined) => {
-  if (!photoURL || avatarCache.has(photoURL)) return
+  const url = userAvatarSrc(photoURL)
+  if (!url || avatarCache.has(url)) return
 
   const img = new Image()
   img.crossOrigin = "anonymous"
-  img.onload = () => avatarCache.set(photoURL, photoURL)
-  img.src = photoURL
+  img.onload = () => avatarCache.set(url, url)
+  img.onerror = () => console.debug("Preload avatar failed:", photoURL)
+  img.src = url
 }
 
 export function useUserAvatar(
   fallbackAvatar = DEFAULT_USER_AVATAR
-): string | null {
+): Accessor<string | null> {
   const { user } = useAuth()
-  const photoURL = () => user()?.photoURL
+  const safeFallback = userAvatarSrc(fallbackAvatar) || DEFAULT_USER_AVATAR
+  const photoURL = () => userAvatarSrc(user()?.photoURL)
   // Use Solid Query to efficiently fetch and cache the image
   // Don't destructure - access properties directly to maintain SolidJS reactivity
   const query = useQuery(() => ({
@@ -43,7 +49,7 @@ export function useUserAvatar(
 
       // If no photo URL, return the fallback
       if (!url) {
-        return fallbackAvatar
+        return safeFallback
       }
 
       try {
@@ -80,17 +86,24 @@ export function useUserAvatar(
 
             // Store in service worker cache for future requests
             if (hasServiceWorker) {
-              caches.open("images").then((cache) => {
-                // Create a response object to store in the cache
-                fetch(url, {
-                  method: "GET",
-                  headers: {
-                    "Cache-Control": "max-age=86400", // 24 hours
-                  },
+              caches
+                .open("images")
+                .then((cache) => {
+                  // Create a response object to store in the cache
+                  fetch(url, {
+                    method: "GET",
+                    headers: {
+                      "Cache-Control": "max-age=86400", // 24 hours
+                    },
+                  })
+                    .then((response) => cache.put(url, response))
+                    .catch((err) =>
+                      console.debug("Failed to cache avatar:", err)
+                    )
                 })
-                  .then((response) => cache.put(url, response))
-                  .catch((err) => console.debug("Failed to cache avatar:", err))
-              })
+                .catch((err) =>
+                  console.debug("Failed to open image cache:", err)
+                )
             }
 
             resolve(url)
@@ -101,15 +114,13 @@ export function useUserAvatar(
             reject(new Error("Failed to load avatar"))
           }
 
-          // Start loading the image
-          img.src = url
-
-          // Immediately set crossOrigin to anonymous for CORS images
+          // Set crossOrigin before src to avoid CORS issues on cached images
           img.crossOrigin = "anonymous"
+          img.src = url
         })
       } catch (error) {
         console.warn("Avatar failed to load:", error)
-        return fallbackAvatar
+        return safeFallback
       }
     },
     // Critical settings to prevent over-fetching
@@ -120,5 +131,9 @@ export function useUserAvatar(
   }))
 
   // Always return a valid avatar URL - access query properties directly for reactivity
-  return query.isError ? fallbackAvatar : (query.data ?? fallbackAvatar)
+  return createMemo(() =>
+    query.isPending || query.isLoading || query.isError
+      ? safeFallback
+      : (userAvatarSrc(queryData(query), safeFallback) ?? safeFallback)
+  )
 }

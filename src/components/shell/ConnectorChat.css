@@ -1,0 +1,2115 @@
+/* The touch action row cancels exactly its layout's column gap. */
+.connector-chat {
+  --app-connector-column-gap: 2px;
+}
+.connector-chat[data-conversation-layout="channel"] {
+  --app-connector-column-gap: 0px;
+}
+
+/* Native connector chat view (ConnectorChatSurface).
+
+   DM bubbles reuse ConnectorTranscript.css; declared groups and channels use
+   compact author-led rows. Both keep the same sender grouping, message actions
+   and theme tokens, independent of the connector provider. */
+
+/* Keep the brand outlines at 16px, but give the native insertion caret a
+   text-sized box instead of the display font's unusually tall ascent/descent. */
+@font-face {
+  font-family: "Ditto Brand Composer";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 80%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+}
+
+.connector-chat {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  /* The surface stack is a plain block with a fixed height and overflow
+     hidden, so flex:1 alone cannot bound this column — height:100% is what
+     keeps the composer on-screen and gives the stream its own scrollbar. */
+  height: 100%;
+}
+
+/* ------------------------------------------------------------------ stream */
+
+.connector-chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  /* The last message's floating action rail fits inside this end padding. */
+  padding: 12px 16px 32px;
+  scrollbar-gutter: stable;
+}
+
+.connector-chat-stream {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: var(--app-command-rail-max, 720px);
+}
+
+.connector-chat-stream > li {
+  display: contents;
+}
+
+.connector-chat-stream .connector-bubble {
+  font-family: var(--font-user, var(--font-ui));
+  font-style: var(--font-user-style, normal);
+  font-size: 1rem;
+  line-height: var(--line-height-base, 1.5);
+  letter-spacing: var(--letter-spacing-base, 0em);
+}
+
+.connector-chat-stream .connector-bubble .markdown-content {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.connector-chat-stream .connector-bubble .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.connector-chat-stream .connector-bubble .markdown-content > :last-child {
+  margin-bottom: 0;
+}
+
+.connector-author-line {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-message {
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+/* Keep messages from the signed-in user on the right (the inline end, so the
+   left in right-to-left locales), including in channel and group
+   conversations. The class is already supplied by the message row. The
+   continuation gutters below use logical padding for the same reason. */
+.connector-chat[data-conversation-layout="channel"] .connector-message.is-own {
+  justify-content: flex-end;
+  padding-inline: 0;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own:not(.is-continuation)
+  .connector-avatar {
+  order: 2;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .connector-bubble-column {
+  flex: 0 1 min(78%, 44rem);
+  align-items: flex-end;
+  --app-connector-own-actions-align: flex-end;
+  --app-connector-own-picker-left: auto;
+  --app-connector-own-picker-right: 0;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own.is-continuation {
+  padding-inline: 0 36px;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message:is(.is-continuation, .is-unattributed):not(.is-own) {
+  padding-inline: 36px 0;
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-bubble-column {
+  flex: 1;
+  max-width: min(78%, 44rem);
+  align-items: flex-start;
+  --app-connector-own-actions-align: flex-start;
+  --app-connector-own-picker-left: 0;
+  --app-connector-own-picker-right: auto;
+  --app-connector-column-gap: 3px;
+  gap: var(--app-connector-column-gap);
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-unattributed
+  .connector-bubble-column {
+  max-width: 100%;
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-speaker {
+  padding-left: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-time {
+  padding: 0;
+  line-height: 16px;
+}
+
+/* Keep group messages in the same sender-aligned bubble style as DMs. */
+.connector-chat[data-conversation-layout="channel"] .connector-avatar {
+  border-radius: 50%;
+}
+
+.product-shell
+  .connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed)
+  .connector-bubble {
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* Service rows (no sender) stay flat text, as before channel bubbles. */
+.product-shell
+  .connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message.is-unattributed
+  .connector-bubble {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-ink);
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-bubble a {
+  color: inherit;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
+.product-shell
+  .connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed):not(.is-own):not(.is-continuation)
+  .connector-bubble {
+  border-start-start-radius: 6px;
+}
+
+.product-shell
+  .connector-chat[data-conversation-layout="channel"]
+  .connector-transcript[data-platform]
+  .connector-message:not(.is-unattributed).is-own:not(.is-continuation)
+  .connector-bubble {
+  border-start-end-radius: 6px;
+}
+
+.connector-chat[data-conversation-layout="channel"] .connector-message {
+  margin-bottom: 2px;
+}
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message:not(.is-continuation) {
+  margin-top: 2px;
+}
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-continuation {
+  margin-top: -6px;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message:not(.is-own):not(.is-continuation):not(.is-unattributed)
+  .connector-bubble-column {
+  max-width: min(78%, 44rem);
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .connector-reactions {
+  justify-content: flex-start;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  :is(
+    .image-collage,
+    .connector-attachment,
+    .connector-attachment-image,
+    .connector-attachment-chip
+  ) {
+  margin-left: 0;
+}
+
+.connector-chat[data-conversation-layout="channel"]
+  .connector-message.is-own
+  .connector-hover-time {
+  left: auto;
+  right: calc(100% + 8px);
+}
+
+.connector-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.connector-day::before,
+.connector-day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.connector-load-older {
+  display: flex;
+  justify-content: center;
+  padding: 2px 0 10px;
+}
+
+.connector-load-older button {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.connector-load-older button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.connector-load-older button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.connector-history-status {
+  max-width: 420px;
+  margin: 36px auto;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.connector-history-status button {
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.connector-history-status button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+/* Run-boundary timestamp under the last bubble of a run. Subtle by default;
+   individual bubbles reveal theirs on hover/focus for mid-run messages. */
+.connector-time {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  padding: 1px 2px 0;
+}
+
+.connector-message.is-own + .connector-time,
+.connector-time.is-own {
+  text-align: right;
+}
+
+/* Hover timestamp for continuation bubbles (Discord-style, applied to all
+   platforms since it never fights the layout). */
+.connector-hover-time {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: calc(100% + 8px);
+  font-size: 10px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.connector-message.is-own .connector-hover-time {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+.connector-message:hover .connector-hover-time,
+.connector-message:focus-within .connector-hover-time {
+  opacity: 1;
+}
+
+/* --- Attachments -------------------------------------------------------- */
+
+/* An image with a served URL renders inline, constrained so a full-size photo
+   never dominates the stream. Rounded like a bubble so it reads as part of
+   the message run; attachment-only messages show just this (no empty bubble). */
+.connector-attachment-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  object-fit: contain;
+}
+
+/* The backend does not provide source dimensions. Reserve a thumbnail before
+   authenticated bytes arrive and keep the same geometry through image decode. */
+.connector-attachment.is-image {
+  position: relative;
+  width: 260px;
+  max-width: 100%;
+  aspect-ratio: 4 / 3;
+  margin-top: 2px;
+  overflow: hidden;
+}
+
+.connector-attachment.is-image > * {
+  position: absolute;
+  inset: 0;
+}
+
+.connector-attachment.is-image .connector-attachment-image-link {
+  width: 100%;
+  height: 100%;
+}
+
+.connector-attachment.is-image .connector-attachment-state {
+  height: 100%;
+  justify-content: center;
+}
+
+/* One message keeps one compact footprint. The first image carries the visual
+   weight; the right rail scrolls for larger batches without growing the row. */
+.image-collage {
+  display: flex;
+  gap: 4px;
+  width: min(440px, 100%);
+  height: clamp(180px, 56vw, 240px);
+  margin-top: 2px;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--muted);
+}
+
+.connector-message.is-own .image-collage {
+  margin-left: auto;
+}
+
+.image-collage-featured {
+  flex: 2 1 0;
+  min-width: 0;
+}
+.image-collage-strip {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.image-collage-tile {
+  flex: 0 0 calc((100% - 8px) / 3);
+  min-height: 0;
+}
+.image-collage-strip:has(> :only-child) .image-collage-tile {
+  flex-basis: 100%;
+}
+.image-collage-strip:has(> :nth-child(2):last-child) .image-collage-tile {
+  flex-basis: calc((100% - 4px) / 2);
+}
+.image-collage .connector-attachment.is-image,
+.image-collage .connector-attachment-image-link {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  aspect-ratio: auto;
+  margin: 0;
+}
+.image-collage .connector-attachment-image {
+  border-radius: 0;
+  margin: 0;
+  object-fit: cover;
+}
+.image-collage .connector-attachment-state {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  border-radius: 0;
+}
+
+.connector-attachment,
+/* A button now (it opens the viewer, it does not navigate), so it has to shed
+   the button chrome and keep the thumbnail's own shape. */
+.connector-attachment-image-link {
+  display: block;
+  max-width: min(320px, 100%);
+  padding: 0;
+  border: none;
+  background: none;
+  border-radius: 14px;
+  outline-offset: 3px;
+  cursor: zoom-in;
+  appearance: none;
+}
+
+.connector-attachment-video {
+  display: block;
+  width: min(320px, 100%);
+  max-height: 300px;
+  margin-top: 2px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--muted);
+}
+
+.connector-attachment-audio {
+  display: block;
+  width: min(320px, 100%);
+  max-width: 100%;
+  margin-top: 2px;
+}
+
+.connector-message.is-own .connector-attachment {
+  margin-left: auto;
+}
+
+.connector-message.is-own .connector-attachment-image {
+  margin-left: auto;
+}
+
+/* Everything else (video/audio/file, or an image the backend can't serve)
+   renders as a compact chip: type icon + filename fallback "Attachment". */
+.connector-attachment-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: min(260px, 100%);
+  margin-top: 2px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.3;
+  font: inherit;
+  cursor: pointer;
+}
+
+.connector-message.is-own .connector-attachment-chip {
+  margin-left: auto;
+}
+
+.connector-attachment-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-attachment-chip svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.connector-attachment-chip:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.connector-attachment-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  max-width: min(260px, 100%);
+  margin-top: 2px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+}
+
+button.connector-attachment-state {
+  cursor: pointer;
+}
+
+.connector-attachment-state.is-error:hover {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 24%, var(--border));
+}
+
+/* ----------------------------------------------------------------- Discord */
+/* Approximate Discord's look with the shared primitives: flat slate cards
+   edge-to-edge (no tail, minimal radius), colored author names from the same
+   accent system, round avatars, hover timestamps (shared rule above). */
+
+.connector-transcript[data-platform="discord"] .connector-bubble {
+  border-radius: 8px;
+  background-color: color-mix(in srgb, var(--muted) 72%, var(--card));
+  border: 1px solid var(--border);
+}
+
+.dark .connector-transcript[data-platform="discord"] .connector-bubble {
+  background-color: color-mix(in srgb, var(--card) 78%, #313338);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.connector-transcript[data-platform="discord"] .is-own .connector-bubble {
+  background-color: color-mix(in srgb, #5865f2 14%, var(--card));
+  border-color: color-mix(in srgb, #5865f2 38%, var(--border));
+}
+
+.dark .connector-transcript[data-platform="discord"] .is-own .connector-bubble {
+  background-color: color-mix(in srgb, #5865f2 26%, var(--card));
+  border-color: color-mix(in srgb, #5865f2 45%, var(--border));
+}
+
+/* ------------------------------------------------- replies and reactions */
+
+/* The quoted parent above a reply. A left rule plus a tighter type scale is
+   what separates it from the message's own text without a heavy container. */
+.connector-reply-quote {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: flex-start;
+  max-width: 100%;
+  margin-bottom: 3px;
+  padding: 3px 8px;
+  border: none;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connector-reply-quote:disabled {
+  cursor: default;
+}
+
+.connector-reply-quote:hover:not(:disabled) {
+  background: var(--muted);
+}
+
+.connector-reply-quote:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-reply-speaker {
+  font-weight: 600;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.connector-reply-text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Where a "jump to the quoted message" lands. Brief on purpose: long enough
+   to find the row, short enough that it does not become the page's state. */
+.connector-message.is-jump-target .connector-bubble {
+  animation: connector-jump-flash 1.6s ease-out;
+}
+
+@keyframes connector-jump-flash {
+  0%,
+  40% {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 2px transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-jump-target .connector-bubble {
+    animation: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+}
+
+.connector-edited {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+/* A single timestamp follows each sender run on every screen size. Keep
+   Markdown edges compact without reserving space inside text or reactions. */
+@media (max-width: 1023px) {
+  .connector-bubble .markdown-content > :first-child {
+    margin-top: 0;
+  }
+
+  .connector-bubble .markdown-content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .connector-hover-time {
+    display: none;
+  }
+}
+
+.connector-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.connector-message.is-own .connector-reactions {
+  justify-content: flex-end;
+}
+
+.connector-reaction {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.connector-reaction.is-mine {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary) 14%, var(--card));
+}
+
+/* Inside a bubble (Telegram's placement) the pills take their colour from the
+   bubble instead of from the page, so they read on the blue of an own message
+   as well as on the grey of someone else's. */
+.connector-bubble > .connector-reactions,
+.connector-message.is-own .connector-bubble > .connector-reactions {
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+
+.connector-bubble > .connector-reactions .connector-reaction {
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit;
+}
+
+.connector-bubble > .connector-reactions .connector-reaction-count,
+.connector-bubble
+  > .connector-reactions
+  .connector-reaction.is-mine
+  .connector-reaction-count {
+  color: inherit;
+}
+
+.connector-bubble > .connector-reactions .connector-reaction.is-mine {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-transcript[data-platform="telegram"]
+  .is-own
+  .connector-bubble
+  > .connector-reactions
+  .connector-reaction.is-mine {
+  background: #fff;
+  color: #2481cc;
+}
+
+.connector-reaction:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-reaction-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+
+.connector-reaction.is-mine .connector-reaction-count {
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.connector-chat .connector-bubble-column {
+  position: relative;
+}
+
+/* Float actions below the message without reserving a blank row under every
+   bubble. The rail can cover nearby content while active, like a popover. */
+.connector-message-actions {
+  position: absolute;
+  z-index: 2;
+  top: 100%;
+  left: 0;
+  display: flex;
+  gap: 2px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.14);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms ease-out;
+}
+
+.connector-message:hover .connector-message-actions,
+.connector-message:focus-within .connector-message-actions,
+.connector-message-actions:has([aria-expanded="true"]) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.connector-message-actions.is-above {
+  top: auto;
+  bottom: 100%;
+}
+
+.connector-message.is-own .connector-message-actions {
+  left: auto;
+  right: 0;
+}
+
+.connector-message.is-own .connector-reaction-picker {
+  left: var(--app-connector-own-picker-left, auto);
+  right: var(--app-connector-own-picker-right, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message-actions {
+    transition: none;
+  }
+}
+
+/* Pointer devices get the agent chat's sizing: 32px targets, 20px icons. */
+@media (hover: hover) and (pointer: fine) {
+  .connector-message-actions .connector-message-action {
+    width: 32px;
+    height: 32px;
+  }
+
+  .connector-message-actions .connector-message-action svg {
+    width: 20px;
+    height: 20px;
+  }
+}
+
+.connector-message-action {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.connector-message-action:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.connector-message-action:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* Touch has no hover, and it does not need the bar either: tapping a bubble
+   opens the menu that carries the same react / reply / edit / delete actions
+   (see "touch gestures" below). A permanently visible bar beside every bubble
+   is what Telegram never does — it cost each row ~90px of bubble width and
+   turned the transcript into a column of toolbars.
+
+   The buttons stay in the accessibility tree and in the tab order, so a screen
+   reader or a paired keyboard can still reach them; they just take no layout.
+   The container itself must survive (not `display: none`): the reaction picker
+   renders inside it. */
+@media (hover: none) {
+  .connector-message-actions,
+  .connector-message-actions.is-above,
+  .connector-message:is(:hover, :focus-within) .connector-message-actions,
+  .connector-message-actions:is(:has([aria-expanded="true"])) {
+    position: relative;
+    top: auto;
+    left: auto;
+    right: auto;
+    opacity: 1;
+    flex: 0 0 0;
+    width: 0;
+    height: 0;
+    gap: 0;
+    background: transparent;
+    box-shadow: none;
+    /* Cancel the bubble column's gap, which is reserved even for a
+       0-high item. */
+    margin: calc(-1 * var(--app-connector-column-gap, 2px)) 0 0;
+    align-self: flex-end;
+    pointer-events: auto;
+  }
+
+  .connector-message-action {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .connector-message.is-own .connector-message-action {
+    right: auto;
+    left: 0;
+  }
+
+  .connector-message-action:focus-visible {
+    width: 44px;
+    height: 44px;
+    clip-path: none;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+    z-index: 2;
+  }
+}
+
+.connector-reaction-picker,
+.connector-message-menu {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 0;
+  z-index: 5;
+  display: flex;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover, var(--card));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.connector-reaction-picker.is-expanded {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(360px, calc(100dvh - 24px));
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Quick choices size themselves to their actual targets, including the larger
+   touch targets. A fixed eight-column grid both left empty slots and let 44px
+   buttons overlap 34px columns. Keep a long quick list scrollable beside More. */
+.connector-reaction-picker:not(.is-expanded) .connector-reaction-grid {
+  min-width: 0;
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: max-content;
+  overflow-x: auto;
+}
+
+.connector-reaction-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+}
+
+.connector-reaction-search input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-reaction-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(34px, 1fr));
+  overflow-y: auto;
+}
+
+.connector-reaction-more {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.connector-reaction-more:hover {
+  background: var(--muted);
+}
+
+.connector-reaction-empty {
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.connector-reaction-note {
+  padding: 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.connector-message-menu {
+  flex-direction: column;
+  min-width: 168px;
+  padding: 4px;
+}
+
+.connector-reaction-choice {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.connector-reaction-choice:hover {
+  background: var(--muted);
+}
+
+.connector-reaction-choice:focus-visible,
+.connector-message-menu button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-message-menu button {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connector-message-menu button:hover {
+  background: var(--muted);
+}
+
+.connector-message-menu button.is-destructive {
+  color: var(--destructive, #dc2626);
+}
+
+/* ------------------------------------------------------------- @mentions */
+
+.connector-mention-picker {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 16px;
+  right: 16px;
+  z-index: 6;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--popover, var(--card));
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+
+.connector-mention-option {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.connector-mention-option.is-highlighted,
+.connector-mention-option:hover {
+  background: var(--muted);
+}
+
+.connector-mention-handle {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.connector-mention-tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+}
+
+/* --------------------------------------------- reply / edit compose chip */
+
+.connector-compose-context {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-left: 2px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+
+.connector-compose-context-icon {
+  display: grid;
+  place-items: center;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.connector-compose-context-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.connector-compose-context-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--primary) 70%, var(--foreground));
+}
+
+.connector-compose-context-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.connector-compose-context-cancel {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.connector-compose-context-cancel:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.connector-compose-context-cancel:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+/* --------------------------------------------------------------- typing */
+
+/* Sits between the stream and the composer, where every chat app puts it, and
+   takes its own row so its appearance never nudges the message list. */
+.connector-typing {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  padding: 2px 16px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.connector-typing-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.connector-typing-dots span {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: currentColor;
+  animation: connector-typing-bounce 1.2s infinite ease-in-out;
+}
+
+.connector-typing-dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.connector-typing-dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes connector-typing-bounce {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+/* The dots are decoration; the sentence carries the meaning, so motion-averse
+   readers lose nothing by holding them still. */
+@media (prefers-reduced-motion: reduce) {
+  .connector-typing-dots span {
+    animation: none;
+    opacity: 0.6;
+  }
+}
+
+/* -------------------------------------------------------------- composer */
+
+.connector-composer {
+  --app-composer-control: 48px;
+  /* The mention picker floats above the WHOLE composer, so it clears the
+     reply/edit chip instead of covering it. */
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 14px 4px;
+  border: 0;
+  background: var(--app-surface);
+  color: var(--app-ink);
+}
+
+.connector-composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* Only useful status lives above the field; the destination toggle stays in
+   the field row. Keep long connection names readable on narrow screens. */
+.connector-composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.connector-composer-meta:empty {
+  display: none;
+}
+
+.connector-mode-toggle {
+  display: inline-flex;
+  flex: none;
+  align-self: flex-end;
+  max-width: 100%;
+  margin: 0 2px;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-raised);
+}
+
+.connector-mode-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: max(44px, var(--app-composer-control));
+  min-width: 44px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.connector-mode-option > :not(.connector-mode-label) {
+  flex-shrink: 0;
+}
+
+.connector-mode-label {
+  min-width: 0;
+  text-align: left;
+  line-height: 16px;
+  overflow-wrap: anywhere;
+}
+
+.connector-mode-option[aria-pressed="true"] {
+  /* Keep the selected icon under the pointer as the other choice appears. */
+  order: -1;
+  background: var(--app-control-selected);
+  color: var(--app-control-selected-ink);
+  box-shadow: none;
+}
+
+.connector-mode-option:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.connector-mode-option:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: 2px;
+}
+
+/* Thread-mode composer status when platform sending is unavailable (the
+   toggle carries the same hint as its title). */
+.connector-composer-hint {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--app-muted);
+  overflow-wrap: anywhere;
+}
+
+.connector-composer-help {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 24rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.connector-composer-help.is-action-needed {
+  color: var(--destructive);
+}
+
+.connector-composer-help.is-action-needed .connector-composer-hint {
+  color: inherit;
+  font-weight: 500;
+}
+
+.connector-invite-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.connector-invite-link,
+.connector-invite-copy {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--foreground);
+  border-radius: 7px;
+}
+
+.connector-invite-link {
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.connector-invite-copy {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.connector-invite-link:hover,
+.connector-invite-copy:hover {
+  background: var(--muted);
+}
+
+.connector-invite-link:focus-visible,
+.connector-invite-copy:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-composer-fieldwrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  min-height: var(--app-composer-control);
+  border: 1px solid var(--app-line);
+  border-radius: calc(var(--app-composer-control) / 2);
+}
+
+.connector-field-glyph {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  color: var(--app-ink);
+}
+
+.connector-composer-field {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: var(--app-composer-control);
+  max-height: 200px;
+  resize: none;
+  padding: 14px 15px 14px 10px;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-ink);
+}
+
+/* Outrank the shell's inherited form font, as the Ditto textarea does. */
+.product-shell .connector-composer-field {
+  font-size: 16px;
+  line-height: 20px;
+  font-family: "Ditto Brand Composer", var(--font-brand);
+  caret-color: var(--primary, var(--app-ink));
+}
+
+.connector-composer-field:is(:focus, :focus-visible) {
+  /* Match Ditto's plain typing field; desktop focus uses the card border. */
+  outline: 0 !important;
+  box-shadow: none !important;
+}
+
+/* Files staged for the next send. Sits above the field so the composer grows
+   downward-anchored and the send button never moves under the user's thumb. */
+.connector-attach-tray {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.connector-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 220px;
+  padding: 4px 4px 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  font-size: 12px;
+  color: var(--foreground);
+}
+
+.connector-attach-thumb {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
+.connector-attach-glyph {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+
+.connector-attach-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.connector-attach-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.connector-attach-remove:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.connector-attach-remove:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.connector-composer-attach,
+.connector-composer-send {
+  flex: 0 0 auto;
+  width: var(--app-composer-control);
+  height: var(--app-composer-control);
+  min-height: var(--app-composer-control);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--app-line);
+  background: var(--app-raised);
+  color: var(--app-ink);
+  cursor: pointer;
+}
+
+.connector-composer-attach > svg {
+  width: 24px;
+  height: 24px;
+}
+
+.connector-composer-send > svg {
+  width: 28px;
+  height: 28px;
+}
+
+.connector-composer-attach:hover:not(:disabled),
+.connector-composer-send:hover:not(:disabled) {
+  background: var(--app-control-hover);
+}
+
+.connector-composer-attach:disabled,
+.product-shell .connector-composer-send:disabled {
+  color: var(--app-muted);
+  opacity: 1;
+  cursor: default;
+}
+
+.connector-composer-attach:focus-visible,
+.connector-composer-send:focus-visible {
+  outline: 0;
+  box-shadow: var(--app-focus-ring);
+}
+
+/* Drop target feedback while dragging files over the composer. */
+.connector-composer.is-dropping {
+  background: var(--app-raised);
+  box-shadow: inset 0 0 0 2px var(--app-ink);
+}
+
+/* The same command-rail card as Ditto on desktop. Both layouts keep the
+   destination controls beside the text and reserve the top line for status. */
+@media (min-width: 1024px) {
+  .connector-composer {
+    width: min(calc(100% - 24px), var(--app-command-rail-max));
+    margin: 8px auto var(--app-command-inset);
+    padding: 5px 7px;
+    border: 1px solid var(--app-line);
+    border-radius: 28px;
+  }
+
+  .connector-composer-meta {
+    padding: 0 6px 4px;
+  }
+
+  .connector-composer-row {
+    gap: 4px;
+  }
+
+  .connector-composer-field {
+    min-height: var(--app-composer-control);
+    border: 0;
+    border-radius: 0;
+    padding: 13px 4px;
+    background: transparent;
+  }
+
+  .product-shell .connector-composer-field {
+    line-height: 22px;
+  }
+
+  .connector-composer-fieldwrap {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .connector-composer-field:focus-visible {
+    box-shadow: none;
+  }
+
+  .connector-composer:has(.connector-composer-field:focus) {
+    border-color: color-mix(in srgb, var(--app-ink) 42%, var(--app-line));
+  }
+
+  /* The inline desktop shell draws its border on the shared frame. Keep the
+     error visible through that frame's important border and focus rules. */
+  .product-shell
+    .has-inline-connector
+    .composer-frame:has(.connector-composer-field[aria-invalid="true"]) {
+    border-color: var(--destructive) !important;
+  }
+
+  .connector-composer-attach,
+  .connector-composer-send {
+    border-color: transparent;
+    background: transparent;
+  }
+}
+
+/* --------------------------------------------------------------- skeleton */
+
+/* Mirrors .connector-chat so the placeholder composer (with its mode
+   toggle) sits exactly where the real one lands — no jump on the swap. */
+.connector-chat-skeleton-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.connector-chat-skeleton-surface .connector-mode-option {
+  pointer-events: none;
+}
+
+.connector-chat-skeleton-surface .connector-composer-field {
+  height: 44px;
+  background: var(--muted);
+  opacity: 0.5;
+}
+
+.connector-chat-skeleton {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  gap: 12px;
+}
+
+.connector-chat-skeleton > div {
+  border-radius: 14px;
+  background: var(--muted);
+  opacity: 0.5;
+  animation: connector-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes connector-pulse {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.28;
+  }
+}
+
+.connector-chat-skeleton .is-bar {
+  height: 40px;
+  width: 60%;
+}
+
+.connector-chat-skeleton .is-bar.is-own {
+  align-self: flex-end;
+  width: 45%;
+}
+
+@media (max-width: 640px) {
+  .connector-chat-scroll {
+    padding: 10px 12px 12px;
+  }
+  .connector-composer {
+    padding-inline: 12px;
+  }
+  /* Keep full touch targets; tighten only the gap on narrow phones. */
+  .connector-composer-row {
+    gap: 6px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (max-width: 640px) {
+  .connector-chat-scroll {
+    padding-bottom: 32px;
+  }
+}
+
+/* A one-row composer cannot show a wrapped placeholder — it clips it. Keep the
+   hint on one line and let it end in an ellipsis instead. */
+.connector-composer-field::placeholder {
+  color: var(--app-muted);
+  opacity: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.connector-menu-reactions {
+  display: flex;
+}
+
+.connector-menu-reactions button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 44px;
+  padding: 4px;
+  font-size: 18px;
+}
+
+.connector-message-menu {
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+}
+
+/* A restored draft names the attachments it could not bring back (file bytes
+   do not survive a reload), so the user re-attaches deliberately instead of
+   discovering the loss after sending. */
+.connector-draft-restored-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 0 6px;
+  border-radius: 10px;
+  background: var(--app-surface-raised, rgb(255 255 255 / 6%));
+  color: var(--app-text-muted, inherit);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.connector-draft-restored-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ============================================================ touch gestures
+   Telegram's mobile message grammar: tap a bubble for its menu, double tap to
+   send the quick reaction. The menu below is modelled on Telegram iOS —
+   reaction bar floating above a rounded action list — and sized for thumbs
+   rather than cursors. */
+
+/* Read by connectorMenuViewport() to keep a floating menu clear of the notch
+   and the home indicator. Declared here rather than inline so the value is one
+   computed custom property instead of an env() the JS would have to parse. */
+:root {
+  --app-connector-safe-top: env(safe-area-inset-top, 0px);
+  --app-connector-safe-right: env(safe-area-inset-right, 0px);
+  --app-connector-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --app-connector-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* The message menu. Wider, softer and more elevated than the old list: on a
+   phone this is a primary surface, not a hover affordance. */
+.connector-message-menu {
+  gap: 2px;
+  min-width: 196px;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 14px;
+  box-shadow:
+    0 12px 32px rgb(0 0 0 / 0.22),
+    0 2px 8px rgb(0 0 0 / 0.12);
+}
+
+/* The reaction bar Telegram floats above the action list. Its own rounded
+   container, scrollable when a chat allows more reactions than fit, so a long
+   allowed set never widens the menu past the screen. */
+.connector-menu-reactions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.connector-menu-reactions::-webkit-scrollbar {
+  display: none;
+}
+
+/* Layout only. The base block above already sets the 44px target height, and
+   repeating a smaller one here silently overrode it at equal specificity —
+   invisible to the harness, which only asserts on a coarse-pointer page, but
+   a real regression on a touch device reporting `pointer: fine`. */
+.connector-menu-reactions button {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.connector-menu-reactions button:hover {
+  background: var(--card);
+}
+
+/* "More" is a word among emoji: give it the type treatment of the action list
+   so it does not read as a reaction. */
+.connector-menu-reactions-more {
+  font-size: 13px !important;
+  font-weight: 600;
+  padding-inline: 10px !important;
+  color: var(--muted-foreground);
+}
+
+/* Action rows: comfortable targets, with the separator Telegram uses between
+   the ordinary actions and the destructive one. */
+.connector-message-menu > button {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+/* The separator Telegram draws between the ordinary actions and the
+   destructive one. The previous rule matched only a destructive button
+   FOLLOWING another destructive button and set a margin nothing had set, so
+   no separator was ever rendered. */
+.connector-message-menu > button + button.is-destructive {
+  margin-top: 5px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+
+.connector-message-menu > button.is-destructive + button.is-destructive {
+  margin-top: 0;
+  padding-top: 9px;
+  border-top: none;
+}
+
+/* Everything reachable by thumb on a touch screen. 44px is the platform
+   minimum on both iOS and Android, and these are the controls a mis-tap
+   punishes most — a stray Delete is not undoable. */
+@media (any-pointer: coarse) {
+  .connector-message-menu {
+    min-width: 216px;
+  }
+  .connector-message-menu > button {
+    min-height: 44px;
+  }
+  .connector-menu-reactions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .connector-reaction-choice {
+    width: 44px;
+    height: 44px;
+  }
+  .connector-reaction-search input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .connector-reaction-picker.is-expanded .connector-reaction-grid {
+    grid-template-columns: repeat(auto-fit, minmax(44px, 1fr));
+  }
+  /* The pills under a bubble are toggles, not decoration. */
+  .connector-reaction {
+    min-height: 32px;
+    padding-inline: 10px;
+  }
+}
+
+/* The full picker on a phone: a bottom-anchored sheet rather than a tooltip
+   pinned to a bubble that may be at the top of the screen. */
+@media (max-width: 640px), (max-height: 500px) and (any-pointer: coarse) {
+  .connector-reaction-picker {
+    width: max-content;
+  }
+
+  .connector-reaction-picker,
+  .connector-message.is-own .connector-reaction-picker {
+    position: fixed;
+    left: var(--app-connector-picker-left, 50%);
+    right: auto;
+    bottom: var(
+      --app-connector-picker-bottom,
+      calc(12px + env(safe-area-inset-bottom, 0px))
+    );
+    transform: translateX(-50%);
+    max-width: var(--app-connector-picker-width, calc(100vw - 24px));
+    z-index: 60;
+  }
+
+  .connector-reaction-picker.is-expanded {
+    width: min(360px, var(--app-connector-picker-width, calc(100vw - 24px)));
+    max-height: var(--app-connector-picker-max-height, min(50dvh, 420px));
+  }
+}
+
+/* Double-tap feedback: the bubble acknowledges the reaction it just sent.
+   Telegram plays a full reaction animation here; this is the restrained
+   version — one pop, no library, no layout shift (transform only). */
+.connector-message.is-quick-reacted .connector-bubble {
+  animation: connector-quick-react 420ms ease-out;
+}
+
+@keyframes connector-quick-react {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Motion is the feedback here, so removing it needs a replacement: the bubble
+   holds a brief accent ring instead of scaling. */
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-quick-reacted .connector-bubble {
+    animation: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+}
+
+/* A tapped bubble should look tapped while its menu is deciding. Touch only —
+   a mouse already has hover. */
+@media (hover: none) {
+  .connector-message:active .connector-bubble {
+    filter: brightness(0.96);
+  }
+}
+
+/* Double-tap-to-zoom is the browser's gesture, and on a message row it fights
+   double-tap-to-react: it also keeps the legacy ~300ms click delay alive,
+   which widens the window in which a synthesized click can land on a reaction
+   pill that was not there when the finger went down. `manipulation` keeps
+   panning and pinch-zoom, and does not affect text selection. */
+.connector-message {
+  /* `manipulation` minus pan-x: a sideways drag is swipe-to-reply, and a
+     browser that is allowed to pan horizontally may claim the touch
+     (pointercancel) before the recognizer locks. Vertical scrolling and
+     pinch-zoom are kept. Defensive, not measured: Chromium touch emulation
+     delivers the swipe under `manipulation` as well, so the harness cannot
+     tell the two apart — the case this is for is a real phone, iOS Safari
+     above all. */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* ------------------------------------------------------------ swipe to reply
+   The row follows the finger left; the reply glyph stays where the row's right
+   edge was (counter-translated) and fills in as the swipe nears the commit
+   point. Both custom properties are written by the row's pointer handlers. */
+.connector-swipe-reply {
+  display: none;
+}
+
+.connector-message.is-swiping,
+.connector-message.is-swipe-settling {
+  position: relative;
+  transform: translateX(var(--app-connector-swipe-x, 0px));
+}
+
+.connector-message.is-swiping .connector-swipe-reply,
+.connector-message.is-swipe-settling .connector-swipe-reply {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  /* Behind the bubble: an own message uncovers it rather than wearing it. */
+  z-index: -1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  color: var(--foreground);
+  opacity: var(--app-connector-swipe-progress, 0);
+  transform: translate(calc(-1 * var(--app-connector-swipe-x, 0px)), -50%)
+    scale(calc(0.6 + 0.4 * var(--app-connector-swipe-progress, 0)));
+  pointer-events: none;
+}
+
+.connector-message.is-swipe-armed .connector-swipe-reply {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-message.is-swipe-settling,
+.connector-message.is-swipe-settling .connector-swipe-reply {
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-swipe-settling,
+  .connector-message.is-swipe-settling .connector-swipe-reply {
+    transition: none;
+  }
+}
+
+/* Connectors use the same Add / message / Send arrangement as Ditto. */
+.connector-composer-attach > .composer-plus-label {
+  display: none;
+}
+
+.connector-composer-attach > svg {
+  width: 28px;
+  height: 28px;
+}
+
+@media (max-width: 1023px) {
+  .connector-composer {
+    padding: 6px 14px 0;
+    border-top: 1px solid var(--app-line);
+    border-radius: 20px 20px 0 0;
+    background: var(--app-surface);
+    gap: 6px;
+  }
+
+  .connector-composer-attach {
+    width: 48px;
+    height: 48px;
+  }
+
+  .connector-composer-attach,
+  .connector-composer-send {
+    margin-bottom: 1px;
+  }
+
+  .connector-composer-fieldwrap {
+    min-height: 50px;
+    border: 1px solid var(--app-line);
+    border-radius: 25px;
+  }
+
+  .connector-composer-fieldwrap:has(.connector-composer-field:focus-visible) {
+    border-color: color-mix(in srgb, var(--app-ink) 42%, var(--app-line));
+  }
+
+  .connector-mode-toggle {
+    margin: 0;
+    background: transparent;
+  }
+
+  .connector-mode-option[aria-pressed="true"] {
+    background-color: var(--app-raised);
+    color: var(--app-ink);
+  }
+
+  .connector-mode-toggle:focus-within {
+    background: var(--app-raised);
+    box-shadow: inset 0 0 0 1px var(--app-line);
+  }
+
+  .connector-mode-toggle:focus-within
+    > .connector-mode-option[aria-pressed="true"] {
+    background-color: var(--app-surface);
+    box-shadow: inset 0 0 0 1px var(--app-line);
+  }
+
+  .connector-composer-field {
+    min-height: 48px;
+    padding: 14px 16px 14px 10px;
+    background: transparent;
+  }
+
+  .connector-composer-row {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1023px) and (hover: hover) {
+  .connector-mode-toggle:hover {
+    background: var(--app-raised);
+    box-shadow: inset 0 0 0 1px var(--app-line);
+  }
+
+  .connector-mode-toggle:hover > .connector-mode-option[aria-pressed="true"] {
+    background-color: var(--app-surface);
+    box-shadow: inset 0 0 0 1px var(--app-line);
+  }
+}

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
 
 // ============================================================================
 // Mock Setup
@@ -16,6 +15,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // ============================================================================
 
 import { getUser, UserSchema } from "./getUser"
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 
 // ============================================================================
 // Test Fixtures
@@ -46,10 +46,7 @@ function validUserData(overrides: Record<string, unknown> = {}) {
         googleSearch: true,
         readLinks: false,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-        longTermMemoryChain: [5, 10, 20],
-      },
+      enterKeyBehavior: "send",
     },
     ...overrides,
   }
@@ -82,6 +79,19 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
+      expect(result.preferences.reasoningEffort).toBe("")
+    })
+
+    it("preserves explicit Auto reasoning and defaults missing reasoning to Auto", () => {
+      for (const effort of [undefined, ""]) {
+        const data = validUserData()
+        expect(
+          UserSchema.parse({
+            ...data,
+            preferences: { ...data.preferences, reasoningEffort: effort },
+          }).preferences.reasoningEffort
+        ).toBe("")
+      }
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {
@@ -131,9 +141,116 @@ describe("UserSchema", () => {
       expect(result.balance).toBe(0)
     })
 
+    it("should default omitted TestFlight balance fields", () => {
+      const result = UserSchema.parse(validUserData())
+
+      expect(result.testBalance).toBe(0)
+      expect(result.testSubscriptionStatus).toBe("none")
+      expect(result.testPlanTier).toBe(0)
+      expect(result.testCurrentPeriodEnd).toBeUndefined()
+    })
+
+    it("should parse TestFlight balance fields", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          testBalance: 5_000_000_000,
+          testSubscriptionStatus: "active",
+          testPlanTier: 1,
+          testCurrentPeriodEnd: "2026-07-01T00:00:00Z",
+        })
+      )
+
+      expect(result.testBalance).toBe(5_000_000_000)
+      expect(result.testSubscriptionStatus).toBe("active")
+      expect(result.testPlanTier).toBe(1)
+      expect(result.testCurrentPeriodEnd).toBeInstanceOf(Date)
+    })
+
     it("should parse negative balance", () => {
       const result = UserSchema.parse(validUserData({ balance: -50 }))
       expect(result.balance).toBe(-50)
+    })
+
+    it("should parse optional OpenRouter key status", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          openRouterKey: {
+            configured: true,
+            enabled: true,
+            keyHint: "sk-or-...abcd",
+          },
+        })
+      )
+      expect(result.openRouterKey?.enabled).toBe(true)
+      expect(result.openRouterKey?.keyHint).toBe("sk-or-...abcd")
+    })
+
+    it("should parse optional search and link reader BYOK statuses", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          braveSearchKey: {
+            configured: true,
+            enabled: true,
+            keyHint: "br-...abcd",
+          },
+          jinaKey: { configured: false, enabled: false },
+          firecrawlKey: {
+            configured: true,
+            enabled: false,
+            keyHint: "fc-...off",
+          },
+          hippiusStorage: {
+            configured: true,
+            enabled: true,
+            keyHint: "hip_...data",
+          },
+        })
+      )
+      expect(result.braveSearchKey?.enabled).toBe(true)
+      expect(result.jinaKey?.configured).toBe(false)
+      expect(result.firecrawlKey?.keyHint).toBe("fc-...off")
+      expect(result.hippiusStorage?.keyHint).toBe("hip_...data")
+    })
+
+    it("should parse profile fields", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          avatarURL: "https://cdn.example.com/avatar.png",
+          profileDescription: "Building useful tools.",
+          profileLinks: [
+            { title: "Website", url: "https://example.com" },
+            { title: "Newsletter", url: "https://example.com/news" },
+          ],
+        })
+      )
+
+      expect(result.avatarURL).toBe("https://cdn.example.com/avatar.png")
+      expect(result.profileDescription).toBe("Building useful tools.")
+      expect(result.profileLinks).toHaveLength(2)
+    })
+
+    it("should reject invalid profile link URLs", () => {
+      expect(() =>
+        UserSchema.parse(
+          validUserData({
+            profileLinks: [{ title: "Website", url: "not-a-url" }],
+          })
+        )
+      ).toThrow()
+    })
+
+    it("should reject invalid avatar URLs", () => {
+      expect(() =>
+        UserSchema.parse(validUserData({ avatarURL: "not-a-url" }))
+      ).toThrow()
+    })
+
+    it("should default omitted profile fields", () => {
+      const result = UserSchema.parse(validUserData())
+
+      expect(result.avatarURL).toBeUndefined()
+      expect(result.profileDescription).toBe("")
+      expect(result.profileLinks).toEqual([])
     })
 
     it("should coerce ISO date strings to Date", () => {
@@ -195,6 +312,123 @@ describe("UserSchema", () => {
     it("should reject invalid theme", () => {
       const data = validUserData()
       ;(data.preferences as Record<string, unknown>).theme = "midnight"
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+  })
+
+  describe("appearance themes saved by v2", () => {
+    it.each(APPEARANCE_THEME_VALUES)(
+      "preserves a GPT-6 Luna profile palette %s",
+      (theme) => {
+        const data = validUserData()
+        data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
+        ;(data.preferences as Record<string, unknown>).appearance = { theme }
+
+        const result = UserSchema.parse(data)
+        expect(result.preferences.preferredModels.mainModel).toBe(
+          "openai/gpt-6-luna"
+        )
+        expect(result.preferences.appearance?.theme).toBe(theme)
+      }
+    )
+
+    it("uses the system theme for a future unknown preset", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).appearance = {
+        theme: "future-palette",
+      }
+      expect(UserSchema.parse(data).preferences.appearance?.theme).toBe(
+        "system"
+      )
+    })
+  })
+
+  describe("preferences.enterKeyBehavior", () => {
+    it("should accept 'send'", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior = "send"
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBe("send")
+    })
+
+    it("should accept 'newline'", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior =
+        "newline"
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBe("newline")
+    })
+
+    it("should allow enterKeyBehavior to be omitted", () => {
+      const data = validUserData()
+      delete (data.preferences as Record<string, unknown>).enterKeyBehavior
+      const result = UserSchema.parse(data)
+      expect(result.preferences.enterKeyBehavior).toBeUndefined()
+    })
+
+    it("should reject invalid enterKeyBehavior", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).enterKeyBehavior = "tab"
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+  })
+
+  describe("preferences.voice", () => {
+    it("should accept readAloudVoice", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.readAloudVoice).toBe(
+        "en-US-Chirp3-HD-Kore"
+      )
+    })
+
+    it("should allow voice to be omitted", () => {
+      const data = validUserData()
+      delete (data.preferences as Record<string, unknown>).voice
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice).toBeUndefined()
+    })
+
+    it("should reject non-string readAloudVoice", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: 42,
+      }
+
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+
+    it("should accept supported realtime model tiers", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "fast",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBe("fast")
+    })
+
+    it("should allow a missing realtime model for older profiles", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBeUndefined()
+    })
+
+    it("should reject an unknown realtime model tier", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "premium",
+      }
+
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })
@@ -278,46 +512,6 @@ describe("UserSchema", () => {
     it("should reject missing tool fields", () => {
       const data = validUserData()
       delete (data.preferences.tools as Record<string, unknown>).googleSearch
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-  })
-
-  describe("preferences.memory", () => {
-    it("should accept memory preferences with longTermMemoryChain", () => {
-      const result = UserSchema.parse(validUserData())
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([5, 10, 20])
-    })
-
-    it("should accept memory preferences without longTermMemoryChain (optional)", () => {
-      const data = validUserData()
-      delete (data.preferences.memory as Record<string, unknown>)
-        .longTermMemoryChain
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toBeUndefined()
-    })
-
-    it("should accept empty longTermMemoryChain array", () => {
-      const data = validUserData()
-      data.preferences.memory.longTermMemoryChain = []
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([])
-    })
-
-    it("should reject non-number shortTermMemoryCount", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).shortTermMemoryCount = "ten"
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-
-    it("should reject non-number array items in longTermMemoryChain", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).longTermMemoryChain = ["a", "b"]
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })

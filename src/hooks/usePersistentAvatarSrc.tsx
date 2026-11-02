@@ -1,0 +1,179 @@
+import { type Accessor, createEffect, createSignal } from "solid-js"
+import { DEFAULT_USER_AVATAR } from "@/constants"
+
+const persistentAvatarCache = new Map<string, string>()
+const persistentAvatarLoads = new Map<string, Promise<string>>()
+const volatileAvatarSearchParams = new Set([
+  "expires",
+  "key-pair-id",
+  "policy",
+  "se",
+  "sig",
+  "signature",
+  "ske",
+  "sks",
+  "skt",
+  "sktid",
+  "skv",
+  "sp",
+  "sr",
+  "st",
+  "sv",
+  "x-amz-algorithm",
+  "x-amz-credential",
+  "x-amz-date",
+  "x-amz-expires",
+  "x-amz-security-token",
+  "x-amz-signature",
+  "x-amz-signedheaders",
+  "x-goog-algorithm",
+  "x-goog-credential",
+  "x-goog-date",
+  "x-goog-expires",
+  "x-goog-security-token",
+  "x-goog-signature",
+  "x-goog-signedheaders",
+])
+
+const normalizeAvatarSrc = (
+  src: string | null | undefined,
+  fallbackAvatar: string
+) => src?.trim() || fallbackAvatar
+
+const isAlreadyStableSrc = (src: string) =>
+  src.startsWith("/") || src.startsWith("blob:") || src.startsWith("data:")
+
+const getPersistentAvatarCacheKey = (src: string) => {
+  if (isAlreadyStableSrc(src)) return src
+
+  try {
+    const url = new URL(src)
+    const searchParams = new URLSearchParams(url.search)
+
+    for (const param of Array.from(searchParams.keys())) {
+      if (volatileAvatarSearchParams.has(param.toLowerCase())) {
+        searchParams.delete(param)
+      }
+    }
+
+    const stableSearch = searchParams.toString()
+    return `${url.origin}${url.pathname}${stableSearch ? `?${stableSearch}` : ""}`
+  } catch {
+    return src
+  }
+}
+
+const canCreateLocalImageUrl = () =>
+  typeof fetch === "function" &&
+  typeof URL !== "undefined" &&
+  typeof URL.createObjectURL === "function"
+
+const cachePersistentAvatarSrc = (cacheKey: string, src: string) => {
+  const existingSrc = persistentAvatarCache.get(cacheKey)
+  if (
+    existingSrc &&
+    existingSrc !== src &&
+    existingSrc.startsWith("blob:") &&
+    typeof URL.revokeObjectURL === "function"
+  ) {
+    URL.revokeObjectURL(existingSrc)
+  }
+  persistentAvatarCache.set(cacheKey, src)
+}
+
+const preloadImage = (src: string) =>
+  new Promise<string>((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(src)
+    image.onerror = () => reject(new Error("Avatar image failed to preload"))
+    image.src = src
+  })
+
+export const resolvePersistentAvatarSrc = (
+  src: string | null | undefined,
+  fallbackAvatar = DEFAULT_USER_AVATAR
+): Promise<string> => {
+  const normalizedSrc = normalizeAvatarSrc(src, fallbackAvatar)
+  if (isAlreadyStableSrc(normalizedSrc)) return Promise.resolve(normalizedSrc)
+
+  const cacheKey = getPersistentAvatarCacheKey(normalizedSrc)
+  const cachedSrc = persistentAvatarCache.get(cacheKey)
+  if (cachedSrc) return Promise.resolve(cachedSrc)
+
+  const pendingLoad = persistentAvatarLoads.get(cacheKey)
+  if (pendingLoad) return pendingLoad
+
+  const load = (async () => {
+    if (canCreateLocalImageUrl()) {
+      try {
+        const response = await fetch(normalizedSrc, { cache: "force-cache" })
+        if (!response.ok) {
+          throw new Error(`Avatar image failed with ${response.status}`)
+        }
+
+        const blob = await response.blob()
+        const objectUrl = URL.createObjectURL(blob)
+        cachePersistentAvatarSrc(cacheKey, objectUrl)
+        return objectUrl
+      } catch (error) {
+        console.debug("Could not localize avatar image:", error)
+      }
+    }
+
+    try {
+      const preloadedSrc = await preloadImage(normalizedSrc)
+      cachePersistentAvatarSrc(cacheKey, preloadedSrc)
+      return preloadedSrc
+    } catch (error) {
+      console.debug("Could not preload avatar image:", error)
+      return fallbackAvatar
+    }
+  })().finally(() => {
+    persistentAvatarLoads.delete(cacheKey)
+  })
+
+  persistentAvatarLoads.set(cacheKey, load)
+  return load
+}
+
+export const getCachedPersistentAvatarSrc = (
+  src: string | null | undefined,
+  fallbackAvatar = DEFAULT_USER_AVATAR
+) => {
+  const normalizedSrc = normalizeAvatarSrc(src, fallbackAvatar)
+  if (isAlreadyStableSrc(normalizedSrc)) return normalizedSrc
+  return (
+    persistentAvatarCache.get(getPersistentAvatarCacheKey(normalizedSrc)) ??
+    fallbackAvatar
+  )
+}
+
+export function usePersistentAvatarSrc(
+  src: Accessor<string | null | undefined>,
+  fallbackAvatar = DEFAULT_USER_AVATAR
+): Accessor<string> {
+  const [avatarSrc, setAvatarSrc] = createSignal(fallbackAvatar)
+
+  createEffect(src, (nextSrc) => {
+    let disposed = false
+    const cachedSrc = getCachedPersistentAvatarSrc(nextSrc, fallbackAvatar)
+    if (cachedSrc !== fallbackAvatar || !nextSrc) {
+      setAvatarSrc(cachedSrc)
+    }
+
+    resolvePersistentAvatarSrc(nextSrc, fallbackAvatar).then((resolvedSrc) => {
+      if (!disposed) setAvatarSrc(resolvedSrc)
+    })
+
+    return () => {
+      disposed = true
+    }
+  })
+
+  return avatarSrc
+}
+
+export const clearPersistentAvatarCacheForTests = () => {
+  persistentAvatarCache.clear()
+  persistentAvatarLoads.clear()
+}

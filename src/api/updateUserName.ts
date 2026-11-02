@@ -9,7 +9,7 @@ const UpdateUserNameRequestSchema = z.object({
   lastName: z.string().min(1, "Last name is required"),
 })
 
-export type UpdateUserNameRequest = z.infer<typeof UpdateUserNameRequestSchema>
+type UpdateUserNameRequest = z.infer<typeof UpdateUserNameRequestSchema>
 
 export function updateUserName(
   nameData: UpdateUserNameRequest

@@ -1,0 +1,239 @@
+import { For, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import type { ChatAgent } from "@/api/chatAgents"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { localServiceName, localServices } from "@/desktop/local-chat-state"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { msg, T, useT } from "@/i18n"
+import {
+  ALL_DESTINATIONS,
+  type PrimaryDestination,
+  shouldShowChatHistory,
+} from "@/lib/shell"
+import AgentAvatar from "./AgentAvatar"
+import { BrandIcon, type IconName } from "./Brand"
+import { destinationIcon } from "./MobileNavigation"
+import {
+  APP_LABELS,
+  setSidebarDrill,
+  type SidebarDrill,
+  useAgentPaneDirectory,
+} from "./agentPane"
+import "./Launcher.css"
+
+/** Destinations that left the pane for the launcher, in the order shown. */
+const TOOL_DESTINATIONS: readonly PrimaryDestination[] = [
+  "files",
+  "ai",
+  "studio",
+  "friends",
+  "temporary",
+]
+
+/**
+ * Everything that is not an agent, one click from the pane header
+ * (DITTO-1753): messaging apps, coding clients and Ditto Code, and the tools
+ * that used to be the icon rail. Apps and coding clients open their chats in
+ * the pane, the same drill-in an agent's history uses.
+ */
+export default function Launcher(props: {
+  onNavigate?: () => void
+  /** Where the menu opens: beside the pane, or below it on a phone. */
+  placement?: "bottom-start" | "bottom-end" | "right-start"
+}) {
+  const t = useT()
+  const surfaces = useSurfaceCoordinator()
+  const pane = useAgentPaneDirectory()
+  const tools = () =>
+    TOOL_DESTINATIONS.filter((id) =>
+      ALL_DESTINATIONS.some((item) => item.id === id)
+    )
+  const toolLabel = (id: PrimaryDestination): string =>
+    id === "temporary"
+      ? t(msg("Temporary chat"))
+      : t(ALL_DESTINATIONS.find((item) => item.id === id)!.label)
+
+  const go = (action: () => void) => {
+    action()
+    props.onNavigate?.()
+  }
+  // The pane shows chats only on chat surfaces; leave Library or Customize
+  // for the chat home first so the drill-in is visible. Drilling in does not
+  // call onNavigate: on a phone the pane IS the drawer, and closing it would
+  // hide the very chat list the user just asked for. Picking a chat row
+  // closes the drawer.
+  const drillInto = (next: SidebarDrill) => {
+    if (!shouldShowChatHistory(mainSurface()) || mainSurface() === "temporary")
+      surfaces.openPrimary("chats")
+    setSidebarDrill(next)
+  }
+  const clientName = (agent: ChatAgent) => agent.name || t(msg("Coding client"))
+
+  const Cell = (cell: {
+    label: string
+    onSelect: () => void
+    icon: () => JSX.Element
+    badge?: number
+    live?: boolean
+  }) => (
+    <DropdownMenuItem class="launcher__cell" onSelect={cell.onSelect}>
+      <span class="launcher__icon" aria-hidden="true">
+        {cell.icon()}
+      </span>
+      <span class="launcher__label">{cell.label}</span>
+      <Show when={(cell.badge ?? 0) > 0}>
+        <span class="launcher__badge">
+          {cell.badge! > 99 ? "99+" : cell.badge}
+          <span class="sr-only">
+            {" "}
+            <T>unread</T>
+          </span>
+        </span>
+      </Show>
+    </DropdownMenuItem>
+  )
+
+  return (
+    <DropdownMenu
+      modal={false}
+      placement={props.placement ?? "bottom-start"}
+      gutter={6}
+    >
+      <DropdownMenuTrigger
+        class="studio-icon-button launcher__trigger"
+        aria-label={
+          pane.unreadApps() > 0
+            ? t(msg("Apps, code and tools, {{count}} unread"), {
+                count: pane.unreadApps(),
+              })
+            : t(msg("Apps, code and tools"))
+        }
+        title={t(msg("Apps, code and tools"))}
+      >
+        <BrandIcon name="grid" />
+        <Show when={pane.unreadApps() > 0}>
+          <span class="launcher__trigger-badge" aria-hidden="true">
+            {pane.unreadApps() > 99 ? "99+" : pane.unreadApps()}
+          </span>
+        </Show>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent class="floating-menu portal-scope launcher">
+        <DropdownMenuGroup class="launcher__group">
+          <DropdownMenuLabel class="launcher__heading">
+            <T>Apps</T>
+          </DropdownMenuLabel>
+          <div class="launcher__grid">
+            <For each={pane.apps()} keyed={(app) => app.provider}>
+              {(app) => (
+                <Cell
+                  label={APP_LABELS[app().provider] ?? app().provider}
+                  badge={app().unread ?? 0}
+                  icon={() => (
+                    <ConnectorLogo provider={app().provider} size={22} />
+                  )}
+                  onSelect={() =>
+                    drillInto({ kind: "app", provider: app().provider })
+                  }
+                />
+              )}
+            </For>
+            <Cell
+              label={t(msg("Connect apps"))}
+              icon={() => <BrandIcon name="plus" size={18} />}
+              onSelect={() => go(() => surfaces.openSettings("apps"))}
+            />
+          </div>
+        </DropdownMenuGroup>
+        <Show when={window.dittoDesktop?.channels && localServices.length}>
+          <DropdownMenuGroup class="launcher__group">
+            <DropdownMenuLabel class="launcher__heading">
+              <T>On this Mac</T>
+            </DropdownMenuLabel>
+            <div class="launcher__grid">
+              <For each={localServices}>
+                {(service) => (
+                  <Cell
+                    label={t(msg("{{service}} on this Mac"), {
+                      service: localServiceName(service),
+                    })}
+                    icon={() => <ConnectorLogo provider={service} size={22} />}
+                    onSelect={() =>
+                      drillInto({ kind: "local", service: service })
+                    }
+                  />
+                )}
+              </For>
+            </div>
+          </DropdownMenuGroup>
+        </Show>
+        <DropdownMenuGroup class="launcher__group">
+          <DropdownMenuLabel class="launcher__heading">
+            <T>Code</T>
+          </DropdownMenuLabel>
+          <div class="launcher__grid">
+            <Cell
+              label={t(msg("Ditto Code"))}
+              icon={() => <BrandIcon name="code-mode" size={20} />}
+              onSelect={() => go(() => surfaces.openPrimary("code"))}
+            />
+            <For each={pane.clients()} keyed={(agent) => agent.id}>
+              {(agent) => (
+                <Cell
+                  label={clientName(agent())}
+                  icon={() => <AgentAvatar agent={agent()} size={28} />}
+                  onSelect={() => drillInto({ kind: "agent", agent: agent() })}
+                />
+              )}
+            </For>
+          </div>
+        </DropdownMenuGroup>
+        <DropdownMenuGroup class="launcher__group">
+          <DropdownMenuLabel class="launcher__heading">
+            <T>Tools</T>
+          </DropdownMenuLabel>
+          <div class="launcher__grid">
+            <For each={tools()}>
+              {(id) => (
+                <Cell
+                  label={toolLabel(id)}
+                  icon={() => (
+                    <BrandIcon
+                      name={destinationIcon(id) as IconName}
+                      size={20}
+                    />
+                  )}
+                  onSelect={() =>
+                    go(() =>
+                      id === "temporary"
+                        ? surfaces.openTemporaryChats()
+                        : surfaces.openPrimary(id)
+                    )
+                  }
+                />
+              )}
+            </For>
+            <Cell
+              label={t(msg("Memory"))}
+              icon={() => <BrandIcon name="memory-settings" size={20} />}
+              onSelect={() => go(() => surfaces.openMemories())}
+            />
+            <Cell
+              label={t(msg("Archive"))}
+              icon={() => <BrandIcon name="folder" size={20} />}
+              onSelect={() => go(() => surfaces.openArchive())}
+            />
+          </div>
+        </DropdownMenuGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

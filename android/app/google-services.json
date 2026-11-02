@@ -35,7 +35,51 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "22790208601-l9sh9ngsevl8n5ce84v9qlgro41u4pb5.apps.googleusercontent.com",
+              "client_id": "22790208601-ac459q3j54381nthhe5o0uoj9saure8p.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "22790208601-2qhdek0f32k3qvac0casecrcme11tlk9.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "ai.heyditto.assistant"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:22790208601:android:6d2f7fe14ce62eab1a0548",
+        "android_client_info": {
+          "package_name": "ai.omniaura.ditto"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "22790208601-5hgjph1itrd3tg3v0rr2luo0nridehsg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ai.omniaura.ditto",
+            "certificate_hash": "d2e207d4a6ef878c7fd4ebcc6841b40354b54ae1"
+          }
+        },
+        {
+          "client_id": "22790208601-uasosnlfif7aasi8s68ft6r288732qoh.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBvrHO_jQTHE0kyBEO6_LB1_njHbQdX0Go"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "22790208601-ac459q3j54381nthhe5o0uoj9saure8p.apps.googleusercontent.com",
               "client_type": 3
             },
             {
@@ -79,7 +123,7 @@
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "22790208601-l9sh9ngsevl8n5ce84v9qlgro41u4pb5.apps.googleusercontent.com",
+              "client_id": "22790208601-ac459q3j54381nthhe5o0uoj9saure8p.apps.googleusercontent.com",
               "client_type": 3
             },
             {

@@ -1,66 +1,25 @@
-import {
-  createContext,
-  createEffect,
-  createSignal,
-  JSX,
-  useContext,
-} from "solid-js"
+/**
+ * Back-compat shim. Font size is now part of the unified appearance model
+ * (see `components/appearance-provider.tsx`). `FontSizeProvider` is a passthrough
+ * — `AppearanceProvider` (aliased as `ThemeProvider`, mounted above it) owns the
+ * state and applies the CSS variable. `useFontSize` projects the
+ * fontSize/setFontSize surface existing consumers (ChatMessage, Settings) use.
+ */
 
-type FontSize = "small" | "medium" | "large"
+import { useAppearance } from "@/components/appearance-provider"
+import type { FontSize } from "@/lib/appearance"
+import type { JSX } from "@solidjs/web"
 
-interface FontSizeContextType {
-  fontSize: () => FontSize
-  setFontSize: (size: FontSize) => void
-}
-
-const FontSizeContext = createContext<FontSizeContextType | undefined>(
-  undefined
-)
-
-export const FontSizeProvider = (props: { children: JSX.Element }) => {
-  const [fontSize, setFontSize] = createSignal<FontSize>(
-    (localStorage.getItem("fontSizePreference") as FontSize) || "medium"
-  )
-
-  createEffect(() => {
-    const size = fontSize()
-    // Update localStorage and CSS variable when fontSize changes
-    localStorage.setItem("fontSizePreference", size)
-
-    const fontSizeVar =
-      size === "small"
-        ? "var(--font-size-small)"
-        : size === "large"
-          ? "var(--font-size-large)"
-          : "var(--font-size-medium)"
-
-    document.documentElement.style.setProperty(
-      "--font-size-default",
-      fontSizeVar
-    )
-
-    // Force update across all elements
-    document.body.setAttribute("data-font-size", size)
-  })
-
-  const value: FontSizeContextType = {
-    fontSize,
-    setFontSize,
-  }
-
-  return (
-    <FontSizeContext.Provider value={value}>
-      {props.children}
-    </FontSizeContext.Provider>
-  )
-}
+export const FontSizeProvider = (props: { children: JSX.Element }) =>
+  props.children as unknown as JSX.Element
 
 export const useFontSize = () => {
-  const context = useContext(FontSizeContext)
-  if (context === undefined) {
-    throw new Error("useFontSize must be used within a FontSizeProvider")
+  const appearance = useAppearance()
+  return {
+    fontSize: () => appearance.appearance().fontSize,
+    setFontSize: (size: FontSize) =>
+      appearance.setAppearance({ fontSize: size }),
   }
-  return context
 }
 
 /** @public - Used by ChatMessage, SubscriptionTabContent */

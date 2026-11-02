@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 /**
  * useScrollPreservation Hook Tests
@@ -68,7 +69,9 @@ describe("useScrollPreservation", () => {
         })
       )
 
+      flush()
       expect(result.preserveScrollPosition).toBeDefined()
+      flush()
       expect(typeof result.preserveScrollPosition).toBe("function")
     })
 
@@ -83,6 +86,7 @@ describe("useScrollPreservation", () => {
         })
       )
 
+      flush()
       expect(container.scrollTop).toBe(100)
     })
   })
@@ -105,6 +109,7 @@ describe("useScrollPreservation", () => {
 
       // Verify scroll state was captured (we can't directly access the internal state,
       // but we can verify by triggering restoration)
+      flush()
       expect(container.scrollTop).toBe(200)
     })
 
@@ -129,16 +134,19 @@ describe("useScrollPreservation", () => {
       setIsFetching(true)
 
       // Simulate new content being added (scrollHeight increases)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1500
 
       // Stop fetching - this should trigger restoration
       setIsFetching(false)
+      flush()
 
       // Allow effects to run
       await Promise.resolve()
 
       // Expected: scrollTop should be adjusted by heightDelta (500)
       // New scrollTop = old scrollTop (300) + heightDelta (1500 - 1000)
+      flush()
       expect(container.scrollTop).toBe(800)
     })
 
@@ -157,9 +165,12 @@ describe("useScrollPreservation", () => {
       ;(container as { scrollHeight: number }).scrollHeight = 1000
       result.preserveScrollPosition()
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1400
       setIsFetching(false)
+      flush()
       await Promise.resolve()
+      flush()
       expect(container.scrollTop).toBe(600) // 200 + (1400 - 1000)
 
       // Second pagination cycle
@@ -167,9 +178,12 @@ describe("useScrollPreservation", () => {
       ;(container as { scrollHeight: number }).scrollHeight = 1400
       result.preserveScrollPosition()
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1900
       setIsFetching(false)
+      flush()
       await Promise.resolve()
+      flush()
       expect(container.scrollTop).toBe(1100) // 600 + (1900 - 1400)
     })
 
@@ -188,11 +202,14 @@ describe("useScrollPreservation", () => {
 
       // Start fetching WITHOUT calling preserveScrollPosition
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1500
       setIsFetching(false)
+      flush()
       await Promise.resolve()
 
       // Scroll position should remain unchanged
+      flush()
       expect(container.scrollTop).toBe(300)
     })
   })
@@ -209,6 +226,7 @@ describe("useScrollPreservation", () => {
       )
 
       // Should not throw when calling preserveScrollPosition with missing container
+      flush()
       expect(() => result.preserveScrollPosition()).not.toThrow()
     })
 
@@ -227,9 +245,11 @@ describe("useScrollPreservation", () => {
 
       // Change from false to true (start fetching)
       setIsFetching(true)
+      flush()
       await Promise.resolve()
 
       // Scroll should not be restored yet
+      flush()
       expect(container.scrollTop).toBe(200)
     })
 
@@ -250,12 +270,15 @@ describe("useScrollPreservation", () => {
       setIsFetching(true)
 
       // No height change
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1000
 
       setIsFetching(false)
+      flush()
       await Promise.resolve()
 
       // Scroll position should remain the same (heightDelta = 0)
+      flush()
       expect(container.scrollTop).toBe(300)
     })
 
@@ -274,19 +297,25 @@ describe("useScrollPreservation", () => {
       ;(container as { scrollHeight: number }).scrollHeight = 1000
       result.preserveScrollPosition()
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1400
       setIsFetching(false)
+      flush()
       await Promise.resolve()
+      flush()
       expect(container.scrollTop).toBe(600)
 
       // Second cycle WITHOUT calling preserveScrollPosition again
       container.scrollTop = 700 // Manually scroll
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1800
       setIsFetching(false)
+      flush()
       await Promise.resolve()
 
       // Scroll should not be adjusted because preservation data was cleared
+      flush()
       expect(container.scrollTop).toBe(700)
     })
   })
@@ -307,10 +336,13 @@ describe("useScrollPreservation", () => {
       ;(container as { scrollHeight: number }).scrollHeight = 1000
       result.preserveScrollPosition()
       setIsFetching(true)
+      flush()
       ;(container as { scrollHeight: number }).scrollHeight = 1400
       setIsFetching(false)
+      flush()
       await Promise.resolve()
 
+      flush()
       expect(rafSpy).toHaveBeenCalled()
     })
 
@@ -327,6 +359,7 @@ describe("useScrollPreservation", () => {
 
       result.preserveScrollPosition()
 
+      flush()
       expect(querySelectorSpy).toHaveBeenCalledWith(".test-scroll-container")
     })
   })
@@ -342,6 +375,7 @@ describe("useScrollPreservation", () => {
 
       const { result } = renderHook(() => useScrollPreservation(options))
 
+      flush()
       expect(result.preserveScrollPosition).toBeDefined()
     })
 
@@ -356,7 +390,9 @@ describe("useScrollPreservation", () => {
       )
 
       // Verify return type structure
+      flush()
       expect(result).toHaveProperty("preserveScrollPosition")
+      flush()
       expect(typeof result.preserveScrollPosition).toBe("function")
     })
   })

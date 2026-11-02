@@ -1,0 +1,493 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
+import { queryData } from "@/lib/queryData"
+import { createEffect, createMemo } from "solid-js"
+import { toast } from "@/lib/toast"
+import {
+  answerRecipeRun,
+  applyRecipeAction,
+  type ChatCardStatus,
+  createRecipe,
+  deleteRecipe,
+  getRecipeByKey,
+  type PendingRecipeAction,
+  PendingRecipeActionsResponseSchema,
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  preauthorizeRecipeStep,
+  type Recipe,
+  RecipeListResponseSchema,
+  type RecipeProposedAction,
+  type RecipeRun,
+  RecipeRunSchema,
+  RecipeRunsResponseSchema,
+  RecipeSchema,
+  type RecipeWriteSpec,
+  rejectRecipeAction,
+  runRecipeNow,
+  setChatCardStatus,
+  updateRecipe,
+} from "@/api/recipes"
+import { AutomationToolsResponseSchema } from "@/api/automations"
+import { track } from "@/lib/analytics"
+import { notifyError, workflowInvalidReason } from "@/lib/errors"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const RUNNING_RUN_STATUSES = new Set([
+  "pending",
+  "running",
+  "awaiting_approval",
+  "awaiting_child",
+  "awaiting_input",
+])
+
+// A run waiting on the person won't change on its own: poll it slowly.
+const WAITING_ON_PERSON = new Set(["awaiting_approval", "awaiting_input"])
+
+/** unwrap throws the Result error so mutations surface it via onError. */
+function unwrap<T>(r: { ok?: T; err?: Error }): T {
+  if (r.err) throw r.err
+  return r.ok as T
+}
+
+/**
+ * List the authenticated user's recipes. `enabled` holds the request back
+ * for a caller that only needs the list some of the time (the composer's
+ * picker, while it is open); the cache entry is the same either way.
+ */
+export function useRecipesList(opts: { enabled?: () => boolean } = {}) {
+  return useDittoQuery({
+    queryKey: ["recipes"],
+    url: (userId) => `/api/v2/users/${userId}/recipes`,
+    schema: RecipeListResponseSchema,
+    enabled: opts.enabled,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/**
+ * The per-user tool catalog for recipe steps. Recipes reuse the automation
+ * catalog + Code Mode endpoints, so this hits the same automation-tools route.
+ */
+export function useRecipeTools() {
+  return useDittoQuery({
+    queryKey: ["automation-tools"],
+    url: (userId) => `/api/v2/users/${userId}/automation-tools`,
+    schema: AutomationToolsResponseSchema,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Run history for one recipe, polling while a run is in flight. */
+export function useRecipeRuns(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe-runs", recipeId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}/runs`,
+    schema: RecipeRunsResponseSchema,
+    enabled: () => !!recipeId(),
+    refetchInterval: (q) => {
+      const runs = q.state.data?.runs ?? []
+      const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+      if (active.length === 0) return false
+      return active.every((r) => WAITING_ON_PERSON.has(r.status))
+        ? 15_000
+        : 4_000
+    },
+  })
+}
+
+/** A single recipe with its steps + edges + input schema (the detail view). */
+export function useRecipe(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe", recipeId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}`,
+    schema: RecipeSchema,
+    enabled: () => !!recipeId(),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/**
+ * Every workflow run parked waiting on this user — the approvals inbox.
+ *
+ * Without this a parked action was reachable only by drilling Settings →
+ * Workflows → the workflow → run history → the specific run, which is why
+ * hundreds accumulated unresolved: a scheduled workflow would suspend and
+ * nothing anywhere said so.
+ *
+ * Scoped to Personal Main, NOT the active graph. Scheduled/settings recipe runs
+ * are deliberately Personal-Main-only (PERSONAL_MAIN_RECIPE_KG_ID, which every
+ * recipe run-now passes), so scoping this to the active workspace would show an
+ * empty inbox on a company graph while the list still displayed parked
+ * workflows — a badge that disagrees with the list it belongs to. Matches
+ * useRecipesList, which is likewise unscoped.
+ */
+export function usePendingRecipeActions() {
+  const q = useDittoQuery({
+    queryKey: ["recipe-pending-actions"],
+    url: (userId) =>
+      `/api/v2/users/${userId}/recipe-actions?kg=${encodeURIComponent(
+        PERSONAL_MAIN_RECIPE_KG_ID
+      )}`,
+    schema: PendingRecipeActionsResponseSchema,
+    staleTime: 15_000,
+    // Polled rather than pushed: an action can be parked by a scheduled run the
+    // user is not watching, so the badge has to appear on its own.
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: true,
+    // No `fallback`: it would mask isError, making a failed fetch indistinguish-
+    // able from "nothing to approve" — the worst possible lie for this surface.
+  })
+  // Guarded HERE, not at the call site: a bare `() => queryData(q).actions` accessor
+  // suspends wherever a consumer reads it, and this feeds an always-mounted
+  // badge — precisely the shape that blanked the app in #1845.
+  const actions = (): PendingRecipeAction[] =>
+    q.isPending ? [] : (queryData(q)?.actions ?? [])
+  const count = createMemo(() => actions().length)
+  return { query: q, actions, count }
+}
+
+/** A single run with its step runs and parked actions. */
+export function useRecipeRunDetail(runId: () => string | undefined) {
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
+    queryKey: () => ["recipe-run", runId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
+    schema: RecipeRunSchema,
+    enabled: () => !!runId(),
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
+      return WAITING_ON_PERSON.has(status) ? 15_000 : 4_000
+    },
+  })
+  // A run watched to its end changes what the workflows list says about its
+  // last run (Running → Completed, or "found nothing"): refresh the list
+  // then, rather than leaving the row on "Running" until it goes stale.
+  // Kept per run: switching to another run that has already ended is not
+  // this run ending.
+  let watchedRunId: string | undefined
+  let wasRunning = false
+  createEffect(
+    () => ({
+      current: runId(),
+      success: query.isSuccess,
+      updatedAt: query.dataUpdatedAt,
+      status: queryData(query)?.status,
+    }),
+    ({ current, success, status }) => {
+      if (!success) return
+      const running = !!status && RUNNING_RUN_STATUSES.has(status)
+      if (watchedRunId !== current) {
+        watchedRunId = current
+        wasRunning = running
+        return
+      }
+      if (wasRunning && !running)
+        void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      wasRunning = running
+    }
+  )
+  return query
+}
+
+/**
+ * Self-heal lookup for an in-chat recipe approval card: resolve the recipe
+ * already created under `key` (the tool-call id stamped on Apply), or null when
+ * it hasn't been applied yet. Enabled only when a key is present and the card
+ * isn't already terminal, so an unapplied card fires exactly one lookup on
+ * mount. Cached generously — this only needs to resolve once; no polling.
+ */
+export function useRecipeByKey(
+  key: () => string | undefined,
+  enabled?: () => boolean
+) {
+  const { user } = useAuth()
+  return useQuery<Recipe | null>(() => {
+    const uid = user()?.uid
+    const k = key()
+    return {
+      queryKey: ["recipe-by-key", k ?? "", uid],
+      queryFn: () => getRecipeByKey(uid as string, k as string),
+      enabled: !!uid && !!k && (enabled ? enabled() : true),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }
+  })
+}
+
+/**
+ * Record the user's decision on an in-chat workflow card so it is written into
+ * the stored chat history. Best-effort: the workflow itself is already saved,
+ * so a failure here is logged, never surfaced as a failed Apply.
+ */
+export function useRecordChatCardDecision() {
+  const { user } = useAuth()
+  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const res = await setChatCardStatus(uid, toolCallId, body)
+    if (res.err)
+      console.warn("could not record workflow card decision", res.err)
+  }
+}
+
+/**
+ * For a caller that shows the outcome itself (the workflow editor):
+ * `invalidInline` shows a `workflow_invalid` rejection next to its save
+ * button, so it is not also raised as a toast; `quietSuccess` skips the
+ * success toast, e.g. because a new workflow's page opens (a toast there would
+ * sit over its title).
+ */
+export interface RecipeSaveOptions {
+  invalidInline?: boolean
+  quietSuccess?: boolean
+}
+
+export function useCreateRecipe(opts: RecipeSaveOptions = {}) {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
+    mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
+    onSuccess: (r, spec) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null for this proposal. Without this, the
+        // same card open on another surface keeps its Apply button until the
+        // by-key query happens to refetch.
+        queryClient.setQueryData(
+          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
+          r
+        )
+      }
+      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
+      // match it, so the detail view keeps stale steps/edges without this.
+      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
+      track("recipes", { action: "create", context: r.id })
+      if (!opts.quietSuccess) toast.success(t(msg("Workflow created")))
+    },
+    onError: (e) => {
+      if (opts.invalidInline && workflowInvalidReason(e)) return
+      notifyError(e, t, {
+        operation: t(msg("Couldn't create the workflow")),
+        where: "Workflows › create",
+      })
+    },
+  }))
+}
+
+export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, { id: string; spec: RecipeWriteSpec }>(
+    () => ({
+      mutationFn: async ({ id, spec }) =>
+        unwrap(await updateRecipe(user()!.uid, id, spec)),
+      onSuccess: (_r, vars) => {
+        queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The detail query is keyed ["recipe", id, userId] — not a prefix of
+        // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
+        queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
+        track("recipes", { action: "update", context: vars.id })
+        if (!opts.quietSuccess) toast.success(t(msg("Workflow updated")))
+      },
+      onError: (e) => {
+        if (opts.invalidInline && workflowInvalidReason(e)) return
+        notifyError(e, t, {
+          operation: t(msg("Couldn't update the workflow")),
+          where: "Workflows › update",
+        })
+      },
+    })
+  )
+}
+
+/** Let a step run approval-gated tools unattended (the workflow fix-it). */
+export function usePreauthorizeRecipeStep() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    Recipe,
+    Error,
+    { recipeId: string; stepId: string; tools: string[] }
+  >(() => ({
+    mutationFn: async ({ recipeId, stepId, tools }) =>
+      unwrap(
+        await preauthorizeRecipeStep(user()!.uid, recipeId, stepId, tools)
+      ),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["recipe", vars.recipeId] })
+      track("recipes", { action: "preauthorize_step", context: vars.recipeId })
+      toast.success(t(msg("Step can now run on its own")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't update the workflow")),
+        where: "Workflows › preauthorize",
+      }),
+  }))
+}
+
+export function useDeleteRecipe() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<{ deleted: boolean }, Error, string>(() => ({
+    mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
+    onSuccess: (_r, id) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", { action: "delete", context: id })
+      toast.success(t(msg("Workflow deleted")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't delete the workflow")),
+        where: "Workflows › delete",
+      }),
+  }))
+}
+
+/**
+ * Start a workflow run. Resolves to the new run, so callers can open its live
+ * view. `quiet` skips the success toast for surfaces that confirm the start
+ * themselves (the in-chat run card shows its own "Open run" line).
+ */
+export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    RecipeRun,
+    Error,
+    { id: string; kgId: string; inputs?: unknown }
+  >(() => ({
+    mutationFn: async ({ id, kgId, inputs }) =>
+      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs)),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", { action: "run_now", context: vars.id })
+      if (!opts.quiet) toast.success(t(msg("Run started")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't start the run")),
+        where: "Workflows › run now",
+      }),
+  }))
+}
+
+/** Answer the question a run is stopped on. */
+export function useAnswerRecipeRun() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    RecipeRun,
+    Error,
+    { runId: string; recipeId: string; answers: Record<string, unknown> }
+  >(() => ({
+    mutationFn: async ({ runId, answers }) =>
+      unwrap(await answerRecipeRun(user()!.uid, runId, answers)),
+    onSuccess: (_run, vars) => {
+      track("recipes", { action: "answer_question", context: vars.runId })
+    },
+    onError: (e) => {
+      notifyError(e, t, {
+        operation: t(msg("Couldn't send your answer")),
+        where: "Workflows › question",
+      })
+    },
+    // Refetch after an error too: a refused answer usually means the run
+    // moved on (answered in another tab, or cancelled).
+    onSettled: (_r, _e, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+      queryClient.invalidateQueries({
+        queryKey: ["recipe-runs", vars.recipeId],
+      })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    },
+  }))
+}
+
+export function useResolveRecipeAction() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    RecipeProposedAction,
+    Error,
+    { actionId: string; apply: boolean; runId?: string; always?: boolean }
+  >(() => ({
+    mutationFn: async ({ actionId, apply, always }) =>
+      unwrap(
+        await (apply
+          ? applyRecipeAction(user()!.uid, actionId, { always })
+          : rejectRecipeAction(user()!.uid, actionId))
+      ),
+    onSuccess: (action, vars) => {
+      track("recipes", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
+      // The tool ran and refused the call (a file that no longer exists). The
+      // backend closed the action and resumed the run with that error, so it
+      // is not a failed request — but it is not "applied" either.
+      if (action.status === "failed") {
+        toast.warning(
+          t(msg("{{tool}} didn't go through"), { tool: action.toolName }),
+          {
+            description: vars.always
+              ? t(
+                  msg(
+                    "The app reported an error, so nothing was changed. The workflow continued without it, and this step won't ask again."
+                  )
+                )
+              : t(
+                  msg(
+                    "The app reported an error, so nothing was changed. The workflow continued without it."
+                  )
+                ),
+          }
+        )
+        return
+      }
+      toast.success(
+        !vars.apply
+          ? t(msg("Action rejected"))
+          : vars.always
+            ? t(msg("Approved. This step won't ask again"))
+            : t(msg("Action applied"))
+      )
+    },
+    onError: (e, vars) => {
+      notifyError(e, t, {
+        operation: vars.apply
+          ? t(msg("Couldn't apply this action"))
+          : t(msg("Couldn't reject this action")),
+        where: "Workflows › approval",
+      })
+    },
+    // Refetch after an error too. A failed Apply can still have changed the
+    // action (closed it, or another tab resolved it), and keeping the cached
+    // list meant the card stayed on screen inviting the same click.
+    onSettled: (_r, _e, vars) => {
+      if (vars.runId) {
+        queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+        queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
+      }
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // Drop it from the approvals inbox badge as well as the run view.
+      queryClient.invalidateQueries({ queryKey: ["recipe-pending-actions"] })
+    },
+  }))
+}

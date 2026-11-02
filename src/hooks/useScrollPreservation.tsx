@@ -1,6 +1,11 @@
-import { createEffect, on } from "solid-js"
+import { createEffect } from "solid-js"
+import {
+  captureChatScrollState,
+  type ChatScrollSnapshot,
+  restoreChatScrollState,
+} from "@/lib/chat-scroll"
 
-export interface ScrollPreservationOptions {
+interface ScrollPreservationOptions {
   /**
    * CSS selector for the scroll container element
    */
@@ -12,7 +17,7 @@ export interface ScrollPreservationOptions {
   isFetching: () => boolean
 }
 
-export interface ScrollPreservationReturn {
+interface ScrollPreservationReturn {
   /**
    * Call this function when initiating content fetch to capture current scroll state
    */
@@ -43,50 +48,32 @@ export function useScrollPreservation(
 ): ScrollPreservationReturn {
   const { containerSelector, isFetching } = options
 
-  let scrollPreservationData: {
-    scrollHeight: number
-    scrollTop: number
-  } | null = null
+  let scrollPreservationData: ChatScrollSnapshot | null = null
 
   // Restore scroll position after new content loads (when isFetching becomes false)
-  createEffect(
-    on(isFetching, (isFetchingNow, wasFetching) => {
-      // Detect transition from fetching to not fetching
-      if (!isFetchingNow && wasFetching && scrollPreservationData) {
-        requestAnimationFrame(() => {
-          const scrollContainer = document.querySelector(
-            containerSelector
-          ) as HTMLElement
-          if (!scrollContainer) return
+  createEffect(isFetching, (isFetchingNow, wasFetching) => {
+    // Detect transition from fetching to not fetching
+    if (!isFetchingNow && wasFetching && scrollPreservationData) {
+      requestAnimationFrame(() => {
+        const scrollContainer = document.querySelector(
+          containerSelector
+        ) as HTMLElement
+        if (!scrollContainer) return
 
-          // Calculate how much content was added (new scrollHeight - old scrollHeight)
-          const heightDelta =
-            scrollContainer.scrollHeight - scrollPreservationData!.scrollHeight
-
-          // Adjust scroll position by the height of new content
-          // This keeps the user's view in the same place
-          scrollContainer.scrollTop =
-            scrollPreservationData!.scrollTop + heightDelta
-
-          // Clear the saved data
-          scrollPreservationData = null
+        restoreChatScrollState(scrollPreservationData, {
+          container: scrollContainer,
+          mode: "prepend",
         })
-      }
-    })
-  )
+
+        // Clear the saved data
+        scrollPreservationData = null
+      })
+    }
+  })
 
   return {
     preserveScrollPosition: () => {
-      const scrollContainer = document.querySelector(
-        containerSelector
-      ) as HTMLElement
-      if (scrollContainer) {
-        // Capture current scroll state before fetching
-        scrollPreservationData = {
-          scrollHeight: scrollContainer.scrollHeight,
-          scrollTop: scrollContainer.scrollTop,
-        }
-      }
+      scrollPreservationData = captureChatScrollState(containerSelector)
     },
   }
 }

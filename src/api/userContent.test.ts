@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
 import { z } from "zod"
 
 // ============================================================================
@@ -15,11 +16,16 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const mockFetchWithDittoHeaders = vi.fn()
+const mockFetchWithDittoHeadersForUser = vi.fn()
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     mockFetchWithDittoHeaders(...args),
+  fetchWithDittoHeadersForUser: (...args: unknown[]) =>
+    mockFetchWithDittoHeadersForUser(...args),
   waitForAuthReady: vi.fn(() => Promise.resolve(null)),
+  // The real helper is a plain fetch; keep the tests' global fetch stub.
+  fetchPresignedUpload: (url: string, init: RequestInit) => fetch(url, init),
 }))
 
 const mockPresignURLV2 = vi.fn()
@@ -28,9 +34,13 @@ vi.mock("@/api/bucket", () => ({
   presignURLV2: (...args: unknown[]) => mockPresignURLV2(...args),
 }))
 
+const mockCompressImage = vi.hoisted(() =>
+  vi.fn((file: File) => Promise.resolve(file))
+)
+
 // Mock compressImage to pass through (no-op) so existing tests aren't affected
 vi.mock("@/lib/imageCompression", () => ({
-  compressImage: (file: File) => Promise.resolve(file),
+  compressImage: (file: File) => mockCompressImage(file),
 }))
 
 // Mock global fetch for uploadImage base64 conversion and S3 upload
@@ -433,6 +443,31 @@ describe("uploadFile", () => {
     expect(options.body).toBeInstanceOf(FormData)
   })
 
+  it("pins an explicitly captured principal and abort signal for upload", async () => {
+    mockFetchWithDittoHeadersForUser.mockResolvedValue(
+      createMockResponse(validUploadFileResponse)
+    )
+    const controller = new AbortController()
+    const user = { uid: "captured-user" }
+    const file = new File(["content"], "test.txt", { type: "text/plain" })
+
+    await uploadFile(file, "gallery", {
+      user: user as User,
+      signal: controller.signal,
+    })
+
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeadersForUser).toHaveBeenCalledTimes(1)
+    const [capturedUser, urlBuilder, options] =
+      mockFetchWithDittoHeadersForUser.mock.calls[0]
+    expect(capturedUser).toBe(user)
+    expect(urlBuilder("captured-user")).toBe(
+      "/api/v2/users/captured-user/upload"
+    )
+    expect(options.signal).toBe(controller.signal)
+    expect(options.body).toBeInstanceOf(FormData)
+  })
+
   it("should include subfolder in FormData when provided", async () => {
     mockFetchWithDittoHeaders.mockResolvedValue(
       createMockResponse(validUploadFileResponse)
@@ -444,6 +479,21 @@ describe("uploadFile", () => {
     const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
     const formData = options.body as FormData
     expect(formData.get("subfolder")).toBe("gallery")
+  })
+
+  it("should infer Markdown content type from filename before upload", async () => {
+    mockFetchWithDittoHeaders.mockResolvedValue(
+      createMockResponse(validUploadFileResponse)
+    )
+
+    const file = new File(["# Notes"], "notes.md", { type: "" })
+    await uploadFile(file, "gallery")
+
+    const [, options] = mockFetchWithDittoHeaders.mock.calls[0]
+    const formData = options.body as FormData
+    const uploadedFile = formData.get("file") as File
+    expect(uploadedFile.name).toBe("notes.md")
+    expect(uploadedFile.type).toBe("text/markdown")
   })
 
   it("should not include subfolder in FormData when not provided", async () => {
@@ -592,6 +642,52 @@ describe("uploadImage", () => {
     expect(result).toBe("https://cdn.example.com/presigned/photo.jpg")
   })
 
+  it("keeps the initiating Firebase user through delayed compression", async () => {
+    const accountA = {
+      uid: "account-a",
+      email: "a@example.com",
+      getIdToken: vi.fn(),
+    }
+    let releaseCompression!: (file: File) => void
+    mockCompressImage.mockImplementationOnce(
+      () =>
+        new Promise<File>((resolve) => {
+          releaseCompression = resolve
+        })
+    )
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/account-a-upload",
+        fileURL:
+          "https://storage.example.com/account-a/attachments/gallery/photo.jpg",
+        presignedURL: "https://cdn.example.com/account-a/photo.jpg",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+    const file = new File(["image data"], "photo.jpg", {
+      type: "image/jpeg",
+    })
+
+    const upload = uploadImage(file, { user: accountA as unknown as User })
+    await vi.waitFor(() => expect(mockCompressImage).toHaveBeenCalledOnce())
+    Object.defineProperty(auth, "currentUser", {
+      value: { ...accountA, uid: "account-b" },
+      writable: true,
+      configurable: true,
+    })
+    releaseCompression(file)
+
+    await expect(upload).resolves.toBe(
+      "https://cdn.example.com/account-a/photo.jpg"
+    )
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.anything(),
+      expect.objectContaining({ user: accountA })
+    )
+  })
+
   it("should convert base64 string to File before uploading", async () => {
     const base64Data = "data:image/png;base64,iVBORw0KGgo="
 
@@ -623,7 +719,9 @@ describe("uploadImage", () => {
 
     expect(result).toBe("https://cdn.example.com/presigned/image.jpg")
     // First fetch should be the base64 conversion
-    expect(mockGlobalFetch).toHaveBeenCalledWith(base64Data)
+    expect(mockGlobalFetch).toHaveBeenCalledWith(base64Data, {
+      signal: undefined,
+    })
   })
 
   it("should default to image/jpeg when blob type is empty (base64 input)", async () => {
@@ -683,6 +781,76 @@ describe("uploadImage", () => {
     // Verify contentType passed to createPresignedUpload
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body.contentType).toBe("image/jpeg")
+  })
+
+  it("should infer image/png from Android screenshot filename when MIME type is generic", async () => {
+    const file = new File(["image data"], "Screenshot_20260325-114422.png", {
+      type: "application/octet-stream",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/test-user-456/attachments/gallery/Screenshot_20260325-114422.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    mockPresignURLV2.mockResolvedValue({
+      presignedURL:
+        "https://cdn.example.com/presigned/Screenshot_20260325-114422.png",
+      expiration: new Date(),
+    })
+
+    const result = await uploadImage(file)
+    expect(result).not.toBeInstanceOf(Error)
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.contentType).toBe("image/png")
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload",
+      expect.objectContaining({
+        headers: { "Content-Type": "image/png" },
+      })
+    )
+  })
+
+  it("should infer image/png from wildcard MIME types before uploading small Android screenshots", async () => {
+    const file = new File(["image data"], "Screenshot_20260325-114422.png", {
+      type: "image/*",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/test-user-456/attachments/gallery/Screenshot_20260325-114422.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    mockPresignURLV2.mockResolvedValue({
+      presignedURL:
+        "https://cdn.example.com/presigned/Screenshot_20260325-114422.png",
+      expiration: new Date(),
+    })
+
+    const result = await uploadImage(file)
+    expect(result).not.toBeInstanceOf(Error)
+
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.contentType).toBe("image/png")
+    expect(mockGlobalFetch).toHaveBeenCalledWith(
+      "https://s3.example.com/upload",
+      expect.objectContaining({
+        headers: { "Content-Type": "image/png" },
+      })
+    )
   })
 
   it("should return Error when createPresignedUpload fails with err", async () => {
@@ -794,8 +962,42 @@ describe("uploadImage", () => {
     await uploadImage(file)
 
     expect(mockPresignURLV2).toHaveBeenCalledWith(
-      "attachments/gallery/photo.jpg"
+      "attachments/gallery/photo.jpg",
+      expect.objectContaining({
+        user: expect.objectContaining({ uid: "test-user-456" }),
+        signal: undefined,
+      })
     )
+  })
+
+  it("should return backend presignedURL directly when provided", async () => {
+    const file = new File(["image data"], "pasted-image.png", {
+      type: "image/png",
+    })
+
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/upload",
+        fileURL:
+          "https://storage.example.com/ditto/landing-astro--178154/attachments/gallery/pasted-image.png",
+        presignedURL:
+          "https://cdn.example.com/presigned/ditto/landing-astro--178154/attachments/gallery/pasted-image.png",
+        storageKey:
+          "ditto/landing-astro--178154/attachments/gallery/pasted-image.png",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+
+    const result = await uploadImage(file, { sessionId: "178154" })
+
+    expect(result).toBe(
+      "https://cdn.example.com/presigned/ditto/landing-astro--178154/attachments/gallery/pasted-image.png"
+    )
+    expect(mockPresignURLV2).not.toHaveBeenCalled()
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body.sessionId).toBe("178154")
   })
 
   it("should return Error when fetch throws during upload", async () => {
@@ -902,6 +1104,17 @@ describe("deleteConversation", () => {
     expect(url).toBe("/api/v4/users/test-user-123/conversations/conv-abc-456")
   })
 
+  it("forwards an encoded knowledge graph ID when deleting shared memory", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: validDeleteConversationResponse })
+
+    await deleteConversation("conv-shared", "app_company owner/shared")
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe(
+      "/api/v4/users/test-user-123/conversations/conv-shared?kg=app_company%20owner%2Fshared"
+    )
+  })
+
   it("should use DELETE method", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: validDeleteConversationResponse })
 
@@ -943,16 +1156,17 @@ describe("deleteUserAccount", () => {
     vi.restoreAllMocks()
   })
 
-  it("should delete user account successfully (returns undefined)", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should delete user account successfully (returns privacy-request response)", async () => {
+    const privacyRequest = { id: "pr-abc-123" }
+    mockFetchDittoAPI.mockResolvedValue({ ok: privacyRequest })
 
     const result = await deleteUserAccount()
 
-    expect(result).toBeUndefined()
+    expect(result).toEqual(privacyRequest)
   })
 
   it("should build the correct URL", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -961,7 +1175,7 @@ describe("deleteUserAccount", () => {
   })
 
   it("should use DELETE method", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
@@ -969,17 +1183,23 @@ describe("deleteUserAccount", () => {
     expect(options.method).toBe("DELETE")
   })
 
-  it("should pass z.undefined() as schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("should pass a schema that accepts the privacy-request body", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { id: "pr-abc-123" } })
 
     await deleteUserAccount()
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    // z.undefined() accepts undefined
-    const validResult = schema.safeParse(undefined)
+    // Schema accepts a privacy-request body with id + passthrough fields
+    const validResult = schema.safeParse({
+      id: "pr-abc-123",
+      type: "account_deletion",
+      status: "pending",
+      progress: 0,
+      created: "2026-04-20T00:00:00Z",
+    })
     expect(validResult.success).toBe(true)
-    // z.undefined() rejects non-undefined
-    const invalidResult = schema.safeParse("something")
+    // Schema rejects bodies missing the required id field
+    const invalidResult = schema.safeParse({ status: "pending" })
     expect(invalidResult.success).toBe(false)
   })
 
@@ -990,6 +1210,15 @@ describe("deleteUserAccount", () => {
 
     expect(result).toBeInstanceOf(Error)
     expect((result as Error).message).toBe("Auth failed")
+  })
+
+  it("should return Error when API returns no ok", async () => {
+    mockFetchDittoAPI.mockResolvedValue({})
+
+    const result = await deleteUserAccount()
+
+    expect(result).toBeInstanceOf(Error)
+    expect((result as Error).message).toBe("Failed to delete user account")
   })
 })
 
@@ -1088,7 +1317,7 @@ describe("createPresignedUpload (via uploadImage)", () => {
     expect(urlBuilder("uid-abc")).toBe("/api/v2/users/uid-abc/upload/presigned")
   })
 
-  it("should pass contentType and fileSize in request body", async () => {
+  it("should pass contentType, fileSize, and filename in request body", async () => {
     mockFetchDittoAPI.mockResolvedValue({ err: "test abort" })
 
     const file = new File(["small image data"], "photo.png", {
@@ -1100,6 +1329,7 @@ describe("createPresignedUpload (via uploadImage)", () => {
     expect(options.method).toBe("POST")
     expect(options.body.contentType).toBe("image/png")
     expect(options.body.fileSize).toBe(file.size)
+    expect(options.body.filename).toBe("photo.png")
   })
 
   it("should use POST method for presigned upload", async () => {

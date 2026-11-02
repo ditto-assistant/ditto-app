@@ -1,6 +1,6 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
-import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
   type AuthProvider,
@@ -15,95 +15,391 @@ import {
   signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
+  TwitterAuthProvider,
   type User,
 } from "firebase/auth"
-import { AlertCircle, Eye, EyeOff } from "lucide-solid"
-import { createEffect, createSignal, Match, Show, Switch } from "solid-js"
-import { toast } from "sonner-solid"
+import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCircle,
+  ExternalLink,
+  Mail,
+  MailCheck,
+} from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Loading,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+  untrack,
+} from "solid-js"
+import { Dynamic } from "@solidjs/web"
+import { toast } from "@/lib/toast"
+import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
-import { Button } from "@/components/ui/button"
+import { SignedInAccountsList } from "@/components/ActingAccountChooser"
+import { LanguageMenu } from "@/components/LanguageMenu"
+import { Button, buttonVariants } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { Wordmark } from "@/components/shell/Brand"
+import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT, Var } from "@/i18n"
+import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
-import { SiGithub, SiGoogle } from "@/lib/brand-icons"
-import { auth } from "@/lib/firebase"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { emailInboxLinks } from "@/lib/emailInboxProviders"
+import { auth, listAccountSessions } from "@/lib/firebase"
+import {
+  beginGoogleRedirectSignIn,
+  completeGoogleRedirectSignIn,
+  hasPendingGoogleRedirect,
+  shouldFallbackGooglePopupToRedirect,
+  supportsGoogleRedirectHostname,
+} from "@/lib/googleAuthRedirect"
+import {
+  clearPendingRedirect,
+  getPendingRedirect,
+  setPendingRedirect,
+} from "@/lib/pendingRedirect"
+import { getPlatformInfo } from "@/lib/platform"
+import { previewEnvironmentID } from "@/lib/previewEnvironment"
+import { cn } from "@/lib/utils"
+import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
+import {
+  firstNameFromDisplayName,
+  lastNameFromDisplayName,
+} from "@/lib/displayName"
+import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
+import type { JSX } from "@solidjs/web"
 
 const VERIFICATION_MESSAGES = {
-  EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
-  VERIFICATION_SENT:
-    "A verification email has been sent to your email address. Please verify your email and then sign in.",
-  VERIFICATION_RESENT:
-    "A new verification email has been sent. Please check your inbox and verify your email before signing in.",
+  EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
+  VERIFICATION_SENT: msg(
+    "A verification email has been sent to your email address. Please verify your email and then sign in."
+  ),
+  VERIFICATION_RESENT: msg(
+    "A new verification email has been sent. Please check your inbox and verify your email before signing in."
+  ),
 } as const
 
-type PasswordInputProps = {
-  value: string
-  onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
-  placeholder: string
-  showPassword: boolean
-  togglePasswordVisibility: () => void
-  required?: boolean
+const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60_000
+const EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000
+
+type AuthErrorDetails = {
+  code?: string
+  message: string
+  copyText: string
 }
 
-const PasswordInput = (props: PasswordInputProps) => (
-  <div class="relative w-full">
-    <Input
-      type={props.showPassword ? "text" : "password"}
-      placeholder={props.placeholder}
-      value={props.value}
-      onChange={props.onChange}
-      class="h-12 rounded-lg bg-background/50 pl-4 pr-10 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-      required={props.required}
-    />
-    <button
-      type="button"
-      onClick={props.togglePasswordVisibility}
-      class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground focus:outline-none"
-      aria-label={props.showPassword ? "Hide password" : "Show password"}
-    >
-      <Show when={props.showPassword} fallback={<Eye class="h-5 w-5" />}>
-        <EyeOff class="h-5 w-5" />
-      </Show>
-    </button>
-  </div>
-)
+const copyToClipboard = async (value: string) => {
+  if (!(await copyTextToClipboard(value))) {
+    throw new Error("Clipboard is not available on this device")
+  }
+}
+
+const credentialFromProviderError = (error: FirebaseError, method: string) => {
+  switch (method) {
+    case "google":
+      return GoogleAuthProvider.credentialFromError(error)
+    case "github":
+      return GithubAuthProvider.credentialFromError(error)
+    case "twitter":
+      return TwitterAuthProvider.credentialFromError(error)
+    default:
+      return OAuthProvider.credentialFromError(error)
+  }
+}
+
+const isNativeAndroid = () =>
+  Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android"
+
+const ANDROID_CERT_HASH_ERROR_MESSAGE =
+  "Android social sign-in is not configured for this app signing certificate. Add this build's SHA fingerprints to the ai.omniaura.ditto Firebase Android app, download the updated google-services.json, and rebuild."
+
+const ANDROID_CERT_HASH_DEBUG_TEXT =
+  "\nandroidPackage=ai.omniaura.ditto\nfirebaseSetup=Add the APK signing certificate SHA-1 and SHA-256 fingerprints to this Firebase Android app."
+
+const isAndroidCertHashError = (code?: string) =>
+  code === "auth/invalid-cert-hash" && isNativeAndroid()
+
+const getProviderErrorMessage = (
+  code: string | undefined,
+  message: string,
+  fallbackMessage: string
+) =>
+  isAndroidCertHashError(code)
+    ? ANDROID_CERT_HASH_ERROR_MESSAGE
+    : message || fallbackMessage
+
+const getProviderErrorDebugText = (code?: string) =>
+  isAndroidCertHashError(code) ? ANDROID_CERT_HASH_DEBUG_TEXT : ""
 
 const Login = () => {
+  const t = useT()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const location = useLocation()
+  const { user: authUser, signOut } = useAuth()
+  const pendingGoogleRedirect = hasPendingGoogleRedirect()
   const [email, setEmail] = createSignal("")
+  const previewID = previewEnvironmentID(window.location.hostname)
   const [password, setPassword] = createSignal("")
   const [retypePassword, setRetypePassword] = createSignal("")
   const [firstName, setFirstName] = createSignal("")
   const [lastName, setLastName] = createSignal("")
-  const [isCreatingAccount, setIsCreatingAccount] = createSignal(false)
-  const [isNewSocialUser, setIsNewSocialUser] = createSignal(false)
+  // Sign-up is a real route (/signup) so the landing page and docs can link
+  // straight into account creation, but the mode still lives in a signal: the
+  // router is mocked flat in tests and the email-signup success flow flips
+  // back to sign-in without waiting on navigation. The signal seeds from the
+  // entry pathname and the effect below keeps it following the URL (browser
+  // back/forward between /login and /signup included).
+  const [isCreatingAccount, setIsCreatingAccount] = createSignal(
+    location.pathname.endsWith("/signup")
+  )
   const [showPassword, setShowPassword] = createSignal(false)
+  const [showRetypePassword, setShowRetypePassword] = createSignal(false)
+  const [isSubmitting, setIsSubmitting] = createSignal(false)
+  const [socialProviderLoading, setSocialProviderLoading] = createSignal<
+    string | null
+  >(pendingGoogleRedirect ? "google" : null)
+  const [isResolvingGoogleRedirect, setIsResolvingGoogleRedirect] =
+    createSignal(pendingGoogleRedirect)
+  const isAuthBusy = () =>
+    isSubmitting() ||
+    socialProviderLoading() !== null ||
+    isResolvingGoogleRedirect()
   const [verificationMessage, setVerificationMessage] = createSignal("")
+  const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
   const [isViewingTOS, setIsViewingTOS] = createSignal(false)
   const [isPasswordReset, setIsPasswordReset] = createSignal(false)
   const [resetEmailSent, setResetEmailSent] = createSignal(false)
   const [resendingVerification, setResendingVerification] = createSignal(false)
+  const [verificationResendCoolingDown, setVerificationResendCoolingDown] =
+    createSignal(false)
+  const [verificationResendCooldownLabel, setVerificationResendCooldownLabel] =
+    createSignal(t(msg("Try again in a minute")))
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
-  const [searchParams] = useSearchParams<{ redirect?: string }>()
-  // SolidJS router: searchParams is a reactive object, access properties directly
-  const redirectTo = (): string => searchParams.redirect ?? "/"
+  const [authReasonShown, setAuthReasonShown] = createSignal(false)
+  const [searchParams, setSearchParams] = useSearchParams<{
+    redirect?: string
+    next?: string
+    authReason?: string
+    method?: string
+  }>()
+  // Snapshot the post-login destination ONCE at mount. searchParams is reactive
+  // and is cleared the instant we navigate away from /login. Two call sites
+  // navigate(redirectTo()) after sign-in — the auth createEffect and the social
+  // handler (which navigates only AFTER an awaited getUser()). Whichever runs
+  // second would re-read the now-empty `redirect` as "/" and bounce the user
+  // home, silently dropping an in-progress OAuth / cursor-mcp flow. Capturing it
+  // up front makes every navigate target the original destination.
+  // `next` is accepted as an alias for `redirect` so externally-documented URLs
+  // like /login?next=/mcp/newkey work without changes here.
+  //
+  // Email-link signup leaves the app and returns to a BARE /login (Firebase's
+  // verification/reset link has no way to carry our ?redirect=). To preserve the
+  // join-a-company intent across that round-trip we also stash the destination in
+  // localStorage (see pendingRedirect): persist it when present on this load, and
+  // fall back to it when the URL has none. OAuth keeps working via the in-memory
+  // snapshot; this only adds recovery for the link-out flows.
+  const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
+  if (paramDestination) setPendingRedirect(paramDestination)
+  const postLoginDestination = paramDestination || getPendingRedirect() || "/"
+  // A brand-new account lands in the app itself: HomeScreen's gate opens the
+  // one welcome modal (which also collects the Terms). Deep links (templates,
+  // invites, device claims) keep their destination and are asked for the terms
+  // there if needed.
+  const redirectTo = (): string => postLoginDestination
 
-  // SolidJS: createEffect auto-tracks, no deps array. Signals must be called.
-  createEffect(() => {
-    const currentUser = user()
-    if (currentUser && currentUser.emailVerified) {
-      navigate(redirectTo())
+  // When the post-login destination is a company invite link, surface the
+  // company name so the page reads "Create an account to join {company}". Public
+  // lookup (no auth needed) — the user may not have an account yet.
+  const joinToken = createMemo(() => {
+    const m = postLoginDestination.match(/\/companies\/join\/([^/?#]+)/)
+    return m ? decodeURIComponent(m[1]) : ""
+  })
+  const joinCompanyInfo = createMemo(() => {
+    const token = joinToken()
+    if (!token) return null
+    return getCompanyInviteLinkInfo(token).then(
+      (result) => result.ok ?? null,
+      () => null
+    )
+  })
+  const joinCompanyName = createMemo(() => {
+    const i = joinCompanyInfo()
+    if (!i) return ""
+    return i.companyName || (i.companySlug ? `@${i.companySlug}` : "")
+  })
+
+  // When the CLI sent the user here (destination /device?…&intent=claude), say
+  // what they are about to connect so the card reads "Create an account to
+  // connect Claude Code" instead of a generic sign-in. Pure string parsing —
+  // the device code itself is only looked up once they are signed in.
+  const cliConnectLabel = createMemo(() =>
+    deviceFunnelLabel(postLoginDestination)
+  )
+  const templateSignup = createMemo(() =>
+    isGoogleDocsNotionDestination(postLoginDestination)
+  )
+
+  let verificationResendCooldownTimeout:
+    | ReturnType<typeof setTimeout>
+    | undefined
+
+  const startVerificationResendCooldown = (
+    cooldownMs = EMAIL_VERIFICATION_RESEND_COOLDOWN_MS,
+    label = t(msg("Try again in a minute"))
+  ) => {
+    setVerificationResendCooldownLabel(label)
+    setVerificationResendCoolingDown(true)
+    if (verificationResendCooldownTimeout) {
+      clearTimeout(verificationResendCooldownTimeout)
+    }
+    verificationResendCooldownTimeout = setTimeout(() => {
+      setVerificationResendCoolingDown(false)
+      verificationResendCooldownTimeout = undefined
+    }, cooldownMs)
+  }
+
+  onCleanup(() => {
+    if (verificationResendCooldownTimeout) {
+      clearTimeout(verificationResendCooldownTimeout)
     }
   })
 
+  const sendVerificationEmail = async (targetUser: User) => {
+    await withActionCodeSettingsFallback((settings) =>
+      sendEmailVerification(targetUser, settings)
+    )
+    startVerificationResendCooldown()
+  }
+
+  const verificationResendDisabled = () =>
+    resendingVerification() || verificationResendCoolingDown()
+
+  const verificationResendButtonLabel = (defaultLabel: string) =>
+    resendingVerification()
+      ? t(msg("Sending..."))
+      : verificationResendCoolingDown()
+        ? verificationResendCooldownLabel()
+        : defaultLabel
+
+  // The slide animation is reserved for the picker ↔ email-form exchange
+  // inside create-account. A sign-in ↔ create-account flip must swap the card
+  // instantly — the form collapsible would otherwise visibly slide shut while
+  // the picker pops in, a layout jump on what should be a clean swap. The
+  // double rAF re-enables transitions only after the swapped layout painted.
+  const [suppressAnimation, setSuppressAnimation] = createSignal(false)
+  const swapInstantly = (apply: () => void) => {
+    setSuppressAnimation(true)
+    apply()
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => setSuppressAnimation(false))
+    )
+  }
+
+  // Follow the URL after mount too, so browser back/forward between /login
+  // and /signup flips the form. Both paths resolve to this same route entry
+  // (path={["/login", "/signup"]}), so the component stays mounted and only
+  // the mode changes.
+  createEffect(
+    () => location.pathname.endsWith("/signup"),
+    (creating) => {
+      if (creating === untrack(isCreatingAccount)) return
+      swapInstantly(() => setIsCreatingAccount(creating))
+    }
+  )
+
+  // Create-account leads with the one-tap providers; the email form hides
+  // behind an "Email" option so the card stays short. The choice lives in
+  // ?method=email so it survives reloads and the browser back button, but the
+  // signal drives the render for an instant flip (same pattern as the mode).
+  const [emailSignupMode, setEmailSignupMode] = createSignal(
+    searchParams.method === "email"
+  )
+  createEffect(
+    () => searchParams.method === "email",
+    (emailMode) => {
+      setEmailSignupMode(emailMode)
+    }
+  )
+  const enterEmailSignup = () => {
+    setEmailSignupMode(true)
+    setSearchParams({ method: "email" })
+  }
+  const exitEmailSignup = () => {
+    setEmailSignupMode(false)
+    setSearchParams({ method: undefined })
+  }
+
+  // Swap between sign-in and create-account. Sets the signal for an instant
+  // flip and navigates so the URL matches the mode (preserving ?redirect= and
+  // friends for the post-auth bounce, but dropping the signup-only ?method=).
+  const switchMode = (mode: "signin" | "signup") => {
+    setVerificationMessage("")
+    swapInstantly(() => {
+      setIsCreatingAccount(mode === "signup")
+      setEmailSignupMode(false)
+    })
+    const params = new URLSearchParams(location.search)
+    params.delete("method")
+    const search = params.toString()
+    navigate(
+      (mode === "signup" ? "/signup" : "/login") + (search ? `?${search}` : "")
+    )
+  }
+
+  createEffect(
+    () => ({
+      user: authUser(),
+      busy:
+        isResolvingGoogleRedirect() ||
+        isSubmitting() ||
+        socialProviderLoading() !== null ||
+        showTOS(),
+      redirect: redirectTo(),
+    }),
+    ({ user, busy, redirect }) => {
+      if (busy) return
+      if (canAccessAuthenticatedRoutes(user)) {
+        // Intent is being honored now — drop the stashed copy so it can't hijack a
+        // later unrelated sign-in.
+        clearPendingRedirect()
+        navigate(redirect)
+      }
+    }
+  )
+
+  createEffect(
+    () => searchParams.authReason,
+    (reason) => {
+      if (authReasonShown()) return
+      if (reason !== "email-verification-required") return
+      setAuthReasonShown(true)
+      setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
+    }
+  )
+
   const handleSignIn = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
+    setIsSubmitting(true)
     try {
       const userCredential = await signInWithEmailAndPassword(
         auth,
@@ -121,17 +417,18 @@ const Login = () => {
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
-      toast.error("Invalid email or password. Please try again.")
+      toast.error(t(msg("Invalid email or password. Please try again.")))
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   const handleSignUp = async () => {
     // This is called after TOS acceptance, so just finish the signup process
     try {
-      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
-
       // Switch back to sign-in mode and clear fields after successful signup
-      setIsCreatingAccount(false)
+      switchMode("signin")
+      setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_SENT)
       setEmail("")
       setPassword("")
       setRetypePassword("")
@@ -139,8 +436,35 @@ const Login = () => {
       setLastName("")
     } catch (error) {
       console.error("Error completing signup:", error)
-      toast.error("Error completing signup. Please try again.")
+      toast.error(t(msg("Error completing signup. Please try again.")))
     }
+  }
+
+  const handleBackToLoginAfterSignup = async () => {
+    const signupEmail = createdAccountEmail()
+    const currentUser = authUser() ?? auth.currentUser
+    if (
+      currentUser &&
+      !currentUser.emailVerified &&
+      currentUser.email === signupEmail
+    ) {
+      try {
+        await signOut()
+      } catch (error) {
+        console.error("Error signing out unverified signup session:", error)
+      }
+    }
+
+    setCreatedAccountEmail("")
+    switchMode("signin")
+    setIsPasswordReset(false)
+    setResetEmailSent(false)
+    setEmail(signupEmail)
+    setPassword("")
+    setRetypePassword("")
+    setFirstName("")
+    setLastName("")
+    setVerificationMessage("")
   }
 
   // Shared post-signin logic for all social providers
@@ -169,12 +493,12 @@ const Login = () => {
     }
 
     const email = user.email
-    if (email) {
+    if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
         email: email,
-        firstName: user.displayName?.split(" ")[0] || "",
-        lastName: user.displayName?.split(" ")[1] || "",
+        firstName: firstNameFromDisplayName(user.displayName),
+        lastName: lastNameFromDisplayName(user.displayName),
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
@@ -183,13 +507,143 @@ const Login = () => {
 
     if (isNewUser) {
       track("signup_completed", { method })
-      setIsNewSocialUser(true)
-      setShowTOS(true)
+      // No Terms pop-up here: the welcome modal in the app asks for them.
+      navigate(redirectTo())
       return
     }
 
     track("login", { method })
     navigate(redirectTo())
+  }
+
+  const copyAuthDebugText = async (text: string, label: string) => {
+    try {
+      await copyToClipboard(text)
+      toast.success(t(msg("{{label}} copied to clipboard."), { label }))
+    } catch (copyError) {
+      console.error("Failed to copy auth debug text:", copyError)
+      toast.error(
+        t(msg("Couldn't copy {{label}}. Please try again."), {
+          label: label.toLowerCase(),
+        })
+      )
+    }
+  }
+
+  const getAuthErrorDetails = (
+    error: unknown,
+    method: string,
+    fallbackMessage = t(
+      msg("Error signing in with {{method}}. Please try again."),
+      {
+        method,
+      }
+    )
+  ): AuthErrorDetails => {
+    if (error instanceof FirebaseError) {
+      const customData =
+        error.customData && Object.keys(error.customData).length > 0
+          ? `\ncustomData=${JSON.stringify(error.customData)}`
+          : ""
+
+      return {
+        code: error.code,
+        message: getProviderErrorMessage(
+          error.code,
+          error.message,
+          fallbackMessage
+        ),
+        copyText:
+          `provider=${method}\ncode=${error.code}\nmessage=${error.message}` +
+          getProviderErrorDebugText(error.code) +
+          customData,
+      }
+    }
+
+    if (error instanceof Error) {
+      const extendedError = error as Error & {
+        code?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof extendedError.code === "string"
+          ? (extendedError.code ?? undefined)
+          : undefined
+      const details =
+        typeof extendedError.details === "string" ? extendedError.details : null
+      const nativeResult =
+        extendedError.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(extendedError.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message: getProviderErrorMessage(code, error.message, fallbackMessage),
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${error.message || fallbackMessage}` +
+          getProviderErrorDebugText(code) +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    if (typeof error === "object" && error !== null) {
+      const candidate = error as {
+        code?: unknown
+        message?: unknown
+        name?: unknown
+        details?: unknown
+        nativeResult?: unknown
+      }
+      const code =
+        typeof candidate.code === "string" ? candidate.code : undefined
+      const message =
+        typeof candidate.message === "string"
+          ? candidate.message
+          : typeof candidate.name === "string"
+            ? candidate.name
+            : fallbackMessage
+      const details =
+        typeof candidate.details === "string" ? candidate.details : null
+      const nativeResult =
+        candidate.nativeResult !== undefined
+          ? `\nnativeResult=${JSON.stringify(candidate.nativeResult)}`
+          : ""
+
+      return {
+        code,
+        message: getProviderErrorMessage(code, message, fallbackMessage),
+        copyText:
+          `provider=${method}${code ? `\ncode=${code}` : ""}\nmessage=${message}` +
+          getProviderErrorDebugText(code) +
+          (details ? `\ndetails=${details}` : "") +
+          nativeResult,
+      }
+    }
+
+    const message = typeof error === "string" ? error : fallbackMessage
+    return {
+      message,
+      copyText: `provider=${method}\nmessage=${message}`,
+    }
+  }
+
+  const showAuthErrorToast = (title: string, details: AuthErrorDetails) => {
+    const description = details.code
+      ? `${details.code} — ${details.message}`
+      : details.message
+
+    toast.error(title, {
+      description,
+      duration: 12000,
+      action: {
+        label: t(msg("Copy details")),
+        onClick: () => {
+          void copyAuthDebugText(details.copyText, t(msg("Error details")))
+        },
+      },
+    })
   }
 
   const handleSocialSignInError = (error: unknown, method: string) => {
@@ -201,101 +655,392 @@ const Login = () => {
       error instanceof FirebaseError &&
       error.code === "auth/account-exists-with-different-credential"
     ) {
-      const credential = OAuthProvider.credentialFromError(error)
+      const credential = credentialFromProviderError(error, method)
       if (credential) {
         setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
-        toast.error(
-          conflictEmail
-            ? `An account with ${conflictEmail} already exists. Please sign in with your original method to link your accounts.`
-            : "An account with this email already exists. Please sign in with your original method to link your accounts."
-        )
+        const title = conflictEmail
+          ? t(msg("An account with {{email}} already exists."), {
+              email: conflictEmail,
+            })
+          : t(msg("An account with this email already exists."))
+
+        showAuthErrorToast(title, {
+          code: error.code,
+          message: t(
+            msg(
+              "Please sign in with your original method to link your accounts."
+            )
+          ),
+          copyText: `provider=${method}\ncode=${error.code}\nmessage=${error.message}`,
+        })
         return
       }
     }
+
     console.error(`Error signing in with ${method}:`, error)
-    track("login_failed", { method })
-    toast.error(`Error signing in with ${method}. Please try again.`)
+    const details = getAuthErrorDetails(error, method)
+    track("login_failed", { method, error_code: details.code ?? "unknown" })
+    showAuthErrorToast(
+      t(msg("Error signing in with {{method}}."), { method }),
+      details
+    )
   }
 
   const handleSocialSignIn = async (provider: AuthProvider, method: string) => {
+    setSocialProviderLoading(method)
     try {
+      makePopupOriginValidationRetryable(auth)
       const result = await signInWithPopup(auth, provider)
       await handlePostSocialSignIn(result.user, method)
     } catch (error) {
+      if (method === "google" && shouldFallbackGooglePopupToRedirect(error)) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+          return
+        } catch (redirectError) {
+          handleSocialSignInError(redirectError, method)
+          return
+        }
+      }
       handleSocialSignInError(error, method)
+    } finally {
+      setSocialProviderLoading(null)
     }
   }
 
+  onSettled(() => {
+    if (!pendingGoogleRedirect) return
+
+    void (async () => {
+      try {
+        const redirectedUser = await completeGoogleRedirectSignIn(auth)
+        if (!redirectedUser) {
+          throw new Error("Google sign-in did not return an account.")
+        }
+        await handlePostSocialSignIn(redirectedUser, "google")
+      } catch (error) {
+        handleSocialSignInError(error, "google")
+      } finally {
+        setIsResolvingGoogleRedirect(false)
+        setSocialProviderLoading(null)
+      }
+    })()
+  })
+
+  // When another Ditto account is already signed in on this device the user
+  // is adding one, so Google must show its account chooser instead of silently
+  // reusing the browser's current Google session.
+  const wantsAccountChooser = () => listAccountSessions().length > 0
+
+  const googleProvider = () => {
+    const provider = new GoogleAuthProvider()
+    const params: Record<string, string> = {}
+    if (wantsAccountChooser()) params.prompt = "select_account"
+    if (Object.keys(params).length > 0) provider.setCustomParameters(params)
+    return provider
+  }
+
   const handleGoogleSignIn = async () => {
+    if (isAuthBusy()) return
+    setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
-        const result = await FirebaseAuthentication.signInWithGoogle()
-        const credential = GoogleAuthProvider.credential(
-          result.credential?.idToken
-        )
+        const result = await FirebaseAuthentication.signInWithGoogle({
+          skipNativeAuth: true,
+          useCredentialManager: isNativeAndroid() ? false : undefined,
+          customParameters: wantsAccountChooser()
+            ? [{ key: "prompt", value: "select_account" }]
+            : undefined,
+        })
+        const idToken = result.credential?.idToken?.trim()
+        const accessToken = result.credential?.accessToken?.trim()
+
+        if (!idToken && !accessToken) {
+          const missingTokenError = new Error(
+            "Google sign-in failed: native result did not include a Google auth token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
+          }
+          missingTokenError.details =
+            "The native Google flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
+        }
+
+        const credential = GoogleAuthProvider.credential(idToken, accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "google")
       } catch (error) {
         handleSocialSignInError(error, "google")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
-      await handleSocialSignIn(new GoogleAuthProvider(), "google")
+      const provider = googleProvider()
+      const { isMobile, isTablet } = getPlatformInfo()
+      if (
+        (isMobile || isTablet) &&
+        supportsGoogleRedirectHostname(window.location.hostname)
+      ) {
+        try {
+          await beginGoogleRedirectSignIn(provider, redirectTo())
+        } catch (error) {
+          handleSocialSignInError(error, "google")
+        } finally {
+          setSocialProviderLoading(null)
+        }
+        return
+      }
+
+      await handleSocialSignIn(provider, "google")
     }
   }
 
   const handleGithubSignIn = async () => {
+    if (isAuthBusy()) return
+    setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
-        const result = await FirebaseAuthentication.signInWithGithub()
-        const accessToken = result.credential?.accessToken
+        // GitHub is backed by Firebase's generic OAuth provider on native.
+        // Unlike Google/Apple, the GitHub access token is populated after the
+        // native Firebase sign-in completes, so override the global
+        // skipNativeAuth=true setting for this provider and then bridge the
+        // returned OAuth token into the JS Firebase session.
+        const result = await FirebaseAuthentication.signInWithGithub({
+          skipNativeAuth: false,
+          scopes: ["user:email"],
+        })
+        const accessToken = result.credential?.accessToken?.trim()
+
         if (!accessToken) {
-          throw new Error("GitHub sign-in failed: no access token received")
+          const missingTokenError = new Error(
+            "GitHub sign-in failed: native result did not include an OAuth access token."
+          ) as Error & {
+            details: string
+            nativeResult: unknown
+          }
+          missingTokenError.details =
+            "The native GitHub flow completed, but the returned credential could not be bridged into the Firebase JS SDK."
+          missingTokenError.nativeResult = result
+          throw missingTokenError
         }
+
         const credential = GithubAuthProvider.credential(accessToken)
         const { user } = await signInWithCredential(auth, credential)
         await handlePostSocialSignIn(user, "github")
       } catch (error) {
         handleSocialSignInError(error, "github")
+      } finally {
+        setSocialProviderLoading(null)
       }
     } else {
       await handleSocialSignIn(new GithubAuthProvider(), "github")
     }
   }
 
+  const handleTwitterSignIn = async () => {
+    if (isAuthBusy()) return
+    setSocialProviderLoading("twitter")
+    if (Capacitor.isNativePlatform()) {
+      try {
+        // Twitter uses OAuth 1.0a, which means the Firebase credential
+        // needs BOTH the access token AND its secret — unlike Google/GitHub
+        // (OAuth 2.0) which only need a single token.
+        const result = await FirebaseAuthentication.signInWithTwitter()
+        const accessToken = result.credential?.accessToken
+        const secret = result.credential?.secret
+        if (!accessToken || !secret) {
+          throw new Error(
+            "Twitter sign-in failed: missing access token or secret"
+          )
+        }
+        const credential = TwitterAuthProvider.credential(accessToken, secret)
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "twitter")
+      } catch (error) {
+        handleSocialSignInError(error, "twitter")
+      } finally {
+        setSocialProviderLoading(null)
+      }
+    } else {
+      await handleSocialSignIn(new TwitterAuthProvider(), "twitter")
+    }
+  }
+
+  const handleAppleSignIn = async () => {
+    if (isAuthBusy()) return
+    setSocialProviderLoading("apple")
+    if (Capacitor.isNativePlatform()) {
+      try {
+        // Native iOS uses AuthenticationServices; the plugin returns an ID
+        // token + nonce that Firebase consumes via signInWithCredential.
+        const result = await FirebaseAuthentication.signInWithApple({
+          scopes: ["email", "name"],
+        })
+        const idToken = result.credential?.idToken
+        if (!idToken) {
+          throw new Error("Apple sign-in failed: no ID token received")
+        }
+        const provider = new OAuthProvider("apple.com")
+        const credential = provider.credential({
+          idToken,
+          rawNonce: result.credential?.nonce,
+        })
+        const { user } = await signInWithCredential(auth, credential)
+        await handlePostSocialSignIn(user, "apple")
+      } catch (error) {
+        handleSocialSignInError(error, "apple")
+      } finally {
+        setSocialProviderLoading(null)
+      }
+    } else {
+      // Web: Firebase handles the popup + nonce for us.
+      const provider = new OAuthProvider("apple.com")
+      provider.addScope("email")
+      provider.addScope("name")
+      await handleSocialSignIn(provider, "apple")
+    }
+  }
+
+  // Sign-in provider order by platform:
+  // - Mac OS / iOS: Apple first (native platform ecosystem)
+  // - Android / default: Google first
+  // - X and GitHub always come after the primary pair, with X above GitHub
+  // Platform info is cached for the session, so compute once at render time.
+  const { isIOS, isMac } = getPlatformInfo()
+  // The "or continue with" divider above already provides that context,
+  // so the visible label is just the provider name. `ariaLabel` keeps the
+  // full intent available to screen readers that jump straight to the button.
+  const appleOption = {
+    icon: SiApple,
+    label: "Apple",
+    ariaLabel: t(msg("Continue with Apple")),
+    loadingKey: "apple",
+    onClick: handleAppleSignIn,
+  }
+  const googleOption = {
+    icon: SiGoogle,
+    label: "Google",
+    ariaLabel: t(msg("Continue with Google")),
+    loadingKey: "google",
+    onClick: handleGoogleSignIn,
+  }
+  const twitterOption = {
+    icon: SiTwitter,
+    label: "X.com",
+    ariaLabel: t(msg("Continue with X.com")),
+    loadingKey: "twitter",
+    onClick: handleTwitterSignIn,
+  }
+  const githubOption = {
+    icon: SiGithub,
+    label: "GitHub",
+    ariaLabel: t(msg("Continue with GitHub")),
+    loadingKey: "github",
+    onClick: handleGithubSignIn,
+  }
+  const signInOptions =
+    isIOS || isMac
+      ? [appleOption, googleOption, twitterOption, githubOption]
+      : [googleOption, appleOption, twitterOption, githubOption]
+
+  // Shared renderer for the social provider buttons — used below the sign-in
+  // form and at the top of the create-account picker.
+  const SocialProviderList = () => (
+    <For each={signInOptions}>
+      {(option) => (
+        <Button
+          variant="outline"
+          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+          onClick={option.onClick}
+          aria-label={option.ariaLabel}
+          disabled={isAuthBusy()}
+        >
+          <Dynamic component={option.icon} class="h-4 w-4" />
+          {socialProviderLoading() === option.loadingKey
+            ? t(msg("Opening {{label}}..."), { label: option.label })
+            : option.label}
+        </Button>
+      )}
+    </For>
+  )
+
+  // Height-collapse wrapper (CSS grid-rows trick) so sections can slide up
+  // and out — Solid's <Show> can't animate exits. Collapsed content stays
+  // mounted but inert/aria-hidden, so it can't be tabbed into or read while
+  // hidden and form state survives the round trip.
+  const Collapsible = (props: { open: boolean; children: JSX.Element }) => (
+    <div
+      class={[
+        "grid",
+        {
+          // Dropped during mode swaps so both collapsibles snap to their new
+          // default states instead of sliding (see swapInstantly).
+          "transition-all duration-300 ease-in-out": !suppressAnimation(),
+          "[grid-template-rows:1fr] translate-y-0 opacity-100": props.open,
+          "pointer-events-none [grid-template-rows:0fr] -translate-y-2 opacity-0":
+            !props.open,
+        },
+      ]}
+      aria-hidden={props.open ? "false" : "true"}
+      inert={!props.open}
+    >
+      <div class="min-h-0 overflow-hidden">{props.children}</div>
+    </div>
+  )
+
   const handleResendVerification = async () => {
+    if (verificationResendCoolingDown()) {
+      toast.info(
+        t(msg("Please wait before requesting another verification email."))
+      )
+      return
+    }
+
     if (!auth.currentUser) {
-      toast.error("No user found. Please sign in again.")
+      toast.error(t(msg("No user found. Please sign in again.")))
       return
     }
 
     setResendingVerification(true)
     try {
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendEmailVerification(auth.currentUser, actionCodeSettings)
-      toast.success("Verification email sent! Please check your inbox.")
+      await sendVerificationEmail(auth.currentUser)
+      toast.success(t(msg("Verification email sent! Please check your inbox.")))
       setVerificationMessage(VERIFICATION_MESSAGES.VERIFICATION_RESENT)
     } catch (error) {
       console.error("Error resending verification email:", error)
 
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error sending verification email. Please try again.")
+        toast.error(
+          t(msg("Error sending verification email. Please try again."))
+        )
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/too-many-requests":
-          "Too many requests. Please wait before trying again.",
-        "auth/user-token-expired": "Session expired. Please sign in again.",
+        "auth/too-many-requests": msg(
+          "Firebase is rate-limiting verification emails for this account. Please wait a few minutes before trying again."
+        ),
+        "auth/user-token-expired": msg(
+          "Session expired. Please sign in again."
+        ),
+      }
+
+      if (error.code === "auth/too-many-requests") {
+        startVerificationResendCooldown(
+          EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS,
+          t(msg("Try again later"))
+        )
       }
 
       toast.error(
-        errorMessages[error.code] ||
-          "Error sending verification email. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error sending verification email. Please try again.")
+        )
       )
     } finally {
       setResendingVerification(false)
@@ -308,42 +1053,51 @@ const Login = () => {
 
   const handlePasswordReset = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     if (!email()) {
-      toast.error("Please enter your email address.")
+      toast.error(t(msg("Please enter your email address.")))
       return
     }
 
+    setIsSubmitting(true)
     try {
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendPasswordResetEmail(auth, email(), actionCodeSettings)
+      await withActionCodeSettingsFallback((settings) =>
+        sendPasswordResetEmail(auth, email(), settings)
+      )
       setResetEmailSent(true)
-      toast.success("Password reset email sent! Check your inbox.")
+      toast.success(t(msg("Password reset email sent! Check your inbox.")))
     } catch (error) {
       console.error("Error sending password reset email:", error)
 
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error sending password reset email. Please try again.")
+        toast.error(
+          t(msg("Error sending password reset email. Please try again."))
+        )
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/user-not-found": "No account found with this email address.",
-        "auth/invalid-email": "Please enter a valid email address.",
-        "auth/too-many-requests": "Too many attempts. Please try again later.",
+        "auth/user-not-found": msg("No account found with this email address."),
+        "auth/invalid-email": msg("Please enter a valid email address."),
+        "auth/too-many-requests": msg(
+          "Too many attempts. Please try again later."
+        ),
       }
 
       toast.error(
-        errorMessages[error.code] ||
-          "Error sending password reset email. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error sending password reset email. Please try again.")
+        )
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   const handleSignUpClick = async (e?: Event) => {
     if (e) e.preventDefault()
+    if (isAuthBusy()) return
     // Validate form fields before creating account
     if (
       !email() ||
@@ -352,37 +1106,37 @@ const Login = () => {
       !firstName() ||
       !lastName()
     ) {
-      toast.error("Please fill out all fields before signing up.")
+      toast.error(t(msg("Please fill out all fields before signing up.")))
       return
     }
 
     if (password() !== retypePassword()) {
-      toast.error("Passwords do not match. Please try again.")
+      toast.error(t(msg("Passwords do not match. Please try again.")))
       return
     }
 
+    setIsSubmitting(true)
     try {
+      const signupEmail = email()
+      const signupFirstName = firstName()
+      const signupLastName = lastName()
+
       // Create the user account first
       const userCredential = await createUserWithEmailAndPassword(
         auth,
-        email(),
+        signupEmail,
         password()
       )
       const user = userCredential.user
 
-      // Send email verification with continue URL back to login
-      const actionCodeSettings = {
-        url: `${window.location.origin}/login`,
-        handleCodeInApp: false,
-      }
-      await sendEmailVerification(user, actionCodeSettings)
+      await sendVerificationEmail(user)
 
       // Call the function to save user data to backend
       const createUserResult = await createUser({
         userID: user.uid,
-        email: email(),
-        firstName: firstName(),
-        lastName: lastName(),
+        email: signupEmail,
+        firstName: signupFirstName,
+        lastName: signupLastName,
       })
       if (createUserResult.err) {
         console.error("Error saving user to backend:", createUserResult.err)
@@ -392,79 +1146,264 @@ const Login = () => {
       // Track successful email signup
       track("signup_completed", { method: "email" })
 
-      // Now show TOS - user.uid will be available since account is created
-      setShowTOS(true)
-      setIsViewingTOS(false)
+      setCreatedAccountEmail(signupEmail)
+      switchMode("signin")
+      setPassword("")
+      setRetypePassword("")
+      setFirstName("")
+      setLastName("")
+      setVerificationMessage("")
     } catch (error) {
       console.error("Error creating account:", error)
       track("signup_failed", { method: "email" })
 
       // Handle specific Firebase auth errors
       if (!(error instanceof FirebaseError)) {
-        toast.error("Error creating account. Please try again.")
+        toast.error(t(msg("Error creating account. Please try again.")))
         return
       }
 
       const errorMessages: Record<string, string> = {
-        "auth/weak-password": "Password should be at least 6 characters.",
-        "auth/email-already-in-use":
-          "An account with this email already exists.",
-        "auth/invalid-email": "Please enter a valid email address.",
+        "auth/weak-password": msg("Password should be at least 6 characters."),
+        "auth/email-already-in-use": msg(
+          "An account with this email already exists."
+        ),
+        "auth/invalid-email": msg("Please enter a valid email address."),
       }
 
       toast.error(
-        errorMessages[error.code] || "Error creating account. Please try again."
+        t(
+          errorMessages[error.code] ||
+            msg("Error creating account. Please try again.")
+        )
       )
+    } finally {
+      setIsSubmitting(false)
     }
   }
 
   return (
-    <div class="flex min-h-screen w-full items-center justify-center bg-background bg-linear-to-b from-background to-primary/10 p-4">
-      <div class="relative w-full max-w-md overflow-hidden rounded-xl border bg-card/95 backdrop-blur-sm shadow-2xl transition-all duration-300 hover:shadow-lg hover:shadow-primary/15">
-        <div
-          class="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl"
-          aria-hidden="true"
-        >
-          <div class="relative left-[calc(50%-11rem)] aspect-[1155/678] w-[36.125rem] -translate-x-1/2 rotate-[30deg] bg-linear-to-tr from-primary to-primary-foreground/30 opacity-20 sm:left-[calc(50%-30rem)] sm:w-[72.1875rem]"></div>
+    <div
+      data-login-scroll-root
+      class="auth-shell portal-scope flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6"
+    >
+      <div class="auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-surface">
+        <div class="auth-header relative border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+          {/* Settings is unreachable before sign-in, so the language switcher
+              has to live on this screen for anyone who lands in the wrong one. */}
+          <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
+            <LanguageMenu placement="bottom-end" context="login" />
+          </div>
+          <div class="mb-5 flex justify-center text-foreground">
+            <Wordmark label="Ditto" />
+          </div>
+          <Loading
+            fallback={
+              <>
+                <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+                  <T>Sign in to Ditto</T>
+                </h1>
+                <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+                  <T>Continue to your memories.</T>
+                </p>
+              </>
+            }
+          >
+            <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
+              {createdAccountEmail() ? (
+                <T>Verify your email</T>
+              ) : isPasswordReset() ? (
+                <T>Reset password</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Join <Var>{joinCompanyName()}</Var>
+                </T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Connect <Var>{cliConnectLabel()}</Var>
+                </T>
+              ) : templateSignup() ? (
+                <T>Set up your Docs to Notion agent</T>
+              ) : isCreatingAccount() ? (
+                <T>Create account</T>
+              ) : (
+                <T>Sign in to Ditto</T>
+              )}
+            </h1>
+            <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
+              {createdAccountEmail() ? (
+                <T>Check your inbox and verify your email before signing in.</T>
+              ) : isPasswordReset() ? (
+                <T>Enter your email and we will send a reset link.</T>
+              ) : joinCompanyName() ? (
+                <T>
+                  Create an account or sign in to join{" "}
+                  <Var>{joinCompanyName()}</Var> on Ditto.
+                </T>
+              ) : cliConnectLabel() && isCreatingAccount() ? (
+                <T>
+                  Create an account to connect <Var>{cliConnectLabel()}</Var> to
+                  Ditto, then finish in your terminal.
+                </T>
+              ) : cliConnectLabel() ? (
+                <T>
+                  Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto,
+                  then finish in your terminal.
+                </T>
+              ) : templateSignup() ? (
+                <T>
+                  Sign in or create an account, then review the agent and
+                  connect the exact Google Docs and Notion accounts it may use.
+                </T>
+              ) : isCreatingAccount() ? (
+                <T>Create your account to start building memory with Ditto.</T>
+              ) : (
+                <T>Continue to your memories.</T>
+              )}
+            </p>
+          </Loading>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
+              <T>The AI assistant that remembers you across every chat.</T>
+            </p>
+          </Show>
         </div>
 
-        <div class="border-b border-border/40 bg-primary/5 px-8 py-7">
-          <h1 class="text-center text-3xl font-bold tracking-tight text-foreground">
-            {isPasswordReset()
-              ? "Reset Password"
-              : isCreatingAccount()
-                ? "Create Account"
-                : "Sign in to Ditto"}
-          </h1>
-        </div>
-
-        <div class="space-y-6 px-8 py-10">
+        <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">
+          <Show
+            when={previewID && !createdAccountEmail() && !isPasswordReset()}
+          >
+            <aside
+              class="rounded-md border border-border bg-muted/35 p-3 text-sm"
+              aria-label={t(msg("Preview test account"))}
+            >
+              <p>
+                <T>
+                  Test this preview with synthetic encrypted memories and
+                  agents. Your production-encrypted memories cannot open here.
+                </T>
+              </p>
+              <button
+                type="button"
+                class="mt-2 underline"
+                onClick={() => {
+                  setEmail(`pr${previewID}-encrypted@preview-test.heyditto.ai`)
+                  if (isCreatingAccount()) switchMode("signin")
+                  setEmailSignupMode(true)
+                }}
+              >
+                <T>Use encrypted test account</T>
+              </button>
+              <p class="mt-1 text-xs text-muted-foreground">
+                <T>
+                  Get the shared test password and account readiness from{" "}
+                  <a
+                    class="underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={`https://github.com/ditto-assistant/ditto-app/pull/${previewID}#discussion_bucket`}
+                  >
+                    this preview's PR comments
+                  </a>
+                  .
+                </T>
+              </p>
+            </aside>
+          </Show>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            <SignedInAccountsList
+              disabled={isSubmitting() || socialProviderLoading() !== null}
+              onSessionEnded={(account) => {
+                if (account.email) setEmail(account.email)
+              }}
+            />
+          </Show>
           <Switch>
+            {/* Email signup success */}
+            <Match when={createdAccountEmail()}>
+              <div class="space-y-4 text-center sm:space-y-5">
+                <div class="mx-auto flex size-12 items-center justify-center rounded-lg border bg-muted/50 text-primary sm:size-14">
+                  <MailCheck class="size-6 sm:size-7" aria-hidden="true" />
+                </div>
+                <div class="space-y-2">
+                  <h2 class="text-lg font-semibold text-foreground">
+                    <T>Account created</T>
+                  </h2>
+                  <p class="text-sm leading-6 text-muted-foreground">
+                    <T>Check</T>{" "}
+                    <span class="font-medium text-foreground">
+                      {createdAccountEmail()}
+                    </span>{" "}
+                    <T>
+                      for a verification link. It can take a minute to arrive.
+                      Verify your email before signing in to Ditto.
+                    </T>
+                  </p>
+                </div>
+                <nav
+                  aria-label={t(msg("Open your inbox"))}
+                  class="flex flex-wrap justify-center gap-2"
+                >
+                  <For each={emailInboxLinks(createdAccountEmail() ?? "")}>
+                    {(inbox) => (
+                      <a
+                        href={inbox.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={t(msg("Open {{provider}}"), {
+                          provider: inbox.name,
+                        })}
+                        class={cn(
+                          buttonVariants({ variant: "outline" }),
+                          "h-11 gap-1.5 rounded-full px-4 text-sm font-semibold"
+                        )}
+                        onClick={() =>
+                          track("signup_open_inbox", { provider: inbox.id })
+                        }
+                      >
+                        {inbox.name}
+                        <ExternalLink class="size-3.5" aria-hidden="true" />
+                      </a>
+                    )}
+                  </For>
+                </nav>
+                <Button
+                  type="button"
+                  variant="outline"
+                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
+                  onClick={handleResendVerification}
+                  disabled={verificationResendDisabled()}
+                >
+                  {verificationResendButtonLabel(t(msg("Resend email")))}
+                </Button>
+                <Button
+                  type="button"
+                  class="h-11 w-full rounded-lg text-base font-semibold sm:h-12"
+                  onClick={() => void handleBackToLoginAfterSignup()}
+                >
+                  <T>Back to login</T>
+                </Button>
+              </div>
+            </Match>
+
             {/* Password reset success */}
             <Match when={isPasswordReset() && resetEmailSent()}>
-              <div class="text-center space-y-4">
-                <div class="flex items-center justify-center w-16 h-16 mx-auto rounded-full bg-green-100 dark:bg-green-900/20">
-                  <svg
-                    class="w-8 h-8 text-green-600 dark:text-green-400"
-                    fill="none"
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                      stroke-width={2}
-                      d="M5 13l4 4L19 7"
-                    />
-                  </svg>
+              <div class="space-y-4 text-center">
+                <div class="mx-auto flex size-14 items-center justify-center rounded-full border border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]">
+                  <CheckCircle class="size-7" />
                 </div>
                 <h3 class="text-lg font-semibold text-foreground">
-                  Email Sent!
+                  <T>Email sent</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
-                  We&apos;ve sent a password reset link to{" "}
-                  <strong>{email()}</strong>. Check your inbox and follow the
-                  instructions to reset your password.
+                  {/* One key, one sentence: the inline element becomes a
+                      movable {0} slot so verb-final locales can reposition
+                      the address. */}
+                  <T>
+                    We&apos;ve sent a password reset link to{" "}
+                    <strong>{email()}</strong>. Check your inbox and follow the
+                    instructions to reset your password.
+                  </T>
                 </p>
                 <Button
                   variant="outline"
@@ -475,181 +1414,301 @@ const Login = () => {
                   }}
                   class="w-full"
                 >
-                  Back to Sign In
+                  <T>Back to Sign In</T>
                 </Button>
               </div>
             </Match>
 
             {/* Password reset form */}
             <Match when={isPasswordReset()}>
-              <p class="text-sm text-muted-foreground text-center">
-                Enter your email address and we&apos;ll send you a link to reset
-                your password.
-              </p>
-              <form onSubmit={handlePasswordReset}>
-                <Input
-                  type="email"
-                  placeholder="Email"
-                  value={email()}
-                  onChange={(e) => setEmail(e.currentTarget.value)}
-                  class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                  required
-                />
+              <form
+                onSubmit={handlePasswordReset}
+                class="space-y-4 sm:space-y-5"
+              >
+                <div class="space-y-2">
+                  <label
+                    for="login-reset-email"
+                    class="text-sm font-medium text-foreground"
+                  >
+                    <T>Email</T>
+                  </label>
+                  <Input
+                    id="login-reset-email"
+                    type="email"
+                    placeholder="you@example.com"
+                    value={email()}
+                    onInput={(e) => setEmail(e.currentTarget.value)}
+                    autocomplete="email"
+                    disabled={isAuthBusy()}
+                    class="h-11 rounded-md bg-input px-3 shadow-none"
+                    required
+                  />
+                </div>
                 <div class="pt-2">
                   <Button
                     type="submit"
-                    class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                    disabled={isAuthBusy()}
+                    class="h-11 w-full rounded-md font-semibold"
                   >
-                    Send Reset Email
+                    {isSubmitting() ? (
+                      <T>Sending reset link...</T>
+                    ) : (
+                      <T>Send reset link</T>
+                    )}
                   </Button>
                 </div>
               </form>
               <Button
                 variant="ghost"
                 onClick={() => setIsPasswordReset(false)}
+                disabled={isAuthBusy()}
                 class="w-full"
               >
-                Back to Sign In
+                <T>Back to Sign In</T>
               </Button>
             </Match>
 
             {/* Sign in/Sign up form (default) */}
             <Match when={true}>
-              <form
-                onSubmit={
-                  isCreatingAccount() ? handleSignUpClick : handleSignIn
-                }
-              >
+              {/* Create-account leads with the one-tap providers; Email is
+                  just another option. Picking it slides this list up and out
+                  and reveals the form below — the back button reverses it.
+                  Both collapsibles share one wrapper so the collapsed one
+                  doesn't claim its own space-y gap. */}
+              <div>
                 <Show when={isCreatingAccount()}>
-                  <div class="grid grid-cols-2 gap-4 mb-6">
-                    <Input
-                      type="text"
-                      placeholder="First Name"
-                      value={firstName()}
-                      onChange={(e) => setFirstName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
-                    <Input
-                      type="text"
-                      placeholder="Last Name"
-                      value={lastName()}
-                      onChange={(e) => setLastName(e.currentTarget.value)}
-                      class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                      required
-                    />
-                  </div>
+                  <Collapsible open={!emailSignupMode()}>
+                    <div class="flex flex-col gap-2 sm:gap-3">
+                      <SocialProviderList />
+                      <Button
+                        variant="outline"
+                        class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+                        onClick={enterEmailSignup}
+                        aria-label={t(msg("Sign up with email"))}
+                        disabled={isAuthBusy()}
+                      >
+                        <Mail class="h-4 w-4" />
+                        <T>Email</T>
+                      </Button>
+                    </div>
+                  </Collapsible>
                 </Show>
 
-                <div class="space-y-6">
-                  <Input
-                    type="email"
-                    placeholder="Email"
-                    value={email()}
-                    onChange={(e) => setEmail(e.currentTarget.value)}
-                    class="h-12 rounded-lg bg-background/50 px-4 shadow-sm focus:border-primary focus:ring-1 focus:ring-primary"
-                    required
-                  />
-
-                  <PasswordInput
-                    placeholder="Password"
-                    value={password()}
-                    onChange={(e) => setPassword(e.currentTarget.value)}
-                    showPassword={showPassword()}
-                    togglePasswordVisibility={togglePasswordVisibility}
-                    required
-                  />
-
+                <Collapsible open={!isCreatingAccount() || emailSignupMode()}>
                   <Show when={isCreatingAccount()}>
-                    <PasswordInput
-                      placeholder="Re-type Password"
-                      value={retypePassword()}
-                      onChange={(e) => setRetypePassword(e.currentTarget.value)}
-                      showPassword={showPassword()}
-                      togglePasswordVisibility={togglePasswordVisibility}
-                      required
-                    />
-                  </Show>
-
-                  <div class="pt-2">
                     <Button
-                      type="submit"
-                      class="h-12 w-full rounded-lg text-base font-semibold shadow-md transition-all duration-200 hover:bg-primary/90 hover:shadow-lg"
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="-ml-2 mb-3 text-muted-foreground"
+                      onClick={exitEmailSignup}
                     >
-                      {isCreatingAccount() ? "Sign Up" : "Sign In"}
+                      <ArrowLeft class="h-4 w-4" />
+                      <T>All sign-up options</T>
                     </Button>
-                  </div>
-                </div>
-              </form>
-
-              <Show when={!isCreatingAccount()}>
-                <div class="text-center">
-                  <button
-                    type="button"
-                    onClick={() => setIsPasswordReset(true)}
-                    class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                  </Show>
+                  <form
+                    onSubmit={
+                      isCreatingAccount() ? handleSignUpClick : handleSignIn
+                    }
                   >
-                    Forgot your password?
-                  </button>
-                </div>
-              </Show>
+                    <Show when={isCreatingAccount()}>
+                      <div class="mb-4 grid grid-cols-2 gap-3 sm:mb-5 sm:gap-4">
+                        <div class="space-y-2">
+                          <label
+                            for="login-first-name"
+                            class="text-sm font-medium text-foreground"
+                          >
+                            <T>First name</T>
+                          </label>
+                          <Input
+                            id="login-first-name"
+                            type="text"
+                            placeholder={t(msg("Jane"))}
+                            value={firstName()}
+                            onInput={(e) => setFirstName(e.currentTarget.value)}
+                            autocomplete="given-name"
+                            disabled={isAuthBusy()}
+                            class="h-11 rounded-md bg-input px-3 shadow-none"
+                            required
+                          />
+                        </div>
+                        <div class="space-y-2">
+                          <label
+                            for="login-last-name"
+                            class="text-sm font-medium text-foreground"
+                          >
+                            <T>Last name</T>
+                          </label>
+                          <Input
+                            id="login-last-name"
+                            type="text"
+                            placeholder={t(msg("Doe"))}
+                            value={lastName()}
+                            onInput={(e) => setLastName(e.currentTarget.value)}
+                            autocomplete="family-name"
+                            disabled={isAuthBusy()}
+                            class="h-11 rounded-md bg-input px-3 shadow-none"
+                            required
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <div class="space-y-[clamp(0.75rem,2dvh,1.25rem)]">
+                      <div class="space-y-2">
+                        <label
+                          for="login-email"
+                          class="text-sm font-medium text-foreground"
+                        >
+                          <T>Email</T>
+                        </label>
+                        <Input
+                          id="login-email"
+                          type="email"
+                          placeholder="you@example.com"
+                          value={email()}
+                          onInput={(e) => setEmail(e.currentTarget.value)}
+                          autocomplete="email"
+                          disabled={isAuthBusy()}
+                          class="h-11 rounded-md bg-input px-3 shadow-none"
+                          required
+                        />
+                      </div>
+
+                      <PasswordInput
+                        id="login-password"
+                        label={t(msg("Password"))}
+                        placeholder={t(msg("Password"))}
+                        value={password()}
+                        onInput={(e) => setPassword(e.currentTarget.value)}
+                        showPassword={showPassword()}
+                        togglePasswordVisibility={togglePasswordVisibility}
+                        autoComplete={
+                          isCreatingAccount()
+                            ? "new-password"
+                            : "current-password"
+                        }
+                        disabled={isAuthBusy()}
+                        required
+                      />
+
+                      <Show when={isCreatingAccount()}>
+                        <PasswordInput
+                          id="login-retype-password"
+                          label={t(msg("Confirm password"))}
+                          placeholder={t(msg("Confirm password"))}
+                          value={retypePassword()}
+                          onInput={(e) =>
+                            setRetypePassword(e.currentTarget.value)
+                          }
+                          showPassword={showRetypePassword()}
+                          togglePasswordVisibility={() =>
+                            setShowRetypePassword(!showRetypePassword())
+                          }
+                          autoComplete="new-password"
+                          disabled={isAuthBusy()}
+                          required
+                        />
+                      </Show>
+
+                      <div class="pt-1 sm:pt-2">
+                        <Button
+                          type="submit"
+                          disabled={isAuthBusy()}
+                          class="h-11 w-full rounded-md font-semibold"
+                        >
+                          {isSubmitting() ? (
+                            isCreatingAccount() ? (
+                              <T>Creating account...</T>
+                            ) : (
+                              <T>Signing in...</T>
+                            )
+                          ) : isCreatingAccount() ? (
+                            <T>Create account</T>
+                          ) : (
+                            <T>Sign in</T>
+                          )}
+                        </Button>
+                      </div>
+                    </div>
+                  </form>
+
+                  <Show when={!isCreatingAccount()}>
+                    <div class="pt-[clamp(0.75rem,2dvh,1.5rem)] text-center">
+                      <button
+                        type="button"
+                        onClick={() => setIsPasswordReset(true)}
+                        class="text-sm font-medium text-link transition-colors hover:text-link/90"
+                      >
+                        <T>Forgot your password?</T>
+                      </button>
+                    </div>
+                  </Show>
+                </Collapsible>
+              </div>
             </Match>
           </Switch>
 
-          <Show when={!isCreatingAccount() && !isPasswordReset()}>
-            <div class="relative py-2">
+          {/* Sign-in keeps the classic layout: form first, providers below a
+              divider. Create-account renders its providers in the picker
+              above instead. */}
+          <Show
+            when={
+              !createdAccountEmail() &&
+              !isCreatingAccount() &&
+              !isPasswordReset()
+            }
+          >
+            <div class="relative py-1 sm:py-2">
               <div class="absolute inset-0 flex items-center">
                 <div class="w-full border-t border-border/50"></div>
               </div>
               <div class="relative flex justify-center text-xs uppercase">
-                <span class="bg-card px-2 text-muted-foreground">
-                  or continue with
+                <span class="bg-card px-3 text-muted-foreground">
+                  <T>or continue with</T>
                 </span>
               </div>
             </div>
+            <div class="flex flex-col gap-2 sm:gap-3">
+              <SocialProviderList />
+            </div>
           </Show>
 
-          <Show when={!isCreatingAccount() && !isPasswordReset()}>
-            <div class="flex flex-col gap-3">
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            {/* The other flow gets a real button, not a buried text link — new
+                visitors kept missing "Create one here" at the bottom of the
+                sign-in card. */}
+            <div class="space-y-2 pt-1">
+              <p class="text-center text-sm text-muted-foreground">
+                {isCreatingAccount() ? (
+                  <T>Already have an account?</T>
+                ) : (
+                  <T>Don't have an account?</T>
+                )}
+              </p>
               <Button
+                type="button"
                 variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGoogleSignIn}
+                class="h-11 w-full rounded-md font-semibold"
+                onClick={() =>
+                  switchMode(isCreatingAccount() ? "signin" : "signup")
+                }
               >
-                <SiGoogle class="mr-3 h-5 w-5" /> Continue with Google
-              </Button>
-              <Button
-                variant="outline"
-                class="h-12 w-full rounded-lg text-base font-medium transition-all duration-200 border-border/50 bg-background/50 shadow-sm hover:bg-accent hover:text-accent-foreground hover:shadow-md"
-                onClick={handleGithubSignIn}
-              >
-                <SiGithub class="mr-3 h-5 w-5" /> Continue with GitHub
+                {isCreatingAccount() ? (
+                  <T>Sign in instead</T>
+                ) : (
+                  <T>Create an account</T>
+                )}
               </Button>
             </div>
           </Show>
 
-          <Show when={!isPasswordReset()}>
-            <p class="pt-2 text-center text-sm">
-              {isCreatingAccount()
-                ? "Already have an account?"
-                : "Don't have an account?"}
-              <button
-                onClick={() => {
-                  setIsCreatingAccount(!isCreatingAccount())
-                  setVerificationMessage("")
-                }}
-                class="ml-1 font-medium text-link transition-colors hover:text-link/90"
-              >
-                {isCreatingAccount() ? "Sign in here" : "Create one here"}
-              </button>
-            </p>
-          </Show>
-
-          <Show when={verificationMessage()}>
-            <div class="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-              <div class="flex items-center gap-3 mb-3">
+          <Show when={!createdAccountEmail() && verificationMessage()}>
+            <div class="rounded-md border border-primary/25 bg-primary/10 p-4 text-sm text-foreground">
+              <div class="mb-3 flex items-start gap-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
-                <span>{verificationMessage()}</span>
+                <span>{t(verificationMessage())}</span>
               </div>
               <Show
                 when={
@@ -661,20 +1720,20 @@ const Login = () => {
                   variant="outline"
                   size="sm"
                   onClick={handleResendVerification}
-                  disabled={resendingVerification()}
-                  class="w-full bg-background/50 hover:bg-background/80"
+                  disabled={verificationResendDisabled()}
+                  class="w-full bg-card"
                 >
-                  {resendingVerification()
-                    ? "Sending..."
-                    : "Resend Verification Email"}
+                  {verificationResendButtonLabel(
+                    t(msg("Resend Verification Email"))
+                  )}
                 </Button>
               </Show>
             </div>
           </Show>
 
-          <Show when={!isPasswordReset()}>
+          <Show when={isCreatingAccount() && !isPasswordReset()}>
             <p class="pt-2 text-center text-xs text-muted-foreground">
-              By signing up, you agree to our{" "}
+              <T>By signing up, you agree to our</T>{" "}
               <button
                 class="font-medium text-link transition-colors hover:text-link/90"
                 onClick={() => {
@@ -682,7 +1741,7 @@ const Login = () => {
                   setIsViewingTOS(true)
                 }}
               >
-                Terms of Service
+                <T>Terms of Service</T>
               </button>
             </p>
           </Show>
@@ -695,12 +1754,9 @@ const Login = () => {
           setShowTOS(open)
           if (!open) {
             setIsViewingTOS(false)
-            setIsNewSocialUser(false)
           }
         }}
-        isNewAccount={
-          !isViewingTOS() && (isCreatingAccount() || isNewSocialUser())
-        }
+        isNewAccount={!isViewingTOS() && isCreatingAccount()}
         onAccept={handleSignUp}
       />
     </div>

@@ -1,16 +1,46 @@
 import { z, ZodType } from "zod"
-import { BASE_URL } from "@/firebaseConfig"
+import type { User } from "firebase/auth"
+import type { ZodIssue } from "zod"
+import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
-import { ErrorPaymentRequired } from "@/types/errors"
-import { fetchWithDittoHeaders } from "./fetch"
+import {
+  AuthRequiredError,
+  DittoBackendError,
+  DittoHTTPError,
+  ErrorPaymentRequired,
+  isBackendErrorPayload,
+  isProblemDetail,
+  ProblemDetailError,
+  ResponseValidationError,
+} from "@/types/errors"
+import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  /** Request body for non-GET requests */
+  /**
+   * Request body for non-GET requests. Anything but a FormData is sent as
+   * JSON; a FormData is passed through untouched so the browser can set the
+   * multipart boundary itself (a hand-set Content-Type makes the server unable
+   * to parse the parts).
+   */
   body?: unknown
   /** Additional headers */
   headers?: Record<string, string>
+  /** Browser HTTP cache mode for this request */
+  cache?: RequestCache
+  /** Abort signal so latency-sensitive callers can cancel in-flight requests */
+  signal?: AbortSignal
+  /** Cookie policy for cross-origin first-party API surfaces such as iframes. */
+  credentials?: RequestCredentials
+  /** Immutable Firebase principal for account-scoped async workflows. */
+  user?: User
+  /**
+   * Let the browser finish this request after the document is discarded.
+   * Used by the composer-draft unload flush, where a cancelled request means
+   * the server copy of someone's unsent text stays stale.
+   */
+  keepalive?: boolean
 }
 
 /**
@@ -50,54 +80,111 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       typeof url === "string"
         ? url.startsWith("http")
           ? url
-          : `${BASE_URL}${url}`
+          : `${getAPIBaseURL()}${url}`
         : url
-    const response = await fetchWithDittoHeaders(resolvedUrl, {
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
+    const requestOptions: RequestInit = {
       method: options.method ?? "GET",
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
-    })
+      cache: options.cache,
+      keepalive: options.keepalive,
+      signal: options.signal,
+      credentials: options.credentials,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body: isForm
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
+    }
+    const response = options.user
+      ? await fetchWithDittoHeadersForUser(
+          options.user,
+          resolvedUrl,
+          requestOptions
+        )
+      : await fetchWithDittoHeaders(resolvedUrl, requestOptions)
     if (response.status === 401) {
-      return { err: "User not logged in" }
-    }
-    if (response.status === 402) {
-      return { err: ErrorPaymentRequired.message }
-    }
-    if (!response.ok) {
-      const errorText = await response.text().catch(() => "Unknown error")
-      return { err: `HTTP ${response.status}: ${errorText}` }
+      return { err: new AuthRequiredError() }
     }
     const contentLength = response.headers.get("content-length")
+    let text = ""
+    try {
+      text = await response.text()
+    } catch (error) {
+      if (!response.ok) {
+        return {
+          err: new DittoHTTPError(
+            response.status,
+            `HTTP ${response.status}: Unknown error`,
+            { cause: error, bodyText: "Unknown error" }
+          ),
+        }
+      }
+      throw error
+    }
+
+    if (!response.ok) {
+      return {
+        err: parseDittoErrorResponse(response, text),
+      }
+    }
+
     if (
       response.status === 204 ||
       response.status === 205 ||
-      contentLength === "0"
+      contentLength === "0" ||
+      !text.trim()
     ) {
       return { ok: undefined as z.infer<TSchema> }
     }
-    const text = await response.text()
-    if (!text.trim()) {
-      return { ok: undefined as z.infer<TSchema> }
+
+    let rawData: unknown
+    try {
+      rawData = JSON.parse(text)
+    } catch (cause) {
+      return {
+        err: new ResponseValidationError(
+          "Ditto returned an unexpected response. This action may not be available on the current server yet. Please try again after the service has updated.",
+          { cause }
+        ),
+      }
     }
-    const rawData: unknown = JSON.parse(text)
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
-      console.error(
-        `"[fetchDittoAPI] Zod validation failed: for path ${resolvedUrl}`,
-        z.treeifyError(parseResult.error)
-      )
-      return { err: `Invalid response: ${parseResult.error.message}` }
+      console.error("[fetchDittoAPI] Response validation failed", {
+        path: resolvedUrl,
+        issues: summarizeZodIssues(parseResult.error.issues),
+      })
+      // The zod issue list stays on `cause` (and in the console line above);
+      // the message is what a surface would show if it rendered it raw.
+      return {
+        err: new ResponseValidationError(
+          "Ditto returned a response this version of the app doesn't understand.",
+          { cause: parseResult.error }
+        ),
+      }
     }
     return { ok: parseResult.data }
   } catch (error) {
     console.error("[fetchDittoAPI] Error:", error)
     return {
-      err: error instanceof Error ? error.message : "Unknown error occurred",
+      err: error instanceof Error ? error : new Error("Unknown error occurred"),
     }
   }
+}
+
+function summarizeZodIssues(issues: ZodIssue[]) {
+  return issues.map((issue) => ({
+    path: issue.path.length > 0 ? issue.path.join(".") : "(root)",
+    code: issue.code,
+    message: issue.message,
+  }))
 }
 
 /**
@@ -111,7 +198,7 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
 ): Promise<z.infer<TSchema>> {
   const result = await fetchDittoAPI(url, schema, options)
   if (result.err) {
-    throw new Error(result.err)
+    throw result.err
   }
   if (!("ok" in result)) {
     throw new Error("No data returned")
@@ -121,4 +208,86 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
     return undefined as z.infer<TSchema>
   }
   return result.ok
+}
+
+/**
+ * Map a non-OK Response + body text to a typed Ditto error. Exported so
+ * raw-fetch call sites (multipart uploads, blob downloads) can produce the
+ * same error shapes as fetchDittoAPI instead of opaque `HTTP 4xx: {…}`
+ * strings.
+ */
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
+  const contentType = response.headers.get("content-type") ?? ""
+  const trimmedText = text.trim()
+  // Every backend response carries its request id; the error body repeats it
+  // as `ref`. Either finds the log line and the error_events row.
+  const referenceId = response.headers.get("request-id") ?? undefined
+
+  if (contentType.includes("application/problem+json")) {
+    const parsed = tryParseJSON(trimmedText)
+    if (isProblemDetail(parsed)) {
+      return new ProblemDetailError(parsed, referenceId)
+    }
+  }
+
+  const parsed = tryParseJSON(trimmedText)
+  if (isBackendErrorPayload(parsed)) {
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref ?? referenceId,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
+  }
+
+  if (response.status === 402) {
+    return ErrorPaymentRequired
+  }
+
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "message" in parsed &&
+    typeof (parsed as { message?: unknown }).message === "string"
+  ) {
+    return new DittoHTTPError(
+      response.status,
+      `HTTP ${response.status}: ${(parsed as { message: string }).message}`,
+      { payload: parsed, bodyText: trimmedText, referenceId }
+    )
+  }
+
+  if (
+    parsed &&
+    typeof parsed === "object" &&
+    "error" in parsed &&
+    typeof (parsed as { error?: unknown }).error === "string"
+  ) {
+    return new DittoHTTPError(
+      response.status,
+      `HTTP ${response.status}: ${(parsed as { error: string }).error}`,
+      { payload: parsed, bodyText: trimmedText, referenceId }
+    )
+  }
+
+  return new DittoHTTPError(
+    response.status,
+    `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
+    { bodyText: trimmedText || "Unknown error", referenceId }
+  )
+}
+
+function tryParseJSON(text: string): unknown {
+  if (!text) return null
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }

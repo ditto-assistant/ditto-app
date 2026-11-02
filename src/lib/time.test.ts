@@ -5,6 +5,10 @@ import {
   formatMediaTime,
   formatShortDateTime,
   formatTimestamp,
+  getBrowserTimezone,
+  getGreeting,
+  getGreetingForHour,
+  getHourInTimezone,
   getUserTimezoneOffset,
 } from "./time"
 
@@ -20,6 +24,106 @@ describe("time utilities", () => {
       const offset1 = getUserTimezoneOffset()
       const offset2 = getUserTimezoneOffset()
       expect(offset1).toBe(offset2)
+    })
+  })
+
+  describe("getBrowserTimezone", () => {
+    it("should return a non-empty string", () => {
+      const tz = getBrowserTimezone()
+      expect(typeof tz).toBe("string")
+      expect(tz.length).toBeGreaterThan(0)
+    })
+
+    it("should return a valid-looking IANA timezone", () => {
+      const tz = getBrowserTimezone()
+      expect(tz).toMatch(/^[A-Za-z_]+(\/[A-Za-z_]+)?$/)
+    })
+  })
+
+  describe("getHourInTimezone", () => {
+    it("should return an hour between 0 and 23 for the browser timezone", () => {
+      const hour = getHourInTimezone()
+      expect(hour).toBeGreaterThanOrEqual(0)
+      expect(hour).toBeLessThanOrEqual(23)
+    })
+
+    it("should return an hour between 0 and 23 for a provided timezone", () => {
+      const hour = getHourInTimezone("UTC")
+      expect(hour).toBeGreaterThanOrEqual(0)
+      expect(hour).toBeLessThanOrEqual(23)
+    })
+
+    it("should fall back to the browser timezone when given an empty string", () => {
+      const browserTzHour = getHourInTimezone()
+      const emptyTzHour = getHourInTimezone("")
+      expect(emptyTzHour).toBe(browserTzHour)
+    })
+
+    it("should fall back to the browser timezone when given an invalid timezone", () => {
+      const browserTzHour = getHourInTimezone()
+      const invalidTzHour = getHourInTimezone("NotA/RealTimezone")
+      expect(invalidTzHour).toBe(browserTzHour)
+    })
+
+    it("should return different hours for timezones far apart", () => {
+      const utcHour = getHourInTimezone("UTC")
+      const tokyoHour = getHourInTimezone("Asia/Tokyo")
+      // Tokyo is UTC+9, so the difference should be roughly 9 hours modulo 24.
+      const diff = (tokyoHour - utcHour + 24) % 24
+      expect(diff).toBeGreaterThanOrEqual(8)
+      expect(diff).toBeLessThanOrEqual(10)
+    })
+  })
+
+  describe("getGreetingForHour", () => {
+    it("should return Good morning for morning hours", () => {
+      expect(getGreetingForHour(5)).toBe("Good morning")
+      expect(getGreetingForHour(11)).toBe("Good morning")
+    })
+
+    it("should return Good afternoon for afternoon hours", () => {
+      expect(getGreetingForHour(12)).toBe("Good afternoon")
+      expect(getGreetingForHour(16)).toBe("Good afternoon")
+    })
+
+    it("should return Good evening for evening hours", () => {
+      expect(getGreetingForHour(17)).toBe("Good evening")
+      expect(getGreetingForHour(21)).toBe("Good evening")
+    })
+
+    it("should return Good night for night hours", () => {
+      expect(getGreetingForHour(22)).toBe("Good night")
+      expect(getGreetingForHour(23)).toBe("Good night")
+      expect(getGreetingForHour(0)).toBe("Good night")
+      expect(getGreetingForHour(4)).toBe("Good night")
+    })
+
+    it("should not return Good morning for night hours", () => {
+      expect(getGreetingForHour(2)).not.toBe("Good morning")
+      expect(getGreetingForHour(23)).not.toBe("Good morning")
+    })
+  })
+
+  describe("getGreeting", () => {
+    it("should accept an optional timezone parameter", () => {
+      // Just verify it runs without error and returns a known greeting.
+      const greeting = getGreeting("UTC")
+      expect([
+        "Good morning",
+        "Good afternoon",
+        "Good evening",
+        "Good night",
+      ]).toContain(greeting)
+    })
+
+    it("should fall back to browser timezone when timezone is invalid", () => {
+      const greeting = getGreeting("Invalid/Timezone")
+      expect([
+        "Good morning",
+        "Good afternoon",
+        "Good evening",
+        "Good night",
+      ]).toContain(greeting)
     })
   })
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { requestReadAloud } from "./readAloud"
+import { requestReadAloud, requestReadAloudStreaming } from "./readAloud"
 
 // ============================================================================
 // Mock Setup
@@ -30,11 +30,32 @@ function makeResponse(
   })
 }
 
+/** Default OK response for requestReadAloud (JSON with presigned URL). */
 function makeOkResponse(): Response {
-  return new Response("audio-data", {
-    status: 200,
-    headers: { "content-type": "audio/mpeg" },
+  return makeResponse(200, {
+    url: "https://b2.example.com/audio.mp3",
+    transcript: "Hello world",
   })
+}
+
+function makeStreamingResponse(chunks: Uint8Array[]): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of chunks) {
+          controller.enqueue(chunk)
+        }
+        controller.close()
+      },
+    }),
+    {
+      status: 200,
+      headers: {
+        "content-type": "audio/mpeg",
+        "x-transcript": encodeURIComponent("Hello stream"),
+      },
+    }
+  )
 }
 
 // ============================================================================
@@ -44,10 +65,18 @@ function makeOkResponse(): Response {
 describe("requestReadAloud", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal(
+      "URL",
+      Object.assign({}, globalThis.URL, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/fake-id"),
+        revokeObjectURL: vi.fn(),
+      })
+    )
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   // --------------------------------------------------------------------------
@@ -72,7 +101,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/user-1/conversations/pair-abc/response/readaloud?stream=false"
       )
     })
 
@@ -83,7 +112,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("uid-42")).toBe(
-        "/api/v3/users/uid-42/conversations/pair-xyz/response/readaloud"
+        "/api/v3/users/uid-42/conversations/pair-xyz/response/readaloud?stream=false"
       )
     })
 
@@ -94,7 +123,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-2")).toBe(
-        "/api/v3/users/user-2/conversations/pair-456/prompt/readaloud"
+        "/api/v3/users/user-2/conversations/pair-456/prompt/readaloud?stream=false"
       )
     })
 
@@ -105,7 +134,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user/with spaces")).toBe(
-        "/api/v3/users/user%2Fwith%20spaces/conversations/pair-1/response/readaloud"
+        "/api/v3/users/user%2Fwith%20spaces/conversations/pair-1/response/readaloud?stream=false"
       )
     })
 
@@ -116,7 +145,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations/pair%2Fwith%20spaces/response/readaloud"
+        "/api/v3/users/user-1/conversations/pair%2Fwith%20spaces/response/readaloud?stream=false"
       )
     })
 
@@ -127,10 +156,10 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("alice")).toBe(
-        "/api/v3/users/alice/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/alice/conversations/pair-abc/response/readaloud?stream=false"
       )
       expect(urlBuilder("bob")).toBe(
-        "/api/v3/users/bob/conversations/pair-abc/response/readaloud"
+        "/api/v3/users/bob/conversations/pair-abc/response/readaloud?stream=false"
       )
     })
   })
@@ -183,27 +212,36 @@ describe("requestReadAloud", () => {
   // --------------------------------------------------------------------------
 
   describe("successful response", () => {
-    it("returns the response on success", async () => {
-      const response = makeOkResponse()
+    it("returns audioUrl and transcript from JSON response", async () => {
+      const response = makeResponse(200, {
+        url: "https://example.com/audio.mp3",
+        transcript: "Hello world",
+      })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
       const result = await requestReadAloud("pair-1")
-      expect(result).toBe(response)
+      expect(result.audioUrl).toBe("https://example.com/audio.mp3")
+      expect(result.transcript).toBe("Hello world")
     })
 
-    it("returns response with 200 status", async () => {
-      const response = new Response("audio", { status: 200 })
+    it("returns empty audioUrl when JSON has no url", async () => {
+      const response = makeResponse(200, { transcript: "text only" })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
       const result = await requestReadAloud("pair-1")
-      expect(result.status).toBe(200)
+      expect(result.audioUrl).toBe("")
+      expect(result.transcript).toBe("text only")
     })
 
-    it("does not throw for 2xx responses", async () => {
-      const response = new Response("audio", { status: 206 })
+    it("returns null transcript when JSON has no transcript", async () => {
+      const response = makeResponse(200, {
+        url: "https://example.com/audio.mp3",
+      })
       mockFetchWithDittoHeaders.mockResolvedValue(response)
 
-      await expect(requestReadAloud("pair-1")).resolves.toBe(response)
+      const result = await requestReadAloud("pair-1")
+      expect(result.audioUrl).toBe("https://example.com/audio.mp3")
+      expect(result.transcript).toBeNull()
     })
   })
 
@@ -409,7 +447,7 @@ describe("requestReadAloud", () => {
 
       const [urlBuilder] = mockFetchWithDittoHeaders.mock.calls[0]
       expect(urlBuilder("user-1")).toBe(
-        "/api/v3/users/user-1/conversations//response/readaloud"
+        "/api/v3/users/user-1/conversations//response/readaloud?stream=false"
       )
     })
 
@@ -440,9 +478,357 @@ describe("requestReadAloud", () => {
       await requestReadAloud("pair-1", "prompt", controller.signal)
 
       const [urlBuilder, options] = mockFetchWithDittoHeaders.mock.calls[0]
-      expect(urlBuilder("u1")).toContain("/prompt/readaloud")
+      expect(urlBuilder("u1")).toContain("/prompt/readaloud?stream=false")
       expect(options.signal).toBe(controller.signal)
       expect(options.method).toBe("GET")
+    })
+  })
+})
+
+// ============================================================================
+// Tests: requestReadAloudStreaming
+// ============================================================================
+
+describe("requestReadAloudStreaming", () => {
+  let mockAudio: {
+    src: string
+    paused: boolean
+    play: ReturnType<typeof vi.fn>
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubGlobal(
+      "URL",
+      Object.assign({}, globalThis.URL, {
+        createObjectURL: vi.fn(() => "blob:http://localhost/ms-id"),
+        revokeObjectURL: vi.fn(),
+      })
+    )
+    mockAudio = {
+      src: "",
+      paused: true,
+      play: vi.fn().mockResolvedValue(undefined),
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  function installMediaSourceMock(
+    bufferedEndForAppend: number,
+    options: { exposeAudioBuffered?: boolean } = {}
+  ) {
+    let bufferedEnd = 0
+    const mediaSources: MockMediaSource[] = []
+    const exposeAudioBuffered = options.exposeAudioBuffered ?? true
+
+    Object.defineProperty(mockAudio, "buffered", {
+      configurable: true,
+      get: () => ({
+        length: exposeAudioBuffered && bufferedEnd > 0 ? 1 : 0,
+        end: vi.fn(() => bufferedEnd),
+      }),
+    })
+
+    type ListenerEntry = {
+      listener: EventListenerOrEventListenerObject
+      once: boolean
+    }
+
+    class MockEventTarget {
+      private listeners = new Map<string, ListenerEntry[]>()
+
+      addEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: AddEventListenerOptions
+      ) {
+        const entries = this.listeners.get(type) ?? []
+        entries.push({ listener, once: options?.once === true })
+        this.listeners.set(type, entries)
+      }
+
+      dispatch(type: string) {
+        const entries = this.listeners.get(type) ?? []
+        const event = new Event(type)
+        for (const entry of [...entries]) {
+          if (typeof entry.listener === "function") {
+            entry.listener(event)
+          } else {
+            entry.listener.handleEvent(event)
+          }
+        }
+        this.listeners.set(
+          type,
+          entries.filter((entry) => !entry.once)
+        )
+      }
+    }
+
+    class MockSourceBuffer extends MockEventTarget {
+      updating = false
+      appendBuffer = vi.fn(() => {
+        bufferedEnd += bufferedEndForAppend
+        queueMicrotask(() => this.dispatch("updateend"))
+      })
+      get buffered() {
+        return {
+          length: bufferedEnd > 0 ? 1 : 0,
+          end: vi.fn(() => bufferedEnd),
+        }
+      }
+    }
+
+    class MockMediaSource extends MockEventTarget {
+      static isTypeSupported = vi.fn(() => true)
+
+      duration = Number.NaN
+      readyState: "open" | "ended" = "open"
+      sourceBuffer = new MockSourceBuffer()
+      addSourceBuffer = vi.fn(() => this.sourceBuffer)
+      endOfStream = vi.fn(() => {
+        this.readyState = "ended"
+      })
+
+      constructor() {
+        super()
+        mediaSources.push(this)
+        queueMicrotask(() => this.dispatch("sourceopen"))
+      }
+    }
+
+    vi.stubGlobal("MediaSource", MockMediaSource)
+
+    return {
+      get mediaSource() {
+        const mediaSource = mediaSources[0]
+        if (!mediaSource) throw new Error("MediaSource was not created")
+        return mediaSource
+      },
+    }
+  }
+
+  // --------------------------------------------------------------------------
+  // Cache hit: JSON response (presigned URL path)
+  // --------------------------------------------------------------------------
+
+  describe("cache hit (JSON response)", () => {
+    it("sets audio.src to presigned URL from JSON", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+        transcript: "Hello world",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.src).toBe("https://b2.example.com/audio.mp3")
+      expect(result.transcript).toBe("Hello world")
+    })
+
+    it("calls audio.play() for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.play).toHaveBeenCalledOnce()
+    })
+
+    it("returns null transcript when JSON has no transcript", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(result.transcript).toBeNull()
+    })
+
+    it("returns no-op cleanup for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      // cleanup should be a no-op function (no blob URL to revoke)
+      expect(typeof result.cleanup).toBe("function")
+      result.cleanup()
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    })
+
+    it("handles autoplay blocked gracefully for cache hit", async () => {
+      const response = makeResponse(200, {
+        url: "https://b2.example.com/audio.mp3",
+      })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+      mockAudio.play.mockRejectedValue(
+        new DOMException("play() blocked", "NotAllowedError")
+      )
+
+      // Should not throw
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(result.transcript).toBeNull()
+    })
+
+    it("sets empty src when JSON has no url", async () => {
+      const response = makeResponse(200, { transcript: "text only" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+      expect(mockAudio.src).toBe("")
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Streaming response (MediaSource path)
+  // --------------------------------------------------------------------------
+
+  describe("streaming response", () => {
+    it("updates MediaSource duration from buffered audio ranges", async () => {
+      const media = installMediaSourceMock(1.25)
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1]), new Uint8Array([2])])
+      )
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+
+      expect(media.mediaSource.duration).toBe(2.5)
+      expect(result.transcript).toBe("Hello stream")
+    })
+
+    it("sets final duration before ending the stream", async () => {
+      const media = installMediaSourceMock(2)
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1])])
+      )
+
+      const result = await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement
+      )
+
+      expect(media.mediaSource.endOfStream).toHaveBeenCalledOnce()
+      expect(media.mediaSource.duration).toBe(2)
+
+      result.cleanup()
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith(
+        "blob:http://localhost/ms-id"
+      )
+    })
+
+    it("reports duration from SourceBuffer when audio buffered ranges lag", async () => {
+      const media = installMediaSourceMock(1.5, { exposeAudioBuffered: false })
+      const onDurationChange = vi.fn()
+      mockFetchWithDittoHeaders.mockResolvedValue(
+        makeStreamingResponse([new Uint8Array([1]), new Uint8Array([2])])
+      )
+
+      await requestReadAloudStreaming(
+        "pair-1",
+        "response",
+        mockAudio as unknown as HTMLAudioElement,
+        { onDurationChange }
+      )
+
+      expect(media.mediaSource.duration).toBe(3)
+      expect(onDurationChange).toHaveBeenLastCalledWith(3)
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Abort behavior
+  // --------------------------------------------------------------------------
+
+  describe("abort behavior", () => {
+    it("propagates abort error when signal is aborted before fetch", async () => {
+      const abortError = new DOMException("Aborted", "AbortError")
+      mockFetchWithDittoHeaders.mockRejectedValue(abortError)
+
+      const controller = new AbortController()
+      controller.abort()
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement,
+          { signal: controller.signal }
+        )
+      ).rejects.toThrow("Aborted")
+    })
+
+    it("propagates network errors", async () => {
+      mockFetchWithDittoHeaders.mockRejectedValue(
+        new TypeError("Failed to fetch")
+      )
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("Failed to fetch")
+    })
+
+    it("throws for 401 responses", async () => {
+      const response = makeResponse(401, { error: "Unauthorized" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("User not authenticated")
+    })
+
+    it("throws for non-ok responses", async () => {
+      const response = makeResponse(500, { error: "Server error" })
+      mockFetchWithDittoHeaders.mockResolvedValue(response)
+
+      await expect(
+        requestReadAloudStreaming(
+          "pair-1",
+          "response",
+          mockAudio as unknown as HTMLAudioElement
+        )
+      ).rejects.toThrow("ReadAloud failed: Server error")
     })
   })
 })

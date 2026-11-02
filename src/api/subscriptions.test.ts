@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { z } from "zod"
 import {
   getSubscriptionTiers,
+  refreshRevenueCatSubscription,
+  RevenueCatRefreshResponseSchema,
   SubscriptionResponseSchema,
 } from "./subscriptions"
 
@@ -370,5 +371,47 @@ describe("getSubscriptionTiers", () => {
 
     const [url] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(typeof url).toBe("string")
+  })
+})
+
+describe("refreshRevenueCatSubscription", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("parses account fields returned by RevenueCat reconciliation", () => {
+    const result = RevenueCatRefreshResponseSchema.parse({
+      active: false,
+      balance: 0,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      testActive: true,
+      testBalance: 5_000_000_000,
+      testCurrentPeriodEnd: "2026-07-01T00:00:00Z",
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+
+    expect(result.testActive).toBe(true)
+    expect(result.testBalance).toBe(5_000_000_000)
+    expect(result.testCurrentPeriodEnd).toBeInstanceOf(Date)
+    expect(result.billingProvider).toBe("revenuecat")
+  })
+
+  it("posts to the RevenueCat refresh endpoint for the current user", async () => {
+    const response = { refreshed: true }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(response)
+
+    const result = await refreshRevenueCatSubscription()
+
+    expect(result).toEqual(response)
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const [url, schema, options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(typeof url).toBe("function")
+    expect((url as (userId: string) => string)("user-1")).toBe(
+      "/api/v2/users/user-1/billing/revenuecat/refresh"
+    )
+    expect(schema).toBe(RevenueCatRefreshResponseSchema)
+    expect(options).toEqual({ method: "POST" })
   })
 })

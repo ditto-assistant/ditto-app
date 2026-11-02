@@ -342,7 +342,7 @@ describe("triggerPersonalityAssessment", () => {
     expect(schema.safeParse(validData).success).toBe(true)
   })
 
-  it("uses POST method with force=false by default", async () => {
+  it("uses POST method without a force payload", async () => {
     mockFetchDittoAPI.mockResolvedValue({
       ok: { success: true, message: "ok", status: "started" },
     })
@@ -350,18 +350,7 @@ describe("triggerPersonalityAssessment", () => {
     await triggerPersonalityAssessment()
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(options).toEqual({ method: "POST", body: { force: false } })
-  })
-
-  it("uses POST method with force=true when specified", async () => {
-    mockFetchDittoAPI.mockResolvedValue({
-      ok: { success: true, message: "ok", status: "started" },
-    })
-
-    await triggerPersonalityAssessment(true)
-
-    const [, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(options).toEqual({ method: "POST", body: { force: true } })
+    expect(options).toEqual({ method: "POST" })
   })
 
   it("returns the Result from fetchDittoAPI on success", async () => {
@@ -395,15 +384,15 @@ describe("triggerPersonalityAssessment", () => {
     )
   })
 
-  it("passes force=false explicitly when called with false", async () => {
+  it("does not send a request body", async () => {
     mockFetchDittoAPI.mockResolvedValue({
       ok: { success: true, message: "ok", status: "ok" },
     })
 
-    await triggerPersonalityAssessment(false)
+    await triggerPersonalityAssessment()
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(options.body.force).toBe(false)
+    expect(options.body).toBeUndefined()
   })
 
   // --------------------------------------------------------------------------

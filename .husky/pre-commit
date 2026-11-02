@@ -1,3 +1,13 @@
 # Run oxlint and oxfmt check
-oxlint || exit 1
-oxfmt --check || exit 1
+# Prefer this checkout's own node_modules/.bin so the hook works in git
+# worktrees too (git rev-parse --show-toplevel resolves to the worktree root,
+# not the primary checkout). Global fallbacks keep working after it.
+export PATH="$(git rev-parse --show-toplevel)/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
+
+# Pin the config to this checkout: without -c, oxlint's nested-config walk can
+# climb past a worktree root and validate against another checkout's older
+# copy of the ditto-solid-query JS plugin.
+# A bounded worker count keeps commits reliable when multiple issue worktrees
+# lint concurrently on the same host. Full-repository coverage is unchanged.
+oxlint -c "$(git rev-parse --show-toplevel)/.oxlintrc.json" --threads=1 || exit 1
+oxfmt --check --threads=1 || exit 1

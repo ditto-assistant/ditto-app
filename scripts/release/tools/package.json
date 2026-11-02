@@ -1,0 +1,16 @@
+{
+  "name": "ditto-release-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ai-sdk/openai": "1.3.24",
+    "@faircopy/config": "1.25.0",
+    "@faircopy/rules-nlp": "1.25.0",
+    "@opencode-ai/plugin": "1.19.3",
+    "ai": "4.3.19",
+    "faircopy": "1.25.0",
+    "opencode-ai": "1.19.3",
+    "solid-translate": "2.1.0",
+    "zod": "3.25.76"
+  }
+}

@@ -1,4 +1,4 @@
-import type { Component } from "solid-js"
+import { type Component, For } from "solid-js"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
@@ -56,12 +56,14 @@ const ChatMessageSkeleton: Component<ChatMessageSkeletonProps> = (props) => {
           <CardContent class="p-3 sm:p-4 relative">
             {/* Skeleton text lines */}
             <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-              {lineWidths().map((width, i) => (
-                <div
-                  class={cn("h-3 bg-muted-foreground/20 rounded-full", width)}
-                  style={{ "animation-delay": `${i * 75}ms` }}
-                />
-              ))}
+              <For each={lineWidths()}>
+                {(width, index) => (
+                  <div
+                    class={cn("h-3 bg-muted-foreground/20 rounded-full", width)}
+                    style={{ "animation-delay": `${index() * 75}ms` }}
+                  />
+                )}
+              </For>
             </div>
           </CardContent>
         </Card>

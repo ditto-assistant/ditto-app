@@ -1,0 +1,12 @@
+diff --git a/dist/context.js b/dist/context.js
+index e235976aa5df0325420d10cef5158a65fdacb979..9caffa15584efd681bd3c050ecff07e12374b526 100644
+--- a/dist/context.js
++++ b/dist/context.js
+@@ -1,6 +1,6 @@
+ /* @ts-self-types="./context.d.ts" */
+ import { pointerWithin } from "./collision.js";
+-import { createComponent } from "solid-js/web";
++import { createComponent } from "@solidjs/web";
+ import { createContext, createProjection, createSignal, onCleanup, untrack, useContext } from "solid-js";
+ import { isServer } from "@solidjs/web";
+ import { INTERNAL_OPTIONS } from "@solid-primitives/utils";

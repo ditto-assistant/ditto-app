@@ -1,0 +1,1078 @@
+import { flush } from "solid-js"
+/**
+ * Cross-thread send race (the reason sessionID rides the mutation variables):
+ * onMutate awaits cancelQueries, and the user can switch threads during that
+ * await. The send must land on the thread the user was on when they hit send,
+ * with the optimistic bubble on that same thread's cache entry — never the
+ * newly opened one.
+ */
+
+import { renderHook, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { InfiniteData } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ConnectorMessagesPage } from "@/api/connectors"
+import {
+  CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
+  publishChatSocketCapabilities,
+  publishChatSocketConnected,
+} from "@/api/chatSocket"
+
+const mocks = vi.hoisted(() => ({
+  currentUID: "u1",
+  groupMeSyncEnabled: true,
+  sendConnectorMessage: vi.fn(),
+  listConnectorMessages: vi.fn(),
+  reactToConnectorMessage: vi.fn(),
+  editConnectorMessage: vi.fn(),
+  listConnectorReactionOptions: vi.fn(() =>
+    Promise.resolve({ ok: { reactions: [], customAllowed: false } })
+  ),
+  syncConnection: vi.fn(),
+  loadGroupMePage: vi.fn(),
+  connectionsPending: true,
+  connections: undefined as unknown[] | undefined,
+}))
+
+vi.mock("@/api/connectors", () => ({
+  ConnectionListSchema: {},
+  listConnectorMessages: mocks.listConnectorMessages,
+  sendConnectorMessage: mocks.sendConnectorMessage,
+  reactToConnectorMessage: mocks.reactToConnectorMessage,
+  editConnectorMessage: mocks.editConnectorMessage,
+  listConnectorReactionOptions: mocks.listConnectorReactionOptions,
+  syncConnection: mocks.syncConnection,
+  loadGroupMePage: mocks.loadGroupMePage,
+}))
+
+const auth = vi.hoisted(() => ({ principal: { uid: "u1" } }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => {
+      if (auth.principal.uid !== mocks.currentUID)
+        auth.principal = { uid: mocks.currentUID }
+      return auth.principal
+    },
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.groupMeSyncEnabled,
+}))
+
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    get isPending() {
+      return mocks.connectionsPending
+    },
+    get data() {
+      return mocks.connections
+    },
+  }),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { error: vi.fn() },
+}))
+
+import {
+  CONNECTOR_MESSAGES_RECOVERY_POLL_MS,
+  connectorMessagesRecoveryInterval,
+  optimisticConnectorReactions,
+  useConnectorMessages,
+  useConnectorAutoSync,
+  useConnectorSurfaceDecision,
+} from "./useConnectorMessages"
+import {
+  beginConnectorReactionIntent,
+  resetConnectorReactionReconciliationForTests,
+} from "@/lib/connectorReactionReconciliation"
+import { toast } from "@/lib/toast"
+import type { JSX } from "@solidjs/web"
+
+const emptyPage: ConnectorMessagesPage = {
+  messages: [],
+  hasMore: false,
+  nextCursor: "",
+}
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("useConnectorAutoSync", () => {
+  it("waits for a visible GroupMe view and refreshes once without a polling loop", async () => {
+    let visible = false
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockImplementation(() => (visible ? "visible" : "hidden"))
+    const queryClient = new QueryClient()
+    mocks.connectionsPending = false
+    mocks.groupMeSyncEnabled = true
+    mocks.connections = [
+      {
+        id: "groupme-activity",
+        provider: "groupme",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockReset().mockResolvedValue({ ok: {} })
+    mocks.loadGroupMePage.mockReset().mockResolvedValue({
+      ok: { hydrated: true, hasMore: false, nextBeforeId: "", messages: [] },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(
+      () =>
+        useConnectorAutoSync(
+          () =>
+            ({
+              id: "groupme-activity-visible",
+              metadata: { provider: "GroupMe" },
+            }) as never
+        ),
+      { wrapper }
+    )
+    await tick()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    visible = true
+    document.dispatchEvent(new Event("visibilitychange"))
+    await waitFor(() =>
+      expect(mocks.loadGroupMePage).toHaveBeenCalledExactlyOnceWith(
+        "groupme-activity-visible"
+      )
+    )
+    document.dispatchEvent(new Event("visibilitychange"))
+    await tick()
+    expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    hook.cleanup()
+    visibility.mockRestore()
+    queryClient.clear()
+  })
+
+  it("keeps foreground GroupMe refresh disabled when the cache flag is off", async () => {
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("visible")
+    const queryClient = new QueryClient()
+    mocks.connectionsPending = false
+    mocks.groupMeSyncEnabled = false
+    mocks.connections = [
+      {
+        id: "groupme-disabled",
+        provider: "groupme",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockReset()
+    mocks.loadGroupMePage.mockReset()
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(
+      () =>
+        useConnectorAutoSync(
+          () =>
+            ({
+              id: "groupme-activity-disabled",
+              metadata: { provider: "GroupMe" },
+            }) as never
+        ),
+      { wrapper }
+    )
+    await tick()
+    expect(mocks.syncConnection).not.toHaveBeenCalled()
+    expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
+    hook.cleanup()
+    visibility.mockRestore()
+    queryClient.clear()
+  })
+
+  it("refreshes both native messages and the regular ChatFeed conversation", async () => {
+    const queryClient = new QueryClient()
+    const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+    mocks.connectionsPending = false
+    mocks.connections = [
+      {
+        id: "connection-auto-sync",
+        provider: "slack",
+        status: "active",
+        lastSyncedAt: null,
+      },
+    ]
+    mocks.syncConnection.mockResolvedValue({ ok: {} })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [session] = createSignal({
+      id: "connector-auto-sync-test",
+      metadata: { provider: "slack" },
+    })
+
+    renderHook(() => useConnectorAutoSync(session as never), { wrapper })
+
+    await waitFor(() =>
+      expect(mocks.syncConnection).toHaveBeenCalledWith("connection-auto-sync")
+    )
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ["conversations"] })
+    )
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["connector-messages", "u1", "connector-auto-sync-test"],
+    })
+    queryClient.clear()
+  })
+})
+
+describe("optimisticConnectorReactions", () => {
+  it("adds, replaces, removes, and preserves other people's totals", () => {
+    const initial = [
+      { emoji: "👍", customEmojiId: "", count: 3, byMe: true },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+    ]
+    expect(optimisticConnectorReactions(initial, "🎉")).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🎉", customEmojiId: "", count: 1, byMe: true },
+    ])
+    expect(optimisticConnectorReactions(initial, "")).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+    ])
+    expect(initial[0]).toEqual({
+      emoji: "👍",
+      customEmojiId: "",
+      count: 3,
+      byMe: true,
+    })
+  })
+})
+
+describe("useConnectorMessages send", () => {
+  let queryClient: QueryClient
+
+  beforeEach(() => {
+    mocks.currentUID = "u1"
+    publishChatSocketCapabilities([])
+    publishChatSocketConnected(false)
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    mocks.sendConnectorMessage.mockReset()
+  })
+
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={queryClient}>
+      {props.children}
+    </QueryClientProvider>
+  )
+
+  it("targets the thread that was active at send time, not after a switch", async () => {
+    let resolveSend: (value: unknown) => void = () => {}
+    mocks.sendConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (resolveSend = resolve))
+    )
+
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    result.send("hello from A")
+    // The race: switch threads while onMutate's awaited cancelQueries is
+    // still in flight — BEFORE mutationFn has read anything.
+    setSessionID("thread-B")
+    flush()
+    await tick()
+
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      "hello from A",
+      expect.any(String),
+      { files: [], replyToMessageId: "", mentions: [] },
+      auth.principal
+    )
+
+    // The optimistic bubble sits on thread-A's cache entry, not thread-B's.
+    const cacheA = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(["connector-messages", "u1", "thread-A"])
+    expect(cacheA?.pages[0]?.messages[0]?.text).toBe("hello from A")
+    const cacheB = queryClient.getQueryData<
+      InfiniteData<ConnectorMessagesPage>
+    >(["connector-messages", "u1", "thread-B"])
+    expect(
+      cacheB?.pages?.[0]?.messages?.some((m) => m.text === "hello from A")
+    ).toBeFalsy()
+
+    resolveSend({ err: new Error("cleanup") })
+    await tick()
+  })
+
+  it("reports a failed send with the text and the thread it targeted", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new Error("HTTP 422: Slack rejected this message"),
+    })
+    const onSendError = vi.fn()
+
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(
+      () => useConnectorMessages(sessionID, { onSendError }),
+      { wrapper }
+    )
+
+    result.send("doomed")
+    setSessionID("thread-B")
+    flush()
+    await tick()
+
+    expect(onSendError).toHaveBeenCalledWith(
+      "doomed",
+      "thread-A",
+      expect.any(String),
+      [],
+      expect.objectContaining({
+        message: "HTTP 422: Slack rejected this message",
+      }),
+      expect.objectContaining({
+        text: "doomed",
+        files: [],
+        replyToMessageId: "",
+        mentions: [],
+      })
+    )
+  })
+
+  it("keeps a socket-confirmed send when the HTTP response fails", async () => {
+    let resolveSend: (value: unknown) => void = () => {}
+    mocks.sendConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (resolveSend = resolve))
+    )
+    const onSendError = vi.fn()
+    const key = ["connector-messages", "u1", "thread-A"] as const
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, {
+      pages: [emptyPage],
+      pageParams: [""],
+    })
+    flush()
+
+    const [sessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(
+      () => useConnectorMessages(sessionID, { onSendError }),
+      { wrapper }
+    )
+
+    result.send("delivered despite response loss")
+    await waitFor(() =>
+      expect(mocks.sendConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    const actionId = mocks.sendConnectorMessage.mock.calls[0]?.[2] as string
+    const canonical = {
+      id: "row-confirmed",
+      messageId: "provider-confirmed",
+      clientActionId: actionId,
+      senderId: "u1",
+      senderName: "Me",
+      senderAvatarUrl: "",
+      text: "delivered despite response loss",
+      sentAt: "2026-09-02T12:00:00Z",
+      isFromSelf: true,
+      attachments: [],
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+    }
+    const unrelated = {
+      ...canonical,
+      id: "row-unrelated",
+      messageId: "provider-unrelated",
+      clientActionId: "",
+      senderId: "peer",
+      senderName: "Alice",
+      senderAvatarUrl: "",
+      text: "concurrent incoming message",
+      isFromSelf: false,
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+    }
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(key, (old) =>
+      old
+        ? {
+            ...old,
+            pages: old.pages.map((page, index) =>
+              index === 0 ? { ...page, messages: [canonical, unrelated] } : page
+            ),
+          }
+        : old
+    )
+    flush()
+
+    resolveSend({ err: new Error("network response lost") })
+    await tick()
+
+    expect(
+      queryClient
+        .getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+        ?.pages.flatMap((page) => page.messages)
+        .map((message) => message.id)
+    ).toEqual(["row-confirmed", "row-unrelated"])
+    expect(onSendError).not.toHaveBeenCalled()
+  })
+
+  it("reuses an explicit action id for an ambiguous-send retry", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new Error("network response lost"),
+    })
+    const [sessionID] = createSignal<string | null>("thread-A")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    result.send("retry me", { retryActionId: "same-logical-send" })
+    await tick()
+
+    expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      "retry me",
+      "same-logical-send",
+      { files: [], replyToMessageId: "", mentions: [] },
+      auth.principal
+    )
+  })
+})
+
+describe("useConnectorMessages canonical edits", () => {
+  const original = {
+    id: "owned-row",
+    messageId: "owned-message",
+    clientActionId: "",
+    senderId: "u1",
+    senderName: "Synthetic owner",
+    senderAvatarUrl: "",
+    text: "Original text",
+    sentAt: "2026-10-23T12:00:00Z",
+    editedAt: "",
+    replyToMessageId: "",
+    reactions: [],
+    isFromSelf: true,
+    attachments: [],
+  }
+  beforeEach(() => {
+    mocks.currentUID = "u1"
+    auth.principal = { uid: "u1" }
+    mocks.editConnectorMessage.mockReset()
+    vi.mocked(toast.error).mockClear()
+    mocks.listConnectorMessages.mockImplementation((id) =>
+      Promise.resolve({
+        ok:
+          id === "thread-A"
+            ? { ...emptyPage, messages: [original] }
+            : emptyPage,
+      })
+    )
+  })
+  const setup = (existingClient?: QueryClient) => {
+    const queryClient =
+      existingClient ??
+      new QueryClient({
+        defaultOptions: {
+          queries: { retry: false },
+          mutations: { retry: false },
+        },
+      })
+    const [sessionID, setSessionID] = createSignal<string | null>("thread-A")
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const hook = renderHook(() => useConnectorMessages(sessionID), { wrapper })
+    return { ...hook, queryClient, setSessionID }
+  }
+  it("forwards an edit action ID unchanged across retries and keeps distinct actions separate", async () => {
+    const first = "7f15bfed-e6b5-4b27-a311-c34ea1c2e518"
+    const next = "186238b4-2ba1-41a8-a644-e4013fdc2792"
+    mocks.editConnectorMessage
+      .mockResolvedValueOnce({ err: new Error("uncertain edit") })
+      .mockResolvedValue({ ok: { ...original, text: "Rewritten text" } })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    await expect(
+      view.result.edit(original.messageId, "Rewritten text", first)
+    ).rejects.toThrow("uncertain edit")
+    await view.result.edit(original.messageId, "Rewritten text", first)
+    await view.result.edit(original.messageId, "Rewritten text", next)
+    expect(
+      mocks.editConnectorMessage.mock.calls.map((args) => args[4])
+    ).toEqual([first, first, next])
+    expect(
+      mocks.editConnectorMessage.mock.calls.every(
+        (args) => args[3] === auth.principal
+      )
+    ).toBe(true)
+  })
+  it("returns the canonical edited message and updates its captured cache after navigating", async () => {
+    let finish!: (value: unknown) => void
+    mocks.editConnectorMessage.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    const pending = view.result.edit(original.messageId, "Rewritten text")
+    view.setSessionID("thread-B")
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledOnce()
+    )
+    expect(mocks.editConnectorMessage).toHaveBeenCalledWith(
+      "thread-A",
+      original.messageId,
+      "Rewritten text",
+      auth.principal,
+      undefined
+    )
+    const canonical = {
+      ...original,
+      text: "Rewritten text",
+      editedAt: "2026-10-23T12:01:00Z",
+    }
+    finish({ ok: canonical })
+    expect(await pending).toEqual(canonical)
+    expect(
+      view.queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+        "connector-messages",
+        "u1",
+        "thread-A",
+      ])?.pages[0].messages[0].text
+    ).toBe("Rewritten text")
+    expect(view.result.messages()).toEqual([])
+    view.cleanup()
+  })
+  it.each(["same-object", "same-uid", "other-user", "other-session"])(
+    "reports a failed edit only to its current owner and session after %s",
+    async (change) => {
+      let finish!: (value: unknown) => void
+      mocks.editConnectorMessage.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const view = setup()
+      await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      const pending = view.result.edit(original.messageId, "Retryable edit")
+      const rejection = expect(pending).rejects.toThrow(
+        "Synthetic edit failure"
+      )
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledOnce()
+      )
+      if (change === "same-uid") auth.principal = { uid: "u1" }
+      if (change === "other-user") mocks.currentUID = "u2"
+      if (change === "other-session") view.setSessionID("thread-B")
+      finish({ err: new Error("Synthetic edit failure") })
+      await rejection
+      expect(
+        view.queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+          "connector-messages",
+          "u1",
+          "thread-A",
+        ])?.pages[0].messages[0].text
+      ).toBe("Original text")
+      expect(toast.error).toHaveBeenCalledTimes(
+        change === "same-object" || change === "same-uid" ? 1 : 0
+      )
+      view.cleanup()
+    }
+  )
+
+  it.each(["same-view", "remount", "query-recreate", "switch-away"])(
+    "keeps the newer accepted edit when the older receipt arrives last (%s)",
+    async (topology) => {
+      let older!: (value: unknown) => void, newer!: (value: unknown) => void
+      mocks.editConnectorMessage
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              older = resolve
+            })
+        )
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              newer = resolve
+            })
+        )
+      let view = setup()
+      await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      const oldPromise = view.result.edit(original.messageId, "Earlier edit")
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+      )
+      const client = view.queryClient
+      if (topology === "remount" || topology === "query-recreate") {
+        view.cleanup()
+        if (topology === "query-recreate")
+          client.removeQueries({
+            queryKey: ["connector-messages", "u1", "thread-A"],
+            exact: true,
+          })
+        view = setup(client)
+        await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+      }
+      const newPromise = view.result.edit(
+        original.messageId,
+        "Latest accepted edit"
+      )
+      await waitFor(() =>
+        expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(2)
+      )
+      if (topology === "switch-away") view.setSessionID("thread-B")
+      const editedAt = "2026-10-23T12:01:00Z" // Native receipt precision may be one second.
+      newer({ ok: { ...original, text: "Latest accepted edit", editedAt } })
+      await newPromise
+      // This case delays an older receipt after both provider writes. The
+      // provider's current read still contains the later applied edit.
+      mocks.listConnectorMessages.mockImplementation((id) =>
+        Promise.resolve({
+          ok:
+            id === "thread-A"
+              ? {
+                  ...emptyPage,
+                  messages: [
+                    { ...original, text: "Latest accepted edit", editedAt },
+                  ],
+                }
+              : emptyPage,
+        })
+      )
+      older({ ok: { ...original, text: "Earlier edit", editedAt } })
+      await oldPromise
+      expect(
+        client.getQueryData<InfiniteData<ConnectorMessagesPage>>([
+          "connector-messages",
+          "u1",
+          "thread-A",
+        ])?.pages[0].messages[0].text
+      ).toBe("Latest accepted edit")
+      if (topology === "switch-away")
+        await waitFor(() => expect(view.result.messages()).toEqual([]))
+      view.cleanup()
+    }
+  )
+  it("applies an older confirmed edit when a newer attempt fails, then admits another edit", async () => {
+    let older!: (value: unknown) => void
+    mocks.editConnectorMessage
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            older = resolve
+          })
+      )
+      .mockResolvedValueOnce({ err: new Error("Newer attempt failed") })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(1))
+    const oldPromise = view.result.edit(
+      original.messageId,
+      "Earlier confirmed edit"
+    )
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    await expect(
+      view.result.edit(original.messageId, "Failed newer edit")
+    ).rejects.toThrow("Newer attempt failed")
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: {
+        ...emptyPage,
+        messages: [{ ...original, text: "Earlier confirmed edit" }],
+      },
+    })
+    older({ ok: { ...original, text: "Earlier confirmed edit" } })
+    await oldPromise
+    expect(view.result.messages()[0].text).toBe("Earlier confirmed edit")
+    mocks.editConnectorMessage.mockResolvedValueOnce({
+      ok: { ...original, text: "Next edit" },
+    })
+    await view.result.edit(original.messageId, "Next edit")
+    await waitFor(() =>
+      expect(view.result.messages()[0].text).toBe("Next edit")
+    )
+    view.cleanup()
+  })
+  it("does not suppress a receipt for another message in the same query", async () => {
+    const peer = { ...original, id: "other-row", messageId: "other-message" }
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: { ...emptyPage, messages: [original, peer] },
+    })
+    let older!: (value: unknown) => void
+    mocks.editConnectorMessage
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            older = resolve
+          })
+      )
+      .mockResolvedValueOnce({
+        ok: { ...peer, text: "Other message accepted" },
+      })
+    const view = setup()
+    await waitFor(() => expect(view.result.messages()).toHaveLength(2))
+    const oldPromise = view.result.edit(
+      original.messageId,
+      "First message accepted"
+    )
+    await waitFor(() =>
+      expect(mocks.editConnectorMessage).toHaveBeenCalledTimes(1)
+    )
+    await view.result.edit(peer.messageId, "Other message accepted")
+    older({ ok: { ...original, text: "First message accepted" } })
+    await oldPromise
+    await waitFor(() =>
+      expect(
+        Object.fromEntries(
+          view.result
+            .messages()
+            .map((message) => [message.messageId, message.text])
+        )
+      ).toEqual({
+        [original.messageId]: "First message accepted",
+        [peer.messageId]: "Other message accepted",
+      })
+    )
+    view.cleanup()
+  })
+})
+
+describe("useConnectorMessages reactions", () => {
+  beforeEach(() => {
+    mocks.currentUID = "u1"
+    resetConnectorReactionReconciliationForTests()
+  })
+
+  it("reconciles a deferred fetch with the identity captured by its query", async () => {
+    let resolveMessages: (value: unknown) => void = () => {}
+    mocks.listConnectorMessages.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveMessages = resolve))
+    )
+    const staleMessage = {
+      id: "row-account-switch",
+      messageId: "501",
+      clientActionId: "",
+      senderId: "u2",
+      senderName: "Maya",
+      senderAvatarUrl: "",
+      text: "Account switch fixture",
+      sentAt: "2026-09-12T10:00:00Z",
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: false,
+      attachments: [],
+    }
+    beginConnectorReactionIntent(
+      {
+        uid: "u1",
+        sessionID: "thread-account-switch",
+        messageID: staleMessage.messageId,
+      },
+      staleMessage,
+      "👍",
+      "request-account-switch",
+      Date.now()
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-account-switch")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    await waitFor(() => expect(mocks.listConnectorMessages).toHaveBeenCalled())
+    mocks.currentUID = "u2"
+    resolveMessages({ ok: { ...emptyPage, messages: [staleMessage] } })
+
+    await waitFor(() => expect(result.messages()).toHaveLength(1))
+    expect(result.messages()[0].reactions).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+    ])
+  })
+
+  it("renders optimistically before the provider responds and rolls back a rejection", async () => {
+    let rejectReaction: (value: unknown) => void = () => {}
+    mocks.reactToConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (rejectReaction = resolve))
+    )
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: {
+        ...emptyPage,
+        messages: [
+          {
+            id: "row-1",
+            messageId: "500",
+            clientActionId: "",
+            senderId: "u2",
+            senderName: "Maya",
+            senderAvatarUrl: "",
+            text: "Ship it",
+            sentAt: new Date().toISOString(),
+            editedAt: "",
+            replyToMessageId: "",
+            reactions: [],
+            isFromSelf: false,
+            attachments: [],
+          },
+        ],
+      },
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-reaction")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.messages()).toHaveLength(1))
+
+    result.react("500", "👍")
+    await waitFor(() =>
+      expect(result.messages()[0].reactions).toEqual([
+        { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+      ])
+    )
+    expect(mocks.reactToConnectorMessage).toHaveBeenCalledTimes(1)
+
+    rejectReaction({ err: new Error("HTTP 422: reaction not allowed") })
+    await waitFor(() => expect(result.messages()[0].reactions).toEqual([]))
+  })
+})
+
+describe("useConnectorMessages recovery", () => {
+  it("polls unless a connected websocket negotiated connector events", () => {
+    expect(connectorMessagesRecoveryInterval(false, false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true, false)).toBe(
+      CONNECTOR_MESSAGES_RECOVERY_POLL_MS
+    )
+    expect(connectorMessagesRecoveryInterval(true, true)).toBe(false)
+  })
+
+  it("reactively disables recovery only after capability negotiation", async () => {
+    publishChatSocketCapabilities([])
+    publishChatSocketConnected(false)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    mocks.listConnectorMessages.mockResolvedValue({ ok: emptyPage })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-recovery")
+    const hook = renderHook(() => useConnectorMessages(sessionID), { wrapper })
+    const refetchInterval = () =>
+      (
+        queryClient.getQueryCache().find({
+          queryKey: ["connector-messages", "u1", "thread-recovery"],
+        })?.options as { refetchInterval?: number | false } | undefined
+      )?.refetchInterval
+
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+    publishChatSocketConnected(true)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+    publishChatSocketCapabilities([CONNECTOR_MESSAGE_EVENTS_CAPABILITY])
+    await waitFor(() => expect(refetchInterval()).toBe(false))
+    publishChatSocketConnected(false)
+    await waitFor(() =>
+      expect(refetchInterval()).toBe(CONNECTOR_MESSAGES_RECOVERY_POLL_MS)
+    )
+
+    hook.cleanup()
+  })
+})
+
+/**
+ * Flattening the loaded pages is O(every message in the thread) and several
+ * tracking scopes read it — the surface's item builder, ChatFeed's branch
+ * decision, and their own memos. As a plain derived accessor it re-ran on
+ * every read: one inbound message on a scrolled-back thread re-flattened the
+ * whole transcript ~124 times, and every reader got a fresh array identity so
+ * nothing downstream could short-circuit.
+ */
+describe("connector message list is derived once per change", () => {
+  let queryClient: QueryClient
+
+  const page = (ids: string[]): ConnectorMessagesPage => ({
+    messages: ids.map((id) => ({
+      id,
+      messageId: id,
+      clientActionId: "",
+      senderId: "U-maya",
+      senderName: "Maya Chen",
+      senderAvatarUrl: "",
+      text: `message ${id}`,
+      sentAt: "2026-09-11T10:00:00.000Z",
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: false,
+      attachments: [],
+    })),
+    hasMore: false,
+    nextCursor: "",
+  })
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+  })
+
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={queryClient}>
+      {props.children}
+    </QueryClientProvider>
+  )
+
+  it("returns the same array identity until the data actually changes", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1", "m2"]) })
+    const { result } = renderHook(
+      () => useConnectorMessages(() => "thread-A"),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result.messages()).toHaveLength(2))
+
+    // Repeated reads must not re-derive: same identity, no recomputation.
+    const first = result.messages()
+    expect(result.messages()).toBe(first)
+    expect(result.messages()).toBe(first)
+
+    // ...but a real change must still produce a new list, or the memo would
+    // be hiding updates rather than caching them.
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+      ["connector-messages", "u1", "thread-A"],
+      { pages: [page(["m1", "m2", "m3"])], pageParams: [""] }
+    )
+    flush()
+    await waitFor(() => expect(result.messages()).toHaveLength(3))
+    expect(result.messages()).not.toBe(first)
+  })
+
+  it("answers the surface branch without holding the transcript", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-A"),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result()).toBe("native"))
+    // `select` reduces this observer's stored result to a count, so the row
+    // objects never reach a second Solid Query store.
+    const state = queryClient.getQueryState([
+      "connector-messages",
+      "u1",
+      "thread-A",
+    ])
+    expect(state?.status).toBe("success")
+  })
+
+  it("shares one cache entry with the full hook — no second fetch", async () => {
+    // The pairing the real app mounts: ChatFeed takes the branch decision while
+    // ConnectorChatSurface renders the rows. They must resolve from the same
+    // cache entry, which is the whole reason `select` is used here rather than
+    // a separate query — a second fetch would be a regression, not a saving.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1", "m2"]) })
+    const both = renderHook(
+      () => ({
+        decision: useConnectorSurfaceDecision(() => "thread-A"),
+        full: useConnectorMessages(() => "thread-A"),
+      }),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(both.result.decision()).toBe("native"))
+    await waitFor(() => expect(both.result.full.messages()).toHaveLength(2))
+    expect(mocks.listConnectorMessages).toHaveBeenCalledTimes(1)
+    // ...and the two observers agree, despite storing different shapes.
+    expect(both.result.full.decision()).toBe(both.result.decision())
+  })
+
+  it("stays pending with no session, so a disabled connector path is inert", async () => {
+    // What ChatFeed sees when the connectors flag is off: the shared query is
+    // disabled, so this must report "pending" exactly as the old full hook did
+    // — ChatFeed returns null before reading it, and the surface never mounts.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => null),
+      {
+        wrapper,
+      }
+    )
+    await tick()
+    expect(result()).toBe("pending")
+    expect(mocks.listConnectorMessages).not.toHaveBeenCalled()
+  })
+
+  it("falls back to the legacy surface for an empty thread", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-B"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("legacy"))
+  })
+
+  it("keeps an empty WhatsApp thread on the native surface for recovery", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    const { result } = renderHook(
+      () =>
+        useConnectorSurfaceDecision(
+          () => "thread-B",
+          () => true
+        ),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("native"))
+  })
+})

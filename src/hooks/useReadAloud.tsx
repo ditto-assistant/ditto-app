@@ -4,16 +4,24 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  JSX,
   onCleanup,
   untrack,
   useContext,
 } from "solid-js"
-import { ReadTarget, requestReadAloud } from "@/api/readAloud"
+import { toast } from "@/lib/toast"
+import {
+  ReadTarget,
+  requestReadAloud,
+  requestReadAloudStreaming,
+  supportsStreamingAudio,
+} from "@/api/readAloud"
+import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
+import { msg, useT } from "@/i18n"
+import type { JSX } from "@solidjs/web"
 
-export interface UseReadAloud {
+interface UseReadAloud {
   isSupported: Accessor<boolean>
   isLoading: Accessor<boolean>
   isPlaying: Accessor<boolean>
@@ -41,8 +49,43 @@ interface ReadAloudProviderProps {
   children: JSX.Element
 }
 
+const audioTimingEvents = [
+  "loadedmetadata",
+  "durationchange",
+  "progress",
+  "loadeddata",
+  "canplay",
+  "timeupdate",
+  "seeking",
+  "seeked",
+] as const
+
+function getBufferedEnd(audio: HTMLAudioElement): number | null {
+  try {
+    const { buffered } = audio
+    for (let i = buffered.length - 1; i >= 0; i--) {
+      const end = buffered.end(i)
+      if (Number.isFinite(end) && end > 0) return end
+    }
+  } catch {
+    // Buffered ranges can be transiently unavailable while media is loading.
+  }
+
+  return null
+}
+
+function getDisplayDuration(audio: HTMLAudioElement): number {
+  const duration =
+    Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0
+  const bufferedEnd = getBufferedEnd(audio) ?? 0
+
+  return Math.max(duration, bufferedEnd)
+}
+
 export function ReadAloudProvider(props: ReadAloudProviderProps) {
+  const t = useT()
   const { user } = useAuth()
+  const aiDataConsent = useAIDataConsent()
   const { voice } = useVoicePreference()
   const [audioRef, setAudioRef] = createSignal<HTMLAudioElement | null>(null)
   const [isLoading, setIsLoading] = createSignal(false)
@@ -57,51 +100,76 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
   let abortRef: AbortController | null = null
+  let cleanupRef: (() => void) | null = null
+  let timingInterval: ReturnType<typeof setInterval> | null = null
 
   const isSupported = createMemo(() => typeof Audio !== "undefined")
 
-  createEffect(() => {
+  createEffect(isSupported, (supported) => {
     // Use untrack to prevent this effect from re-running when audioRef changes.
     // Without untrack, setAudioRef(newAudio) triggers a re-run, and onCleanup
     // removes all event listeners before the second run completes.
     const audio = untrack(() => audioRef())
-    if (!audio && isSupported()) {
+    if (!audio && supported) {
       const newAudio = new Audio()
+      const syncAudioTiming = () => {
+        const time = newAudio.currentTime
+        setCurrentTime(Number.isFinite(time) && time > 0 ? time : 0)
+        setDuration(getDisplayDuration(newAudio))
+      }
+      const startTimingSampler = () => {
+        if (timingInterval !== null) return
+        timingInterval = setInterval(syncAudioTiming, 250)
+      }
+      const stopTimingSampler = () => {
+        if (timingInterval === null) return
+        clearInterval(timingInterval)
+        timingInterval = null
+      }
 
-      const onPlaying = () => setIsPlaying(true)
-      const onPause = () => setIsPlaying(false)
+      const onPlaying = () => {
+        syncAudioTiming()
+        startTimingSampler()
+        setIsPlaying(true)
+        setIsLoading(false)
+      }
+      const onPause = () => {
+        syncAudioTiming()
+        stopTimingSampler()
+        setIsPlaying(false)
+      }
       const onEnded = () => {
+        stopTimingSampler()
         setIsPlaying(false)
         setCurrentTime(0)
+        setDuration(getDisplayDuration(newAudio))
       }
       const onError = () => {
-        setError("Audio playback error")
+        stopTimingSampler()
+        setError(t(msg("Audio playback error")))
         setIsPlaying(false)
-      }
-      const onLoadedMetadata = () => {
-        setDuration(newAudio.duration)
-      }
-      const onTimeUpdate = () => {
-        setCurrentTime(newAudio.currentTime)
       }
 
       newAudio.addEventListener("playing", onPlaying)
       newAudio.addEventListener("pause", onPause)
       newAudio.addEventListener("ended", onEnded)
       newAudio.addEventListener("error", onError)
-      newAudio.addEventListener("loadedmetadata", onLoadedMetadata)
-      newAudio.addEventListener("timeupdate", onTimeUpdate)
+      for (const event of audioTimingEvents) {
+        newAudio.addEventListener(event, syncAudioTiming)
+      }
 
       setAudioRef(newAudio)
 
-      onCleanup(() => {
+      return () => {
         newAudio.removeEventListener("playing", onPlaying)
         newAudio.removeEventListener("pause", onPause)
         newAudio.removeEventListener("ended", onEnded)
         newAudio.removeEventListener("error", onError)
-        newAudio.removeEventListener("loadedmetadata", onLoadedMetadata)
-        newAudio.removeEventListener("timeupdate", onTimeUpdate)
-      })
+        for (const event of audioTimingEvents) {
+          newAudio.removeEventListener(event, syncAudioTiming)
+        }
+        stopTimingSampler()
+      }
     }
   })
 
@@ -112,7 +180,13 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       audio.src = ""
       audio.load()
     }
+    cleanupRef?.()
+    cleanupRef = null
     abortRef?.abort()
+    if (timingInterval !== null) {
+      clearInterval(timingInterval)
+      timingInterval = null
+    }
     setCurrentPairId(null)
     setCurrentTarget(null)
     setTranscript(null)
@@ -132,11 +206,21 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   }
 
   const stop = () => {
+    abortRef?.abort()
+    abortRef = null
     const audio = audioRef()
     if (audio) {
       audio.pause()
       audio.currentTime = 0
+      audio.src = ""
+      audio.load()
     }
+    if (timingInterval !== null) {
+      clearInterval(timingInterval)
+      timingInterval = null
+    }
+    cleanupRef?.()
+    cleanupRef = null
     setCurrentPairId(null)
     setCurrentTarget(null)
     setAudioUrl(null)
@@ -173,10 +257,21 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
   const play = async (pairID: string, target: ReadTarget = "response") => {
     const currentUser = user()
     if (!currentUser?.uid) {
-      setError("Not authenticated")
+      setError(t(msg("Not authenticated")))
       return
     }
     setError(null)
+
+    const consentGranted = await aiDataConsent.ensureAIDataConsent("read_aloud")
+    if (!consentGranted) {
+      setError(
+        t(msg("AI processing permission is required before read aloud."))
+      )
+      toast.info(
+        t(msg("AI processing permission is required before read aloud."))
+      )
+      return
+    }
 
     // Check if we're trying to play the same audio that's currently loaded
     const isSameAudio = currentPairId() === pairID && currentTarget() === target
@@ -192,13 +287,17 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
       return
     }
 
-    // Different audio or no audio loaded - stop current audio first
+    // Different audio or no audio loaded - stop current and clean up first
     if (audio && !audio.paused) {
       audio.pause()
     }
+    cleanupRef?.()
+    cleanupRef = null
 
     // Clear transcript before setting new audio to avoid stale data during render
     setTranscript(null)
+    setCurrentTime(0)
+    setDuration(0)
 
     // Set current audio info and start loading
     setCurrentPairId(pairID)
@@ -209,22 +308,40 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     abortRef = abort
 
     try {
-      const res = await requestReadAloud(pairID, target, abort.signal, voice())
-
-      // Backend now always returns JSON with URL and optional transcript
-      const data = (await res.json()) as { url?: string; transcript?: string }
-      const url = data.url
-      if (!url) throw new Error("Invalid response: missing url")
-
-      setAudioUrl(url)
-      setTranscript(data.transcript || null)
-
       const currentAudio = audioRef()
-      if (currentAudio) {
-        currentAudio.src = url
+      if (!currentAudio) return
+
+      if (supportsStreamingAudio()) {
+        // Streaming: audio starts playing after first chunk (~0.5s)
+        const { transcript, cleanup } = await requestReadAloudStreaming(
+          pairID,
+          target,
+          currentAudio,
+          {
+            signal: abort.signal,
+            voice: voice(),
+            onDurationChange: setDuration,
+          }
+        )
+        cleanupRef = cleanup
+        setAudioUrl(currentAudio.src)
+        setTranscript(transcript)
+      } else {
+        // Non-streaming: sends stream=false so backend generates TTS,
+        // uploads to storage, and returns a presigned URL as JSON.
+        const { audioUrl, transcript } = await requestReadAloud(
+          pairID,
+          target,
+          abort.signal,
+          voice()
+        )
+        setAudioUrl(audioUrl)
+        setTranscript(transcript)
+        currentAudio.src = audioUrl
         await currentAudio.play()
       }
     } catch (e) {
+      if (abort.signal.aborted) return
       setError(e instanceof Error ? e.message : String(e))
       // Clear current audio info on error
       setCurrentPairId(null)
@@ -257,11 +374,7 @@ export function ReadAloudProvider(props: ReadAloudProviderProps) {
     isMessagePlaying,
   }
 
-  return (
-    <ReadAloudContext.Provider value={value}>
-      {props.children}
-    </ReadAloudContext.Provider>
-  )
+  return <ReadAloudContext value={value}>{props.children}</ReadAloudContext>
 }
 
 export function useReadAloud(): UseReadAloud {

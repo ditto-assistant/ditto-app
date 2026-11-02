@@ -28,7 +28,7 @@ describe("transcribeAudio", () => {
 
     const result = await transcribeAudio(createAudioFile())
 
-    expect(result.err).toBe(
+    expect(result.err?.message).toBe(
       "Audio is too long to transcribe. You can attach and send it instead."
     )
     expect(result.ok).toBeUndefined()
@@ -44,7 +44,7 @@ describe("transcribeAudio", () => {
 
     const result = await transcribeAudio(createAudioFile())
 
-    expect(result.err).toBe("Transcription failed (HTTP 500)")
+    expect(result.err?.message).toBe("Transcription failed (HTTP 500)")
   })
 
   it("returns success for valid JSON responses", async () => {

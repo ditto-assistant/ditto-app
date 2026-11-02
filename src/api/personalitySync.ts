@@ -32,14 +32,13 @@ const TriggerPersonalityResponseSchema = z.object({
 })
 
 /**
- * Trigger a personality assessment
- * @param force - Force assessment even if rate limited
+ * Trigger a personality assessment.
  * @returns Result<TriggerPersonalityResponse> - caller can check for "HTTP 429" in error for rate limit
  */
-export function triggerPersonalityAssessment(force = false) {
+export function triggerPersonalityAssessment() {
   return fetchDittoAPI(
     (userId) => `/api/v4/users/${userId}/personality/assessment`,
     TriggerPersonalityResponseSchema,
-    { method: "POST", body: { force } }
+    { method: "POST" }
   )
 }

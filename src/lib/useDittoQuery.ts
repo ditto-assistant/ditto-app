@@ -1,4 +1,9 @@
-import { useQuery, UseQueryResult } from "@tanstack/solid-query"
+import {
+  type Query,
+  type QueryOptions,
+  useQuery,
+  UseQueryResult,
+} from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
@@ -6,14 +11,33 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
  * Solid-query options passed through to useQuery.
- * Uses primitive types only (solid-query allows function overloads we don't need).
+ * Keeps this wrapper narrow around the solid-query options the app uses.
  */
-interface QueryOptionsPassthrough {
+interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
+  initialData?: TData
+  initialDataUpdatedAt?: number
+  placeholderData?: QueryOptions<
+    TData,
+    Error,
+    TData,
+    readonly unknown[]
+  >["placeholderData"]
   refetchOnWindowFocus?: boolean
-  refetchOnMount?: boolean | "always"
-  refetchInterval?: number | false
+  /** As TanStack: a function decides per mount from the cached query. */
+  refetchOnMount?:
+    | boolean
+    | "always"
+    | ((query: Query<any, any, any, any>) => boolean | "always")
+  // Supports the TanStack function form so a query can gate its own polling on
+  // its latest data (e.g. stop polling once a workflow reaches a terminal state).
+  refetchInterval?: QueryOptions<
+    TData,
+    Error,
+    TData,
+    readonly unknown[]
+  >["refetchInterval"]
   retry?: boolean | number
   retryDelay?: number | ((attemptIndex: number) => number)
 }
@@ -21,16 +45,20 @@ interface QueryOptionsPassthrough {
 /**
  * Options for useDittoQuery - extends solid-query options with Ditto-specific features
  */
-export interface DittoQueryOptions<
+interface DittoQueryOptions<
   TSchema extends ZodType<unknown>,
   TData = z.infer<TSchema>,
-> extends QueryOptionsPassthrough {
+> extends QueryOptionsPassthrough<TData> {
   /**
    * Unique query key. Can be:
    * - A string (will be wrapped in array, userId auto-appended)
    * - An array of values (userId auto-appended if requiresAuth)
+   * - A function returning an array — use this when the key depends on a signal
+   *   that can change while the hook stays mounted (e.g. a card whose enable-gate
+   *   flips). A plain array is captured once at call time and never updates,
+   *   which lets two instances collide under a stale shared key.
    */
-  queryKey: string | readonly unknown[]
+  queryKey: string | readonly unknown[] | (() => readonly unknown[])
 
   /**
    * URL configuration. Can be:
@@ -38,6 +66,14 @@ export interface DittoQueryOptions<
    * - Template function: (userId) => `/api/v2/users/${userId}`
    *
    * Relative paths are prefixed with BASE_URL automatically.
+   *
+   * With `requiresAuth: false` the function form is a REACTIVE PUBLIC URL: it
+   * is resolved to a plain string inside the reactive options scope (with ""
+   * as the userId argument — a public URL must not depend on the user id)
+   * before reaching the fetch layer. Use it when a URL is built from signals
+   * (e.g. a route param) so the request URL and query key are captured from the
+   * same reactive snapshot. Authenticated builders receive that snapshot's
+   * signed-in user ID; public builders receive "".
    */
   url: string | ((userId: string) => string)
 
@@ -49,6 +85,9 @@ export interface DittoQueryOptions<
 
   /** Request body for non-GET requests */
   body?: unknown | (() => unknown)
+
+  /** Browser HTTP cache mode for this request */
+  cache?: RequestCache
 
   /**
    * Enable/disable query (combined with auth check if requiresAuth is true)
@@ -126,14 +165,18 @@ export function useDittoQuery<
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
 
-  return useQuery<TData, Error>(() => {
-    const userId = authUser()?.uid
+  return useQuery<TData, Error, TData, readonly unknown[]>(() => {
+    const queryUser = authUser()
+    const userId = queryUser?.uid
 
-    // Build query key - append userId for cache isolation if auth required
-    const baseKey =
-      typeof options.queryKey === "string"
-        ? [options.queryKey]
-        : [...options.queryKey]
+    // Build query key - append userId for cache isolation if auth required.
+    // Resolve the function form inside this reactive scope so a key that depends
+    // on a signal stays in sync with it.
+    const rawKey =
+      typeof options.queryKey === "function"
+        ? options.queryKey()
+        : options.queryKey
+    const baseKey = typeof rawKey === "string" ? [rawKey] : [...rawKey]
     const queryKey = requiresAuth ? [...baseKey, userId] : baseKey
 
     // Resolve enabled state
@@ -149,12 +192,24 @@ export function useDittoQuery<
       enabled = enabled && !!userId
     }
 
+    // Resolve every function URL in the same reactive snapshot as its key.
+    // Otherwise an authenticated URL builder runs only after getIdToken(), so
+    // a Ditto/account switch during token refresh can build workspace B's URL
+    // while TanStack still stores the response under workspace A's key.
+    const url =
+      typeof options.url === "function"
+        ? options.url(requiresAuth ? (userId ?? "") : "")
+        : options.url
+
     return {
       queryKey,
-      queryFn: async (): Promise<TData> => {
+      queryFn: async ({ signal }): Promise<TData> => {
         try {
-          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+          const data = await fetchDittoAPIOrThrow(url, options.schema, {
             method: options.method,
+            cache: options.cache,
+            signal,
+            user: requiresAuth ? (queryUser ?? undefined) : undefined,
             body:
               typeof options.body === "function"
                 ? options.body()
@@ -179,6 +234,11 @@ export function useDittoQuery<
       enabled,
       staleTime: options.staleTime,
       gcTime: options.gcTime,
+      // TanStack accepts `undefined` here as the ordinary no-initial-data case,
+      // but its overload cannot express that optional pass-through cleanly.
+      initialData: options.initialData as TData,
+      initialDataUpdatedAt: options.initialDataUpdatedAt,
+      placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,
       refetchInterval: options.refetchInterval,

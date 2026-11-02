@@ -1,7 +1,7 @@
 import { z } from "zod"
 
 // Discriminated union for proper TypeScript narrowing
-export type Result<T> = { ok: T; err?: never } | { ok?: never; err: string }
+export type Result<T> = { ok: T; err?: never } | { ok?: never; err: Error }
 
 // Add UpdateServiceState to common types
 export interface UpdateServiceState {
@@ -33,6 +33,9 @@ export const SubjectSchema = z.object({
   isKeySubject: z.boolean().optional(),
   similarity: z.number().optional(),
   pairCount: z.number().optional(),
+  // True while the subject exists but its graph edges haven't been built yet —
+  // it is still "ingesting" into the atlas. Absent/false once edges are built.
+  pending: z.boolean().optional(),
 })
 
 export type Subject = z.infer<typeof SubjectSchema>

@@ -48,6 +48,7 @@ function makeLLMModel(
     attachableImageCount: 5,
     costPerMillionInputTokens: 2.5,
     costPerMillionOutputTokens: 10,
+    maxReasoningLevel: 0,
     ...overrides,
   }
 }
@@ -64,6 +65,16 @@ function makePaginatedResponse(
     pageSize: 50,
     ...overrides,
   }
+}
+
+function makeModelsV4Response(models = [makeLLMModel()]) {
+  return {
+    families: [{ name: "GPT-4", provider: "openai", flavors: models }],
+  }
+}
+
+function makePromptCatalogResponse(models = [makeLLMModel()]) {
+  return { models, page: 1, nextPage: 0, prevPage: 0, pageSize: 50 }
 }
 
 // ============================================================================
@@ -311,66 +322,104 @@ describe("API functions", () => {
   // --------------------------------------------------------------------------
 
   describe("getPromptModels", () => {
-    it("returns the result from fetchDittoAPI", async () => {
-      const response = makePaginatedResponse()
-      mockFetchDittoAPI.mockResolvedValue({ ok: response })
+    it("returns a paginated response from the v5 model catalog", async () => {
+      const model = makeLLMModel()
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makePromptCatalogResponse([model]),
+      })
 
       const result = await getPromptModels()
-      expect(result).toEqual({ ok: response })
+      expect(result).toEqual({
+        ok: {
+          items: [model],
+          page: 1,
+          nextPage: 0,
+          prevPage: 0,
+          pageSize: 50,
+        },
+      })
     })
 
-    it("calls fetchDittoAPI with default pagination params", async () => {
+    it("calls fetchDittoAPI with the v5 catalog endpoint", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
       })
 
       await getPromptModels()
 
       expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("/api/v2/services/prompt?page=1&pageSize=50")
+      expect(url).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false&sort=release_desc"
+      )
     })
 
-    it("calls fetchDittoAPI with custom page and pageSize", async () => {
+    it("requests custom page and pageSize from the v5 catalog", async () => {
+      const models = Array.from({ length: 60 }, (_, index) =>
+        makeLLMModel({ name: `model-${index}` })
+      )
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: {
+          ...makePromptCatalogResponse(models.slice(50, 60)),
+          page: 3,
+          pageSize: 25,
+        },
       })
 
-      await getPromptModels({ page: 3, pageSize: 25 })
+      const result = await getPromptModels({ page: 3, pageSize: 25 })
 
-      const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("/api/v2/services/prompt?page=3&pageSize=25")
+      expect(result.ok?.items?.map((model) => model.name)).toEqual(
+        models.slice(50, 60).map((model) => model.name)
+      )
+      expect(result.ok?.page).toBe(3)
+      expect(result.ok?.pageSize).toBe(25)
+      expect(result.ok?.nextPage).toBe(0)
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=3&pageSize=25&includeLegacy=false&sort=release_desc"
+      )
     })
 
-    it("calls fetchDittoAPI with page 0", async () => {
+    it("can request legacy models from the v5 catalog", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
+      })
+
+      await getPromptModels({ page: 1, pageSize: 50, includeLegacy: true })
+
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=true&sort=release_desc"
+      )
+    })
+
+    it("normalizes page 0 to page 1", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makePromptCatalogResponse(),
       })
 
       await getPromptModels({ page: 0, pageSize: 10 })
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("/api/v2/services/prompt?page=0&pageSize=10")
+      expect(url).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=10&includeLegacy=false&sort=release_desc"
+      )
     })
 
-    it("passes PaginatedResponseSchema(LLMModelSchema) as schema", async () => {
+    it("passes the v5 models schema", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
       })
 
       await getPromptModels()
 
       const [, schema] = mockFetchDittoAPI.mock.calls[0]
-      // The schema should be a ZodObject with items, page, nextPage, pageSize fields
       expect(schema).toBeDefined()
-      // Verify the shape by parsing a valid response
-      const valid = makePaginatedResponse()
+      const valid = makePromptCatalogResponse()
       expect(schema.parse(valid)).toEqual(valid)
     })
 
     it("does not pass method or body options (uses GET default)", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
       })
 
       await getPromptModels()
@@ -394,16 +443,16 @@ describe("API functions", () => {
       expect(result).toEqual({ err: "User not logged in" })
     })
 
-    it("validates page params via PageParamsSchema before calling API", () => {
-      // The function uses PageParamsSchema.parse(), which throws synchronously on invalid input
-      expect(() =>
+    it("validates page params via PageParamsSchema before calling API", async () => {
+      // The function uses PageParamsSchema.parse(), which rejects on invalid input.
+      await expect(
         getPromptModels({ page: "invalid" as unknown as number, pageSize: 10 })
-      ).toThrow()
+      ).rejects.toThrow()
     })
 
     it("applies PageParamsSchema defaults for partial params", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
       })
 
       // When only page is provided, pageSize defaults to 10 via schema
@@ -411,19 +460,37 @@ describe("API functions", () => {
         typeof getPromptModels
       >[0])
 
-      const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("/api/v2/services/prompt?page=5&pageSize=10")
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=5&pageSize=10&includeLegacy=false&sort=release_desc"
+      )
     })
 
     it("handles large page numbers", async () => {
       mockFetchDittoAPI.mockResolvedValue({
-        ok: makePaginatedResponse(),
+        ok: makePromptCatalogResponse(),
       })
 
       await getPromptModels({ page: 999, pageSize: 100 })
 
-      const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("/api/v2/services/prompt?page=999&pageSize=100")
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=999&pageSize=100&includeLegacy=false&sort=release_desc"
+      )
+    })
+
+    it("falls back to the v4 catalog when the v5 catalog is unavailable", async () => {
+      const model = makeLLMModel()
+      mockFetchDittoAPI
+        .mockResolvedValueOnce({ err: "not deployed" })
+        .mockResolvedValueOnce({ ok: makeModelsV4Response([model]) })
+
+      const result = await getPromptModels()
+
+      expect(result.ok?.items).toEqual([model])
+      expect(mockFetchDittoAPI).toHaveBeenCalledTimes(2)
+      expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+        "/api/v5/models/prompt-catalog?page=1&pageSize=50&includeLegacy=false&sort=release_desc"
+      )
+      expect(mockFetchDittoAPI.mock.calls[1][0]).toBe("/api/v4/models")
     })
   })
 })

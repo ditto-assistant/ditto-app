@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1200" role="img" aria-labelledby="title desc">
+  <title id="title">Square simulator image</title>
+  <desc id="desc">A square test image for chat attachment layout stability.</desc>
+  <rect width="1200" height="1200" fill="#eef0f6"/>
+  <rect x="96" y="96" width="1008" height="1008" rx="52" fill="#ffffff" stroke="#39426d" stroke-width="12"/>
+  <circle cx="600" cy="440" r="180" fill="#7883b8"/>
+  <rect x="286" y="700" width="628" height="76" rx="38" fill="#39426d"/>
+  <rect x="360" y="832" width="480" height="54" rx="27" fill="#8f98c8"/>
+</svg>

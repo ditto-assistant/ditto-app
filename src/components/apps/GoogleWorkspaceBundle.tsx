@@ -1,0 +1,438 @@
+import { CheckCircle2, Loader2, Unplug } from "lucide-solid"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+import type { ComposioApp } from "@/api/composio"
+import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
+import {
+  beginComposioBundleRun,
+  cancelComposioBundleRun,
+  clearComposioBundleRun,
+  type ComposioBundleRun,
+  type ComposioBundleStepState,
+  composioBundleStepStates,
+  onComposioConnectionComplete,
+  openComposioConnectPopup,
+  readComposioBundleRun,
+} from "@/lib/composioConnectFlow"
+import { msg, Plural, T, useT, Var } from "@/i18n"
+import { cn } from "@/lib/utils"
+import { track } from "@/lib/analytics"
+import AppIcon from "./AppIcon"
+import {
+  GOOGLE_WORKSPACE_SLUGS,
+  summarizeGoogleWorkspace,
+} from "./googleWorkspace"
+import { Button } from "../ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../ui/dialog"
+import { Skeleton } from "../ui/skeleton"
+
+/**
+ * Google as one app.
+ *
+ * Composio authorizes a single toolkit per hosted flow, so "connect Google"
+ * used to mean visiting the catalog five separate times. This bundle keeps that
+ * per-app granularity — every service stays its own connection, disconnectable
+ * on its own — while letting someone tick the services they want and sign in
+ * once per service without hunting for each card.
+ */
+export const useGoogleWorkspaceBundle = () => {
+  const catalog = useComposioApps(() => ({
+    slugs: [...GOOGLE_WORKSPACE_SLUGS],
+    limit: GOOGLE_WORKSPACE_SLUGS.length,
+  }))
+  const workspaceApps = createMemo(
+    () => queryData(catalog)?.pages.flatMap((page) => page.apps) ?? []
+  )
+  const summary = createMemo(() => summarizeGoogleWorkspace(workspaceApps()))
+  return {
+    summary,
+    isPending: () => catalog.isPending,
+    isError: () => catalog.isError,
+    refetch: () => void catalog.refetch(),
+  }
+}
+
+export type GoogleWorkspaceBundle = ReturnType<typeof useGoogleWorkspaceBundle>
+
+export const GoogleWorkspaceBundleDialog: Component<{
+  bundle: GoogleWorkspaceBundle
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Fired once per run that connected at least one Google service. */
+  onConnected?: () => void
+}> = (props) => {
+  const t = useT()
+  const connect = useConnectComposioApp()
+  const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
+  // The run lives in shared storage because the window making progress is the
+  // popup, not this one. Mirror it into a signal and follow its updates.
+  const [run, setRun] = createSignal<ComposioBundleRun | null>(
+    readComposioBundleRun()
+  )
+  const running = () => run()?.status === "running"
+  const stepState = (): Record<string, ComposioBundleStepState> => {
+    const current = run()
+    return current ? composioBundleStepStates(current) : {}
+  }
+  let finishedRunAt = 0
+  onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
+
+  // A run ends in another window, so completion is observed rather than
+  // awaited: report it once, refresh what the catalog now says, and let the
+  // dialog fall back to its normal selection state.
+  createEffect(run, (current) => {
+    if (!current || current.status === "running") return
+    if (current.startedAt === finishedRunAt) return
+    finishedRunAt = current.startedAt
+    props.bundle.refetch()
+    if (current.connected.length > 0) props.onConnected?.()
+    if (current.failed.length > 0) {
+      toast.error(
+        t(msg("Couldn't start {{count}} of your Google connections."), {
+          count: current.failed.length,
+        })
+      )
+    } else if (current.connected.length > 0) {
+      toast.success(
+        t(msg("Connected {{count}} Google apps."), {
+          count: current.connected.length,
+        })
+      )
+    }
+    clearComposioBundleRun()
+    setRun(null)
+    if (current.status === "done" && current.failed.length === 0) {
+      props.onOpenChange(false)
+    }
+  })
+
+  const apps = () => props.bundle.summary().apps
+  const connectable = createMemo(() =>
+    apps().filter((app) => app.connectionStatus !== "connected")
+  )
+
+  // Opening the dialog offers everything that is not connected yet; that is the
+  // "select all of Google" case the bundle exists for. Reopening after a run
+  // starts from whatever is still unconnected rather than the stale selection.
+  createEffect(
+    () => ({
+      open: props.open,
+      running: running(),
+      slugs: props.bundle.summary().suggestedSlugs,
+    }),
+    ({ open, running, slugs }) => {
+      if (!open || running) return
+      setSelected(new Set(slugs))
+    }
+  )
+
+  const toggle = (slug: string) =>
+    setSelected((current) => {
+      const next = new Set(current)
+      if (next.has(slug)) next.delete(slug)
+      else next.add(slug)
+      return next
+    })
+
+  const selectedApps = createMemo(() =>
+    connectable().filter((app) => selected().has(app.slug))
+  )
+  const allSelected = () =>
+    connectable().length > 0 && selectedApps().length === connectable().length
+
+  const runConnect = () => {
+    const queue = selectedApps().map((app) => app.slug)
+    if (queue.length === 0 || running()) return
+
+    // The window has to be created inside this click, or the browser treats
+    // step one as an unsolicited popup.
+    const popup = openComposioConnectPopup("google-workspace")
+    if (!popup) {
+      toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
+      return
+    }
+    track("apps", {
+      action: "google_workspace_bundle_connect",
+      count: queue.length,
+    })
+    finishedRunAt = 0
+    void beginComposioBundleRun(queue, {
+      mintLink: async (slug) => {
+        const { redirectUrl } = await connect.mutate({ slug })
+        return redirectUrl
+      },
+      navigate: (url) => {
+        popup.location.href = url
+      },
+      close: () => popup.close(),
+    }).then(setRun)
+    setRun(readComposioBundleRun())
+  }
+
+  /**
+   * Stopping ends the run here, but it cannot reach into the Google window:
+   * COOP severed that handle the moment the popup left Ditto's origin. The
+   * popup closes itself the next time a hosted flow lands back on Ditto, so
+   * say plainly that an abandoned consent screen is the person's to close.
+   */
+  const stopRun = () => {
+    cancelComposioBundleRun()
+    setRun(readComposioBundleRun())
+    toast.info(t(msg("Stopped. You can close the Google window.")))
+  }
+
+  return (
+    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+      <DialogContent class="max-h-[min(48rem,calc(100dvh-2rem))] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader class="pr-8">
+          <DialogTitle>
+            <T>Connect Google Workspace</T>
+          </DialogTitle>
+          <DialogDescription class="text-pretty">
+            <T>
+              Pick the Google services Ditto should work with. Google asks for
+              consent once per service; Ditto walks you through them in one
+              window and keeps each one separately disconnectable.
+            </T>
+          </DialogDescription>
+        </DialogHeader>
+
+        <Show
+          when={!props.bundle.isPending()}
+          fallback={
+            <div class="space-y-1" aria-hidden="true">
+              <For each={[1, 2, 3, 4, 5]}>
+                {() => <Skeleton class="h-14 w-full rounded-lg" />}
+              </For>
+            </div>
+          }
+        >
+          <Show
+            when={!props.bundle.isError()}
+            fallback={
+              <div class="feedback-callout" role="alert">
+                <p class="text-sm font-medium text-foreground">
+                  <T>We couldn't load your Google apps.</T>
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="mt-3 min-h-11"
+                  onClick={() => props.bundle.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            }
+          >
+            <div class="flex items-center justify-between gap-3">
+              <p class="text-xs text-muted-foreground" aria-live="polite">
+                <Show
+                  when={connectable().length > 0}
+                  fallback={<T>Every Google service is connected.</T>}
+                >
+                  <Plural
+                    n={selectedApps().length}
+                    one="1 service selected"
+                    other="{n} services selected"
+                  />
+                </Show>
+              </p>
+              <Show when={connectable().length > 0}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="min-h-10"
+                  disabled={running()}
+                  onClick={() =>
+                    setSelected(
+                      allSelected()
+                        ? new Set()
+                        : new Set(connectable().map((app) => app.slug))
+                    )
+                  }
+                >
+                  <Show fallback={<T>Select all</T>} when={allSelected()}>
+                    <T>Clear all</T>
+                  </Show>
+                </Button>
+              </Show>
+            </div>
+
+            <div class="divide-y divide-border overflow-hidden rounded-lg border border-border">
+              <For each={apps()}>
+                {(app) => (
+                  <GoogleServiceRow
+                    app={app}
+                    selected={selected().has(app.slug)}
+                    disabled={running()}
+                    state={stepState()[app.slug]}
+                    onToggle={() => toggle(app.slug)}
+                  />
+                )}
+              </For>
+            </div>
+
+            <p class="text-xs text-muted-foreground" aria-live="polite">
+              <Show
+                when={running()}
+                fallback={
+                  <T>
+                    Each service stays its own connection. Add another account,
+                    rename one, or disconnect it from its app card in the
+                    catalog.
+                  </T>
+                }
+              >
+                <T>
+                  Finish each Google sign-in in the other window. Ditto moves to
+                  the next service on its own; you can leave this open.
+                </T>
+              </Show>
+            </p>
+
+            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
+              <Show when={running()}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  class="min-h-11"
+                  onClick={stopRun}
+                >
+                  <T>Stop</T>
+                </Button>
+              </Show>
+              <Button
+                type="button"
+                class="min-h-11"
+                disabled={running() || selectedApps().length === 0}
+                onClick={runConnect}
+              >
+                <Show when={running()}>
+                  <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                </Show>
+                <Show
+                  when={!running()}
+                  fallback={<T>Waiting for the Google window…</T>}
+                >
+                  <Plural
+                    n={selectedApps().length}
+                    one="Connect 1 service"
+                    other="Connect {n} services"
+                  />
+                </Show>
+              </Button>
+            </div>
+          </Show>
+        </Show>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+const GoogleServiceRow: Component<{
+  app: ComposioApp
+  selected: boolean
+  disabled: boolean
+  state?: ComposioBundleStepState
+  onToggle: () => void
+}> = (props) => {
+  const t = useT()
+  const connected = () => props.app.connectionStatus === "connected"
+  const inputId = () => `google-bundle-${props.app.slug}`
+
+  return (
+    <div class="flex items-center gap-3 p-3">
+      <Show
+        when={!connected()}
+        fallback={
+          <span
+            class="flex h-4 w-4 shrink-0 items-center justify-center"
+            aria-hidden="true"
+          >
+            <CheckCircle2 class="h-4 w-4 text-[var(--status-positive)]" />
+          </span>
+        }
+      >
+        <input
+          id={inputId()}
+          type="checkbox"
+          class="h-4 w-4 shrink-0 accent-primary"
+          checked={props.selected}
+          disabled={props.disabled}
+          onChange={props.onToggle}
+        />
+      </Show>
+      <AppIcon url={props.app.iconUrl} alt="" class="h-9 w-9 shrink-0" />
+      <label
+        for={inputId()}
+        class={cn(
+          "min-w-0 flex-1",
+          !connected() && !props.disabled && "cursor-pointer"
+        )}
+      >
+        <span class="block truncate text-sm font-medium text-foreground">
+          {props.app.name}
+        </span>
+        <span class="block truncate text-xs text-muted-foreground">
+          <Show
+            when={connected()}
+            fallback={
+              <T>
+                <Var>{props.app.toolCount}</Var> tools
+              </T>
+            }
+          >
+            <T>Connected</T>
+          </Show>
+        </span>
+      </label>
+      <Show when={props.state && props.state !== "queued"}>
+        <span
+          class="shrink-0 text-[11px] font-medium text-muted-foreground"
+          aria-live="polite"
+        >
+          <Show when={props.state === "connecting"}>
+            <span class="inline-flex items-center gap-1 text-primary">
+              <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+              <T>Signing in…</T>
+            </span>
+          </Show>
+          <Show when={props.state === "connected"}>
+            <span class="text-[var(--status-positive)]">
+              <T>Connected</T>
+            </span>
+          </Show>
+          <Show when={props.state === "failed"}>
+            <span
+              class="inline-flex items-center gap-1 text-destructive"
+              title={t(msg("Ditto couldn't start this connection."))}
+            >
+              <Unplug class="h-3 w-3" aria-hidden="true" />
+              <T>Failed</T>
+            </span>
+          </Show>
+          <Show when={props.state === "stopped"}>
+            <T>Stopped</T>
+          </Show>
+        </span>
+      </Show>
+    </div>
+  )
+}

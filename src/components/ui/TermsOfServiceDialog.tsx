@@ -1,7 +1,6 @@
 import { useNavigate } from "@solidjs/router"
-import { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
-import { deleteUserAccount } from "@/api/userContent"
+import { Accessor, createSignal } from "solid-js"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -11,16 +10,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import SignupEmailChoices, {
+  initialSignupEmailChoices,
+} from "@/components/onboarding/SignupEmailChoices"
 
 export interface TermsOfServiceProps {
   open: Accessor<boolean> | boolean
   onOpenChange: (open: boolean) => void
   isNewAccount?: boolean
+  requiresAcceptance?: boolean
   onAccept?: () => void
   // Used when fetching from backend (future implementation)
   tosVersion?: string
@@ -28,13 +32,21 @@ export interface TermsOfServiceProps {
 }
 
 export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
+  const t = useT()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [ageAcknowledged, setAgeAcknowledged] = createSignal(false)
+  const [accepting, setAccepting] = createSignal(false)
+  const [emailChoices, setEmailChoices] = createSignal(
+    initialSignupEmailChoices()
+  )
 
   // Helper to get open value (handles both Accessor and boolean)
   const isOpen = () =>
     typeof props.open === "function" ? props.open() : props.open
+  const requiresAcceptance = () =>
+    props.requiresAcceptance ?? props.isNewAccount ?? false
 
   // Don't destructure tos/tosLoading/statusLoading/error - access via object to maintain getter reactivity
   const tosService = useTermsOfService(props.tosVersion)
@@ -47,21 +59,36 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   const hasError = () => tosService.error
 
   const handleAccept = async () => {
+    if (accepting()) return
+    if (!ageAcknowledged()) {
+      toast.error(t(msg("Please confirm that you are at least 18 years old.")))
+      return
+    }
+
     const currentUser = user()
     if (!currentUser?.uid) {
       console.error("Missing user ID")
-      toast.error("Unable to accept terms of service. Please try again.")
+      toast.error(
+        t(msg("Unable to accept terms of service. Please try again."))
+      )
       return
     }
 
     if (!tosService.tos?.id) {
       console.error("Missing TOS ID")
-      toast.error("Unable to accept terms of service. Please try again.")
+      toast.error(
+        t(msg("Unable to accept terms of service. Please try again."))
+      )
       return
     }
 
+    setAccepting(true)
     try {
-      const success = await acceptTOS(tosService.tos.id)
+      const success = await acceptTOS(
+        tosService.tos.id,
+        ageAcknowledged(),
+        props.isNewAccount ? emailChoices() : undefined
+      )
 
       if (success) {
         track("tos_accepted", {
@@ -78,13 +105,19 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           }
         }
 
+        setAgeAcknowledged(false)
+        setEmailChoices(initialSignupEmailChoices())
         props.onOpenChange(false)
       } else {
-        toast.error("Failed to record terms acceptance")
+        toast.error(t(msg("Failed to record terms acceptance")))
       }
     } catch (error) {
       console.error("Error accepting TOS:", error)
-      toast.error("Failed to accept terms of service. Please try again.")
+      toast.error(
+        t(msg("Failed to accept terms of service. Please try again."))
+      )
+    } finally {
+      setAccepting(false)
     }
   }
 
@@ -93,24 +126,21 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
       new_account: props.isNewAccount ? "true" : "false",
     })
 
-    if (props.isNewAccount) {
+    if (requiresAcceptance()) {
       showConfirmationDialog({
-        title: "Delete Account",
-        content:
-          "By declining the Terms of Service, your account will be permanently deleted. Are you sure you want to continue?",
-        confirmLabel: "Yes, Delete Account",
-        cancelLabel: "No, Keep Account",
+        drawerPriority: true,
+        title: t(msg("Sign Out")),
+        content: t(
+          msg(
+            "You need to accept the Terms of Service to keep using Ditto. You can sign out instead."
+          )
+        ),
+        confirmLabel: t(msg("Sign Out")),
+        cancelLabel: t(msg("Keep Reviewing")),
         variant: "destructive",
         onConfirm: async () => {
-          // Delete the user's account
-          const currentUser = user()
-          if (currentUser?.uid) {
-            const result = await deleteUserAccount()
-            if (result instanceof Error) {
-              console.error("Error deleting user account:", result)
-            }
-          }
-          // Clear local storage
+          await signOut()
+          // Clear local storage after Firebase has completed sign-out.
           localStorage.clear()
           // Navigate to login page
           navigate("/login")
@@ -127,13 +157,13 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
   return (
     <Dialog
       open={isOpen()}
-      onOpenChange={props.isNewAccount ? () => {} : props.onOpenChange}
+      onOpenChange={requiresAcceptance() ? () => {} : props.onOpenChange}
       modal
     >
       <DialogContent class="max-w-3xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle class="text-xl font-bold">
-            Terms of Service
+            <T>Terms of Service</T>
             {tosService.tos?.version && (
               <span class="ml-2 text-sm font-normal text-muted-foreground">
                 v{tosService.tos.version}
@@ -149,8 +179,10 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
         ) : hasError() ? (
           <div class="p-4 text-destructive">
             <p>
-              There was an error loading the Terms of Service. Please try again
-              later.
+              <T>
+                There was an error loading the Terms of Service. Please try
+                again later.
+              </T>
             </p>
             <p class="text-xs mt-2">{hasError()}</p>
           </div>
@@ -165,11 +197,11 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
             <div class="p-4">
               <MarkdownRenderer
                 class={cn(
-                  "prose prose-invert max-w-none",
+                  "prose dark:prose-invert max-w-none",
                   "prose-headings:text-primary prose-headings:font-semibold",
                   "prose-h1:text-2xl prose-h2:text-xl prose-h3:text-lg",
                   "prose-p:text-foreground/90 prose-p:my-3",
-                  "prose-strong:text-white prose-strong:font-semibold",
+                  "prose-strong:text-foreground prose-strong:font-semibold",
                   "prose-a:text-primary prose-a:no-underline hover:prose-a:underline",
                   "prose-li:text-foreground/90 prose-ul:my-3 prose-ol:my-3"
                 )}
@@ -180,22 +212,61 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
           </div>
         )}
 
+        {requiresAcceptance() && !isLoading() && !hasError() && (
+          <label
+            for="tos-age-acknowledgement"
+            class={cn(
+              "flex items-start gap-3 rounded border bg-muted/30 p-3",
+              "text-sm leading-5 text-foreground/90"
+            )}
+          >
+            <input
+              id="tos-age-acknowledgement"
+              type="checkbox"
+              checked={ageAcknowledged()}
+              disabled={accepting()}
+              onChange={(event) =>
+                setAgeAcknowledged(event.currentTarget.checked)
+              }
+              class="mt-1 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span>
+              <T>
+                I confirm that I am at least 18 years old and agree to the Terms
+                of Service.
+              </T>
+            </span>
+          </label>
+        )}
+
+        {props.isNewAccount && !isLoading() && !hasError() && (
+          <SignupEmailChoices
+            value={emailChoices()}
+            onChange={setEmailChoices}
+            disabled={isLoading() || accepting()}
+          />
+        )}
         <DialogFooter class="flex flex-col-reverse sm:flex-row gap-2 sm:justify-end">
-          {props.isNewAccount ? (
+          {requiresAcceptance() ? (
             <>
               <Button
                 variant="destructive"
                 onClick={handleDecline}
-                disabled={isLoading()}
+                disabled={isLoading() || accepting()}
               >
-                Decline
+                <T>Decline</T>
               </Button>
               <Button
                 variant="default"
                 onClick={handleAccept}
-                disabled={isLoading() || !tosService.tos}
+                disabled={
+                  isLoading() ||
+                  accepting() ||
+                  !tosService.tos ||
+                  !ageAcknowledged()
+                }
               >
-                Accept
+                <T>Accept</T>
               </Button>
             </>
           ) : (
@@ -204,7 +275,7 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
               onClick={handleDecline}
               disabled={isLoading()}
             >
-              Close
+              <T>Close</T>
             </Button>
           )}
         </DialogFooter>

@@ -11,7 +11,7 @@ import { Model } from "@/types/llm"
 export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
   const { user } = useAuth()
   return useQuery(() => ({
-    queryKey: ["llmModel", modelId(), user()?.uid],
+    queryKey: ["llmModel", "media-capabilities-v2", modelId(), user()?.uid],
     queryFn: async () => {
       const id = modelId()
       if (!id) {
@@ -20,5 +20,6 @@ export function useLLMModelDetails(modelId: Accessor<Model | undefined>) {
       return await getLLMModel(id)
     },
     enabled: !!modelId() && !!user(),
+    retry: 3,
   }))
 }

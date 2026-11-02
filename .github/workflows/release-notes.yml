@@ -1,0 +1,517 @@
+name: Release Notes
+run-name: "${{ inputs.regenerate_pr && format('Release content recovery #{0} {1}', inputs.regenerate_pr, inputs.regenerate_head) || 'Release content generation' }}"
+
+# One generated-content pipeline after each successful main deployment:
+# draft notes without write credentials, lint them with the pinned Faircopy
+# CLI through a restricted OpenCode tool, then translate the resulting source
+# in a fresh publish job. One data-only PR ships both in the same deployment.
+# The App token preserves normal preview/review/deploy events. Its existing
+# controller validates scope and exact-head gates before merging.
+# Required: DITTO_ROUTER_RELEASE_NOTES_KEY, DITTO_TRANSLATE_KEY (or
+# OPENROUTER_API_KEY), RELEASE_NOTES_GITHUB_APP_ID/PRIVATE_KEY.
+# chore(release) commits produce no new semantic-release tag; a fresh notes
+# archive and translation lock make the next run a no-op.
+
+on:
+  workflow_run:
+    workflows: ["Deploy to Firebase Hosting on merge"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      regenerate_pr:
+        description: "Conflicted generated PR to rebuild from latest main"
+        type: string
+        required: false
+      regenerate_head:
+        description: "Exact old PR head to preserve and replace"
+        type: string
+        required: false
+      model:
+        description: "Router model for the release-notes agent (ditto/<model id>)"
+        default: "ditto/gm/gpt-6-luna"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_branch == 'main') }}
+    # GitHub-hosted and ephemeral on purpose: the agent reads contributor-
+    # written commits, so nothing it does may persist onto a machine that
+    # later runs deploy jobs with production secrets.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    # Read-only: this job runs the agent and never gets a write token.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      # Unique per attempt so a failed agent job can retry without replacing
+      # its earlier immutable plan. A publish-only retry retains this value.
+      plan_artifact: release-notes-plan-${{ github.run_attempt }}
+      draft_artifact: release-notes-draft-${{ github.run_attempt }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          # workflow_run defaults to the workflow file's default-branch SHA,
+          # not necessarily the newest main. Always read the current main
+          # branch and its full release history.
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      - name: Plan all missing release notes
+        id: plan
+        run: |
+          set -euo pipefail
+          bun scripts/release/plan-release-notes.ts "${RUNNER_TEMP}/release-notes-input" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Prepare verified recovery data
+        id: recovery
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REGENERATE_PR: ${{ inputs.regenerate_pr }}
+          REGENERATE_HEAD: ${{ inputs.regenerate_head }}
+        run: bun scripts/release/prepare-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/recovery-cache.json" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check translation freshness without AI calls
+        id: freshness
+        run: |
+          set -euo pipefail
+          status=0
+          bun run i18n:check --json > "${RUNNER_TEMP}/translation-check.json" || status=$?
+          # A provider-free stale report is expected; an operational failure is
+          # not permission to run generation. Require the report contract too.
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+          jq -e 'has("fresh") and (.fresh | type == "boolean")' "${RUNNER_TEMP}/translation-check.json"
+          echo "stale=$(jq -r '.fresh | not' "${RUNNER_TEMP}/translation-check.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Gate combined generation
+        id: gate
+        env:
+          RECOVERY: ${{ steps.recovery.outputs.recovery }}
+          RECOVERY_PR: ${{ steps.recovery.outputs.recovery_pr }}
+          OBSOLETE: ${{ steps.recovery.outputs.obsolete }}
+          NOTES: ${{ steps.plan.outputs.run }}
+          STALE: ${{ steps.freshness.outputs.stale }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::No tagged release to synchronize"
+            exit 1
+          fi
+          # Wait across versions too: a newer tag must reuse the catalogs in
+          # the pending combined PR after its merge, rather than translate
+          # that same backlog again from an older main checkout.
+          if [ "$OBSOLETE" = true ]; then echo "run=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          package_version="$(jq -r '.version' package.json)"
+          if [[ ! "$package_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+          # Recover the newest pending release first. Otherwise two conflicted
+          # PRs can each defer to the other while main's package is still old.
+          priority_version="$package_version"
+          if [ "$RECOVERY" = true ]; then
+            recovery_version="$(jq -r '.recovery.branch | sub("^.*v"; "")' "${RUNNER_TEMP}/release-notes-input/plan.json")"
+            if [[ ! "$recovery_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 1; fi
+            priority_version="$(jq -nr --arg a "$package_version" --arg b "$recovery_version" '[$a, $b] | max_by(split(".") | map(tonumber))')"
+          fi
+          open="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls?state=open&base=main&per_page=100" \
+            | jq --arg package_version "$priority_version" --argjson recovery_pr "${RECOVERY_PR:-0}" '[.[][] | select(.number != $recovery_pr and .user.id == 316714704 and .head.repo.id == .base.repo.id and (.head.ref | test("^release-notes/v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.head.ref | sub("^release-notes/v"; "") | split(".") | map(tonumber)) >= ($package_version | split(".") | map(tonumber))))] | length')"
+          if [ "$open" -gt 0 ]; then
+            echo "A combined PR is already in flight; deferring generation across all release versions until its merge deploy."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=$([ "$RECOVERY" = true ] || [ "$NOTES" = true ] || [ "$STALE" = true ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      # v4 artifacts are immutable. Capture this before any agent runs so
+      # later edits to the checkout or input directory cannot forge the plan.
+      - name: Preserve the draft-time release plan
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-notes-input/plan.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Install isolated, locked release tools
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/release-tools"
+          cp -R scripts/release/tools "$dir"
+          bun install --cwd "$dir" --frozen-lockfile --ignore-scripts
+          # Only OpenCode's pinned binary setup runs explicitly. Bun keeps
+          # dependency lifecycle scripts disabled; upstream selects and tests
+          # the matching OS/CPU/libc binary instead of taking the first package.
+          bun "$dir/node_modules/opencode-ai/postinstall.mjs"
+          bin="$dir/node_modules/.bin/opencode"
+          test -x "$bin"
+          "$bin" --version
+          {
+            echo "OPENCODE_BIN=$bin"
+            echo "RELEASE_BUN_BIN=$(command -v bun)"
+            echo "RELEASE_TOOLS=$dir"
+          } >> "$GITHUB_ENV"
+
+      - name: Write opencode config
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
+        env:
+          # A dispatch input is caller-controlled text: passed through env and
+          # jq --arg only, and limited to a Router model id.
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$MODEL" =~ ^ditto/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Model '$MODEL' is not a ditto/<model id> Router model"
+            exit 1
+          fi
+          # Ephemeral, CI-only opencode config (torn down in Cleanup), passed
+          # via $OPENCODE_CONFIG — never a committed opencode.json that would
+          # apply to anyone running opencode locally. The agent has no GitHub
+          # credentials and may only read files and write files: no shell
+          # (under both "bash" and "shell", the names opencode has used for
+          # that tool), no web. Built-in formatters and language servers are
+          # off too, because opencode runs them from the checkout after an
+          # edit, and the checkout is agent-writable.
+          # The model runs on the Ditto Router (OpenAI-compatible) through the
+          # ditto-app-release-notes endpoint; its key comes from the
+          # environment of the agent step only.
+          jq -n \
+            --arg input "${RUNNER_TEMP}/release-notes-input/*" \
+            --arg plugin "file://${RELEASE_TOOLS}/faircopy-plugin.ts" \
+            --arg model "$MODEL" \
+            --arg model_id "${MODEL#ditto/}" \
+            '{
+              "$schema": "https://opencode.ai/config.json",
+              plugin: [$plugin],
+              permission: {
+                "*": "deny",
+                read: "allow",
+                glob: "allow",
+                grep: "allow",
+                list: "allow",
+                edit: "allow",
+                faircopy: "allow",
+                bash: "deny",
+                shell: "deny",
+                webfetch: "deny",
+                websearch: "deny",
+                external_directory: { "*": "deny", ($input): "allow" }
+              },
+              formatter: false,
+              lsp: false,
+              provider: {
+                ditto: {
+                  npm: "@ai-sdk/openai-compatible",
+                  name: "Ditto Router",
+                  options: {
+                    baseURL: "https://router.heyditto.ai/v1",
+                    apiKey: "{env:DITTO_ROUTER_API_KEY}"
+                  },
+                  models: { ($model_id): { tool_call: true } }
+                }
+              },
+              agent: {
+                "release-notes": {
+                  description: "Automated release-notes agent (CI only).",
+                  mode: "primary",
+                  model: $model
+                }
+              }
+            }' > "${RUNNER_TEMP}/opencode-ci.json"
+          echo "OPENCODE_CONFIG=${RUNNER_TEMP}/opencode-ci.json" >> "$GITHUB_ENV"
+
+      - name: Run release-notes agent
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
+        # Hard ceiling so a hung headless agent (e.g. an unanswered prompt)
+        # cannot run up hosted minutes.
+        timeout-minutes: 20
+        env:
+          # Key for the ditto-app-release-notes Router endpoint, read by the
+          # ephemeral $OPENCODE_CONFIG. See the header comment. Deliberately no
+          # GitHub token of any kind.
+          DITTO_ROUTER_API_KEY: ${{ secrets.DITTO_ROUTER_RELEASE_NOTES_KEY }}
+          MODEL: ${{ github.event.inputs.model || 'ditto/gm/gpt-6-luna' }}
+          PLAN_FILE: ${{ runner.temp }}/release-notes-input/plan.json
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
+          FAIRCOPY_RECEIPT: ${{ runner.temp }}/release-tools/faircopy-receipt.jsonl
+        run: |
+          set -euo pipefail
+          if [ -z "$DITTO_ROUTER_API_KEY" ]; then
+            echo "::error::DITTO_ROUTER_RELEASE_NOTES_KEY is not set; see the header comment."
+            exit 1
+          fi
+          "$OPENCODE_BIN" --version
+          # Only workflow-controlled paths and a strict version reach the task.
+          PROMPT="Read .github/release-notes/prompt.md for your instructions, then read ${PLAN_FILE}. Write a separate notes JSON for every user-facing release in that plan, using each release's commits file in the same directory. Backfill every missing entry, including holes behind newer merged notes; do not roll earlier releases into ${RELEASE_VERSION}. Preserve any prefilled planned drafts from the verified old PR unless Faircopy identifies a writing problem; draft only missing entries. Use the faircopy tool to check every draft, revise its findings and rerun it before finishing. You can read and write files and invoke faircopy; no shell."
+          # stdin closed: with it open, opencode run waits on it.
+          "$OPENCODE_BIN" run --agent release-notes --model "$MODEL" "$PROMPT" < /dev/null
+
+      - name: Require Faircopy use and a clean final draft
+        if: steps.gate.outputs.run == 'true' && steps.plan.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
+          if [ "${#notes[@]}" -gt 0 ]; then
+            test -s "${RELEASE_TOOLS}/faircopy-receipt.jsonl"
+            jq -s -e 'any(.[]; .status == 0)' "${RELEASE_TOOLS}/faircopy-receipt.jsonl"
+            bun "${RELEASE_TOOLS}/faircopy-notes.ts" "${notes[@]}"
+          fi
+
+      # Untrusted output: publish validates it from a trusted checkout.
+      - name: Upload the draft
+        if: steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-notes-draft-${{ github.run_attempt }}
+          path: src/components/WhatsNew/versions/*.json
+          retention-days: 3
+          if-no-files-found: error
+
+      - name: Cleanup
+        if: always()
+        run: |
+          rm -rf "${RUNNER_TEMP}/release-notes-input"
+          rm -f "${RUNNER_TEMP}/opencode-ci.json"
+          rm -rf "${RUNNER_TEMP}/release-tools"
+
+  publish:
+    needs: draft
+    # needs.draft.outputs could be forged by a compromised draft job; the
+    # worst that does is run this job, which validates everything itself.
+    if: needs.draft.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    # Only the separately minted App token can publish. No default-token
+    # writes or fallback that would suppress preview/review/deploy events.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.3.14
+
+      # Recompute from this trusted checkout, never from an agent artifact.
+      - name: Resolve the release and backfill targets
+        id: release
+        run: |
+          set -euo pipefail
+          bun scripts/release/plan-release-notes.ts "${RUNNER_TEMP}/release-notes-input" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Download the draft
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.draft.outputs.draft_artifact }}
+          path: ${{ runner.temp }}/draft
+
+      - name: Download the preserved draft-time plan
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ needs.draft.outputs.plan_artifact }}
+          path: ${{ runner.temp }}/draft-plan
+
+      - name: Revalidate immutable recovery identity
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/release/prepare-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/recovery-cache.json" "${RUNNER_TEMP}/draft-plan/plan.json"
+
+      # Existing notes and package contents are never taken from the agent.
+      # New files must be in this job's own plan; the validator below checks
+      # every file and the version line before any write token is minted.
+      - name: Apply the draft
+        run: |
+          set -euo pipefail
+          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft-plan/plan.json" "${RUNNER_TEMP}/draft"
+
+      - name: Format the new notes
+        run: |
+          set -euo pipefail
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
+          if [ "${#notes[@]}" -gt 0 ]; then
+            bunx oxfmt "${notes[@]}"
+          fi
+
+      # The validator runs from this job's own trusted checkout.
+      - name: Check the draft
+        id: diff
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json
+        run: |
+          set -euo pipefail
+          bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install isolated, locked release tools
+        run: |
+          set -euo pipefail
+          cp -R scripts/release/tools "${RUNNER_TEMP}/release-tools"
+          bun install --cwd "${RUNNER_TEMP}/release-tools" --frozen-lockfile --ignore-scripts
+
+      - name: Lint the notes before translation
+        run: |
+          set -euo pipefail
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
+          if [ "${#notes[@]}" -gt 0 ]; then
+            bun "${RUNNER_TEMP}/release-tools/faircopy-notes.ts" "${notes[@]}"
+          fi
+
+      - name: Translate the complete source, including the new notes
+        timeout-minutes: 30
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          DITTO_TRANSLATE_KEY: ${{ secrets.DITTO_TRANSLATE_KEY }}
+          RELEASE_TRANSLATION_CACHE: ${{ runner.temp }}/recovery-cache.json
+        run: bun scripts/release/generate-release-translations.ts "${RUNNER_TEMP}/release-tools"
+
+      - name: Validate the combined generated diff
+        id: generated
+        env:
+          RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json
+        run: bun scripts/release/check-generated-release-diff.ts | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check for release-notes GitHub App credentials
+        id: app-check
+        if: steps.generated.outputs.version != '' || inputs.regenerate_pr != ''
+        env:
+          APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "has_app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Release publisher App credentials are required for automatic checks, merge and deployment."
+            exit 1
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.app-check.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+
+      - name: Open combined release-content PR
+        if: steps.generated.outputs.version != '' || inputs.regenerate_pr != ''
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          VERSION: ${{ steps.generated.outputs.version }}
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION" ] && [ "$VERSION" != "$RELEASE_VERSION" ]; then
+            echo "::error::Changes are for v$VERSION but the release is v$RELEASE_VERSION; refusing to publish."
+            exit 1
+          fi
+          # Recovery revalidates the old head with the App token, then either
+          # fast-forwards this PR with regenerated data or retires a no-op.
+          if jq -e '.recovery != null' "${RUNNER_TEMP}/release-notes-input/plan.json" >/dev/null; then
+            bun scripts/release/publish-release-recovery.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "$VERSION" > "${RUNNER_TEMP}/recovery-publish.txt"
+            if grep -qx 'handled=true' "${RUNNER_TEMP}/recovery-publish.txt"; then cat "${RUNNER_TEMP}/recovery-publish.txt"; exit 0; fi
+          fi
+          branch="release-notes/v${VERSION}"
+          mapfile -t notes < <(git ls-files --others --exclude-standard -- 'src/components/WhatsNew/versions/*.json')
+          # The token reaches git through a one-shot credential helper that
+          # reads it from the environment (after clearing any runner-wide
+          # helpers): it is never written to .git/config and never appears in
+          # a process's command-line arguments.
+          # shellcheck disable=SC2016 # expanded by the helper, not here
+          authed_git() {
+            git -c credential.helper= \
+              -c credential.helper='!f() { echo "username=x-access-token"; echo "password=${GH_TOKEN}"; }; f' "$@"
+          }
+          remote="https://github.com/${REPO}.git"
+          # A notes branch for this version may already be open (and edited by
+          # a reviewer); never overwrite it. Merging that PR resolves the run.
+          # Exit code 2 means "no such branch"; anything else is an error.
+          set +e
+          authed_git ls-remote --exit-code --heads "$remote" "$branch" >/dev/null
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "::notice::$branch already exists; leaving the open release-notes PR as it is."
+            exit 0
+          elif [ "$status" -ne 2 ]; then
+            echo "::error::Could not check for an existing $branch (git ls-remote exit $status)."
+            exit 1
+          fi
+          body_file="${RUNNER_TEMP}/release-notes-pr.md"
+          printf "What's New notes through v%s, with synchronized translations. Each entry uses its own tagged commit range. Faircopy checked the new prose before translation. The generated PR merges automatically after its validation and review gates pass.\n\n" "$VERSION" > "$body_file"
+          if [ "${#notes[@]}" -gt 0 ]; then
+            bun scripts/release/release-notes-pr-body.ts "${notes[@]}" >> "$body_file"
+          fi
+          git switch -c "$branch"
+          git add package.json src/locales "${notes[@]}"
+          git -c user.name="ditto-bot" -c user.email="bot@heyditto.ai" \
+            commit -m "chore(release): v${VERSION} release notes and translations"
+          authed_git push "$remote" "HEAD:refs/heads/${branch}"
+          new_pr="$(gh pr create --repo "$REPO" --base main --head "$branch" \
+            --title "chore(release): v${VERSION} release notes and translations" \
+            --body-file "$body_file")"
+          echo "Opened $new_pr"
+          # This PR backfills missing releases individually. Close older
+          # generated notes PRs only when their version was actually included,
+          # so a partial/no-op agent draft cannot discard uncovered notes. They
+          # can no longer merge, roll package.json back, or duplicate entries.
+          gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.ref | test("^release-notes/(backfill-)?v[0-9]+\\.[0-9]+\\.[0-9]+$")) | "\(.number) \(.head.ref | sub("^release-notes/(backfill-)?v"; ""))"' |
+            while read -r number older; do
+              [ "$number" = "${new_pr##*/}" ] && continue
+              if git cat-file -e "HEAD:src/components/WhatsNew/versions/${older}.json" 2>/dev/null; then
+                gh pr close "$number" --repo "$REPO" \
+                  --comment "Superseded by $new_pr: the backfill includes a separate entry for v${older}."
+              fi
+            done
+          # Retire the legacy standalone translation PR only after a
+          # complete combined replacement exists. No branch history is removed.
+          gh api --paginate "repos/${REPO}/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | select(.head.ref == "chore/update-translations" and .user.id == 41898282) | .number' |
+            while read -r number; do
+              gh pr close "$number" --repo "$REPO" \
+                --comment "Superseded by $new_pr: translations now ship with release notes in one generated PR."
+            done

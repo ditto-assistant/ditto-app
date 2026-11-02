@@ -1,6 +1,85 @@
 import { describe, expect, it } from "vitest"
+import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
-import { getMemoryText } from "./memory-utils"
+import {
+  getMemoryText,
+  isAgentSavedMemoryPair,
+  isClientPlaceholderPairId,
+  memoryFromPairDetails,
+} from "./memory-utils"
+
+describe("isClientPlaceholderPairId", () => {
+  it("flags optimistic local send ids (pending-*)", () => {
+    expect(isClientPlaceholderPairId("pending-1784835163000")).toBe(true)
+  })
+
+  it("flags remote WS-stream slot ids (remote-*)", () => {
+    // The exact shape from the incident: a `remote-` prefix + a UUID.
+    expect(
+      isClientPlaceholderPairId("remote-dd109cf5-2cba-4092-aec4-3e2fc66a408b")
+    ).toBe(true)
+    expect(isClientPlaceholderPairId("remote-1784835163000")).toBe(true)
+  })
+
+  it("does NOT flag a durable pair UUID", () => {
+    expect(
+      isClientPlaceholderPairId("c4158c91-cd3d-4524-9149-4c29019dd576")
+    ).toBe(false)
+  })
+
+  it("does NOT flag empty/nullish ids", () => {
+    expect(isClientPlaceholderPairId("")).toBe(false)
+    expect(isClientPlaceholderPairId(null)).toBe(false)
+    expect(isClientPlaceholderPairId(undefined)).toBe(false)
+  })
+})
+
+describe("isAgentSavedMemoryPair", () => {
+  it("trusts a backend agentSaved: true", () => {
+    expect(isAgentSavedMemoryPair({ agentSaved: true })).toBe(true)
+  })
+
+  it("trusts a backend agentSaved: false even when the heuristic would match", () => {
+    expect(
+      isAgentSavedMemoryPair({ agentSaved: false, source: "claude-code" })
+    ).toBe(false)
+  })
+
+  it("falls back to the heuristic when the flag is absent: sourced one-sided pair matches", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "claude-code",
+        input: [{ type: "text", content: "a durable fact" }] as ContentV2[],
+      })
+    ).toBe(true)
+  })
+
+  it("falls back to the heuristic: typed message without source does not match", () => {
+    expect(isAgentSavedMemoryPair({})).toBe(false)
+  })
+
+  it("falls back to the heuristic: sourced pair with output does not match", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "artifact_edit",
+        input: [{ type: "text", content: "edit this" }] as ContentV2[],
+      })
+    ).toBe(false)
+  })
+
+  it("falls back to the heuristic: sourced pair with seed memories does not match", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "realtime",
+        input: [{ type: "text", content: "transcript" }] as ContentV2[],
+      })
+    ).toBe(false)
+  })
+
+  it("does not decorate malformed source-only rows without memory content", () => {
+    expect(isAgentSavedMemoryPair({ source: "claude-code" })).toBe(false)
+  })
+})
 
 describe("getMemoryText", () => {
   describe("with text content", () => {
@@ -342,6 +421,48 @@ describe("getMemoryText", () => {
       expect(result.response).toBe(
         "useEffect is a React hook that...\nHere's an example:"
       )
+    })
+  })
+})
+
+describe("memoryFromPairDetails", () => {
+  it("should prefer real input and output content over title and description", () => {
+    const detail = {
+      id: "internal-1",
+      firestorePairId: "pair-1",
+      input: [{ type: "text", content: "Actual user message" }],
+      output: [{ type: "text", content: "Actual assistant reply" }],
+      title: "Summary title",
+      description: "Summary description",
+      timestamp: "2025-01-15T10:00:00Z",
+      timestampFormatted: "formatted",
+      subjects: [],
+    } as ComprehensivePairDetails
+
+    const memory = memoryFromPairDetails("pair-1", detail)
+
+    expect(getMemoryText(memory)).toEqual({
+      prompt: "Actual user message",
+      response: "Actual assistant reply",
+    })
+  })
+
+  it("should only fall back to title and description when content arrays are missing", () => {
+    const detail = {
+      id: "internal-2",
+      firestorePairId: "pair-2",
+      title: "Summary title",
+      description: "Summary description",
+      timestamp: null,
+      timestampFormatted: "",
+      subjects: [],
+    } as ComprehensivePairDetails
+
+    const memory = memoryFromPairDetails("pair-2", detail)
+
+    expect(getMemoryText(memory)).toEqual({
+      prompt: "Summary title",
+      response: "Summary description",
     })
   })
 })

@@ -1,0 +1,11 @@
+{
+  "name": "ditto-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "start": "bun run server.ts",
+    "dev": "bun --watch run server.ts",
+    "generate:snapshots": "bun run scripts/generate-snapshots.ts",
+    "generate:docs-screens": "bun run scripts/generate-docs-screens.ts"
+  }
+}

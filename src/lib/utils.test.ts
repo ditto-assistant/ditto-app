@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  getEffectiveFileType,
+  inferMimeTypeFromFilename,
+  isAudioFile,
+  isDocxFile,
+  isImageFile,
+  isMarkdownFile,
+  isPDFFile,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
   validateFileSize,
@@ -164,5 +171,80 @@ describe("MAX_FILE_SIZE constants", () => {
 
   it("constants are consistent", () => {
     expect(MAX_FILE_SIZE_BYTES).toBe(MAX_FILE_SIZE_MB * 1024 * 1024)
+  })
+})
+
+describe("file type helpers", () => {
+  it("infers png MIME type from filename", () => {
+    expect(inferMimeTypeFromFilename("Screenshot_20260325-114422.png")).toBe(
+      "image/png"
+    )
+  })
+
+  it("returns null for filenames without a known extension", () => {
+    expect(inferMimeTypeFromFilename("attachment")).toBeNull()
+  })
+
+  it("falls back to filename when file type is empty", () => {
+    const file = new File(["image"], "Screenshot_20260325-114422.png", {
+      type: "",
+    })
+
+    expect(getEffectiveFileType(file)).toBe("image/png")
+    expect(isImageFile(file)).toBe(true)
+  })
+
+  it("falls back to filename when file type is application/octet-stream", () => {
+    const file = new File(["image"], "Screenshot_20260325-114422.png", {
+      type: "application/octet-stream",
+    })
+
+    expect(getEffectiveFileType(file)).toBe("image/png")
+    expect(isImageFile(file)).toBe(true)
+  })
+
+  it("falls back to filename when file type is a wildcard MIME", () => {
+    const file = new File(["image"], "Screenshot_20260325-114422.png", {
+      type: "image/*",
+    })
+
+    expect(getEffectiveFileType(file)).toBe("image/png")
+    expect(isImageFile(file)).toBe(true)
+  })
+
+  it("detects PDFs by filename when MIME type is missing", () => {
+    const file = new File(["pdf"], "doc.pdf", { type: "" })
+
+    expect(isPDFFile(file)).toBe(true)
+  })
+
+  it("detects Markdown files by filename when MIME type is missing", () => {
+    const file = new File(["# Notes"], "notes.md", { type: "" })
+
+    expect(getEffectiveFileType(file)).toBe("text/markdown")
+    expect(isMarkdownFile(file)).toBe(true)
+  })
+
+  it("detects Markdown files by MIME type", () => {
+    const file = new File(["# Notes"], "notes", { type: "text/x-markdown" })
+
+    expect(isMarkdownFile(file)).toBe(true)
+  })
+
+  it("detects DOCX by filename when the browser reports generic binary", () => {
+    const file = new File(["PK"], "report.docx", {
+      type: "application/octet-stream",
+    })
+
+    expect(getEffectiveFileType(file)).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    expect(isDocxFile(file)).toBe(true)
+  })
+
+  it("detects audio files by filename when MIME type is missing", () => {
+    const file = new File(["audio"], "voice-note.m4a", { type: "" })
+
+    expect(isAudioFile(file)).toBe(true)
   })
 })

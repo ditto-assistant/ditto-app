@@ -47,6 +47,22 @@
 	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Ditto uses the microphone to record voice messages, transcribe audio, and support live voice conversations when you choose those features.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Ditto uses the camera so you can take photos, attach them to chats, and have Ditto analyze or discuss them when you send them.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Ditto uses your photo library only when you choose photos to attach to chats.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Ditto can save edited or captured photos to your library only when you choose to save them.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
@@ -54,6 +70,12 @@
 			<array>
 				<!-- REVERSED_CLIENT_ID from GoogleService-Info.plist — required for Google Sign-In redirect -->
 				<string>com.googleusercontent.apps.22790208601-2qhdek0f32k3qvac0casecrcme11tlk9</string>
+				<!-- Encoded App ID — required for Firebase OAuth redirect (GitHub, etc.) -->
+				<string>app-1-22790208601-ios-589f2e4e8b02c9b71a0548</string>
+				<!-- App Bundle ID — sometimes required for OAuth redirects -->
+				<string>ai.heyditto.assistant</string>
+				<!-- Native GitHub Connect callback fallback -->
+				<string>ai.omniaura.ditto</string>
 			</array>
 		</dict>
 	</array>

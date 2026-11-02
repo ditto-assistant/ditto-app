@@ -21,6 +21,9 @@ serve:
 build-dev:
 	bun run build:dev
 
+build-staging backend="prod":
+	bun run build:staging:backend {{backend}}
+
 # build and serve the development version
 bs: build-dev serve
 bss:
@@ -96,11 +99,18 @@ check-gcloud:
 	#!/usr/bin/env bash
 	# Load Firebase config
 	if [ ! -f ".env.firebase" ]; then
-		echo "❌ .env.firebase not found!"
+		if ! ./scripts/sync-dev-env-secret.sh; then
+			echo "⚠️  Secret Manager sync failed; continuing if .env.firebase already exists."
+		fi
+	fi
+
+	if [ ! -f ".env.firebase" ]; then
+		echo "❌ .env.firebase not found after Secret Manager sync!"
 		echo ""
-		echo "Please copy .env.firebase.example to .env.firebase"
+		echo "For external setup, copy .env.firebase.example to .env.firebase"
 		exit 1
 	fi
+
 	source .env.firebase
 
 	if ! gcloud auth list --filter=status:ACTIVE --format="value(account)" | grep -q .; then
@@ -116,8 +126,12 @@ check-gcloud:
 	echo "✅ Project: $FIREBASE_PROJECT_ID"
 
 # Pull Firebase config and create .env.development.local for local development
-setup-dev-env: check-gcloud
+setup-dev-env:
 	./scripts/setup-firebase-dev.sh
+
+# Pull the dedicated local-QA Firebase key with your Omniaura gcloud login
+setup-local-qa:
+	./scripts/setup-local-qa.sh
 
 # Show current Firebase configuration
 show-firebase-config: check-gcloud
@@ -155,7 +169,7 @@ cleanup-auth-domains-dev: check-gcloud
 	./scripts/cleanup-auth-domains.sh dev
 
 # Complete setup for new developers
-dev-setup: check-gcloud setup-dev-env
+dev-setup: setup-dev-env
 	#!/usr/bin/env bash
 	echo ""
 	echo "🎉 Development environment ready!"

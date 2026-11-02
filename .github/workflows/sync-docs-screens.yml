@@ -1,0 +1,43 @@
+name: Sync docs screens to landing
+
+# The landing-astro docs illustrate app screens with SVG renders generated
+# from this repo's simulator (simulator/scripts/generate-docs-screens.ts).
+# On every merge to main that could change the UI, poke landing-astro's
+# docs-screens-sync workflow so it regenerates the renders against the new
+# main and commits them if anything changed.
+#
+# Requires the LANDING_ASTRO_TOKEN secret: a fine-grained PAT with
+# Contents read/write on ditto-assistant/landing-astro.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "simulator/**"
+      - "index.html"
+      - "package.json"
+      - "bun.lock"
+
+# The dispatch below authenticates with LANDING_ASTRO_TOKEN (a PAT scoped to
+# landing-astro) and never touches this repo, so GITHUB_TOKEN needs nothing.
+permissions: {}
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Trigger landing-astro docs-screens regeneration
+        env:
+          LANDING_ASTRO_TOKEN: ${{ secrets.LANDING_ASTRO_TOKEN }}
+        run: |
+          if [ -z "$LANDING_ASTRO_TOKEN" ]; then
+            echo "::warning::LANDING_ASTRO_TOKEN secret is not set — docs screen renders will not auto-sync. Create a fine-grained PAT (Contents read/write on ditto-assistant/landing-astro) and save it as LANDING_ASTRO_TOKEN."
+            exit 0
+          fi
+          curl -sS --fail-with-body -X POST \
+            -H "Authorization: Bearer ${LANDING_ASTRO_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/repos/ditto-assistant/landing-astro/dispatches \
+            -d "{\"event_type\":\"regen-docs-screens\",\"client_payload\":{\"ditto_app_sha\":\"${GITHUB_SHA}\"}}"

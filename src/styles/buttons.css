@@ -7,7 +7,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background-color: rgba(255, 255, 255, 0.1);
+  background-color: var(--hover-element);
   cursor: pointer;
   transition: all var(--transition-normal);
   touch-action: manipulation;
@@ -15,9 +15,9 @@
 }
 
 .icon-button:hover {
-  background-color: rgba(255, 255, 255, 0.2);
+  background-color: var(--hover-overlay);
   transform: scale(1.1);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-surface);
 }
 
 .icon-button:active {
@@ -53,7 +53,7 @@
   font-size: 14px;
   opacity: 0.7;
   font-weight: 500;
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--hover-element);
   padding: 2px 6px;
   border-radius: 4px;
   position: absolute;
@@ -80,20 +80,20 @@
   gap: var(--spacing-sm);
   height: 40px;
   border-radius: var(--border-radius);
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-white);
+  background: var(--hover-element);
+  color: var(--foreground);
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
   transition: all var(--transition-normal);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid var(--border);
   padding: 0 var(--spacing-md);
 }
 
 .social-link:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--hover-overlay);
   transform: translateY(-2px);
-  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Media queries for responsive design - using standardized breakpoints */

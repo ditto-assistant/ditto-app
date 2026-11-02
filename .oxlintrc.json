@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["typescript", "import", "react"],
+  "jsPlugins": ["./scripts/lint/ditto-solid-query-plugin.mjs"],
   "env": {
     "browser": true,
     "es2024": true
@@ -19,6 +20,11 @@
     "typescript/prefer-namespace-keyword": "error",
     "typescript/ban-ts-comment": "error",
     "import/no-commonjs": "error",
+    "ditto-solid-query/no-query-result-destructure": "error",
+    "ditto-solid-query/require-guarded-query-data": "error",
+    "ditto-solid-query/require-guarded-jsx-query-data": "error",
+    "ditto-solid-query/no-static-accessor-query-key": "error",
+    "ditto-solid-query/no-unstable-keyed-show": "error",
     "sort-imports": [
       "warn",
       {
@@ -28,7 +34,18 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["desktop/runtime/**/*.cjs"],
+      "rules": { "import/no-commonjs": "off" }
+    }
+  ],
   "ignorePatterns": [
+    "desktop/runtime/vendor/**",
+    "desktop/runtime/native/**",
+    "desktop/runtime/tests/fixtures/acp-mock-agent.mjs",
+    "dist-electron/**",
+    "release/**",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",
@@ -36,6 +53,9 @@
     "**/dev-dist/**",
     "**/build/**",
     "**/coverage/**",
+    "public/vad/ort-wasm-simd-threaded.mjs",
+    ".agents/skills/impeccable/**",
+    ".claude/skills/impeccable/**",
     "**/*.d.ts",
     "**/vite.config.ts"
   ]

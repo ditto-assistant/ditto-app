@@ -1,0 +1,21 @@
+/**
+ * Mock for "firebase/app" — prevents Firebase SDK initialization.
+ * Aliased via Vite resolve in simulator mode.
+ */
+
+const apps: Array<{ name: string }> = []
+
+export const initializeApp = (_options?: unknown, name = "[DEFAULT]") => {
+  const app = { name }
+  apps.push(app)
+  return app
+}
+
+export const getApps = () => apps
+export class FirebaseError extends Error {
+  code: string
+  constructor(code: string, message: string) {
+    super(message)
+    this.code = code
+  }
+}
