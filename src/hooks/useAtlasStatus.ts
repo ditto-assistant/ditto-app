@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createEffect } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { AtlasStatus, getAtlasStatus } from "@/api/kg"
@@ -13,7 +14,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 const POLL_INTERVAL_MS = 6000
 const ACTIVE_POLL_WINDOW_MS = 3 * 60 * 1000
 
-function atlasStatusKey(uid: string | undefined, kg: string) {
+function atlasStatusKey(uid: string | undefined, kg: string | undefined) {
   return ["atlas-status", uid, kg]
 }
 
@@ -57,11 +58,13 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     queryKey: atlasStatusKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<AtlasStatus | null> => {
       if (!user()?.uid) return null
-      const res = await getAtlasStatus(activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return null
+      const res = await getAtlasStatus(kg)
       if (res.err) throw res.err
       return res.ok ?? null
     },
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (q: { state: { data?: AtlasStatus | null } }) => {
@@ -73,39 +76,45 @@ export function useAtlasStatus(): UseAtlasStatusResult {
   }))
 
   // Detect pending -> caught-up so the atlas/subject views refetch with edges.
-  createEffect(() => {
-    const data = query.data
-    if (!data) return
-    if (prevPending > 0 && data.pendingCount === 0) {
-      const uid = user()?.uid
-      if (uid) {
-        queryClient.invalidateQueries({ queryKey: ["top-subjects", uid] })
+  createEffect(
+    () => ({ data: queryData(query)?.pendingCount, uid: user()?.uid }),
+    ({ data, uid }) => {
+      if (data === undefined) return
+      if (prevPending > 0 && data === 0) {
+        if (uid) {
+          queryClient.invalidateQueries({ queryKey: ["top-subjects", uid] })
+        }
       }
+      prevPending = data
     }
-    prevPending = data.pendingCount
-  })
+  )
 
   // A new chat/import likely produced fresh subjects — reopen the poll window
   // and refetch so the indicator catches the new pending set promptly.
-  createEffect(() => {
-    if (!user()?.uid) return
-    return onMemoryUpdated(() => {
-      windowStart = Date.now()
-      query.refetch()
-    })
-  })
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      if (!uid) return
+      return onMemoryUpdated(() => {
+        windowStart = Date.now()
+        query.refetch()
+      })
+    }
+  )
 
   // Guard every .data read with isLoading/isPending. Optional chaining and ??
   // do NOT prevent suspense — the .data getter itself suspends while pending, so
   // an unguarded read here would throw to the app-wide boundary. (Project rule:
   // see ditto-app CLAUDE.md "Guard at the source".)
-  const settled = () => !query.isLoading && !query.isPending
+  const settled = () => !query.isPending
   return {
-    status: () => (settled() ? (query.data ?? null) : null),
-    pendingCount: () => (settled() ? (query.data?.pendingCount ?? 0) : 0),
-    isPending: () => (settled() ? (query.data?.pendingCount ?? 0) > 0 : false),
-    lastBuiltAt: () => (settled() ? (query.data?.lastBuiltAt ?? null) : null),
-    isLoading: () => query.isLoading || query.isPending,
+    status: () => (settled() ? (queryData(query) ?? null) : null),
+    pendingCount: () => (settled() ? (queryData(query)?.pendingCount ?? 0) : 0),
+    isPending: () =>
+      settled() ? (queryData(query)?.pendingCount ?? 0) > 0 : false,
+    lastBuiltAt: () =>
+      settled() ? (queryData(query)?.lastBuiltAt ?? null) : null,
+    isLoading: () => query.isPending,
     isError: () => query.isError,
     refetch: () => query.refetch(),
   }

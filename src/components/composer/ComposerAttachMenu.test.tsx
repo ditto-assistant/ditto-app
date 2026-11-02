@@ -1,0 +1,225 @@
+/**
+ * The shared attach control: which doors it offers on which device, and that
+ * every door hands its files to one callback.
+ */
+
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  hasCamera: undefined as unknown as ReturnType<typeof createSignal<boolean>>,
+  native: false,
+  platform: { isMobile: false, isTablet: false },
+}))
+
+vi.mock("@/hooks/useCameraAvailability", () => ({
+  useCameraAvailability: () => ({
+    info: () => ({ hasCamera: mocks.hasCamera[0]() }),
+    refresh: () => Promise.resolve(),
+  }),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => mocks.platform,
+  isNativePlatform: () => mocks.native,
+}))
+
+// The Kobalte dropdown needs real pointer events to open; the menu's own
+// contract (which items, which files, which callback) is what this file is
+// about, so the primitives are stubbed the same way SendMessage's suite does.
+vi.mock("@/components/ui/dropdown-menu", () => ({
+  DropdownMenu: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuContent: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuItem: (props: {
+    children: JSX.Element
+    onSelect?: () => void
+    disabled?: boolean
+    title?: string
+    class?: string
+    "data-testid"?: string
+  }) => (
+    <button
+      data-testid={props["data-testid"]}
+      disabled={props.disabled}
+      title={props.title}
+      onClick={() => props.onSelect?.()}
+    >
+      {props.children}
+    </button>
+  ),
+  DropdownMenuTrigger: (props: {
+    children: JSX.Element
+    disabled?: boolean
+    title?: string
+    class?: string
+    "aria-label"?: string
+    "data-testid"?: string
+  }) => (
+    <button
+      data-testid={props["data-testid"]}
+      disabled={props.disabled}
+      title={props.title}
+      aria-label={props["aria-label"]}
+    >
+      {props.children}
+    </button>
+  ),
+}))
+
+vi.mock("@/components/shell/Brand", () => ({
+  BrandIcon: (props: { name: string }) => (
+    <svg aria-hidden="true" data-v2-icon={props.name} />
+  ),
+}))
+
+import { ComposerAttachMenu } from "./ComposerAttachMenu"
+import type { JSX } from "@solidjs/web"
+
+const png = (name = "shot.png") =>
+  new File(["bytes"], name, { type: "image/png" })
+
+/** Fires a pick on one of the component's hidden inputs. */
+const pick = (accept: string | null, files: File[]) => {
+  const input = [
+    ...document.querySelectorAll<HTMLInputElement>('input[type="file"]'),
+  ].find((element) => element.getAttribute("accept") === accept)
+  if (!input) throw new Error(`no file input with accept=${accept}`)
+  Object.defineProperty(input, "files", { value: files, configurable: true })
+  fireEvent.change(input)
+  return input
+}
+
+beforeEach(() => {
+  mocks.hasCamera = createSignal(true)
+  mocks.native = false
+  mocks.platform = { isMobile: false, isTablet: false }
+})
+
+describe("ComposerAttachMenu", () => {
+  it("offers camera, photo library and files on a phone", () => {
+    mocks.platform = { isMobile: true, isTablet: false }
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} />)
+    fireEvent.click(screen.getByTestId("composer-attach"))
+
+    expect(screen.getByTestId("composer-attach-camera")).toBeInTheDocument()
+    expect(screen.getByTestId("composer-attach-gallery")).toBeInTheDocument()
+    expect(screen.getByTestId("composer-attach-files")).toBeInTheDocument()
+  })
+
+  it("leaves the photo library off a laptop", () => {
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} />)
+    fireEvent.click(screen.getByTestId("composer-attach"))
+
+    expect(screen.getByTestId("composer-attach-camera")).toBeInTheDocument()
+    expect(screen.queryByTestId("composer-attach-gallery")).toBeNull()
+    expect(screen.getByTestId("composer-attach-files")).toBeInTheDocument()
+  })
+
+  it("hands picked files to one callback, tagged with the source", () => {
+    const onFiles = vi.fn()
+    mocks.platform = { isMobile: true, isTablet: false }
+    render(() => <ComposerAttachMenu onFiles={onFiles} />)
+
+    pick("image/*", [png("from-library.png")])
+    expect(onFiles).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ name: "from-library.png" })],
+      "gallery"
+    )
+
+    pick(null, [png("from-files.png")])
+    expect(onFiles).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ name: "from-files.png" })],
+      "files"
+    )
+  })
+
+  it("clears the input so the same file can be picked twice", () => {
+    const onFiles = vi.fn()
+    render(() => <ComposerAttachMenu onFiles={onFiles} />)
+    const input = pick(null, [png()])
+    expect(input.value).toBe("")
+  })
+
+  it("ignores a cancelled dialog", () => {
+    const onFiles = vi.fn()
+    render(() => <ComposerAttachMenu onFiles={onFiles} />)
+    pick(null, [])
+    expect(onFiles).not.toHaveBeenCalled()
+  })
+
+  it("opens the host camera surface when there is one", () => {
+    const onCamera = vi.fn()
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} onCamera={onCamera} />)
+    fireEvent.click(screen.getByTestId("composer-attach"))
+    fireEvent.click(screen.getByTestId("composer-attach-camera"))
+
+    expect(onCamera).toHaveBeenCalledOnce()
+    // With a host surface there is no capture input to leave lying around.
+    expect(document.querySelector("input[capture]")).toBeNull()
+  })
+
+  it("falls back to a capture input when the host has no camera surface", () => {
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} />)
+    expect(
+      document.querySelector('input[capture="environment"]')
+    ).toBeInTheDocument()
+  })
+
+  it("blocks every source, with the reason, when attaching is unavailable", () => {
+    const onFiles = vi.fn()
+    mocks.platform = { isMobile: true, isTablet: false }
+    render(() => (
+      <ComposerAttachMenu
+        onFiles={onFiles}
+        disabled
+        disabledReason="Sending is read-only for this app"
+      />
+    ))
+    const trigger = screen.getByTestId("composer-attach")
+    expect(trigger).toBeDisabled()
+    expect(trigger.getAttribute("title")).toBe(
+      "Sending is read-only for this app"
+    )
+  })
+
+  it("blocks one source without blocking the rest", () => {
+    mocks.platform = { isMobile: true, isTablet: false }
+    render(() => (
+      <ComposerAttachMenu
+        onFiles={vi.fn()}
+        sourceDisabledReason={(source) =>
+          source === "files" ? "Model takes no files" : undefined
+        }
+      />
+    ))
+    fireEvent.click(screen.getByTestId("composer-attach"))
+
+    const files = screen.getByTestId("composer-attach-files")
+    expect(files).toBeDisabled()
+    expect(files.getAttribute("title")).toBe("Model takes no files")
+    // The label still says what the item IS.
+    expect(files.textContent).toContain("Files")
+    expect(screen.getByTestId("composer-attach-gallery")).toBeEnabled()
+  })
+
+  it("accepts video from the gallery only where the surface carries it", () => {
+    mocks.platform = { isMobile: true, isTablet: false }
+    const view = render(() => (
+      <ComposerAttachMenu onFiles={vi.fn()} galleryVideo />
+    ))
+    expect(
+      document.querySelector('input[accept="image/*,video/*"]')
+    ).toBeInTheDocument()
+    view.unmount()
+
+    render(() => <ComposerAttachMenu onFiles={vi.fn()} />)
+    expect(
+      document.querySelector('input[accept="image/*"]')
+    ).toBeInTheDocument()
+  })
+})

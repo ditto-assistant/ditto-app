@@ -14,6 +14,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useReadAloud } from "@/hooks/useReadAloud"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils"
  * Similar to Spotify/Apple Music "Now Playing" mini player
  */
 const AudioControlsOverlay: Component = () => {
+  const t = useT()
   const {
     isSupported,
     currentPairId,
@@ -74,13 +76,15 @@ const AudioControlsOverlay: Component = () => {
                   class="h-10 w-10 p-0 flex flex-col items-center justify-center gap-0"
                   onClick={() => rewind(15)}
                   disabled={isLoading() || duration() === 0}
-                  aria-label="Rewind 15 seconds"
+                  aria-label={t(msg("Rewind 15 seconds"))}
                 >
                   <RotateCcw class="h-5 w-5 shrink-0" />
                   <span class="text-[9px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Rewind 15s</TooltipContent>
+              <TooltipContent side="top">
+                <T>Rewind 15s</T>
+              </TooltipContent>
             </Tooltip>
 
             {/* Play/Pause */}
@@ -100,7 +104,7 @@ const AudioControlsOverlay: Component = () => {
                     }
                   }}
                   disabled={isLoading()}
-                  aria-label={isPlaying() ? "Pause" : "Play"}
+                  aria-label={isPlaying() ? t(msg("Pause")) : t(msg("Play"))}
                 >
                   <Show when={isLoading()}>
                     <div class="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -114,7 +118,7 @@ const AudioControlsOverlay: Component = () => {
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="top">
-                {isPlaying() ? "Pause" : "Play"}
+                {isPlaying() ? <T>Pause</T> : <T>Play</T>}
               </TooltipContent>
             </Tooltip>
 
@@ -127,13 +131,15 @@ const AudioControlsOverlay: Component = () => {
                   class="h-10 w-10 p-0 flex flex-col items-center justify-center gap-0"
                   onClick={() => forward(15)}
                   disabled={isLoading() || duration() === 0}
-                  aria-label="Forward 15 seconds"
+                  aria-label={t(msg("Forward 15 seconds"))}
                 >
                   <RotateCw class="h-5 w-5 shrink-0" />
                   <span class="text-[9px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Forward 15s</TooltipContent>
+              <TooltipContent side="top">
+                <T>Forward 15s</T>
+              </TooltipContent>
             </Tooltip>
 
             {/* Transcript Popover */}
@@ -144,8 +150,8 @@ const AudioControlsOverlay: Component = () => {
                     variant="ghost"
                     size="icon"
                     class="h-9 w-9 p-0"
-                    aria-label="Show transcript"
-                    title="Show transcript"
+                    aria-label={t(msg("Show transcript"))}
+                    title={t(msg("Show transcript"))}
                   >
                     <FileText class="h-5 w-5" />
                   </Button>
@@ -155,7 +161,7 @@ const AudioControlsOverlay: Component = () => {
                     <div class="space-y-2">
                       <h4 class="text-xs font-semibold text-foreground/70 flex items-center gap-1">
                         <FileText class="h-3 w-3" />
-                        Transcript
+                        <T>Transcript</T>
                       </h4>
                       <ScrollArea class="h-48">
                         <p class="text-sm text-foreground/90 whitespace-pre-wrap">
@@ -176,12 +182,14 @@ const AudioControlsOverlay: Component = () => {
                   size="icon"
                   class="h-9 w-9 p-0"
                   onClick={stop}
-                  aria-label="Stop audio"
+                  aria-label={t(msg("Stop audio"))}
                 >
                   <X class="h-5 w-5" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="top">Stop</TooltipContent>
+              <TooltipContent side="top">
+                <T>Stop</T>
+              </TooltipContent>
             </Tooltip>
           </div>
 
@@ -199,7 +207,7 @@ const AudioControlsOverlay: Component = () => {
                 value={progressPercent()}
                 onInput={handleProgressChange}
                 disabled={isLoading() || duration() === 0}
-                aria-label="Audio progress"
+                aria-label={t(msg("Audio progress"))}
                 class={cn(
                   "h-2 w-full cursor-pointer rounded-full appearance-none transition-opacity",
                   "bg-muted",

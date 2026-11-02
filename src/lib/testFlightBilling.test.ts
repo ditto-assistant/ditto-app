@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   canShowTestFlightBillingFields,
+  formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
   hasVisibleTestFlightBalance,
   testFlightPlanTierNumber,
@@ -43,5 +44,17 @@ describe("testFlightBilling", () => {
     )
     expect(hasVisibleTestFlightBalance(topUpOnlyAccount, "sandbox")).toBe(true)
     expect(testFlightPlanTierNumber(topUpOnlyAccount)).toBeUndefined()
+  })
+
+  it("uses the current paid plan names for TestFlight status", () => {
+    expect(formatTestFlightSubscriptionStatus("Spark Ditto", 1)).toBe(
+      "Flex - TestFlight"
+    )
+    expect(formatTestFlightSubscriptionStatus("Strong Ditto", 2)).toBe(
+      "Plus - TestFlight"
+    )
+    expect(formatTestFlightSubscriptionStatus("Hero Ditto", 3)).toBe(
+      "Pro - TestFlight"
+    )
   })
 })

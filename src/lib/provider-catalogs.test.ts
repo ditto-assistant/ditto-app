@@ -5,12 +5,23 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 
+const key = (provider: string): KeyStorageStatus => ({
+  provider,
+  configured: true,
+  enabled: true,
+  id: "",
+  label: "",
+  modelAllow: [],
+  modelDeny: [],
+})
+
 const baseKeys: KeyStorageStatus[] = [
-  { provider: "gm", configured: true, enabled: true },
-  { provider: "openai", configured: true, enabled: true },
-  { provider: "claude", configured: true, enabled: true },
-  { provider: "chutes", configured: true, enabled: true },
-  { provider: "google-ai", configured: true, enabled: true },
+  key("gm"),
+  key("openai"),
+  key("claude"),
+  key("chutes"),
+  key("engy"),
+  key("google-ai"),
 ]
 
 describe("provider catalog visibility", () => {
@@ -20,18 +31,20 @@ describe("provider catalog visibility", () => {
     expect(providerCatalogEnabled(undefined, "openai")).toBe(true)
     expect(providerCatalogEnabled(undefined, "anthropic")).toBe(true)
     expect(providerCatalogEnabled(undefined, "chutes")).toBe(true)
+    expect(providerCatalogEnabled(undefined, "engy")).toBe(true)
     expect(providerCatalogEnabled(baseKeys, "gm")).toBe(true)
   })
 
-  it("lists all provider catalogs enabled in OpenRouter-first order", () => {
+  it("lists OpenRouter first, then specialty providers, then the rest", () => {
     const catalogs = userEnabledProviderCatalogs(undefined)
 
     expect(catalogs).toEqual([
       { id: "openrouter", label: "OpenRouter", enabled: true },
+      { id: "engy", label: "Engy", enabled: true },
       { id: "gm", label: "GM", enabled: true },
+      { id: "chutes", label: "Chutes", enabled: true },
       { id: "openai", label: "OpenAI", enabled: true },
       { id: "anthropic", label: "Anthropic", enabled: true },
-      { id: "chutes", label: "Chutes", enabled: true },
       { id: "google-ai", label: "Google AI Studio", enabled: true },
     ])
   })

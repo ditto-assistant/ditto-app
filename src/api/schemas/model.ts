@@ -36,7 +36,15 @@ const BaseModelCapabilitiesSchema = z.object({
   avatarStyle: z.string(),
   minimumTier: z.number().optional().default(0),
   catalogProvider: z
-    .enum(["openrouter", "gm", "openai", "anthropic", "chutes", "google-ai"])
+    .enum([
+      "openrouter",
+      "gm",
+      "openai",
+      "anthropic",
+      "chutes",
+      "engy",
+      "google-ai",
+    ])
     .optional(),
   catalogLabel: z.string().optional(),
 })
@@ -52,6 +60,7 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   supportsTools: z.boolean(),
   isDateTagged: z.boolean(),
   isDisabled: z.boolean().optional(),
+  inputModalities: z.array(z.string()).optional(),
   attachableImageCount: z.number(),
   attachableFileCount: z.number().optional(),
   attachableAudioFiles: z.number().optional(),

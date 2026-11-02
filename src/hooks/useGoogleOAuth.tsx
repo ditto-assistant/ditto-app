@@ -1,9 +1,10 @@
 import { Capacitor } from "@capacitor/core"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { exchangeGoogleCode, getGoogleAuthURL } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import {
   clearGoogleNativeOAuthPendingFlow,
@@ -21,6 +22,7 @@ import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth
 export function useGoogleOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   const [isConnecting, setIsConnecting] = createSignal(false)
 
   const invalidateGoogleQueries = (uid: string) => {
@@ -67,7 +69,7 @@ export function useGoogleOAuth() {
 
     await exchangeGoogleCode(uid, serverAuthCode, redirectUri, state)
     invalidateGoogleQueries(uid)
-    toast.success("Google account connected!")
+    toast.success(t(msg("Google account connected!")))
   }
 
   const connectWeb = async (uid: string) => {
@@ -86,7 +88,7 @@ export function useGoogleOAuth() {
     )
 
     if (!popup) {
-      toast.error("Popup blocked. Please allow popups for this site.")
+      toast.error(t(msg("Popup blocked. Please allow popups for this site.")))
       setIsConnecting(false)
       return
     }
@@ -107,7 +109,7 @@ export function useGoogleOAuth() {
 
         const { code, error, state } = event.data
         if (error) {
-          toast.error(`Google sign-in failed: ${error}`)
+          toast.error(t(msg("Google sign-in failed: {{error}}"), { error }))
           setIsConnecting(false)
           return
         }
@@ -116,12 +118,12 @@ export function useGoogleOAuth() {
           try {
             await exchangeGoogleCode(uid, code, redirectUri, state)
             invalidateGoogleQueries(uid)
-            toast.success("Google account connected!")
+            toast.success(t(msg("Google account connected!")))
           } catch (err) {
             toast.error(
               err instanceof Error
                 ? err.message
-                : "Failed to connect Google account"
+                : t(msg("Failed to connect Google account"))
             )
           }
         }
@@ -146,7 +148,7 @@ export function useGoogleOAuth() {
 
     const uid = user()?.uid
     if (!uid) {
-      toast.error("Please sign in first")
+      toast.error(t(msg("Please sign in first")))
       return
     }
 
@@ -161,7 +163,9 @@ export function useGoogleOAuth() {
     } catch (err) {
       clearGoogleNativeOAuthPendingFlow()
       toast.error(
-        err instanceof Error ? err.message : "Failed to start Google sign-in"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start Google sign-in"))
       )
       setIsConnecting(false)
     }

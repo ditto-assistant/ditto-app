@@ -1,0 +1,164 @@
+import { render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { resourcesFixture } from "./resourceBilling.test.fixtures"
+import ResourceUsageCard from "./ResourceUsageCard"
+
+const mocks = vi.hoisted(() => ({
+  snapshot: undefined as ReturnType<typeof resourcesFixture> | undefined,
+  save: vi.fn(),
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () => mocks.snapshot,
+    query: { isError: false },
+  }),
+}))
+vi.mock("@/api/billingResources", async (original) => ({
+  ...(await original<typeof import("@/api/billingResources")>()),
+  updateResourceSpending: mocks.save,
+}))
+
+describe("resource credit usage", () => {
+  beforeEach(() => {
+    mocks.snapshot = resourcesFixture()
+    mocks.save.mockReset()
+  })
+
+  it.each(["free", "deposit", "subscription"] as const)(
+    "shows existing credits without requiring usage consent or a budget for %s",
+    (purchaseType) => {
+      const current = resourcesFixture({ purchaseType })
+      mocks.snapshot = {
+        ...current,
+        wallet: {
+          ...current.wallet,
+          overageEnabled: false,
+          spendingBudgetCreditUnits: 1,
+        },
+      }
+      render(() => <ResourceUsageCard />)
+      expect(screen.getByText("$25.00")).toBeTruthy()
+      expect(screen.getByText("$5.00")).toBeTruthy()
+      expect(screen.getByText("$20.00")).toBeTruthy()
+      expect(
+        screen.getByText(
+          /Use your existing credits without setting a spend limit/
+        )
+      ).toBeTruthy()
+      expect(
+        screen.getByText(/Purchase limits apply only to buying more credits/)
+      ).toBeTruthy()
+      expect(screen.queryByRole("checkbox")).toBeNull()
+      expect(
+        screen.queryByLabelText("Monthly paid usage budget (USD)")
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Save usage budget" })
+      ).toBeNull()
+      expect(mocks.save).not.toHaveBeenCalled()
+    }
+  )
+
+  it("describes one shared allowance without showing storage capacity", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      purchaseType: "subscription",
+      periodEnd: "2026-11-01T00:00:00Z",
+    })
+    render(() => <ResourceUsageCard />)
+    expect(
+      screen.getByText(
+        "One shared credit allowance funds usage across resources."
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/This usage allowance period ends:/)).toBeTruthy()
+    expect(screen.getByText("Spaces")).toBeTruthy()
+    expect(screen.queryByText(/storage|GB/i)).toBeNull()
+  })
+
+  it("shows one flexible allowance without separate save and voice quotas", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      flexibleAllowance: {
+        granted: 10000000000,
+        used: 2000000000,
+        reserved: 1000000000,
+        remaining: 7000000000,
+      },
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/\$2.00 used of \$10.00/)).toBeTruthy()
+    expect(
+      screen.getByRole("progressbar", { name: "Flexible usage allowance" })
+    ).toBeTruthy()
+    expect(screen.queryByText("Standard memory saves")).toBeNull()
+    expect(screen.queryByText("Voice minutes")).toBeNull()
+  })
+
+  it("never displays an owner's personal balance on the owner-funded org surface", () => {
+    mocks.snapshot = resourcesFixture({
+      billingModel: "flexible_credits",
+      ownerFunded: true,
+      fundingOwnerUID: "owner",
+    })
+    render(() => <ResourceUsageCard companyId="org" canManage />)
+    expect(screen.queryByText("Purchased-credit balance")).toBeNull()
+    expect(screen.queryByText(/Use your existing credits/)).toBeNull()
+  })
+
+  it.each(["free", "deposit"] as const)(
+    "does not invent a monthly allowance for %s access",
+    (purchaseType) => {
+      mocks.snapshot = resourcesFixture({
+        billingModel: "flexible_credits",
+        purchaseType,
+        planKey: purchaseType === "deposit" ? "payg" : "free",
+        flexibleAllowance: undefined,
+      })
+      render(() => <ResourceUsageCard />)
+      expect(
+        screen.getByText(/There is no monthly credit reset\./)
+      ).toBeTruthy()
+      expect(screen.queryByText(/Monthly allowances reset/)).toBeNull()
+      expect(
+        screen.queryByRole("progressbar", { name: "Flexible usage allowance" })
+      ).toBeNull()
+    }
+  )
+
+  it("shows a payment reconciliation hold while keeping stored data accessible", () => {
+    const current = resourcesFixture()
+    mocks.snapshot = {
+      ...current,
+      wallet: { ...current.wallet, paymentHold: true },
+    }
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText(/refunded or disputed payment/)).toBeTruthy()
+    expect(screen.getByText(/reading, export and deletion/)).toBeTruthy()
+  })
+
+  it("omits progress for zero capacity and retains positive capacity progress", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "space", limit: 0, used: 0, reserved: 0 },
+        { resource: "published_site", limit: 2, used: 1, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.queryByRole("progressbar", { name: "Spaces" })).toBeNull()
+    expect(
+      screen.getByRole("progressbar", { name: "Published sites" })
+    ).toHaveAttribute("max", "2")
+  })
+
+  it("hides unavailable allowances without inventing a quota", () => {
+    mocks.snapshot = resourcesFixture({
+      status: "unavailable",
+      enabled: false,
+      resources: [],
+      capacities: [],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.queryByText("Resource allowances and overage")).toBeNull()
+  })
+})

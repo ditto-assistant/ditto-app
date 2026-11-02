@@ -4,6 +4,7 @@ import {
   canRedoArtifactEdit,
   canUndoArtifactEdit,
   clearArtifactEditRedo,
+  createArtifactConflictReloadHistory,
   createArtifactEditHistory,
   pushArtifactEditSnapshot,
   redoArtifactEdit,
@@ -82,5 +83,17 @@ describe("artifactEditHistory", () => {
     expect(history.current).toEqual(otherArtifact)
     expect(history.past).toEqual([])
     expect(history.future).toEqual([])
+  })
+
+  it("keeps a conflicted local draft recoverable after loading the saved version", () => {
+    const local = snapshot({ content: "my unsaved edits" })
+    const authoritative = snapshot({ content: "saved by another editor" })
+
+    let history = createArtifactConflictReloadHistory(authoritative, local)
+    expect(history.current).toEqual(authoritative)
+    expect(canRedoArtifactEdit(history)).toBe(true)
+
+    history = redoArtifactEdit(history)
+    expect(history.current).toEqual(local)
   })
 })

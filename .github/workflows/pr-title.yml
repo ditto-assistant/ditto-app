@@ -1,0 +1,42 @@
+# PR titles become the squash-merge commit headers on main, which
+# semantic-release parses to pick the next deployed app version
+# (feat → minor, fix/perf → patch, "!"/BREAKING CHANGE → major).
+# This validates every PR title against the exact same header pattern
+# used by release.config.js (scripts/release/commit-parser.mjs).
+name: PR Title
+
+# pull_request_target runs this file and the validator from the BASE branch,
+# so a PR cannot weaken the check that judges its own title. It never checks
+# out or executes PR code, and the title only ever reaches the script as an
+# argument via env.
+on:
+  pull_request_target:
+    # Only titles that become headers on main matter. A stacked PR is checked
+    # when it is retargeted to main, which GitHub reports as `edited`.
+    branches: [main]
+    # Generated notes need a title result at every head for guarded auto-merge.
+    # Other PRs retain the inexpensive title-only trigger behavior.
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    if: github.event.action != 'synchronize' || startsWith(github.event.pull_request.head.ref, 'release-notes/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # Default ref for pull_request_target is the base branch: trusted code.
+      - name: Checkout base branch
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          persist-credentials: false
+          sparse-checkout: scripts/release
+
+      # Dependency-free: plain Node, no bun install, no marketplace action.
+      - name: Validate PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: node scripts/release/check-pr-title.mjs "$PR_TITLE"

@@ -1,12 +1,14 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import AgentIntegrationsTabContent from "./AgentIntegrationsTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   returnFromSettings: vi.fn(),
+  requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
   track: vi.fn(),
   state: {
@@ -39,9 +41,16 @@ vi.mock("@/components/modals/Settings/AgentAccountsManager", () => ({
   default: () => null,
 }))
 
+// The connections card reads MCP keys, OAuth grants and agents through
+// useDittoQuery; stub it for the same reason.
+vi.mock("@/components/agents/AgentConnectionsCard", () => ({
+  default: () => null,
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.state.mainSurface,
   returnFromSettings: mocks.returnFromSettings,
+  requestSettings: mocks.requestSettings,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
@@ -63,13 +72,14 @@ describe("AgentIntegrationsTabContent", () => {
     vi.clearAllMocks()
     mocks.state.mainSurface = "new-chat"
     mocks.state.settingsModalOpen = false
+    mocks.setSettingsSurfaceTab.mockClear()
   })
 
-  it("closes the settings modal before opening a connector route", () => {
+  it("closes the settings modal before opening a connector route", async () => {
     mocks.state.settingsModalOpen = true
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
 
     expect(mocks.closeSettingsModal).toHaveBeenCalledTimes(1)
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
@@ -79,22 +89,22 @@ describe("AgentIntegrationsTabContent", () => {
     })
   })
 
-  it("leaves the mobile settings surface before opening a connector route", () => {
+  it("leaves the mobile settings surface before opening a connector route", async () => {
     mocks.state.mainSurface = "settings"
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /openclaw/i }))
 
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps MCP navigation inside settings", () => {
+  it("uses the shared navigation command to reach Connections MCP", async () => {
     mocks.state.settingsModalOpen = true
     mocks.state.mainSurface = "settings"
     render(() => <AgentIntegrationsTabContent />)
 
-    fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
+    await fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()

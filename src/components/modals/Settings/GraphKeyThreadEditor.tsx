@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Component,
   createEffect,
@@ -9,6 +10,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useGraphKeyThreads, useSetGraphKeyThreads } from "@/hooks/useAppStore"
+import { msg, Plural, T, useT } from "@/i18n"
 
 // GraphKeyThreadEditor edits a dedicated-graph key's READ/WRITE thread allow-lists
 // (the source the agent passes to save_memory maps to a thread). Threads are
@@ -21,6 +23,7 @@ const GraphKeyThreadEditor: Component<{
   keyId: number
   onSaved?: () => void
 }> = (props) => {
+  const t = useT()
   const threads = useGraphKeyThreads(
     () => props.appId,
     () => props.keyId
@@ -28,30 +31,31 @@ const GraphKeyThreadEditor: Component<{
   const setThreads = useSetGraphKeyThreads()
 
   const current = createMemo(() =>
-    threads.isSuccess ? (threads.data?.threads ?? []) : []
+    threads.isSuccess ? (queryData(threads)?.threads ?? []) : []
   )
   // Prefill from the saved grants (use the human label).
   const [readText, setReadText] = createSignal("")
   const [writeText, setWriteText] = createSignal("")
   const [seeded, setSeeded] = createSignal(false)
-  createEffect(() => {
-    if (seeded()) return
-    if (!threads.isSuccess) return
-    const rows = threads.data?.threads ?? []
-    setReadText(
-      rows
-        .filter((t) => t.canRead)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
-    setWriteText(
-      rows
-        .filter((t) => t.canWrite)
-        .map((t) => t.label || t.threadId)
-        .join(", ")
-    )
-    setSeeded(true)
-  })
+  createEffect(
+    () => ({ seeded: seeded(), rows: queryData(threads)?.threads }),
+    ({ seeded, rows }) => {
+      if (seeded || !rows) return
+      setReadText(
+        rows
+          .filter((t) => t.canRead)
+          .map((t) => t.label || t.threadId)
+          .join(", ")
+      )
+      setWriteText(
+        rows
+          .filter((t) => t.canWrite)
+          .map((t) => t.label || t.threadId)
+          .join(", ")
+      )
+      setSeeded(true)
+    }
+  )
 
   const parse = (raw: string): string[] =>
     raw
@@ -65,15 +69,15 @@ const GraphKeyThreadEditor: Component<{
     // sends read: [] / write: [], which the backend treats as "allow every
     // thread" — silently wiping the key's existing restrictions.
     if (!seeded()) return
-    setThreads.mutate(
-      {
+    setThreads
+      .mutate({
         appId: props.appId,
         keyId: props.keyId,
         read: parse(readText()),
         write: parse(writeText()),
-      },
-      { onSuccess: () => props.onSaved?.() }
-    )
+      })
+      .then(() => props.onSaved?.())
+      .catch(() => {})
   }
 
   return (
@@ -82,11 +86,11 @@ const GraphKeyThreadEditor: Component<{
       fallback={
         <div class="space-y-2">
           <p class="text-[11px] text-destructive">
-            Couldn't load this key's thread grants.
+            <T>Couldn't load this key's thread grants.</T>
           </p>
           <div class="flex justify-end">
             <Button size="sm" onClick={() => threads.refetch()}>
-              Retry
+              <T>Retry</T>
             </Button>
           </div>
         </div>
@@ -94,33 +98,44 @@ const GraphKeyThreadEditor: Component<{
     >
       <div class="space-y-2">
         <div class="space-y-1">
-          <Label class="text-[11px]">Readable threads</Label>
+          <Label class="text-[11px]">
+            <T>Readable threads</T>
+          </Label>
           <Input
             class="h-8 text-xs"
             value={readText()}
-            placeholder="feedback-triage, notes  (empty = all threads)"
+            placeholder={t(
+              msg("feedback-triage, notes  (empty = all threads)")
+            )}
             disabled={!seeded()}
             onInput={(e) => setReadText(e.currentTarget.value)}
           />
         </div>
         <div class="space-y-1">
-          <Label class="text-[11px]">Writable threads</Label>
+          <Label class="text-[11px]">
+            <T>Writable threads</T>
+          </Label>
           <Input
             class="h-8 text-xs"
             value={writeText()}
-            placeholder="issue-worker  (empty = all threads)"
+            placeholder={t(msg("issue-worker  (empty = all threads)"))}
             disabled={!seeded()}
             onInput={(e) => setWriteText(e.currentTarget.value)}
           />
         </div>
         <p class="text-[11px] text-muted-foreground">
-          <Show when={seeded()} fallback={<>Loading thread grants…</>}>
-            Comma-separated thread names. Empty = the key may use any thread.
-            New names are created the first time the key saves to them.
+          <Show when={seeded()} fallback={<T>Loading thread grants…</T>}>
+            <T>
+              Comma-separated thread names. Empty = the key may use any thread.
+              New names are created the first time the key saves to them.
+            </T>
             <Show when={current().length > 0}>
               {" "}
-              Currently scoped to {current().length} thread
-              {current().length === 1 ? "" : "s"}.
+              <Plural
+                n={current().length}
+                one="Currently scoped to {n} thread."
+                other="Currently scoped to {n} threads."
+              />
             </Show>
           </Show>
         </p>
@@ -130,7 +145,7 @@ const GraphKeyThreadEditor: Component<{
             disabled={setThreads.isPending || !seeded()}
             onClick={save}
           >
-            Save
+            <T>Save</T>
           </Button>
         </div>
       </div>

@@ -24,6 +24,13 @@ const SingleMemorySchema = z.object({
         recencyScore: z.number().optional(),
         frequencyScore: z.number().optional(),
         compositeScore: z.number().optional(),
+        // Which candidate arm found this memory (semantic / keyword / both).
+        retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+        lexicalScore: z.number().optional(),
+        vectorRank: z.number().optional(),
+        lexicalRank: z.number().optional(),
+        lexicalSnippet: z.string().optional(),
+        lexicalTerms: z.number().optional(),
       })
     )
     .optional(),
@@ -33,6 +40,8 @@ const SingleMemorySchema = z.object({
       w2Recency: z.number(),
       w3Frequency: z.number(),
       predictedIntent: z.string(),
+      hybrid: z.boolean().optional(),
+      lexicalHits: z.number().optional(),
     })
     .optional(),
 })

@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "More Reliable App Connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Chat suggestions open the right connection",
+          "description": "When Ditto suggests connecting an app in chat, its link now opens the matching connection review panel, including for native apps like GitHub. If the lookup has a problem, you can retry instead of losing the suggestion."
+        }
+      ]
+    },
+    {
+      "title": "Clearer Notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Outdated update notices disappear",
+          "description": "Update notifications now clear when an update is no longer waiting, so the notification center won't keep showing a stale prompt after Ditto has updated."
+        }
+      ]
+    }
+  ]
+}

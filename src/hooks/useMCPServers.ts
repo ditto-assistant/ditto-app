@@ -1,36 +1,50 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import type { Accessor } from "solid-js"
+import { toast } from "@/lib/toast"
 import {
   createMCPServer,
   CreateMCPServerRequest,
   deleteMCPServer,
+  disconnectMCPServerOAuth,
+  type MCPServer,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
+  startMCPServerOAuth,
   updateMCPServer,
   UpdateMCPServerRequest,
 } from "@/api/mcpServers"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export function useMCPServersList() {
+export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
   return useDittoQuery({
     queryKey: "mcpServers",
     url: "/api/v2/mcp/servers",
     schema: MCPServerListResponseSchema,
+    // Keep lazy mention discovery from suspending the app-wide boundary while
+    // the query transitions from disabled to fetching.
+    placeholderData: { servers: [] as MCPServer[] },
     staleTime: 60 * 1000,
+    enabled,
   })
 }
 
-export function useMCPServerTools(id: string) {
+export function useMCPServerTools(
+  id: string,
+  enabled: boolean | Accessor<boolean> = true
+) {
   return useDittoQuery({
     queryKey: ["mcpServerTools", id],
     url: `/api/v2/mcp/servers/${id}/tools`,
     schema: MCPServerToolsResponseSchema,
     staleTime: 5 * 60 * 1000,
+    enabled,
   })
 }
 
 export function useCreateMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -45,15 +59,16 @@ export function useCreateMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success("MCP server created")
+      toast.success(t(msg("MCP server created")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to create MCP server")
+      toast.error(error.message || t(msg("Failed to create MCP server")))
     },
   }))
 }
 
 export function useUpdateMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -75,15 +90,57 @@ export function useUpdateMCPServer() {
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
       queryClient.invalidateQueries({ queryKey: ["mcpServer", variables.id] })
-      toast.success("MCP server updated")
+      toast.success(t(msg("MCP server updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update MCP server")
+      toast.error(error.message || t(msg("Failed to update MCP server")))
+    },
+  }))
+}
+
+export function useStartMCPServerOAuth() {
+  const { user } = useAuth()
+
+  return useMutation(() => ({
+    mutationFn: async (id: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await startMCPServerOAuth(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to start OAuth flow")
+      }
+      return result.ok
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to start OAuth flow")
+    },
+  }))
+}
+
+export function useDisconnectMCPServerOAuth() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async (id: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await disconnectMCPServerOAuth(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to disconnect OAuth")
+      }
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      toast.success("MCP server disconnected")
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to disconnect OAuth")
     },
   }))
 }
 
 export function useDeleteMCPServer() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -98,10 +155,10 @@ export function useDeleteMCPServer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
-      toast.success("MCP server deleted")
+      toast.success(t(msg("MCP server deleted")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to delete MCP server")
+      toast.error(error.message || t(msg("Failed to delete MCP server")))
     },
   }))
 }

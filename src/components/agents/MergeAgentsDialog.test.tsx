@@ -1,0 +1,231 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { For } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+
+const mocks = vi.hoisted(() => ({
+  searchAgents: vi.fn(() => [] as ChatAgent[]),
+  searchQuery: vi.fn(),
+  merge: vi.fn().mockResolvedValue(undefined),
+  onOpenChange: vi.fn(),
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return { ChevronDown: Icon, GitMerge: Icon }
+})
+
+// Kobalte's dialog portals into #modal-root and locks the app root; plain
+// wrappers keep the test on the dialog's copy and behaviour.
+vi.mock("@/components/ui/dialog", () => {
+  const Wrap = (props: { children?: JSX.Element }) => (
+    <div>{props.children}</div>
+  )
+  return {
+    Dialog: (props: { open: boolean; children?: JSX.Element }) =>
+      props.open ? <div role="dialog">{props.children}</div> : null,
+    DialogContent: Wrap,
+    DialogHeader: Wrap,
+    DialogFooter: Wrap,
+    DialogTitle: (props: { children?: JSX.Element }) => (
+      <h2>{props.children}</h2>
+    ),
+    DialogDescription: (props: { children?: JSX.Element }) => (
+      <p>{props.children}</p>
+    ),
+  }
+})
+
+vi.mock("@/components/ui/themed-select", () => ({
+  ThemedSelect: (props: {
+    id?: string
+    value: string
+    options: { value: string; label: string }[]
+    onChange: (v: string) => void
+    "aria-label"?: string
+  }) => (
+    <select
+      id={props.id}
+      aria-label={props["aria-label"]}
+      value={props.value}
+      onChange={(e) => props.onChange(e.currentTarget.value)}
+    >
+      <For each={props.options}>
+        {(o) => <option value={o.value}>{o.label}</option>}
+      </For>
+    </select>
+  ),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useMergeChatAgents: () => ({ mutate: mocks.merge, isPending: false }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreadSearch: (query: () => string) => ({
+    agents: () => {
+      mocks.searchQuery(query())
+      return mocks.searchAgents()
+    },
+    isFetching: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+  }),
+}))
+
+import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
+import type { JSX } from "@solidjs/web"
+
+const agent = (id: string, overrides: Partial<ChatAgent> = {}): ChatAgent => ({
+  id,
+  kind: "chat",
+  name: id,
+  mainThreadId: id,
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 0,
+  lastActivityAt: null,
+  metadata: {},
+  connections: [],
+  ...overrides,
+})
+
+const endpointConnection = (
+  agentId: string,
+  refId: string
+): ChatAgent["connections"][number] => ({
+  id: `conn-${refId}`,
+  agentId,
+  kind: "inference_endpoint",
+  refId,
+  name: "",
+  sessionCooldownSeconds: 600,
+  createdAt: new Date(0),
+  lastUsedAt: null,
+  expiresAt: null,
+  revokedAt: null,
+})
+
+const source = agent("research", {
+  name: "Research",
+  connections: [endpointConnection("research", "ep-research")],
+})
+const main = agent("main", { kind: "main", name: "" })
+const work = agent("work", { name: "Work" })
+const codex = agent("codex", {
+  name: "Codex",
+  kind: "inference_endpoint",
+  connections: [endpointConnection("codex", "ep-codex")],
+})
+
+function renderDialog(currentKgID = "") {
+  return render(() => (
+    <MergeAgentsDialog
+      agent={source}
+      candidates={[main, work, codex]}
+      currentKgID={currentKgID}
+      open
+      onOpenChange={mocks.onOpenChange}
+    />
+  ))
+}
+
+describe("MergeAgentsDialog", () => {
+  beforeEach(() => {
+    mocks.searchAgents.mockReturnValue([])
+    mocks.searchQuery.mockClear()
+    mocks.merge.mockReset().mockResolvedValue(undefined)
+    mocks.onOpenChange.mockReset()
+  })
+
+  it("explains when this Space has no other agent to merge into", async () => {
+    render(() => (
+      <MergeAgentsDialog
+        agent={source}
+        candidates={[]}
+        currentKgID="app_acme_u9"
+        open
+        onOpenChange={mocks.onOpenChange}
+      />
+    ))
+
+    expect(
+      screen.getByText("There is no other agent in this Space to merge into.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
+  })
+
+  it("lists the candidates with the Main Agent labelled and defaults to the first", async () => {
+    renderDialog()
+    const select = screen.getByLabelText("Merge into") as HTMLSelectElement
+    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
+      "Main Agent",
+      "Work",
+      "Codex",
+    ])
+    expect(select.value).toBe("main")
+    expect(screen.getByText(/join Main Agent/)).toBeInTheDocument()
+    expect(screen.queryByText(/Both agents are inference endpoints/)).toBeNull()
+  })
+
+  it("explains the endpoint merge when both agents front an endpoint", async () => {
+    renderDialog()
+    await fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: "codex" },
+    })
+    expect(
+      screen.getByText(/Both agents are inference endpoints/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Research.*endpoint is deleted/)
+    ).toBeInTheDocument()
+  })
+
+  it("merges the source into the chosen target scoped to the current graph", async () => {
+    renderDialog("app_acme_u9")
+    await fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: "work" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge).toHaveBeenCalledTimes(1)
+    expect(mocks.merge.mock.calls[0][0]).toEqual({
+      targetAgentId: "work",
+      input: { sourceAgentIds: ["research"] },
+      kg: "app_acme_u9",
+    })
+  })
+
+  it("finds an unloaded old agent through metadata search and preserves the selection", async () => {
+    mocks.searchAgents.mockReturnValue([
+      agent("old", { name: "Old colleague" }),
+    ])
+    renderDialog()
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "Old" },
+    })
+    expect(mocks.searchQuery).toHaveBeenCalledWith("Old")
+    await fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: "old" },
+    })
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "" },
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe("old")
+  })
+
+  it("omits the kg scope for personal main and can be cancelled", async () => {
+    renderDialog("")
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge.mock.calls[0][0]).toMatchObject({
+      targetAgentId: "main",
+      kg: undefined,
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(mocks.onOpenChange).toHaveBeenCalledWith(false)
+  })
+})

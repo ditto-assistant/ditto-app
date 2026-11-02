@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   type CrossAppGrantInput,
   CrossAppGrantsResponseSchema,
@@ -7,6 +7,7 @@ import {
   revokeCrossApp,
 } from "@/api/crossAppGrants"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // The user's issued cross-app interop grants (newest first). See doc §2.6 —
@@ -26,6 +27,7 @@ function useCrossAppGrantMutation(
 ) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: CrossAppGrantInput) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -37,18 +39,18 @@ function useCrossAppGrantMutation(
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["crossAppGrants"] })
-      toast.success(successMsg)
+      toast.success(t(successMsg))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Request failed")
+      toast.error(error.message || t(msg("Request failed")))
     },
   }))
 }
 
 export function useGrantCrossApp() {
-  return useCrossAppGrantMutation(grantCrossApp, "Access granted")
+  return useCrossAppGrantMutation(grantCrossApp, msg("Access granted"))
 }
 
 export function useRevokeCrossApp() {
-  return useCrossAppGrantMutation(revokeCrossApp, "Access revoked")
+  return useCrossAppGrantMutation(revokeCrossApp, msg("Access revoked"))
 }

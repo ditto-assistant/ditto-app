@@ -1,4 +1,5 @@
-import { createSignal, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
+import { msg, useT } from "@/i18n"
 import {
   createSlackNativeCallbackURL,
   SLACK_OAUTH_CALLBACK_MESSAGE_TYPE,
@@ -10,9 +11,10 @@ import {
  * back to the opener window (the popup parent), then closes.
  */
 export default function SlackOAuthCallback() {
-  const [message, setMessage] = createSignal("Connecting Slack...")
+  const t = useT()
+  const [message, setMessage] = createSignal(t(msg("Connecting Slack...")))
 
-  onMount(() => {
+  onSettled(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const state = params.get("state")
@@ -23,16 +25,16 @@ export default function SlackOAuthCallback() {
         { type: SLACK_OAUTH_CALLBACK_MESSAGE_TYPE, code, state, error },
         window.location.origin
       )
-      setMessage("Returning to Ditto...")
+      setMessage(t(msg("Returning to Ditto...")))
       window.close()
       return
     }
 
-    setMessage("Returning to Ditto...")
+    setMessage(t(msg("Returning to Ditto...")))
     window.location.href = createSlackNativeCallbackURL(window.location.search)
 
     window.setTimeout(() => {
-      setMessage("Return to Ditto to finish connecting Slack.")
+      setMessage(t(msg("Return to Ditto to finish connecting Slack.")))
     }, 1000)
   })
 

@@ -1,10 +1,12 @@
 import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle, Loader2, Store, XCircle } from "lucide-solid"
 import { createSignal, Match, Show, Switch } from "solid-js"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useAcceptTryout } from "@/hooks/useAppStore"
+import { msg, T, useT } from "@/i18n"
 
 type AcceptState = "idle" | "accepting" | "success" | "error"
 
@@ -19,6 +21,7 @@ type AcceptState = "idle" | "accepting" | "success" | "error"
 // additional scopes later from Settings → Apps. Main-KG scopes are never issued
 // via a tryout link regardless of selection.
 export default function TryoutAccept() {
+  const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -30,13 +33,13 @@ export default function TryoutAccept() {
 
   const accept = async () => {
     if (!user()?.uid) {
-      setErrMsg("Please sign in to accept this invite.")
+      setErrMsg(t(msg("Please sign in to accept this invite.")))
       setState("error")
       return
     }
     setState("accepting")
     try {
-      await acceptTryout.mutateAsync({
+      await acceptTryout.mutate({
         token: token(),
         // Safe default: provision the app KG only. No pre-checked scopes; the
         // app must ask separately for anything beyond its own isolated memory.
@@ -47,7 +50,7 @@ export default function TryoutAccept() {
       setErrMsg(
         err instanceof Error
           ? err.message
-          : "This link is invalid, disabled, or has reached its limit."
+          : t(msg("This link is invalid, disabled, or has reached its limit."))
       )
       setState("error")
     }
@@ -59,19 +62,34 @@ export default function TryoutAccept() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Store class="h-5 w-5" />
-            Try this app on Ditto
+            <T>Try this app on Ditto</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={state() !== "success"}>
+            <ActingAccountChooser
+              id="app-tryout"
+              heading={<T>Accepting as</T>}
+              disabled={state() === "accepting"}
+              onBeforeSwitch={() => {
+                setErrMsg("")
+                setState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             <Match when={state() === "success"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  Connected. The app now has its own isolated memory for you. It
-                  will ask separately before it can read your main memory.
+                  <T>
+                    Connected. The app now has its own isolated memory for you.
+                    It will ask separately before it can read your main memory.
+                  </T>
                 </p>
-                <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+                <Button onClick={() => navigate("/")}>
+                  <T>Go to Ditto</T>
+                </Button>
               </div>
             </Match>
 
@@ -80,16 +98,18 @@ export default function TryoutAccept() {
                 <XCircle class="h-10 w-10 text-destructive" />
                 <p class="text-sm text-muted-foreground">{errMsg()}</p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
 
             <Match when={state() === "idle" || state() === "accepting"}>
               <p class="text-sm text-muted-foreground">
-                You've been invited to try an app on Ditto. Accepting creates an
-                isolated memory the app can use for you. Your main memory stays
-                private until you separately approve it.
+                <T>
+                  You've been invited to try an app on Ditto. Accepting creates
+                  an isolated memory the app can use for you. Your main memory
+                  stays private until you separately approve it.
+                </T>
               </p>
               <Button
                 class="w-full"
@@ -99,7 +119,7 @@ export default function TryoutAccept() {
                 <Show when={state() === "accepting"}>
                   <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                 </Show>
-                Accept
+                <T>Accept</T>
               </Button>
             </Match>
           </Switch>

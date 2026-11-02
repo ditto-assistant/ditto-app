@@ -9,6 +9,7 @@ import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
 export const PassportVendorIDSchema = z.enum([
   "chatgpt",
   "claude",
+  "claude_code",
   "gemini",
   "paste",
   "ditto",
@@ -57,6 +58,9 @@ export const PassportCountsSchema = z.object({
   subjects: z.number().int().nonnegative(),
   subject_links: z.number().int().nonnegative(),
   sessions: z.number().int().nonnegative(),
+  // How many memories matched a credential pattern during the parse. Optional
+  // + default 0 so a backend that predates the scanner still validates.
+  flagged: z.number().int().nonnegative().optional().default(0),
 })
 export type PassportCounts = z.infer<typeof PassportCountsSchema>
 
@@ -351,7 +355,7 @@ export async function getPassportVerificationKey(
 ): Promise<Result<PassportVerificationKey>> {
   try {
     const url = `${getAPIBaseURL()}/api/v5/passport/verification-key/${encodeURIComponent(kid)}`
-    const response = await fetch(url)
+    const response = await fetchWithDittoHeaders(url)
     const text = await response.text()
     if (!response.ok) {
       return { err: parseDittoErrorResponse(response, text) }

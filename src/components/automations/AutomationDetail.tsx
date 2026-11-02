@@ -12,14 +12,25 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
-  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
+import { autoModelLabel } from "@/lib/autoModel"
 import { AutomationForm } from "./AutomationForm"
-import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import {
+  fmtCost,
+  fmtDateTime,
+  fmtShortDateTime,
+  StatusBadge,
+} from "./automationsShared"
+import { triggerLabel } from "@/components/recipes/recipeLabels"
 import { formatCron } from "./cronFormat"
+import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
+import { attentionFor } from "@/components/workflows/workflowAttention"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -33,28 +44,31 @@ export const AutomationDetail: Component<{
   onSelectRun: (runId: string) => void
   onDeleted: () => void
   writable: boolean
+  // Open the workflow editor for this workflow. When given, the pencil goes
+  // there, the same place "Configure" in the list goes, instead of to the
+  // schedule form here.
+  onEdit?: () => void
 }> = (props) => {
+  const t = useT()
   const a = () => props.automation
+  const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
-  const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
 
-  createEffect(() => {
-    if (!props.writable) setEditing(false)
-  })
+  createEffect(
+    () => props.writable,
+    (writable) => {
+      if (!writable) setEditing(false)
+    }
+  )
 
-  // The exact model a run uses: the pinned one, else the backend default —
-  // shown explicitly rather than the opaque "default" for cost transparency.
-  const modelLabel = () => {
-    const x = a()
-    if (x.model) return x.model
-    if (tools.isPending) return "default"
-    const def = tools.data?.defaultModel
-    return def ? `${def} (default)` : "default"
-  }
+  // The model a run uses: the picked one, else Auto, which is what a run with
+  // no model chosen gets.
+  const modelLabel = () =>
+    autoModelLabel(a().model, t) || a().model || t(msg("Auto (default)"))
 
   // A one-time automation fires a single occurrence, so pause/resume is
   // meaningless (there is no recurring schedule to suspend) — hide it and let
@@ -63,64 +77,90 @@ export const AutomationDetail: Component<{
 
   const schedule = () =>
     isOnce()
-      ? `Once${a().runAt ? ` at ${fmtDateTime(a().runAt)}` : ""}`
+      ? a().runAt
+        ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
+        : t(msg("Once"))
       : formatCron(a().cronExpr, a().timezone)
 
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {
     const x = a()
     const out: Array<[string, string | undefined]> = [
-      ["Schedule", schedule()],
-      ["Mode", x.executionMode],
-      ["Model", modelLabel()],
-      ["Next run", x.enabled ? fmtDateTime(x.nextRunAt) : "paused"],
+      [t(msg("Schedule")), schedule()],
+      [t(msg("Model")), modelLabel()],
       [
-        "Last run",
+        t(msg("Next run")),
+        x.enabled ? fmtShortDateTime(x.nextRunAt) : t(msg("paused")),
+      ],
+      [
+        t(msg("Last run")),
         x.lastRunAt
-          ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
-          : "never",
+          ? // A workflow's schedule row carries no status of its own: the
+            // run history below says how each run went.
+            x.lastRunStatus
+            ? `${fmtShortDateTime(x.lastRunAt)} (${x.lastRunStatus})`
+            : fmtShortDateTime(x.lastRunAt)
+          : t(msg("never")),
       ],
       [
-        "Concurrency",
-        x.concurrencyPolicy === "allow" ? "allow overlap" : "skip while active",
+        t(msg("Concurrency")),
+        x.concurrencyPolicy === "allow"
+          ? t(msg("allow overlap"))
+          : t(msg("skip while active")),
       ],
-      ["Per-run timeout", `${x.timeoutSeconds}s`],
-      ["Max tool calls", String(x.maxToolCalls)],
-      ["Max turns", String(x.maxTurns)],
+      [t(msg("Per-run timeout")), `${x.timeoutSeconds}s`],
+      [t(msg("Max tool calls")), String(x.maxToolCalls)],
+      [t(msg("Max turns")), String(x.maxTurns)],
       [
-        "Per-run cost cap",
-        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : "none",
+        t(msg("Per-run cost cap")),
+        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : t(msg("none")),
       ],
       [
-        "Lifetime budget",
+        t(msg("Lifetime budget")),
         x.budgetMillicents
           ? `${fmtCost(x.spentMillicents)} / ${fmtCost(x.budgetMillicents)}`
-          : `${fmtCost(x.spentMillicents)} spent (no cap)`,
+          : t(msg("{{spent}} spent (no cap)"), {
+              spent: fmtCost(x.spentMillicents),
+            }),
       ],
       [
-        "Runs",
-        x.maxRuns ? `${x.runCount} / ${x.maxRuns}` : `${x.runCount} (no cap)`,
+        t(msg("Runs")),
+        x.maxRuns
+          ? `${x.runCount} / ${x.maxRuns}`
+          : t(msg("{{count}} (no cap)"), { count: x.runCount }),
       ],
       [
-        "Avg cost / run",
+        t(msg("Avg cost / run")),
         x.runCount > 0 && x.spentMillicents > 0
           ? fmtCost(x.spentMillicents / x.runCount)
           : undefined,
       ],
       [
-        "Failure auto-pause",
+        t(msg("Failure auto-pause")),
         x.disableOnFailureCount
-          ? `after ${x.disableOnFailureCount} (current streak ${x.consecutiveFailures})`
-          : "off",
+          ? t(msg("after {{count}} (current streak {{streak}})"), {
+              count: x.disableOnFailureCount,
+              streak: x.consecutiveFailures,
+            })
+          : // No explicit limit still has a safety net (backend
+            // fn_automation_failure_pauses): "off" was never true of it.
+            t(
+              msg(
+                "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
+              ),
+              { streak: x.consecutiveFailures }
+            ),
       ],
-      ["Starts", x.startAt ? fmtDateTime(x.startAt) : undefined],
-      ["Expires", x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
+      [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
+      [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
       [
-        "Allowed tools",
-        x.allowedTools.length ? x.allowedTools.join(", ") : "all available",
+        t(msg("Allowed tools")),
+        x.allowedTools.length
+          ? x.allowedTools.join(", ")
+          : t(msg("all available")),
       ],
       [
-        "Auto-approved tools",
+        t(msg("Auto-approved tools")),
         x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
       ],
     ]
@@ -140,16 +180,20 @@ export const AutomationDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> Back to automations
+          <ArrowLeft size={14} /> <T>Back to workflows</T>
         </button>
 
-        <div class="flex items-start justify-between gap-3">
+        {/* On a phone the actions sit under the title, so a long name wraps
+          (up to two lines) instead of being cut off beside Run now. */}
+        <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
-              <Show when={!a().enabled}>
-                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                  paused
+            <div class="flex items-start gap-2">
+              <h3 class="line-clamp-2 text-lg font-semibold break-words text-pretty">
+                {a().name}
+              </h3>
+              <Show when={!a().enabled && !attentionFor(a())}>
+                <span class="mt-1 shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  <T>paused</T>
                 </span>
               </Show>
             </div>
@@ -161,29 +205,39 @@ export const AutomationDetail: Component<{
             <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
-                variant="ghost"
-                title="Edit"
-                aria-label="Edit automation"
-                onClick={() => setEditing(true)}
+                title={t(msg("Run now"))}
+                disabled={runNow.isPending}
+                onClick={() => {
+                  // Land on the live run; its view follows a multi-step
+                  // workflow's dispatch to the run doing the work.
+                  void runNow.mutate(a().id).then(
+                    (run) => props.onSelectRun(run.id),
+                    () => undefined
+                  )
+                }}
               >
-                <Pencil size={15} />
+                <Run size={15} /> <T>Run now</T>
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                title="Run now"
-                aria-label="Run now"
-                onClick={() => runNow.mutate(a().id)}
+                title={t(msg("Edit"))}
+                aria-label={t(msg("Edit workflow"))}
+                onClick={() =>
+                  props.onEdit ? props.onEdit() : setEditing(true)
+                }
               >
-                <Run size={15} />
+                <Pencil size={15} />
               </Button>
               <Show when={!isOnce()}>
                 <Button
                   size="sm"
                   variant="ghost"
-                  title={a().enabled ? "Pause" : "Resume"}
+                  title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
                   aria-label={
-                    a().enabled ? "Pause automation" : "Resume automation"
+                    a().enabled
+                      ? t(msg("Pause workflow"))
+                      : t(msg("Resume workflow"))
                   }
                   onClick={() =>
                     setEnabled.mutate({ id: a().id, enabled: !a().enabled })
@@ -197,13 +251,22 @@ export const AutomationDetail: Component<{
               <Button
                 size="sm"
                 variant="ghost"
-                title="Delete"
-                aria-label="Delete automation"
+                title={t(msg("Delete"))}
+                aria-label={t(msg("Delete workflow"))}
                 onClick={() => {
-                  if (confirm(`Delete automation "${a().name}"?`)) {
-                    del.mutate(a().id)
-                    props.onDeleted()
-                  }
+                  const id = a().id
+                  showConfirmationDialog({
+                    title: t(msg("Delete workflow")),
+                    content: t(msg('Delete automation "{{name}}"?'), {
+                      name: a().name,
+                    }),
+                    confirmLabel: t(msg("Delete")),
+                    variant: "destructive",
+                    onConfirm: async () => {
+                      await del.mutate(id)
+                      props.onDeleted()
+                    },
+                  })
                 }}
               >
                 <Trash2 size={15} class="text-destructive" />
@@ -212,6 +275,17 @@ export const AutomationDetail: Component<{
           </Show>
         </div>
 
+        {/* Why it needs you — a system pause, a failing streak, an empty
+            balance — with the error and the one action that fixes it. */}
+        <WorkflowAttentionBanner
+          automation={a()}
+          onResume={
+            props.writable
+              ? () => setEnabled.mutate({ id: a().id, enabled: true })
+              : undefined
+          }
+        />
+
         {/* Goal / script body */}
         <Show when={a().executionMode === "agentic" ? a().goal : a().script}>
           <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
@@ -219,11 +293,11 @@ export const AutomationDetail: Component<{
           </pre>
         </Show>
 
-        {/* Full configuration */}
+        {/* Schedule, model and last/next run up front; limits and budgets are
+            for the few who tune them. */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Configuration</h4>
           <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-            <For each={rows()}>
+            <For each={rows().slice(0, 4)}>
               {([k, v]) => (
                 <>
                   <dt class="text-muted-foreground">{k}</dt>
@@ -232,16 +306,31 @@ export const AutomationDetail: Component<{
               )}
             </For>
           </dl>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer text-muted-foreground">
+              <T>More settings</T>
+            </summary>
+            <dl class="mt-1 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1">
+              <For each={rows().slice(4)}>
+                {([k, v]) => (
+                  <>
+                    <dt class="text-muted-foreground">{k}</dt>
+                    <dd class="min-w-0 break-words">{v}</dd>
+                  </>
+                )}
+              </For>
+            </dl>
+          </details>
         </section>
 
         {/* Run history */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">Run history</h4>
-          {/* isPending must be checked BEFORE reading runs.data: a cold or
-              re-keyed query suspends on the .data read and blanks the whole
-              Settings surface to its LazyShow skeleton (scroll reset). */}
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Run history</T>
+          </h4>
+          {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
-            when={!runs.isPending && (runs.data?.runs ?? []).length > 0}
+            when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
             fallback={
               <Show
                 when={runs.isError}
@@ -249,21 +338,25 @@ export const AutomationDetail: Component<{
                   <Show
                     when={runs.isPending}
                     fallback={
-                      <p class="text-xs text-muted-foreground">No runs yet.</p>
+                      <p class="text-xs text-muted-foreground">
+                        <T>No runs yet.</T>
+                      </p>
                     }
                   >
-                    <p class="text-xs text-muted-foreground">Loading runs…</p>
+                    <p class="text-xs text-muted-foreground">
+                      <T>Loading runs…</T>
+                    </p>
                   </Show>
                 }
               >
                 <p class="text-xs text-destructive">
-                  Couldn't load run history.
+                  <T>Couldn't load run history.</T>
                 </p>
               </Show>
             }
           >
             <div class="flex flex-col gap-1">
-              <For each={runs.data?.runs ?? []}>
+              <For each={queryData(runs)?.runs ?? []}>
                 {(r) => (
                   <button
                     type="button"
@@ -273,11 +366,20 @@ export const AutomationDetail: Component<{
                     <div class="flex min-w-0 items-center gap-2">
                       <StatusBadge status={r.status} />
                       <span class="truncate text-xs text-muted-foreground">
-                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        {t(triggerLabel(r.trigger))} ·{" "}
+                        <time
+                          datetime={r.createdAt}
+                          title={fmtDateTime(r.createdAt)}
+                        >
+                          {fmtShortDateTime(r.createdAt)}
+                        </time>
                         <Show when={r.pendingActionsCount > 0}>
                           {" · "}
                           <span class="text-amber-600 dark:text-amber-400">
-                            {r.pendingActionsCount} awaiting approval
+                            <T>
+                              <Var>{r.pendingActionsCount}</Var> awaiting
+                              approval
+                            </T>
                           </span>
                         </Show>
                       </span>

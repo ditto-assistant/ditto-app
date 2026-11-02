@@ -32,17 +32,18 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 type PresetId = "all" | "30d" | "3m" | "12m" | "year" | "custom"
 
 const PRESETS: ReadonlyArray<{ id: PresetId; label: string }> = [
-  { id: "all", label: "All time" },
-  { id: "30d", label: "Last 30 days" },
-  { id: "3m", label: "Last 3 months" },
-  { id: "12m", label: "Last 12 months" },
-  { id: "year", label: "This year" },
-  { id: "custom", label: "Custom range…" },
+  { id: "all", label: msg("All time") },
+  { id: "30d", label: msg("Last 30 days") },
+  { id: "3m", label: msg("Last 3 months") },
+  { id: "12m", label: msg("Last 12 months") },
+  { id: "year", label: msg("This year") },
+  { id: "custom", label: msg("Custom range…") },
 ]
 
 interface SelectedSubject {
@@ -104,6 +105,7 @@ function presetWindow(id: PresetId): { start?: string; end?: string } {
  * report (back-compatible empty scope).
  */
 const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
+  const t = useT()
   const subjects = useTopSubjects()
 
   const [preset, setPreset] = createSignal<PresetId>("all")
@@ -204,8 +206,8 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
   return (
     <section
-      class="rounded-xl border border-border bg-card/60 p-3 shadow-paper"
-      aria-label="Insight scope"
+      class="rounded-xl border border-border bg-card/60 p-3 shadow-surface"
+      aria-label={t(msg("Insight scope"))}
     >
       <div class="flex flex-wrap items-center gap-2">
         {/* Timeframe */}
@@ -220,17 +222,17 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             )}
           >
             <CalendarRange class="h-4 w-4 text-primary/80" aria-hidden="true" />
-            <span>{presetLabel()}</span>
+            <span>{t(presetLabel())}</span>
             <ChevronDown class="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
           </PopoverTrigger>
           <PopoverContent class="w-56 p-1.5">
-            <div role="listbox" aria-label="Timeframe">
+            <div role="listbox" aria-label={t(msg("Timeframe"))}>
               <For each={PRESETS}>
                 {(p) => (
                   <button
                     type="button"
                     role="option"
-                    aria-selected={preset() === p.id}
+                    aria-selected={preset() === p.id ? "true" : "false"}
                     onClick={() => setPreset(p.id)}
                     class={cn(
                       "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted",
@@ -239,7 +241,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                         : "text-muted-foreground"
                     )}
                   >
-                    <span>{p.label}</span>
+                    <span>{t(p.label)}</span>
                     <Show when={preset() === p.id}>
                       <Check class="h-4 w-4 text-primary" aria-hidden="true" />
                     </Show>
@@ -263,9 +265,13 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
           >
             <Tags class="h-4 w-4 text-primary/80" aria-hidden="true" />
             <span>
-              {selected().length > 0
-                ? `Topics: ${selected().length} selected`
-                : "All topics"}
+              {selected().length > 0 ? (
+                t(msg("Topics: {{count}} selected"), {
+                  count: selected().length,
+                })
+              ) : (
+                <T>All topics</T>
+              )}
             </span>
             <ChevronDown class="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
           </PopoverTrigger>
@@ -280,8 +286,8 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                   type="text"
                   value={subjectQuery()}
                   onInput={(e) => setSubjectQuery(e.currentTarget.value)}
-                  placeholder="Filter topics…"
-                  aria-label="Filter topics"
+                  placeholder={t(msg("Filter topics…"))}
+                  aria-label={t(msg("Filter topics"))}
                   class="w-full bg-transparent py-1.5 text-sm outline-none placeholder:text-muted-foreground"
                 />
               </div>
@@ -292,25 +298,27 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                   when={subjects.error() && subjects.subjects().length === 0}
                 >
                   <div class="px-2 py-6 text-center text-xs text-muted-foreground">
-                    <p>Couldn't load topics.</p>
+                    <p>
+                      <T>Couldn't load topics.</T>
+                    </p>
                     <button
                       type="button"
                       onClick={() => subjects.refetch()}
-                      class="mt-1 font-medium text-primary hover:underline"
+                      class="mt-1 font-medium text-primary underline hover:decoration-2"
                     >
-                      Retry
+                      <T>Retry</T>
                     </button>
                   </div>
                 </Match>
                 <Match when={subjects.isLoading()}>
                   <div class="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
                     <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                    Loading topics…
+                    <T>Loading topics…</T>
                   </div>
                 </Match>
                 <Match when={filteredSubjects().length === 0}>
                   <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                    No topics match.
+                    <T>No topics match.</T>
                   </p>
                 </Match>
                 <Match when={true}>
@@ -322,7 +330,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                         <button
                           type="button"
                           role="menuitemcheckbox"
-                          aria-checked={checked()}
+                          aria-checked={checked() ? "true" : "false"}
                           onClick={() => toggleSubject(s.id, s.subjectText)}
                           class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted"
                         >
@@ -354,10 +362,14 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                     >
                       <Show
                         when={subjects.isFetchingNextPage()}
-                        fallback={<span>Load more topics</span>}
+                        fallback={
+                          <span>
+                            <T>Load more topics</T>
+                          </span>
+                        }
                       >
                         <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                        Loading…
+                        <T>Loading…</T>
                       </Show>
                     </button>
                   </Show>
@@ -367,14 +379,16 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             <Show when={selected().length > 0}>
               <div class="flex items-center justify-between border-t border-border px-2 py-1.5">
                 <span class="text-xs text-muted-foreground">
-                  {selected().length} selected
+                  <T>
+                    <Var>{selected().length}</Var> selected
+                  </T>
                 </span>
                 <button
                   type="button"
                   onClick={() => setSelected([])}
-                  class="text-xs font-medium text-primary hover:underline"
+                  class="text-xs font-medium text-primary underline hover:decoration-2"
                 >
-                  Clear
+                  <T>Clear</T>
                 </button>
               </div>
             </Show>
@@ -388,10 +402,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
               size="sm"
               onClick={resetScope}
               class="gap-1.5 text-muted-foreground"
-              title="Clear scope (whole graph)"
+              title={t(msg("Clear scope (whole graph)"))}
             >
               <X class="h-3.5 w-3.5" aria-hidden="true" />
-              Reset
+              <T>Reset</T>
             </Button>
           </Show>
           <Button
@@ -400,10 +414,12 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             disabled={props.generating || customInvalid() || rateLimited()}
             title={
               rateLimited()
-                ? `Daily limit of ${DAILY_ON_DEMAND_INSIGHT_LIMIT} reports reached`
+                ? t(msg("Daily limit of {{limit}} reports reached"), {
+                    limit: DAILY_ON_DEMAND_INSIGHT_LIMIT,
+                  })
                 : isWholeGraph()
-                  ? "Generate a digest over your whole memory graph"
-                  : "Generate a scoped digest"
+                  ? t(msg("Generate a digest over your whole memory graph"))
+                  : t(msg("Generate a scoped digest"))
             }
           >
             <Show
@@ -411,12 +427,12 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
               fallback={
                 <>
                   <Sparkles class="mr-2 h-4 w-4" aria-hidden="true" />
-                  {isWholeGraph() ? "Generate" : "Generate scoped"}
+                  {isWholeGraph() ? <T>Generate</T> : <T>Generate scoped</T>}
                 </>
               }
             >
               <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              Generating…
+              <T>Generating…</T>
             </Show>
           </Button>
         </div>
@@ -426,7 +442,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
       <Show when={preset() === "custom"}>
         <div class="mt-3 flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-            From
+            <T>From</T>
             <Input
               type="date"
               value={customStart()}
@@ -435,7 +451,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             />
           </label>
           <label class="flex flex-col gap-1 text-xs text-muted-foreground">
-            To
+            <T>To</T>
             <Input
               type="date"
               value={customEnd()}
@@ -445,7 +461,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
           </label>
           <Show when={customInvalid()}>
             <p class="pb-2 text-xs text-destructive">
-              The start date must be before the end date.
+              <T>The start date must be before the end date.</T>
             </p>
           </Show>
         </div>
@@ -462,7 +478,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                   type="button"
                   onClick={() => toggleSubject(s.id, s.name)}
                   class="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/20 hover:text-foreground"
-                  aria-label={`Remove ${s.name}`}
+                  aria-label={t(msg("Remove {{name}}"), { name: s.name })}
                 >
                   <X class="h-3 w-3" aria-hidden="true" />
                 </button>
@@ -478,14 +494,17 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             for="insight-scope-label"
             class="text-xs text-muted-foreground"
           >
-            Label <span class="opacity-60">(optional, shown in history)</span>
+            <T>Label</T>{" "}
+            <span class="opacity-60">
+              <T>(optional, shown in history)</T>
+            </span>
           </label>
           <Input
             id="insight-scope-label"
             type="text"
             value={labelOverride()}
             onInput={(e) => setLabelOverride(e.currentTarget.value)}
-            placeholder={autoLabel() || "e.g. Q1 2026"}
+            placeholder={autoLabel() || t(msg("e.g. Q1 2026"))}
             class="h-9 max-w-xs"
           />
         </div>
@@ -497,9 +516,12 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
         fallback={
           <Show when={used() > 0}>
             <p class="mt-2 text-[11px] text-muted-foreground">
-              {remaining()} of {DAILY_ON_DEMAND_INSIGHT_LIMIT} daily reports
-              remaining. The limit keeps synthesis fast and affordable for
-              everyone.
+              <T>
+                <Var>{remaining()}</Var> of{" "}
+                <Var>{DAILY_ON_DEMAND_INSIGHT_LIMIT}</Var> daily reports
+                remaining. The limit keeps synthesis fast and affordable for
+                everyone.
+              </T>
             </p>
           </Show>
         }
@@ -513,15 +535,19 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             aria-hidden="true"
           />
           <span>
-            You've reached the daily limit of {DAILY_ON_DEMAND_INSIGHT_LIMIT}{" "}
-            insight reports.{" "}
+            <T>
+              You've reached the daily limit of{" "}
+              <Var>{DAILY_ON_DEMAND_INSIGHT_LIMIT}</Var> insight reports.
+            </T>{" "}
             <Show
               when={resetPhrase()}
-              fallback={<>You can generate more soon.</>}
+              fallback={<T>You can generate more soon.</T>}
             >
-              You can generate more {resetPhrase()}.
+              <T>
+                You can generate more <Var>{resetPhrase()}</Var>.
+              </T>
             </Show>{" "}
-            Browsing your past reports below is always available.
+            <T>Browsing your past reports below is always available.</T>
           </span>
         </div>
       </Show>

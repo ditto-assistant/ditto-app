@@ -1,8 +1,9 @@
 import { createSignal } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { getSubjectById } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { msg, useT } from "@/i18n"
 import { getErrorMessage } from "@/types/errors"
 
 export interface SubjectViewerData {
@@ -18,6 +19,7 @@ const [loadingId, setLoadingId] = createSignal<string | null>(null)
 export const subjectViewerData = activeSubject
 
 export function useSubjectViewer() {
+  const t = useT()
   const modal = useModal()
   const open = modal.createOpenHandler(ModalId.subjectViewer)
   // Resolve the active graph to its concrete kg_id (not the ?graph= alias) so a
@@ -30,14 +32,23 @@ export function useSubjectViewer() {
   }
 
   const viewSubjectById = async (subjectId: string) => {
+    const kg = activeKgID()
+    if (kg === undefined) {
+      toast.error(t(msg("Wait for the workspace to finish loading.")))
+      return
+    }
     setLoadingId(subjectId)
     try {
       const result = await getSubjectById({
         subjectId,
-        kg: activeKgID(),
+        kg,
       })
       if ("err" in result) {
-        toast.error(`Failed to load subject: ${getErrorMessage(result.err)}`)
+        toast.error(
+          t(msg("Failed to load subject: {{error}}"), {
+            error: getErrorMessage(result.err),
+          })
+        )
         return
       }
       const subject = result.ok

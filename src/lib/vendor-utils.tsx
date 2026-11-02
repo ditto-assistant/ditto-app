@@ -1,10 +1,11 @@
 import { Bolt, Microchip } from "lucide-solid"
-import { JSXElement } from "solid-js"
+
 import {
   SiAnthropic,
   SiBytedance,
   SiChutes,
   SiDeepseek,
+  SiEngy,
   SiGemini,
   SiGM,
   SiGoogle,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/brand-icons"
 import { cn } from "@/lib/utils"
 import { Vendor } from "@/types/llm"
+import type { JSX } from "@solidjs/web"
 
 export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
@@ -42,18 +44,20 @@ export const VENDOR_COLORS: Record<string, string> = {
   zhipu: "#3B82F6",
   gm: "#0F8A7A",
   chutes: "#63D297",
+  engy: "#F5511E",
   openrouter: "#7C6F64",
 }
 
 // Icons for specific model families (checked before vendor fallback)
-const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
-  gemini: (p) => <SiGemini {...p} />,
-  grok: (p) => <SiGrok {...p} />,
-  kimi: (p) => <SiKimi {...p} />,
-}
+const MODEL_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
+  {
+    gemini: (p) => <SiGemini {...p} />,
+    grok: (p) => <SiGrok {...p} />,
+    kimi: (p) => <SiKimi {...p} />,
+  }
 
 // Vendor icons by vendor ID
-const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
+const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSX.Element> =
   {
     google: (p) => <SiGoogle {...p} />,
     "google-ai": (p) => <SiGoogle {...p} />,
@@ -73,6 +77,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     zhipu: (p) => <SiZhipu {...p} />,
     gm: (p) => <SiGM {...p} />,
     chutes: (p) => <SiChutes {...p} />,
+    engy: (p) => <SiEngy {...p} />,
     openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
@@ -106,6 +111,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["chatglm", "zhipu"],
   ["gm/", "gm"],
   ["chutes/", "chutes"],
+  ["engy/", "engy"],
   ["openrouter/", "openrouter"],
 ]
 
@@ -124,7 +130,7 @@ export const getModelIcon = (
   modelName: string,
   vendor?: Vendor | string,
   className?: string
-): JSXElement | null => {
+): JSX.Element | null => {
   const props = { class: cn("w-full h-full", className) }
 
   // Strip "provider/" prefix (e.g. "google/gemini-3-flash" → "gemini-3-flash")

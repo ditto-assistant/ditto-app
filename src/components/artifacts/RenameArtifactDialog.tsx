@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { msg, T, useT } from "@/i18n"
 
 export type RenameTarget = {
   kind: "file" | "folder" | "project"
@@ -21,10 +22,10 @@ export type RenameTarget = {
 
 const titleFor = (kind: RenameTarget["kind"]) =>
   kind === "folder"
-    ? "Rename folder"
+    ? msg("Rename folder")
     : kind === "project"
-      ? "Rename project"
-      : "Rename file"
+      ? msg("Rename project")
+      : msg("Rename file")
 
 /**
  * Controlled rename dialog. The parent owns the target and the mutation; this
@@ -37,12 +38,16 @@ export const RenameArtifactDialog: Component<{
   onCancel: () => void
   onConfirm: (newName: string) => void
 }> = (props) => {
+  const t = useT()
   const [value, setValue] = createSignal("")
 
   // Re-seed the input each time a new target opens.
-  createEffect(() => {
-    if (props.target) setValue(props.target.currentName)
-  })
+  createEffect(
+    () => [props.target, props.target?.currentName] as const,
+    ([target, name]) => {
+      if (target && name !== undefined) setValue(name)
+    }
+  )
 
   const trimmed = () => value().trim()
   const canSubmit = () =>
@@ -64,7 +69,7 @@ export const RenameArtifactDialog: Component<{
     >
       <DialogContent class="max-w-sm">
         <DialogHeader>
-          <DialogTitle>{titleFor(props.target?.kind ?? "file")}</DialogTitle>
+          <DialogTitle>{t(titleFor(props.target?.kind ?? "file"))}</DialogTitle>
           <Show when={props.target?.hint}>
             <DialogDescription>{props.target?.hint}</DialogDescription>
           </Show>
@@ -73,7 +78,7 @@ export const RenameArtifactDialog: Component<{
           value={value()}
           autofocus
           disabled={props.pending}
-          aria-label="New name"
+          aria-label={t(msg("New name"))}
           onInput={(e) => setValue(e.currentTarget.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -88,10 +93,10 @@ export const RenameArtifactDialog: Component<{
             disabled={props.pending}
             onClick={() => props.onCancel()}
           >
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button disabled={!canSubmit()} onClick={submit}>
-            {props.pending ? "Renaming…" : "Rename"}
+            {props.pending ? <T>Renaming…</T> : <T>Rename</T>}
           </Button>
         </DialogFooter>
       </DialogContent>

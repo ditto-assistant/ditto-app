@@ -26,10 +26,6 @@
         "googleSearch": true,
         "readLinks": true
       },
-      "memory": {
-        "shortTermMemoryCount": 5,
-        "longTermMemoryChain": [3, 2, 1]
-      },
       "reasoningEffort": "medium"
     }
   },

@@ -1,7 +1,12 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { presignURLV2 } from "@/api/bucket"
 import { compressImage } from "@/lib/imageCompression"
-import { fetchWithDittoHeaders } from "@/lib/fetch"
+import {
+  fetchPresignedUpload,
+  fetchWithDittoHeaders,
+  fetchWithDittoHeadersForUser,
+} from "@/lib/fetch"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { auth } from "@/lib/firebase"
 import { getEffectiveFileType } from "@/lib/utils"
@@ -18,7 +23,6 @@ const UploadFileResponseSchema = z.object({
   size: z.number(),
   expiration: z.string(),
   converted: z.boolean(),
-  storageKey: z.string().optional().default(""),
 })
 export type UploadFileResponse = z.infer<typeof UploadFileResponseSchema>
 
@@ -66,6 +70,17 @@ type CreatePresignedUploadRequest = z.infer<
 
 type UploadImageOptions = {
   sessionId?: string | null
+  /** Firebase principal captured before any async preprocessing. */
+  user?: User
+  /** Cancels preprocessing follow-ups, presigning, upload, and fallback signing. */
+  signal?: AbortSignal
+}
+
+type UploadFileOptions = {
+  /** Firebase principal captured before an async attachment upload starts. */
+  user?: User
+  /** Cancels the authenticated upload when its account/workspace goes stale. */
+  signal?: AbortSignal
 }
 
 function asError(error: unknown, fallbackMessage: string): Error {
@@ -81,7 +96,9 @@ async function createPresignedUpload(
   contentType?: string,
   fileSize?: number,
   filename?: string,
-  sessionId?: string | null
+  sessionId?: string | null,
+  user?: User,
+  signal?: AbortSignal
 ): Promise<PresignedUploadResponse | Error> {
   const requestBody: CreatePresignedUploadRequest = {}
   if (contentType) requestBody.contentType = contentType
@@ -92,7 +109,7 @@ async function createPresignedUpload(
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/upload/presigned`,
     PresignedUploadResponseSchema,
-    { method: "POST", body: requestBody }
+    { method: "POST", body: requestBody, user, signal }
   )
 
   if (result.err) {
@@ -109,7 +126,8 @@ async function createPresignedUpload(
  */
 export async function uploadFile(
   fileData: File,
-  subfolder?: string
+  subfolder?: string,
+  options: UploadFileOptions = {}
 ): Promise<UploadFileResponse | Error> {
   try {
     const effectiveType = getEffectiveFileType(fileData)
@@ -126,13 +144,15 @@ export async function uploadFile(
       formData.append("subfolder", subfolder)
     }
 
-    const response = await fetchWithDittoHeaders(
-      (userID) => `/api/v2/users/${userID}/upload`,
-      {
-        method: "POST",
-        body: formData,
-      }
-    )
+    const requestOptions: RequestInit = {
+      method: "POST",
+      body: formData,
+      signal: options.signal,
+    }
+    const url = (userID: string) => `/api/v2/users/${userID}/upload`
+    const response = options.user
+      ? await fetchWithDittoHeadersForUser(options.user, url, requestOptions)
+      : await fetchWithDittoHeaders(url, requestOptions)
 
     if (response.status === 401) {
       return new Error("User not logged in")
@@ -166,14 +186,28 @@ export async function uploadImage(
   imageData: string | File,
   options: UploadImageOptions = {}
 ): Promise<string | Error> {
+  // Capture synchronously. Image decoding/compression can take long enough for
+  // the user to switch saved accounts before the first authenticated request.
+  const uploadUser = options.user ?? auth.currentUser
+  if (!uploadUser) return new Error("User not logged in")
+
+  const throwIfAborted = () => {
+    if (!options.signal?.aborted) return
+    throw options.signal.reason instanceof Error
+      ? options.signal.reason
+      : new DOMException("Upload cancelled", "AbortError")
+  }
+
   try {
+    throwIfAborted()
     let file: File
     let contentType: string
 
     if (typeof imageData === "string") {
       // Convert base64 to File
-      const response = await fetch(imageData)
+      const response = await fetch(imageData, { signal: options.signal })
       const blob = await response.blob()
+      throwIfAborted()
       contentType = blob.type || "image/jpeg"
       file = new File([blob], "image.jpg", { type: contentType })
     } else {
@@ -187,6 +221,7 @@ export async function uploadImage(
 
     // Compress image before upload to reduce size and token costs
     file = await compressImage(file)
+    throwIfAborted()
     contentType = getEffectiveFileType(file) || "image/jpeg"
 
     // Get presigned upload URL
@@ -194,7 +229,9 @@ export async function uploadImage(
       contentType,
       file.size,
       file.name,
-      options.sessionId
+      options.sessionId,
+      uploadUser,
+      options.signal
     )
 
     if (presignedResponse instanceof Error) {
@@ -202,13 +239,18 @@ export async function uploadImage(
     }
 
     // Upload file to S3 using presigned URL
-    const uploadResponse = await fetch(presignedResponse.uploadURL, {
-      method: "PUT",
-      headers: {
-        "Content-Type": contentType,
-      },
-      body: file,
-    })
+    const uploadResponse = await fetchPresignedUpload(
+      presignedResponse.uploadURL,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": contentType,
+        },
+        body: file,
+        signal: options.signal,
+      }
+    )
+    throwIfAborted()
 
     if (!uploadResponse.ok) {
       return new Error(`Failed to upload file: HTTP ${uploadResponse.status}`)
@@ -220,10 +262,7 @@ export async function uploadImage(
 
     // Extract the userID and path from the fileURL
     // URL format: https://content-prefix/userID/attachments/gallery/filename.jpg
-    const userID = auth.currentUser?.uid
-    if (!userID) {
-      return new Error("User not logged in")
-    }
+    const userID = uploadUser.uid
 
     const url = new URL(presignedResponse.fileURL)
     const pathParts = url.pathname.split("/")
@@ -236,7 +275,11 @@ export async function uploadImage(
     // Extract the path after userID (e.g., "attachments/gallery/filename.jpg")
     const filePath = pathParts.slice(userIndex + 1).join("/")
 
-    const presignResult = await presignURLV2(filePath)
+    const presignResult = await presignURLV2(filePath, {
+      user: uploadUser,
+      signal: options.signal,
+    })
+    throwIfAborted()
     return presignResult.presignedURL
   } catch (error) {
     console.error("Error uploading image with presigned URL:", error)
@@ -249,10 +292,14 @@ export async function uploadImage(
  * Handles Firestore, attachments, and Knowledge Graph in a single call
  */
 export async function deleteConversation(
-  conversationID: string
+  conversationID: string,
+  kgID?: string
 ): Promise<DeleteConversationResponse | Error> {
   const result = await fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/conversations/${conversationID}`,
+    (userId) => {
+      const path = `/api/v4/users/${userId}/conversations/${conversationID}`
+      return kgID ? `${path}?kg=${encodeURIComponent(kgID)}` : path
+    },
     DeleteConversationResponseSchema,
     { method: "DELETE" }
   )

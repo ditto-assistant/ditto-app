@@ -8,13 +8,25 @@ const mocks = vi.hoisted(() => ({
     ready: true,
   },
   listAutomations: vi.fn(),
+  createAutomation: vi.fn(),
+  pauseAutomation: vi.fn(),
+  queryClient: {
+    invalidateQueries: vi.fn(),
+    setQueryData: vi.fn(),
+  },
 }))
 
 vi.mock("@tanstack/solid-query", () => ({
-  useMutation: vi.fn(),
+  useMutation: (factory: () => unknown) => factory(),
   useQuery: (factory: () => unknown) => factory(),
-  useQueryClient: vi.fn(),
+  useQueryClient: () => mocks.queryClient,
 }))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.activeGraph,
@@ -26,15 +38,31 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/api/automations", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/automations")>()
-  return { ...actual, listAutomations: mocks.listAutomations }
+  return {
+    ...actual,
+    listAutomations: mocks.listAutomations,
+    createAutomation: mocks.createAutomation,
+    pauseAutomation: mocks.pauseAutomation,
+  }
 })
 
-import { useAutomationsList } from "./useAutomations"
+import {
+  useAutomationByKey,
+  useAutomationsList,
+  useCreateAutomation,
+  useSetAutomationEnabled,
+} from "./useAutomations"
 
 interface CapturedQuery {
   queryKey: unknown[]
   queryFn: () => Promise<unknown>
   enabled: boolean
+  staleTime?: number
+}
+
+interface CapturedMutation<TData, TVariables> {
+  mutationFn: (variables: TVariables) => Promise<TData>
+  onSuccess: (data: TData, variables: TVariables) => void
 }
 
 const query = (): CapturedQuery =>
@@ -43,11 +71,70 @@ const query = (): CapturedQuery =>
 beforeEach(() => {
   mocks.listAutomations.mockReset()
   mocks.listAutomations.mockResolvedValue({ ok: { automations: [] } })
+  mocks.createAutomation.mockReset()
+  mocks.pauseAutomation.mockReset()
+  mocks.queryClient.invalidateQueries.mockReset()
+  mocks.queryClient.setQueryData.mockReset()
   Object.assign(mocks.activeGraph, {
     alias: "main",
     kgID: "",
     status: "main",
     ready: true,
+  })
+})
+
+describe("automation proposal cache persistence", () => {
+  const created = {
+    id: "automation-1",
+    enabled: true,
+  }
+
+  it("always revalidates a cached by-key miss when the card remounts", () => {
+    const options = useAutomationByKey(
+      () => "call-1"
+    ) as unknown as CapturedQuery
+
+    expect(options.queryKey).toEqual(["automation-by-key", "call-1", "user-1"])
+    expect(options.staleTime).toBe(0)
+  })
+
+  it("replaces a cached by-key miss after creation", async () => {
+    mocks.createAutomation.mockResolvedValue({ ok: created })
+    const mutation = useCreateAutomation() as unknown as CapturedMutation<
+      typeof created,
+      { name: string; idempotencyKey?: string }
+    >
+    const spec = { name: "Daily digest", idempotencyKey: "call-1" }
+
+    const result = await mutation.mutationFn(spec)
+    mutation.onSuccess(result, spec)
+
+    expect(mocks.queryClient.setQueryData).toHaveBeenCalledWith(
+      ["automation-by-key", "call-1", "user-1"],
+      created
+    )
+  })
+
+  it("retains the disabled entity in the by-key cache after cancellation", async () => {
+    const cancelled = { ...created, enabled: false }
+    mocks.pauseAutomation.mockResolvedValue({ ok: cancelled })
+    const mutation = useSetAutomationEnabled() as unknown as CapturedMutation<
+      typeof cancelled,
+      { id: string; enabled: boolean; idempotencyKey?: string }
+    >
+    const variables = {
+      id: "automation-1",
+      enabled: false,
+      idempotencyKey: "call-1",
+    }
+
+    const result = await mutation.mutationFn(variables)
+    mutation.onSuccess(result, variables)
+
+    expect(mocks.queryClient.setQueryData).toHaveBeenCalledWith(
+      ["automation-by-key", "call-1", "user-1"],
+      cancelled
+    )
   })
 })
 

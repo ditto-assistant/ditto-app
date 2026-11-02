@@ -1,10 +1,12 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { CheckCircle2, Loader2, Slack, XCircle } from "lucide-solid"
-import { createEffect, createSignal, Match, Switch } from "solid-js"
+import { createSignal, Match, Show, Switch } from "solid-js"
 import { consumeIdentityLink } from "@/api/slack"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 
 type LinkState = "idle" | "linking" | "success" | "error"
 
@@ -13,7 +15,12 @@ type LinkState = "idle" | "linking" | "success" | "error"
 // signed-in Ditto account can be tied to their external Slack identity. The
 // route is wrapped in AuthenticatedRoute, so a signed-out visitor is bounced to
 // login (preserving this URL) and returns here to finish linking.
+//
+// Linking waits for an explicit button press: with several accounts signed in
+// on this device, the user first confirms (or switches) which Ditto account the
+// Slack identity is tied to.
 export default function SlackLinkScreen() {
+  const t = useT()
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const { user, isLoading } = useAuth()
@@ -25,31 +32,30 @@ export default function SlackLinkScreen() {
 
   const [state, setState] = createSignal<LinkState>("idle")
   const [errMsg, setErrMsg] = createSignal("")
+  const [accountChangePending, setAccountChangePending] = createSignal(false)
 
-  // Auto-consume the link once we have a signed-in user and a token.
-  createEffect(() => {
-    if (isLoading()) return
-    if (!user()?.uid) return
-    if (state() !== "idle") return
+  const canLink = () =>
+    state() === "idle" &&
+    !isLoading() &&
+    !!user()?.uid &&
+    !accountChangePending()
 
-    if (!token()) {
-      setErrMsg("This link is missing its token.")
-      setState("error")
-      return
-    }
-
+  const link = async () => {
+    if (!canLink()) return
+    setErrMsg("")
     setState("linking")
-    consumeIdentityLink(token())
-      .then(() => setState("success"))
-      .catch((err) => {
-        setErrMsg(
-          err instanceof Error
-            ? err.message
-            : "This link is invalid, expired, or already used."
-        )
-        setState("error")
-      })
-  })
+    try {
+      await consumeIdentityLink(token())
+      setState("success")
+    } catch (err) {
+      setErrMsg(
+        err instanceof Error
+          ? err.message
+          : t(msg("This link is invalid, expired, or already used."))
+      )
+      setState("error")
+    }
+  }
 
   return (
     <div class="flex min-h-screen items-center justify-center p-4">
@@ -57,45 +63,84 @@ export default function SlackLinkScreen() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Slack class="h-5 w-5" />
-            Link your Slack account
+            <T>Link your Slack account</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
           <Switch>
+            <Match when={!token()}>
+              <div class="flex flex-col items-center gap-3 py-4 text-center">
+                <XCircle class="h-10 w-10 text-destructive" />
+                <p class="text-sm text-muted-foreground">
+                  <T>This link is missing its token.</T>
+                </p>
+                <Button variant="outline" onClick={() => navigate("/")}>
+                  <T>Back to Ditto</T>
+                </Button>
+              </div>
+            </Match>
+
             <Match when={state() === "success"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle2 class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  Your Slack account is linked. Head back to Slack and keep
-                  chatting with Ditto there.
+                  <T>
+                    Your Slack account is linked. Head back to Slack and keep
+                    chatting with Ditto there.
+                  </T>
                 </p>
                 <Button class="w-full" onClick={() => navigate("/")}>
-                  Done
+                  <T>Done</T>
                 </Button>
               </div>
             </Match>
 
-            <Match when={state() === "error"}>
-              <div class="flex flex-col items-center gap-3 py-4 text-center">
-                <XCircle class="h-10 w-10 text-destructive" />
-                <p class="text-sm text-muted-foreground">{errMsg()}</p>
-                <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
-                </Button>
-              </div>
-            </Match>
+            <Match when={true}>
+              <ActingAccountChooser
+                id="slack-link"
+                heading={<T>Linking to</T>}
+                disabled={state() === "linking"}
+                onBeforeSwitch={() => {
+                  setErrMsg("")
+                  setState("idle")
+                }}
+                onPendingChange={setAccountChangePending}
+              />
 
-            <Match when={state() === "idle" || state() === "linking"}>
-              <div class="flex flex-col items-center gap-3 py-4 text-center">
-                <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-                <p class="text-sm text-muted-foreground">
-                  Linking your Slack account to{" "}
-                  <span class="font-medium">
-                    {user()?.email ?? "your Ditto account"}
-                  </span>
-                  …
-                </p>
-              </div>
+              <Show
+                when={state() === "error"}
+                fallback={
+                  <div class="space-y-3">
+                    <p class="text-sm text-muted-foreground">
+                      <T>
+                        Your Slack identity will be tied to this Ditto account.
+                        Switch accounts first if this isn't the one you want.
+                      </T>
+                    </p>
+                    <Button
+                      class="w-full"
+                      disabled={!canLink()}
+                      onClick={() => void link()}
+                    >
+                      <Show
+                        when={state() === "linking"}
+                        fallback={<T>Link Slack to this account</T>}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                        <T>Linking…</T>
+                      </Show>
+                    </Button>
+                  </div>
+                }
+              >
+                <div class="flex flex-col items-center gap-3 py-4 text-center">
+                  <XCircle class="h-10 w-10 text-destructive" />
+                  <p class="text-sm text-muted-foreground">{errMsg()}</p>
+                  <Button variant="outline" onClick={() => navigate("/")}>
+                    <T>Back to Ditto</T>
+                  </Button>
+                </div>
+              </Show>
             </Match>
           </Switch>
         </CardContent>

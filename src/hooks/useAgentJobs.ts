@@ -1,10 +1,12 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery } from "@tanstack/solid-query"
-import { createEffect, createMemo, createSignal, on } from "solid-js"
+import { createEffect, createMemo } from "solid-js"
 import {
   type AgentJobArtifactsResponse,
   AgentJobArtifactsResponseSchema,
   type AgentJobEvent,
-  AgentJobEventsResponseSchema,
+  type AgentJobEventsResponse,
+  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   AgentJobScopeSchema,
@@ -13,6 +15,7 @@ import {
   cancelAgentJob,
   deleteAgentJob,
   getAgentJobArtifacts,
+  listAgentJobEvents,
 } from "@/api/agentJobs"
 import { chatSocketConnected } from "@/api/chatSocket"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
@@ -39,11 +42,13 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
-      if (activeKgID()) params.set("kg", activeKgID())
+      const kg = activeKgID()
+      if (kg) params.set("kg", kg)
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
+    enabled: () => activeKgID() !== undefined,
     // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
     // healthy, so back the cadence WAY off when connected (30s safety net) and
     // keep the tighter 15s poll only when the socket is degraded/unavailable.
@@ -69,9 +74,9 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     // would share the stale ["agent-job", ""] entry and bleed data.
     queryKey: () => ["agent-job", jobId() ?? "", activeKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentJobSchema,
-    enabled: () => !!jobId(),
+    enabled: () => !!jobId() && activeKgID() !== undefined,
     // Poll while the job can still change, then stop — a
     // completed/failed/cancelled job is immutable, so polling it forever (e.g.
     // one poller per stale approval card in an open chat) is wasted refetches.
@@ -109,9 +114,10 @@ export function useAgentJobArtifacts(
   return useDittoQuery({
     queryKey: () => ["agent-job-artifacts", jobId() ?? "", activeKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentJobArtifactsResponseSchema,
-    enabled: () => !!jobId() && (enabled ? enabled() : true),
+    enabled: () =>
+      activeKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
   })
 }
@@ -197,11 +203,34 @@ export function useRunningJobCount() {
   // `running`, and the sidebar badge should reflect it immediately.
   const running = useAgentJobsList(() => "running" as AgentJobStatus)
   const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
-  const count = createMemo(() => {
-    const r = running.isPending ? 0 : (running.data?.total ?? 0)
-    const p = pending.isPending ? 0 : (pending.data?.total ?? 0)
-    return r + p
-  })
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const cachedTotal = (status: AgentJobStatus, query: typeof running) => {
+    // Query cache reads are deliberately used here instead of `query.data`.
+    // These shell-level badges live above the route's local Suspense boundaries;
+    // registering their resources with the app-root boundary would let a later
+    // cache reset replace the entire layout. dataUpdatedAt keeps this cache
+    // snapshot reactive through ordinary success-to-success refreshes.
+    void query.dataUpdatedAt
+    return queryClient.getQueryData<AgentJobListResponse>([
+      "agent-jobs",
+      status,
+      activeKgID(),
+      user()?.uid,
+    ])?.total
+  }
+  const countSnapshot = createMemo<{ scope: string; count: number }>(
+    (previous = { scope: "", count: 0 }) => {
+      const scope = `${user()?.uid ?? ""}\0${activeKgID() ?? ""}`
+      const r = cachedTotal("running", running)
+      const p = cachedTotal("pending", pending)
+      if (running.isPending || pending.isPending) {
+        return previous.scope === scope ? previous : { scope, count: 0 }
+      }
+      return { scope, count: (r ?? 0) + (p ?? 0) }
+    }
+  )
+  const count = () => countSnapshot().count
   const hasAnyJobs = createMemo(() => count() > 0)
   return {
     count,
@@ -211,92 +240,120 @@ export function useRunningJobCount() {
 }
 
 /**
- * Fetch events for an agent job, polling while it runs. Incremental: each poll
- * sends the highest event id seen as `?since=`, so we fetch only NEW events and
- * append them. This keeps the payload small as the log grows and — crucially —
- * gets past the backend's per-request `LIMIT 100`: a fixed full-list fetch
- * (since=0) can never see events beyond the first 100, so a long job's later
- * events (including the final completion) would otherwise never appear.
+ * Fetch events for an agent job, polling while it runs. The first page is
+ * reconciled authoritatively and full 100-row pages advance through `?since=`.
+ * This gets past the backend's per-request `LIMIT 100` while keeping every page
+ * in one persisted Solid Query value, so a reload cannot strand earlier pages.
  *
  * Returns an `events()` accessor (the accumulated, de-duplicated list) rather
  * than the raw query.
  */
 export function useAgentJobEvents(
   jobId: () => string | undefined,
+  jobKgID: () => string | undefined,
   isRunning: () => boolean
 ) {
-  const [events, setEvents] = createSignal<AgentJobEvent[]>([])
-  const [sinceId, setSinceId] = createSignal(0)
-
-  // Reset the accumulator + cursor when the job actually changes, so one task's
-  // events never bleed into another. jobId() reads props.job, which is a fresh
-  // object on every 5s status poll — and Solid's `on` re-runs when its tracked
-  // source changes, not when the value does. A plain `on(jobId, …)` therefore
-  // fired on every poll and wiped the accumulator (resetting `since` to 0),
-  // flashing the log back to the empty "startup" state every few seconds.
-  // Memoizing the id (createMemo only notifies on a real value change) makes
-  // this fire only on an actual job switch.
-  const currentJobId = createMemo(() => jobId())
-  createEffect(
-    on(
-      currentJobId,
-      () => {
-        setEvents([])
-        setSinceId(0)
-      },
-      { defer: true }
-    )
-  )
-
-  const query = useDittoQuery({
-    queryKey: () => ["agent-job-events", jobId() ?? ""],
-    url: (userId) => {
-      const base = `/api/v2/users/${userId}/agent/jobs/${jobId()}/events`
-      const s = sinceId()
-      return s > 0 ? `${base}?since=${s}` : base
+  const { user } = useAuth()
+  const query = useInfiniteQuery<
+    AgentJobEventsResponse,
+    Error,
+    {
+      pages: AgentJobEventsResponse[]
+      pageParams: number[]
     },
-    schema: AgentJobEventsResponseSchema,
-    enabled: () => !!jobId(),
-    refetchInterval: () => (isRunning() ? 3_000 : false),
-    staleTime: 1_000,
+    readonly (string | undefined)[],
+    number
+  >(() => {
+    const userID = user()?.uid
+    const id = jobId()
+    const kgID = jobKgID()
+    return {
+      // One durable query owns the complete page history. Persisting separate
+      // ordinary queries per cursor left the merge only in a component signal;
+      // a full reload could rehydrate page-local slices and lose early DOCX
+      // activity. InfiniteData persists the ordered pages as one atomic value.
+      queryKey: agentJobEventsQueryKey(id, kgID ?? "", userID),
+      queryFn: ({ pageParam }) =>
+        listAgentJobEvents(userID as string, id as string, pageParam, kgID),
+      initialPageParam: 0,
+      getNextPageParam: (lastPage, _allPages, lastPageParam) => {
+        if (lastPage.events.length < AGENT_JOB_EVENTS_PAGE_SIZE)
+          return undefined
+        const next = lastPage.events.reduce(
+          (maxID, event) => Math.max(maxID, event.id),
+          lastPageParam
+        )
+        return next > lastPageParam ? next : undefined
+      },
+      enabled: !!userID && !!id && kgID !== undefined,
+      refetchInterval: isRunning() ? 3_000 : false,
+      // A completed history is cheap and authoritative. Always reconcile it on
+      // remount after persisted-cache restoration instead of trusting a partial
+      // page set left by an interrupted live poll.
+      refetchOnMount: "always",
+      staleTime: 1_000,
+    }
   })
 
-  // Append each new batch and advance the cursor. The backend caps a response
-  // at 100 events, so a full page means more remain — pull the next page
-  // immediately, which drains the backlog for long or already-finished jobs.
-  createEffect(() => {
-    const batch = query.data?.events
-    if (!batch || batch.length === 0) return
-    setEvents((prev) => {
-      const seen = new Set(prev.map((e) => e.id))
-      const fresh = batch.filter((e) => !seen.has(e.id))
-      return fresh.length ? [...prev, ...fresh] : prev
-    })
-    const batchMax = batch.reduce((m, e) => (e.id > m ? e.id : m), 0)
-    setSinceId((prev) => (batchMax > prev ? batchMax : prev))
-    if (batch.length >= 100) {
-      queryClient.invalidateQueries({
-        queryKey: ["agent-job-events", jobId() ?? ""],
-      })
+  // Drain every full 100-row page, including for already-completed jobs. The
+  // final short page remains part of the same persisted InfiniteData value and
+  // grows on polling while the job is live.
+  createEffect(
+    () => !!query.hasNextPage && !query.isFetchingNextPage,
+    (hasNext) => {
+      if (hasNext) {
+        void query.fetchNextPage()
+      }
     }
+  )
+
+  const events = createMemo(() => {
+    if (query.isPending) return []
+    const byID = new Map<number, AgentJobEvent>()
+    for (const page of queryData(query)?.pages ?? []) {
+      for (const event of page.events) byID.set(event.id, event)
+    }
+    return Array.from(byID.values()).sort((a, b) => a.id - b.id)
   })
 
   // When the job stops running, fetch once more: polling is gated on isRunning,
   // so it would otherwise stop one tick short of the terminal completion event.
-  createEffect(
-    on(isRunning, (running, prev) => {
-      if (prev && !running && jobId()) {
-        queryClient.invalidateQueries({
-          queryKey: ["agent-job-events", jobId() ?? ""],
-        })
-      }
-    })
-  )
+  createEffect(isRunning, (running, prev) => {
+    if (prev && !running && jobId()) {
+      void query.refetch()
+    }
+  })
 
   return {
     events,
     isLoading: () => query.isLoading && events().length === 0,
   }
+}
+
+export function agentJobEventsQueryKey(
+  jobId: string | undefined,
+  kgID: string,
+  userID?: string
+) {
+  return ["agent-job-events-infinite", jobId ?? "", kgID, userID] as const
+}
+
+const AGENT_JOB_EVENTS_PAGE_SIZE = 100
+
+export function agentJobEventsURL(
+  userId: string,
+  jobId: string | undefined,
+  sinceId: number,
+  kgID: string
+) {
+  if (!jobId) throw new Error("jobId is required for agent job events")
+
+  const params = new URLSearchParams()
+  if (sinceId > 0) params.set("since", String(sinceId))
+  if (kgID) params.set("kg", kgID)
+  const query = params.toString()
+  const base = `/api/v2/users/${userId}/agent/jobs/${jobId}/events`
+  return query ? `${base}?${query}` : base
 }
 
 export function agentJobQueryMatchesScope(

@@ -1,13 +1,13 @@
 import { App } from "@capacitor/app"
-import { BookOpen, ExternalLink, Sparkles } from "lucide-solid"
+import { BookOpen, ExternalLink } from "@/components/shell/AppIcons"
 import {
   Component,
   createSignal,
   For,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js"
 import {
   ALL_VERSIONS_NEWEST_FIRST,
@@ -15,24 +15,29 @@ import {
 } from "@/components/WhatsNew/versionsList"
 import "@/components/WhatsNew/WhatsNew.css"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
+import {
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import Spinner from "@/components/ui/Spinner"
-import useWhatsNew from "@/hooks/useWhatsNew"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
-import { version as appVersion } from "../../../../package.json"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
 
 const DOCS_URL = "https://heyditto.ai/docs"
+const INITIAL_RELEASE_NOTES = 8
 
 const VersionRow: Component<{
   entry: VersionEntry
   defaultOpen: boolean
 }> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(props.defaultOpen)
   const isCurrent = () => props.entry.version === appVersion
   const LazyComp = props.entry.Component
@@ -52,14 +57,16 @@ const VersionRow: Component<{
       }}
     >
       <CollapsibleTrigger
-        class="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50 data-[expanded]:rounded-b-none data-[expanded]:border-b-0"
-        aria-label={`Release notes for v${props.entry.version}`}
+        class="settings-release-trigger flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50"
+        aria-label={t(msg("Release notes for v{{version}}"), {
+          version: props.entry.version,
+        })}
       >
         <span class="flex items-center gap-2">
           <span class="font-semibold">v{props.entry.version}</span>
           <Show when={isCurrent()}>
             <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-              Current
+              <T>Current</T>
             </span>
           </Show>
         </span>
@@ -70,8 +77,8 @@ const VersionRow: Component<{
           {open() ? "−" : "+"}
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent class="rounded-b-md border border-border bg-background/40 px-4 pb-4 pt-1">
-        <Suspense
+      <CollapsibleContent class="settings-release-content border-t border-border px-4 pb-4 pt-1">
+        <Loading
           fallback={
             <div class="flex items-center justify-center py-6">
               <Spinner size="sm" />
@@ -79,20 +86,24 @@ const VersionRow: Component<{
           }
         >
           <LazyComp />
-        </Suspense>
+        </Loading>
       </CollapsibleContent>
     </Collapsible>
   )
 }
 
 const AboutTabContent: Component = () => {
-  const { openWhatsNew } = useWhatsNew()
   const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
     null
   )
+  const [showAllVersions, setShowAllVersions] = createSignal(false)
+  const visibleVersionEntries = () =>
+    showAllVersions()
+      ? ALL_VERSIONS_NEWEST_FIRST
+      : ALL_VERSIONS_NEWEST_FIRST.slice(0, INITIAL_RELEASE_NOTES)
   let disposed = false
 
-  onMount(() => {
+  onSettled(() => {
     if (!isNativePlatform()) return
 
     void App.getInfo()
@@ -114,77 +125,88 @@ const AboutTabContent: Component = () => {
     track("settings", { action: "navigate", context: "about_docs" })
   }
 
-  const handleWhatsNewClick = () => {
-    openWhatsNew(appVersion, true)
-  }
-
   return (
-    <div class="space-y-6 px-5 py-5">
-      <Card>
-        <CardContent class="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <div class="grid gap-3 sm:grid-cols-2">
-            <div>
-              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Ditto version
-              </p>
-              <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
-            </div>
-            <Show when={nativeAppVersion()}>
-              {(version) => (
-                <div>
-                  <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    App version
-                  </p>
-                  <p class="mt-1 text-lg font-semibold">v{version()}</p>
-                </div>
-              )}
-            </Show>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleWhatsNewClick}
-            class="sm:self-center"
-          >
-            <Sparkles class="mr-2 size-4" />
-            What's new in this version
-          </Button>
-        </CardContent>
-      </Card>
+    <SettingsPage>
+      <SettingsGroup title={<T>Ditto</T>}>
+        <div class="settings-row">
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
+              <T>Ditto version</T>
+            </span>
+            <span class="settings-row-description">v{appVersion}</span>
+          </span>
+        </div>
 
-      <a
-        href={DOCS_URL}
-        target="_blank"
-        rel="noopener noreferrer"
-        onClick={handleDocsClick}
-        class="flex items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-sm transition-colors hover:bg-muted/50"
-      >
-        <span class="flex items-center gap-3">
-          <span class="flex size-8 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <Show when={nativeAppVersion()}>
+          {(version) => (
+            <div class="settings-row">
+              <span class="settings-row-copy">
+                <span class="settings-row-title">
+                  <T>App version</T>
+                </span>
+                <span class="settings-row-description">v{version()}</span>
+              </span>
+            </div>
+          )}
+        </Show>
+
+        <a
+          href={DOCS_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={handleDocsClick}
+          class="settings-row group text-sm transition-colors hover:bg-muted/50"
+        >
+          <span class="settings-row-icon">
             <BookOpen class="size-4" />
           </span>
-          <span class="flex flex-col">
-            <span class="font-medium text-foreground">Documentation</span>
-            <span class="text-xs text-muted-foreground">heyditto.ai/docs</span>
+          <span class="settings-row-copy">
+            <span class="settings-row-title">
+              <T>Documentation</T>
+            </span>
+            <span class="settings-row-description">heyditto.ai/docs</span>
           </span>
-        </span>
-        <ExternalLink class="size-4 text-muted-foreground" />
-      </a>
+          <ExternalLink class="size-4 text-muted-foreground transition-colors group-hover:text-foreground" />
+        </a>
+      </SettingsGroup>
 
-      <section>
-        <div class="mb-3 flex items-baseline justify-between">
-          <h3 class="text-sm font-semibold text-foreground">Release notes</h3>
+      <SettingsGroup
+        title={<T>Release notes</T>}
+        action={
           <span class="text-xs text-muted-foreground">
-            {ALL_VERSIONS_NEWEST_FIRST.length} versions
+            <T>
+              <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var> versions
+            </T>
           </span>
-        </div>
-        <div class="space-y-2">
-          <For each={ALL_VERSIONS_NEWEST_FIRST}>
+        }
+      >
+        <div class="settings-release-list">
+          <For each={visibleVersionEntries()}>
             {(entry, i) => <VersionRow entry={entry} defaultOpen={i() === 0} />}
           </For>
+          <Show when={ALL_VERSIONS_NEWEST_FIRST.length > INITIAL_RELEASE_NOTES}>
+            <Button
+              variant="outline"
+              class="mt-4 min-h-11 w-full sm:w-auto"
+              aria-expanded={showAllVersions() ? "true" : "false"}
+              onClick={() => setShowAllVersions((value) => !value)}
+            >
+              <Show
+                when={showAllVersions()}
+                fallback={
+                  <T>
+                    Show all <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var>{" "}
+                    versions
+                  </T>
+                }
+              >
+                <T>Show recent versions</T>
+              </Show>
+            </Button>
+          </Show>
         </div>
-      </section>
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

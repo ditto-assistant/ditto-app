@@ -2,31 +2,56 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
+  createEffect,
   createSignal,
-  type JSX,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
 } from "solid-js"
-import { toast } from "sonner-solid"
-import { classifyCameraError } from "@/lib/cameraErrors"
+import { toast } from "@/lib/toast"
+import { CameraCaptureError, classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
-import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
+import {
+  type LiveModeCameraDevice,
+  useLiveModeCamera,
+} from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
+import {
+  createLiveClientActions,
+  liveActionDriver,
+} from "@/lib/liveClientActions"
+import type { JSX } from "@solidjs/web"
+import { computerLiveBridge } from "@/desktop/desktopComputerLive"
+import {
+  desktopLiveRouted,
+  toggleDesktopLive,
+} from "@/desktop/liveLauncherState"
 
 type LiveModeState =
   | "idle"
   | "connecting"
+  | "reconnecting"
   | "listening"
   | "speaking"
   | "tool_calling"
+  | "resume_unavailable"
+
+export type LiveSessionMode = "live" | "meeting"
+
+/** How a live (not meeting) session is presented: the floating orb in the
+ * chat feed, or the full-screen view. Switching never touches the socket. */
+export type LiveView = "orb" | "expanded"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -37,14 +62,35 @@ interface Transcript {
 export type LiveClientMessage =
   | { type: "audio"; data: string }
   | { type: "image"; data: string; mimeType: string }
-  | { type: "activity_start" }
+  | { type: "text"; text: string }
+  | { type: "activity_start"; id?: string }
   | { type: "activity_end" }
+  | { type: "recovery_input_ready"; id: string }
   | { type: "user_approval_response"; id: string; approved: boolean }
+
+const MAX_CALL_CONTROL_NOTICE_IDS = 64
 
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
-export const LIVE_MODE_RECONNECT_DELAYS_MS = [250, 750, 1500]
+export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
+export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
+export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
+const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
+
+export function liveModeReconnectDelayMs(
+  attempt: number,
+  random: () => number = Math.random
+): number {
+  const exponent = Math.min(Math.max(attempt, 0), 31)
+  const base = Math.min(
+    LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+    LIVE_MODE_MIN_RECONNECT_DELAY_MS * 2 ** exponent
+  )
+  if (attempt <= 0) return base
+  return Math.round(base / 2 + random() * (base / 2))
+}
 
 export function queuePendingLiveClientMessage(
   pendingClientMessages: LiveClientMessage[],
@@ -103,6 +149,8 @@ export type ApprovalResolutionStatus =
   | "sent"
   | "declined"
   | "expired"
+  | "canceled"
+  | "interrupted"
   | "failed"
 
 export interface ApprovalResolution extends PendingApproval {
@@ -113,8 +161,61 @@ const TERMINAL_APPROVAL_STATUSES = new Set<ApprovalResolutionStatus>([
   "sent",
   "declined",
   "expired",
+  "canceled",
+  "interrupted",
   "failed",
 ])
+
+function resolutionHeading(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
+  switch (resolution.status) {
+    case "sending":
+      return t(msg("Sending feedback…"))
+    case "declining":
+      return t(msg("Declining request…"))
+    case "sent":
+      return t(msg("Feedback sent"))
+    case "declined":
+      return t(msg("Feedback not sent"))
+    case "interrupted":
+      return t(msg("Result not confirmed"))
+    case "canceled":
+      return t(msg("Approval canceled"))
+    case "expired":
+      return t(msg("Approval expired"))
+    case "failed":
+      return t(msg("Couldn’t send feedback"))
+  }
+}
+
+function resolutionDescription(
+  resolution: ApprovalResolution,
+  t: ReturnType<typeof useT>
+): string {
+  switch (resolution.status) {
+    case "sending":
+    case "declining":
+      return t(msg("Waiting for confirmation."))
+    case "sent":
+      return ""
+    case "declined":
+      return t(msg("You declined the request."))
+    case "interrupted":
+      return t(
+        msg(
+          "The connection changed during the action. We can’t confirm whether feedback was sent."
+        )
+      )
+    case "canceled":
+      return t(msg("Connection changed before approval. No feedback was sent."))
+    case "expired":
+      return t(msg("Approval timed out. No feedback was sent."))
+    case "failed":
+      return t(msg("The server couldn’t file the report."))
+  }
+}
 
 function approvalStatusFromServer(
   value: unknown
@@ -148,30 +249,49 @@ function approvalStatusFromToolResult(
 
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
+  mode: Accessor<LiveSessionMode>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
+  meetingSummary: Accessor<string>
+  transcriptMayBeIncomplete: Accessor<boolean>
+  recoveryNeedsInput: Accessor<boolean>
+  recoveryNeedsUnmute: Accessor<boolean>
+  callControlNotice: Accessor<boolean>
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
   respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
+  speechAmplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
   clearSummarizing: () => void
   startLiveMode: () => Promise<void>
+  startMeetingMode: () => Promise<void>
+  restartLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
   isMuted: Accessor<boolean>
   toggleMute: () => void
   cameraOn: Accessor<boolean>
+  cameraBusy: Accessor<boolean>
+  cameraAvailable: Accessor<boolean>
+  cameras: Accessor<LiveModeCameraDevice[]>
+  selectedCameraId: Accessor<string>
+  selectCamera: (deviceId: string) => void
+  flipCamera: () => void
   toggleCamera: () => void
   getVideoElement: () => HTMLVideoElement | null
+  liveView: Accessor<LiveView>
+  setLiveView: (view: LiveView) => void
+  /** Short spoken-safe line for the orb's caption chip, e.g. "Opening Memory
+   * settings…". Owned by whoever performs the action; cleared on session end. */
+  actionCaption: Accessor<string | null>
+  setActionCaption: (caption: string | null) => void
 }
 
-const LiveModeContext = createContext<LiveModeContextValue | undefined>(
-  undefined
-)
+const LiveModeContext = createContext<LiveModeContextValue | null>(null)
 
 export function useLiveMode(): LiveModeContextValue {
   const context = useContext(LiveModeContext)
@@ -181,14 +301,19 @@ export function useLiveMode(): LiveModeContextValue {
   return context
 }
 
+/** For chrome that may render outside the provider (tests, embeds). */
+export function useOptionalLiveMode(): LiveModeContextValue | undefined {
+  return useContext(LiveModeContext) ?? undefined
+}
+
 interface LiveModeProviderProps {
   children: JSX.Element
 }
 
 export function LiveModeProvider(props: LiveModeProviderProps) {
+  const t = useT()
   const auth = useAuth()
   const aiDataConsent = useAIDataConsent()
-  const audio = useLiveModeAudio()
   const camera = useLiveModeCamera()
   const userQuery = useUser()
   const queryClient = useQueryClient()
@@ -206,8 +331,32 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
+  const [liveView, setLiveView] = createSignal<LiveView>("orb")
+  const [actionCaption, setActionCaption] = createSignal<string | null>(null)
+  // Every session opens as the orb; presentation never outlives its session.
+  createEffect(isActive, (active, previous) => {
+    if (previous === undefined || active) return
+    setLiveView("orb")
+    setActionCaption(null)
+  })
+  const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
+  const [meetingSummary, setMeetingSummary] = createSignal("")
+  const [transcriptMayBeIncomplete, setTranscriptMayBeIncomplete] =
+    createSignal(false)
+  const [recoveryNeedsInput, setRecoveryNeedsInput] = createSignal(false)
+  const [recoveryNeedsUnmute, setRecoveryNeedsUnmute] = createSignal(false)
+  const [callControlNotice, setCallControlNotice] = createSignal(false)
+  const seenCallControlNotices = new Set<string>()
+  let providerRecoveryId = ""
+  let providerRecoveryStatus: "reconnecting" | "input_required" | null = null
+  let speechActivityOpen = false
+  let recoveryAwaitingSpeech = false
+  let recoverySpeechCanStart = false
+  let recoveryNewInputSent = false
+  let recoveryAutoMuted = false
+
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
@@ -217,11 +366,110 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
 
+  const audio = useLiveModeAudio({
+    onPlaybackStart: () => {
+      if (isActive() && (state() === "listening" || state() === "tool_calling"))
+        setState("speaking")
+    },
+    onPlaybackEnd: () => {
+      if (isActive() && state() === "speaking") {
+        setState(activeToolCall() ? "tool_calling" : "listening")
+      }
+    },
+  })
+
+  let lastApprovalFeedback:
+    | { id: string; status: ApprovalResolutionStatus }
+    | undefined
+
+  const dismissPendingApprovalFeedback = () => {
+    if (
+      lastApprovalFeedback &&
+      !TERMINAL_APPROVAL_STATUSES.has(lastApprovalFeedback.status)
+    ) {
+      toast.dismiss(lastApprovalFeedback.id)
+      lastApprovalFeedback = undefined
+    }
+  }
+
+  createEffect(approvalResolution, (resolution) => {
+    if (!resolution) {
+      dismissPendingApprovalFeedback()
+      return
+    }
+
+    const id = `live-approval:${resolution.id}`
+    const terminal = TERMINAL_APPROVAL_STATUSES.has(resolution.status)
+    // Brief success receipts settle quickly; explanations need reading time.
+    // Use the same lifetime for the drawer and its resolution bookkeeping.
+    const duration = !terminal
+      ? Infinity
+      : resolution.status === "sent"
+        ? LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS
+        : resolution.status === "interrupted"
+          ? 8000
+          : 6000
+    if (lastApprovalFeedback?.id !== id) dismissPendingApprovalFeedback()
+    if (
+      lastApprovalFeedback?.id !== id ||
+      lastApprovalFeedback.status !== resolution.status
+    ) {
+      const publish = !terminal
+        ? toast.loading
+        : resolution.status === "sent"
+          ? toast.success
+          : resolution.status === "failed"
+            ? toast.error
+            : resolution.status === "interrupted"
+              ? toast.warning
+              : toast.info
+      publish(resolutionHeading(resolution, t), {
+        id,
+        description: resolutionDescription(resolution, t),
+        retention: "transient",
+        duration,
+      })
+      lastApprovalFeedback = { id, status: resolution.status }
+    }
+    if (!terminal) return
+
+    const { status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current !== null &&
+        current.id === resolution.id &&
+        current.status === status
+          ? null
+          : current
+      )
+    }, duration)
+
+    // The shared drawer owns visible expiry, including time queued behind a
+    // decision. Clearing bookkeeping must not discard an unseen result.
+    return () => clearTimeout(dismissTimer)
+  })
+  onCleanup(dismissPendingApprovalFeedback)
+
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
-  let startLiveModeInFlight = false
-  let currentWsUrl = ""
+  let startupGeneration = 0
+  let activeStartup: number | null = null
+  let providerDisposed = false
+  let wakeLockRequest: object | null = null
+  let currentConnection:
+    | {
+        wsBase: string
+        threadId: string
+        captureMode: "client_vad" | "continuous"
+        mode: LiveSessionMode
+      }
+    | undefined
+  let resumeToken = ""
+  let resumeReady = false
+  let sessionEstablished = false
+  let connectionGeneration = 0
+  let connectingGeneration: number | null = null
   let reconnectAttempts = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   const pendingClientMessages: LiveClientMessage[] = []
@@ -229,22 +477,69 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Track last audio received time to detect silence after tool responses
   let lastAudioTime = 0
   let silenceCheckTimer: ReturnType<typeof setTimeout> | null = null
-  // Timer to transition from "speaking" back to "listening" when audio stops
-  let speakingEndTimer: ReturnType<typeof setTimeout> | null = null
   // Timer to leave the tool state if Gemini does not emit audio/transcript after a tool result
   let toolResultGraceTimer: ReturnType<typeof setTimeout> | null = null
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
+  const endingSockets = new Map<WebSocket, ReturnType<typeof setTimeout>>()
 
-  onMount(() => {
-    if (!import.meta.env.VITE_SIMULATOR) return
-    if (typeof window === "undefined") return
-    const params = new URL(window.location.href).searchParams
-    if (params.get("snapshot") !== "live-mode") return
+  // Voice orchestration (lib/liveClientActions.ts): `client_action` frames run
+  // against the app through the in-router bridge, and `client_context` keeps
+  // the server's view of the route and active agent current. Context only goes
+  // to a socket whose session has started.
+  let contextSocket: WebSocket | null = null
+  const clientActions = createLiveClientActions({
+    driver: liveActionDriver,
+    setLiveView: () => setLiveView,
+    sessionReady: () =>
+      !!ws && ws === contextSocket && ws.readyState === WebSocket.OPEN,
+    sendContext: (message) => ws?.send(JSON.stringify(message)),
+  })
 
+  // In-app navigation never ends a call: the provider sits above the Router.
+  // Leaving the document does — browser Back past the first page this
+  // document loaded, a reload, closing the tab — so ask first while a call
+  // is active instead of ending it silently. Simulator sessions are scripted,
+  // with no call to lose, and harnesses reload them freely.
+  const confirmLeavingCall = (event: BeforeUnloadEvent): void => {
+    if (!isActive() || import.meta.env.VITE_SIMULATOR) return
+    event.preventDefault()
+    event.returnValue = ""
+  }
+  if (typeof window !== "undefined") {
+    window.addEventListener("beforeunload", confirmLeavingCall)
+    onCleanup(() =>
+      window.removeEventListener("beforeunload", confirmLeavingCall)
+    )
+  }
+
+  // Simulator builds (the heyditto.ai demo) have no microphone pipeline or
+  // realtime backend, so a session shows a scripted transcript instead of
+  // opening a socket. Also used by the `?snapshot=live-mode` screenshots.
+  function showSimulatorLiveSession(sessionMode: LiveSessionMode): void {
+    sessionStartedAt = Date.now()
     setIsActive(true)
     setState("listening")
+    setMode(sessionMode)
+    if (sessionMode === "meeting") {
+      setTranscripts([
+        {
+          role: "user",
+          text: "Let’s ship the private beta on Friday. Maya owns the release checklist, and Omar will confirm the preview channel by Thursday afternoon.",
+          timestamp: Date.now() - 12_000,
+        },
+        {
+          role: "user",
+          text: "The open question is whether onboarding should include the import step in this first release.",
+          timestamp: Date.now() - 2_000,
+        },
+      ])
+      setMeetingSummary(
+        "Summary\n- The team plans to ship the private beta on Friday.\n\nDecisions\n- Keep the first release focused.\n\nAction items\n- Maya: finish the release checklist.\n- Omar: confirm the preview channel by Thursday afternoon.\n\nOpen questions\n- Include the import step in first-release onboarding?"
+      )
+      return
+    }
     setTranscripts([
       {
         role: "user",
@@ -262,10 +557,18 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       name: "search_memories",
       args: { query: "Drive access CASA launch checklist investor memo" },
     })
+  }
+
+  onSettled(() => {
+    if (!import.meta.env.VITE_SIMULATOR) return
+    if (typeof window === "undefined") return
+    const params = new URL(window.location.href).searchParams
+    const snapshot = params.get("snapshot")
+    if (snapshot !== "live-mode" && snapshot !== "meeting-mode") return
+    showSimulatorLiveSession(snapshot === "meeting-mode" ? "meeting" : "live")
   })
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
-  const SPEAKING_GAP_MS = 300 // 300ms gap in audio chunks = done speaking
   const TOOL_RESULT_GRACE_MS = 700
 
   function resetSilenceTimer() {
@@ -296,7 +599,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       if (currentState === "listening" && isActive()) {
         const elapsed = Date.now() - lastAudioTime
         if (elapsed >= SILENCE_TIMEOUT_MS) {
-          toast.info("Ditto seems unresponsive — try speaking again")
+          toast.info(t(msg("Ditto seems unresponsive — try speaking again")))
         }
       }
     }, SILENCE_TIMEOUT_MS)
@@ -310,73 +613,319 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function sendLiveMessage(message: LiveClientMessage) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message))
-      return
+      return true
     }
     queuePendingLiveClientMessage(pendingClientMessages, message)
+    return false
   }
 
   function flushPendingClientMessages(socket: WebSocket): void {
     for (const message of pendingClientMessages) {
       socket.send(JSON.stringify(message))
+      if (
+        message.type === "text" &&
+        message.text.trim() !== "" &&
+        providerRecoveryStatus === "input_required"
+      )
+        recoveryNewInputSent = true
     }
     pendingClientMessages.length = 0
   }
 
-  function scheduleLiveModeReconnect(): void {
-    if (!currentWsUrl || !isActive()) return
+  function isOnline(): boolean {
+    return typeof navigator === "undefined" || navigator.onLine !== false
+  }
 
-    if (reconnectAttempts >= LIVE_MODE_RECONNECT_DELAYS_MS.length) {
-      toast.error("Live mode disconnected unexpectedly")
-      cleanupSession()
+  function resetInterruptedPlayback(): void {
+    resetSilenceTimer()
+    resetToolResultGraceTimer()
+    setActiveToolCall(null)
+    audio.flushPlayback()
+  }
+
+  function applyProviderRecovery(
+    id: unknown,
+    status: unknown,
+    restoring = false
+  ): boolean {
+    if (
+      !isActive() ||
+      typeof id !== "string" ||
+      !/^live-recovery-[a-f0-9-]{36}-[1-9][0-9]*$/.test(id) ||
+      (status !== "reconnecting" && status !== "input_required")
+    )
+      return false
+    if (providerRecoveryId && providerRecoveryId !== id) {
+      const current = providerRecoveryId.split("-")
+      const next = id.split("-")
+      if (
+        current.slice(0, -1).join("-") !== next.slice(0, -1).join("-") ||
+        BigInt(next.at(-1)!) <= BigInt(current.at(-1)!)
+      )
+        return false
+    }
+    // Duplicate loss frames cannot roll a ready provider back to reconnecting.
+    if (
+      providerRecoveryId === id &&
+      (providerRecoveryStatus === "input_required" ||
+        providerRecoveryStatus === null)
+    ) {
+      // A duplicate loss event must not regress a ready provider. An accepted
+      // browser reattachment still has to leave the transport reconnect state.
+      if (restoring) setState("listening")
+      return true
+    }
+    if (providerRecoveryId !== id) {
+      providerRecoveryId = id
+      recoveryNewInputSent = false
+      recoveryAwaitingSpeech = true
+      recoverySpeechCanStart = !speechActivityOpen
+      if (currentConnection?.captureMode === "continuous" && !audio.isMuted()) {
+        recoveryAutoMuted = true
+        audio.toggleMute()
+      }
+      // A recovered provider must never receive queued speech from its predecessor.
+      for (let index = pendingClientMessages.length - 1; index >= 0; index--) {
+        if (
+          pendingClientMessages[index].type !== "text" &&
+          pendingClientMessages[index].type !== "user_approval_response"
+        )
+          pendingClientMessages.splice(index, 1)
+      }
+    }
+    providerRecoveryStatus = status
+    resetInterruptedPlayback()
+    setRecoveryNeedsInput(status === "input_required")
+    setRecoveryNeedsUnmute(
+      status === "input_required" &&
+        currentConnection?.captureMode === "continuous" &&
+        recoveryAwaitingSpeech
+    )
+    setState(status === "reconnecting" ? "reconnecting" : "listening")
+    if (status === "input_required" && ws?.readyState === WebSocket.OPEN)
+      flushPendingClientMessages(ws)
+    return true
+  }
+
+  function clearRecoveryForNewReply(): void {
+    if (providerRecoveryStatus !== "input_required" || !recoveryNewInputSent)
+      return
+    setRecoveryNeedsInput(false)
+    providerRecoveryStatus = null
+  }
+
+  function scheduleLiveModeReconnect(): void {
+    if (!currentConnection || !isActive()) return
+    if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+      failConnection({ code: "live_connection_failed" }, "retry_limit")
       return
     }
 
-    const delayMs = LIVE_MODE_RECONNECT_DELAYS_MS[reconnectAttempts]
-    reconnectAttempts += 1
-    setState("connecting")
+    resetInterruptedPlayback()
+    setState("reconnecting")
     ws = null
+    if (!isOnline()) {
+      clearReconnectTimer()
+      return
+    }
+
+    const attempt = reconnectAttempts
+    const delayMs = liveModeReconnectDelayMs(attempt)
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
-      if (!isActive() || !currentWsUrl) return
-      connectLiveModeWebSocket(currentWsUrl, true)
+      if (!isActive() || !currentConnection) return
+      void connectLiveModeWebSocket(true)
     }, delayMs)
+    track("Live Mode Reconnect Scheduled", {
+      attempt: reconnectAttempts + 1,
+      delayMs,
+    })
   }
 
-  function connectLiveModeWebSocket(wsUrl: string, isReconnect = false): void {
-    const socket = new WebSocket(wsUrl)
-    ws = socket
-
-    socket.onopen = () => {
-      if (ws !== socket) return
-      clearReconnectTimer()
-      flushPendingClientMessages(socket)
-      setState("listening")
-      if (isReconnect) {
-        reconnectAttempts = 0
-        track("Live Mode Reconnected")
-      }
+  async function connectLiveModeWebSocket(
+    isReconnect = false,
+    initialToken?: string
+  ): Promise<void> {
+    const config = currentConnection
+    const generation = connectionGeneration
+    if (
+      !config ||
+      !isActive() ||
+      !isOnline() ||
+      ws ||
+      connectingGeneration === generation
+    ) {
+      return
     }
-
-    socket.onmessage = handleMessage
-
-    socket.onerror = () => {
-      // Browsers normally follow this with onclose, where we can distinguish
-      // clean shutdown from deploy/network reconnect.
-    }
-
-    socket.onclose = (event) => {
-      if (ws !== socket || !isActive()) return
-      if (event.code === 1000) {
-        cleanupSession()
+    // Count dials here so online/foreground events cannot bypass the limit.
+    // Only session_started resets it; opening a socket is not admission.
+    if (isReconnect) {
+      if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+        failConnection({ code: "live_connection_failed" }, "retry_limit")
         return
       }
-      scheduleLiveModeReconnect()
+      reconnectAttempts += 1
+    }
+    connectingGeneration = generation
+
+    try {
+      let token = initialToken
+      try {
+        token ??= await auth.getToken()
+      } catch {
+        if (generation === connectionGeneration && isActive()) {
+          scheduleLiveModeReconnect()
+        }
+        return
+      }
+      if (generation !== connectionGeneration || !isActive()) return
+      if (!token) {
+        markResumeUnavailable(
+          t(msg("Please sign in again to continue Live Mode."))
+        )
+        return
+      }
+
+      const wsParams = new URLSearchParams({
+        token,
+        session_id: config.threadId,
+      })
+      if (config.mode === "meeting") {
+        wsParams.set("mode", "meeting")
+      }
+      if (config.captureMode === "client_vad") {
+        wsParams.set("activity_detection", "client_vad")
+      }
+      if (isReconnect && resumeToken) {
+        wsParams.set("resume_token", resumeToken)
+      }
+      const wsUrl = `${config.wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
+      let socket: WebSocket
+      try {
+        socket = new WebSocket(wsUrl)
+      } catch {
+        if (generation === connectionGeneration && isActive()) {
+          scheduleLiveModeReconnect()
+        }
+        return
+      }
+      ws = socket
+
+      socket.onopen = () => {
+        if (ws !== socket) return
+        clearReconnectTimer()
+      }
+
+      socket.onmessage = (event) => handleMessage(event, socket, isReconnect)
+
+      socket.onerror = () => {
+        // Browsers normally follow this with onclose, where we can distinguish
+        // clean shutdown from deploy/network reconnect.
+      }
+
+      socket.onclose = (event) => {
+        if (ws !== socket || !isActive()) return
+        track("Live Mode Disconnected", {
+          closeCode: event.code,
+          resumeReady,
+        })
+        if (sessionEstablished && !resumeToken) {
+          markResumeUnavailable(
+            t(
+              msg(
+                "This Live Mode session does not support reconnecting safely."
+              )
+            )
+          )
+          return
+        }
+        scheduleLiveModeReconnect()
+      }
+    } finally {
+      if (connectingGeneration === generation) {
+        connectingGeneration = null
+      }
     }
   }
 
-  function handleMessage(event: MessageEvent) {
+  function failConnection(
+    error: Record<string, unknown>,
+    reason: "server_error" | "retry_limit"
+  ): void {
+    const retryMode = mode()
+    const retryUser = auth.user()?.uid
+    const retryThread = activeThreadId()
+    track("Live Mode Connection Failed", {
+      reason,
+      attempt: reconnectAttempts,
+      sessionEstablished,
+      mode: retryMode,
+    })
+    // A server error is a failed session, including on older backends that
+    // send only message text. Detach close handlers before releasing capture
+    // so a following close cannot start a new admission attempt.
+    cleanupSession()
+    flush()
+    notifyError(
+      {
+        ...error,
+        code:
+          typeof error.code === "string"
+            ? error.code
+            : "live_connection_failed",
+      },
+      t,
+      {
+        operation:
+          retryMode === "meeting"
+            ? t(msg("Meeting mode disconnected"))
+            : t(msg("Live Mode disconnected")),
+        where: retryMode === "meeting" ? "Meeting mode" : "Live Mode",
+        onRetry: () => {
+          // Drawer actions can outlive the call or its account/thread.
+          if (
+            providerDisposed ||
+            auth.user()?.uid !== retryUser ||
+            activeThreadId() !== retryThread
+          )
+            return
+          void startSession(retryMode)
+        },
+      }
+    )
+  }
+
+  function markResumeUnavailable(message: string): void {
+    clearReconnectTimer()
+    connectionGeneration += 1
+    if (ws) {
+      ws.onopen = null
+      ws.onmessage = null
+      ws.onerror = null
+      ws.onclose = null
+      ws.close()
+      ws = null
+    }
+    pendingClientMessages.length = 0
+    camera.stopCamera()
+    audio.stopCapture()
+    audio.flushPlayback()
+    setRecoveryNeedsInput(false)
+    setRecoveryNeedsUnmute(false)
+    setCallControlNotice(false)
+    setState("resume_unavailable")
+    toast.error(message)
+    track("Live Mode Resume Unavailable")
+  }
+
+  function handleMessage(
+    event: MessageEvent,
+    socket: WebSocket,
+    isReconnect: boolean
+  ) {
+    if (ws !== socket) return
     let data: Record<string, unknown>
     try {
       data = JSON.parse(event.data as string)
@@ -388,30 +937,184 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     const type = data.type as string
 
     switch (type) {
-      case "session_started":
-        setState("listening")
+      case "session_started": {
+        if (isReconnect && resumeToken && data.resumed !== true) {
+          markResumeUnavailable(
+            t(msg("The previous Live Mode session could not be resumed."))
+          )
+          break
+        }
+        const nextResumeToken = data.resumeToken
+        if (typeof nextResumeToken === "string" && nextResumeToken !== "") {
+          resumeToken = nextResumeToken
+        }
+        let restoredRecovery = applyProviderRecovery(
+          data.recoveryId,
+          data.recoveryStatus,
+          true
+        )
+        const restoredAudioStatus =
+          restoredRecovery &&
+          providerRecoveryStatus === "reconnecting" &&
+          data.audioRecoveryId === providerRecoveryId
+            ? "reconnecting"
+            : "input_required"
+        if (
+          applyProviderRecovery(data.audioRecoveryId, restoredAudioStatus, true)
+        ) {
+          // The visible notice may have been consumed by a typed reply while
+          // audio still requires a new speech boundary or capture gesture.
+          recoveryAwaitingSpeech = true
+          recoverySpeechCanStart = !speechActivityOpen
+          const continuous = currentConnection?.captureMode === "continuous"
+          if (continuous && !audio.isMuted()) {
+            recoveryAutoMuted = true
+            audio.toggleMute()
+          }
+          setRecoveryNeedsUnmute(
+            continuous && providerRecoveryStatus !== "reconnecting"
+          )
+          if (!restoredRecovery)
+            setRecoveryNeedsInput(
+              !continuous && providerRecoveryStatus === "input_required"
+            )
+          restoredRecovery = true
+        }
+        if (
+          !restoredRecovery &&
+          data.recoveryId == null &&
+          data.recoveryStatus == null &&
+          data.audioRecoveryId == null
+        ) {
+          // An accepted server snapshot with no gates supersedes transport
+          // state from the old socket. Keep the ID ledger for duplicate fencing.
+          providerRecoveryStatus = null
+          recoveryAwaitingSpeech = false
+          recoverySpeechCanStart = false
+          recoveryNewInputSent = false
+          setRecoveryNeedsInput(false)
+          setRecoveryNeedsUnmute(false)
+        }
+        if (
+          isActive() &&
+          data.contextMode === "native_context" &&
+          data.contextReason !== "provider_recovery_incomplete_generation" &&
+          (!restoredRecovery || typeof data.contextReason === "string")
+        )
+          setTranscriptMayBeIncomplete(true)
+        sessionEstablished = true
+        resumeReady = resumeToken !== ""
+        if (providerRecoveryStatus !== "reconnecting")
+          flushPendingClientMessages(socket)
+        if (!restoredRecovery) setState("listening")
+        reconnectAttempts = 0
+        contextSocket = socket
+        clientActions.sessionStarted()
+        if (isReconnect) {
+          track(
+            currentConnection?.mode === "meeting"
+              ? "Meeting Mode Reconnected"
+              : "Live Mode Reconnected",
+            { resumed: data.resumed === true }
+          )
+        } else {
+          track(
+            currentConnection?.mode === "meeting"
+              ? "Meeting Mode Started"
+              : "Live Mode Started",
+            {
+              wakeLock: wakeLock != null,
+              captureMode: currentConnection?.captureMode ?? "unknown",
+            }
+          )
+        }
+        break
+      }
+
+      case "provider_recovery":
+        if (data.contextMode === "native_context")
+          applyProviderRecovery(data.id, data.status)
+        break
+
+      case "call_control_notice":
+        // A denied end request is an explicit control decision, not a lost
+        // connection or proof that the provider finished replying. Render only
+        // fixed translated UI copy, never a provider-supplied message.
+        if (
+          isActive() &&
+          mode() === "live" &&
+          state() !== "resume_unavailable" &&
+          data.code === "end_call_denied" &&
+          data.status === "active" &&
+          typeof data.id === "string" &&
+          /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+            data.id
+          ) &&
+          !seenCallControlNotices.has(data.id)
+        ) {
+          if (seenCallControlNotices.size >= MAX_CALL_CONTROL_NOTICE_IDS) {
+            const oldest = seenCallControlNotices.values().next().value
+            if (oldest !== undefined) seenCallControlNotices.delete(oldest)
+          }
+          seenCallControlNotices.add(data.id)
+          setCallControlNotice(true)
+        }
+        break
+
+      case "context_fallback":
+        // Only a known machine state controls this notice. Never render the
+        // server message/reason, and ignore late events while awaiting End ack.
+        if (isActive() && data.status === "native_context")
+          setTranscriptMayBeIncomplete(true)
+        break
+
+      case "session_resumption_ready": {
+        const nextResumeToken = data.resumeToken
+        if (typeof nextResumeToken === "string" && nextResumeToken !== "") {
+          resumeToken = nextResumeToken
+          resumeReady = true
+        }
+        break
+      }
+
+      case "resume_unavailable":
+        markResumeUnavailable(
+          typeof data.message === "string"
+            ? data.message
+            : t(msg("This Live Mode session can no longer be resumed."))
+        )
         break
 
       case "session_ended":
-        toast.info("Ditto ended the call")
+        toast.info(t(msg("Ditto ended the call")))
         resetSilenceTimer()
         cleanupSession()
         break
 
       case "audio":
+        if (
+          providerRecoveryStatus === "reconnecting" ||
+          (providerRecoveryStatus === "input_required" && !recoveryNewInputSent)
+        )
+          break
+        if (typeof data.data === "string" && data.data !== "") {
+          setCallControlNotice(false)
+          clearRecoveryForNewReply()
+        }
         resetToolResultGraceTimer()
-        if (state() !== "speaking") setState("speaking")
+        if (mode() === "meeting") {
+          // Gemini Live currently emits audio for every model response. Meeting
+          // Mode discards it so Ditto never talks over the room; the matching
+          // output transcript becomes the rolling notes instead.
+          if (state() !== "listening") setState("listening")
+          break
+        }
         lastAudioTime = Date.now()
         resetSilenceTimer()
-        // Reset the speaking-end timer — when audio stops arriving for
-        // SPEAKING_GAP_MS, transition back to "listening".
-        if (speakingEndTimer) clearTimeout(speakingEndTimer)
-        speakingEndTimer = setTimeout(() => {
-          if (state() === "speaking") {
-            setState("listening")
-          }
-        }, SPEAKING_GAP_MS)
         if (typeof data.data === "string") {
+          // playPCM owns the speaking lifecycle. Its playback callbacks follow
+          // the Web Audio queue, so network and transcript completion cannot
+          // close the mouth while buffered output is still audible.
           audio.playPCM(data.data)
         }
         break
@@ -419,7 +1122,23 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       case "transcript": {
         const role = data.role as "user" | "assistant"
         const text = data.text as string
+        if (mode() === "meeting" && role === "assistant") break
         if (role && text) {
+          if (role === "assistant") {
+            if (
+              providerRecoveryStatus === "reconnecting" ||
+              (providerRecoveryStatus === "input_required" &&
+                !recoveryNewInputSent)
+            )
+              break
+            clearRecoveryForNewReply()
+          }
+          if (
+            role === "assistant" &&
+            typeof text === "string" &&
+            text.trim() !== ""
+          )
+            setCallControlNotice(false)
           setTranscripts((prev) => [
             ...prev,
             { role, text, timestamp: Date.now() },
@@ -428,25 +1147,36 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
             resetToolResultGraceTimer()
             setState("listening")
           }
-          // turnComplete on assistant transcript means model is done speaking
-          if (role === "assistant" && state() === "speaking") {
-            setState("listening")
-          }
         }
         break
       }
 
+      case "meeting_summary":
+        if (mode() === "meeting" && typeof data.text === "string") {
+          setMeetingSummary(data.text.trim())
+        }
+        break
+
       case "tool_call":
+        if (mode() === "meeting") break
         resetToolResultGraceTimer()
-        setState("tool_calling")
         setActiveToolCall({
           id: (data.id as string) ?? "",
           name: (data.name as string) ?? "tool",
           args: (data.args as Record<string, unknown>) ?? {},
         })
+        if (!audio.isPlaying()) setState("tool_calling")
         break
 
       case "user_approval_request":
+        if (mode() === "meeting") {
+          sendLiveMessage({
+            type: "user_approval_response",
+            id: (data.id as string) ?? "",
+            approved: false,
+          })
+          break
+        }
         // The backend parked a tool call pending explicit user approval —
         // show the Approve/Decline card. The call stays parked server-side
         // until the user responds or it times out as a denial.
@@ -465,6 +1195,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         const current =
           (pendingApproval()?.id === id ? pendingApproval() : null) ??
           (approvalResolution()?.id === id ? approvalResolution() : null)
+        if ((status === "canceled" || status === "interrupted") && !current)
+          break
         setPendingApproval((approval) =>
           approval?.id === id ? null : approval
         )
@@ -508,157 +1240,341 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "error": {
-        const errorMsg =
-          (data.message as string) ?? "An error occurred in live mode"
-        toast.error(errorMsg)
-        // Auto-end session if balance depleted
-        if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
-          cleanupSession()
-        }
+        failConnection(data, "server_error")
         break
       }
+
+      case "client_action":
+        // Results go only to the socket that asked; the server times out
+        // actions whose socket dropped.
+        clientActions.handle(data, (result) => {
+          if (ws === socket && socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify(result))
+        })
+        break
 
       default:
         break
     }
   }
 
-  async function startLiveMode() {
-    if (isActive() || startLiveModeInFlight) return
-    startLiveModeInFlight = true
-
-    let consentGranted: boolean
+  async function startSession(nextMode: LiveSessionMode): Promise<void> {
+    if (providerDisposed || isActive() || activeStartup !== null) return
+    const generation = ++startupGeneration
+    activeStartup = generation
+    const isCurrentStart = () =>
+      !providerDisposed &&
+      startupGeneration === generation &&
+      activeStartup === generation
+    const isCurrentSession = () =>
+      !providerDisposed && startupGeneration === generation && isActive()
     try {
-      consentGranted = await aiDataConsent.ensureAIDataConsent("live_voice")
-    } catch (error) {
-      startLiveModeInFlight = false
-      throw error
-    }
-    if (!consentGranted) {
-      startLiveModeInFlight = false
-      toast.info("AI processing permission is required before live voice.")
-      return
-    }
-
-    let token: string | undefined
-    try {
-      token = await auth.getToken()
-    } catch (error) {
-      startLiveModeInFlight = false
-      throw error
-    }
-    if (!token) {
-      startLiveModeInFlight = false
-      toast.error("Please sign in to use live mode")
-      return
-    }
-
-    // Show tasteful notice for free tier users
-    const user = userQuery.isPending ? undefined : userQuery.data
-    if (user && user.subscriptionStatus === "free") {
-      toast.info("Live mode will use your subscription balance", {
-        description:
-          "You're on the free plan. This session will draw from your available dollar balance.",
-        duration: 5000,
-      })
-    }
-
-    setState("connecting")
-    setIsActive(true)
-    sessionStartedAt = Date.now()
-    setTranscripts([])
-    setActiveToolCall(null)
-    setPendingApproval(null)
-    setApprovalResolution(null)
-
-    // Keep screen awake during live mode
-    try {
-      if ("wakeLock" in navigator) {
-        wakeLock = await navigator.wakeLock.request("screen")
-        wakeLock.addEventListener("release", () => {
-          wakeLock = null
-        })
+      const consentGranted =
+        await aiDataConsent.ensureAIDataConsent("live_voice")
+      if (!isCurrentStart()) return
+      if (!consentGranted) {
+        toast.info(
+          t(msg("AI processing permission is required before live voice."))
+        )
+        return
       }
-    } catch {
-      // Wake lock not supported or denied — non-fatal
-    }
 
-    try {
+      const token = await auth.getToken()
+      if (!isCurrentStart()) return
+      if (!token) {
+        toast.error(
+          nextMode === "meeting"
+            ? t(msg("Please sign in to use meeting mode"))
+            : t(msg("Please sign in to use live mode"))
+        )
+        return
+      }
+
+      // Show tasteful notice for free tier users
+      const user = userQuery.isPending ? undefined : userQuery.data
+      if (user && user.subscriptionStatus === "free") {
+        toast.info(
+          nextMode === "meeting"
+            ? t(msg("Meeting mode will use your subscription balance"))
+            : t(msg("Live mode will use your subscription balance")),
+          {
+            description: t(
+              msg(
+                "You're on the free plan. This session will draw from your available dollar balance."
+              )
+            ),
+            duration: 5000,
+          }
+        )
+      }
+
+      if (import.meta.env.VITE_SIMULATOR) {
+        showSimulatorLiveSession(nextMode)
+        flush()
+        return
+      }
+
+      setMode(nextMode)
+      setState("connecting")
+      setIsActive(true)
+      flush()
+      sessionStartedAt = Date.now()
+      setTranscripts([])
+      setMeetingSummary("")
+      setTranscriptMayBeIncomplete(false)
+      setRecoveryNeedsInput(false)
+      setRecoveryNeedsUnmute(false)
+      setCallControlNotice(false)
+      seenCallControlNotices.clear()
+      providerRecoveryId = ""
+      providerRecoveryStatus = null
+      speechActivityOpen = false
+      recoveryAwaitingSpeech = false
+      recoverySpeechCanStart = false
+      recoveryNewInputSent = false
+      setActiveToolCall(null)
+      setPendingApproval(null)
+      setApprovalResolution(null)
+      resumeToken = ""
+      resumeReady = false
+      sessionEstablished = false
+      reconnectAttempts = 0
+      connectionGeneration += 1
+
+      await acquireWakeLock(generation)
+      if (!isCurrentStart()) return
+
       // Start audio capture first to request mic permissions
-      const captureMode = await audio.startCapture({
-        onAudioChunk: (base64) => {
-          sendLiveMessage({ type: "audio", data: base64 })
-        },
-        onActivityStart: () => {
-          sendLiveMessage({ type: "activity_start" })
-        },
-        onActivityEnd: () => {
-          sendLiveMessage({ type: "activity_end" })
-        },
-      })
+      let captureMode: "client_vad" | "continuous"
+      try {
+        captureMode = await audio.startCapture({
+          onAudioChunk: (base64) => {
+            if (
+              isCurrentSession() &&
+              !recoveryAwaitingSpeech &&
+              providerRecoveryStatus === "input_required"
+            )
+              recoveryNewInputSent = true
+            if (
+              isCurrentSession() &&
+              !recoveryAwaitingSpeech &&
+              providerRecoveryStatus !== "reconnecting"
+            )
+              sendLiveMessage({ type: "audio", data: base64 })
+          },
+          onActivityStart: () => {
+            if (!isCurrentSession()) return
+            const wasOpen = speechActivityOpen
+            speechActivityOpen = true
+            let freshRecoveryId: string | undefined
+            if (recoveryAwaitingSpeech) {
+              if (
+                providerRecoveryStatus === "reconnecting" ||
+                !recoverySpeechCanStart ||
+                wasOpen
+              ) {
+                recoverySpeechCanStart = false
+                return
+              }
+              freshRecoveryId = providerRecoveryId
+              recoveryAwaitingSpeech = false
+              recoveryNewInputSent = true
+            }
+            if (!wasOpen) setCallControlNotice(false)
+            sendLiveMessage({
+              type: "activity_start",
+              ...(freshRecoveryId ? { id: freshRecoveryId } : {}),
+            })
+          },
+          onActivityEnd: () => {
+            if (!isCurrentSession()) return
+            speechActivityOpen = false
+            if (recoveryAwaitingSpeech) {
+              recoverySpeechCanStart = true
+              return
+            }
+            if (providerRecoveryStatus !== "reconnecting")
+              sendLiveMessage({ type: "activity_end" })
+          },
+        })
+      } catch (error) {
+        if (!isCurrentStart()) return
+        const microphoneError = classifyMicrophoneError(error, {
+          isNative: isNativePlatform(),
+        })
+        const toastOptions = microphoneError.canOpenSettings
+          ? {
+              action: {
+                label: t(msg("Open Settings")),
+                onClick: () => {
+                  void openNativeAppSettings()
+                },
+              },
+              duration: 10_000,
+            }
+          : undefined
+        toast.error(microphoneError.title, {
+          description: microphoneError.message,
+          ...toastOptions,
+        })
+        cleanupSession()
+        return
+      }
+
+      if (!isCurrentStart()) return
 
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
-      const wsParams = new URLSearchParams({
-        token,
-        session_id: threadId,
-      })
-      if (captureMode === "client_vad") {
-        wsParams.set("activity_detection", "client_vad")
-      }
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
-      currentWsUrl = wsUrl
-
-      connectLiveModeWebSocket(wsUrl)
-      const socket = ws
-      if (socket) {
-        socket.onopen = () => {
-          if (ws !== socket) return
-          clearReconnectTimer()
-          flushPendingClientMessages(socket)
-          setState("listening")
-          reconnectAttempts = 0
-          track("Live Mode Started", {
-            wakeLock: wakeLock != null,
-            captureMode,
-          })
-        }
-      }
+      currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
+      await connectLiveModeWebSocket(false, token)
+      if (!isCurrentStart()) return
 
       // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
       document.addEventListener("visibilitychange", handleVisibilityChange)
+      window.addEventListener("online", handleOnline)
+      window.addEventListener("offline", handleOffline)
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Failed to start live mode"
-      toast.error(message)
+      if (!isCurrentStart()) return
+      console.error("[LiveMode] Startup failed", err)
+      toast.error(
+        nextMode === "meeting"
+          ? t(msg("Failed to start meeting mode"))
+          : t(msg("Failed to start live mode"))
+      )
       cleanupSession()
     } finally {
-      startLiveModeInFlight = false
+      if (activeStartup === generation) activeStartup = null
+      flush()
     }
   }
 
-  function stopLiveMode() {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "stop_session" }))
+  async function startLiveMode(): Promise<void> {
+    // Ditto Desktop with `desktop_live_mode`: Live runs in the native aura,
+    // which sees the screen and can use the computer once consented. Meeting
+    // mode keeps the in-app session.
+    if (desktopLiveRouted()) {
+      await toggleDesktopLive(computerLiveBridge())
+      return
     }
+    flush()
+    return startSession("live")
+  }
+
+  function startMeetingMode(): Promise<void> {
+    flush()
+    return startSession("meeting")
+  }
+
+  function stopLiveMode() {
+    const endingSocket = ws
+    const waitForServer =
+      endingSocket != null && endingSocket.readyState === WebSocket.OPEN
+    if (waitForServer) {
+      endingSocket.send(JSON.stringify({ type: "stop_session" }))
+    }
+    track(mode() === "meeting" ? "Meeting Mode Ended" : "Live Mode Ended")
+    cleanupSession({ preserveSocket: waitForServer })
+    if (waitForServer) {
+      // Let the previous call finish independently. Its acknowledgement must
+      // never occupy the socket or run live handlers for a fresh call.
+      ws = null
+      endingSockets.set(
+        endingSocket,
+        setTimeout(
+          () => closeEndingSocket(endingSocket),
+          LIVE_MODE_STOP_ACK_TIMEOUT_MS
+        )
+      )
+      endingSocket.onopen = null
+      endingSocket.onerror = null
+      endingSocket.onclose = () => closeEndingSocket(endingSocket)
+      endingSocket.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data as string) as { type?: unknown }
+          if (message?.type !== "session_ended") return
+          closeEndingSocket(endingSocket)
+          invalidateConversationHistory()
+        } catch {
+          // Only the final acknowledgement matters for this retired socket.
+        }
+      }
+    }
+  }
+
+  function closeEndingSocket(socket: WebSocket): void {
+    const timer = endingSockets.get(socket)
+    if (timer === undefined) return
+    clearTimeout(timer)
+    endingSockets.delete(socket)
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    if (
+      socket.readyState === WebSocket.OPEN ||
+      socket.readyState === WebSocket.CONNECTING
+    )
+      socket.close()
+  }
+
+  async function restartLiveMode(): Promise<void> {
+    const currentMode = mode()
     cleanupSession()
+    flush()
+    await startSession(currentMode)
+  }
+
+  function handleOnline(): void {
+    if (!isActive() || state() !== "reconnecting" || ws) return
+    clearReconnectTimer()
+    void connectLiveModeWebSocket(true)
+  }
+
+  function handleOffline(): void {
+    if (!isActive() || state() === "resume_unavailable") return
+    clearReconnectTimer()
+    resetInterruptedPlayback()
+    setState("reconnecting")
+    if (!ws) return
+    const socket = ws
+    ws = null
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    socket.close()
+  }
+
+  async function acquireWakeLock(generation: number): Promise<void> {
+    if (!("wakeLock" in navigator) || wakeLock || wakeLockRequest) return
+    const request = {}
+    wakeLockRequest = request
+    try {
+      const lock = await navigator.wakeLock.request("screen")
+      if (providerDisposed || startupGeneration !== generation || !isActive()) {
+        await lock.release().catch(() => {})
+        return
+      }
+      wakeLock = lock
+      lock.addEventListener("release", () => {
+        if (wakeLock === lock) wakeLock = null
+      })
+    } catch {
+      // Wake lock not supported or denied — non-fatal.
+    } finally {
+      if (wakeLockRequest === request) wakeLockRequest = null
+    }
   }
 
   async function handleVisibilityChange() {
     if (document.visibilityState === "visible" && isActive()) {
-      // Screen came back on — re-acquire wake lock
-      try {
-        if ("wakeLock" in navigator && !wakeLock) {
-          wakeLock = await navigator.wakeLock.request("screen")
-          wakeLock.addEventListener("release", () => {
-            wakeLock = null
-          })
-        }
-      } catch {
-        // Non-fatal
+      if (state() === "reconnecting" && !ws) {
+        clearReconnectTimer()
+        void connectLiveModeWebSocket(true)
       }
+      await acquireWakeLock(startupGeneration)
     }
   }
 
@@ -687,13 +1603,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }, 30_000)
   }
 
-  function cleanupSession() {
+  function cleanupSession(options: { preserveSocket?: boolean } = {}) {
+    clientActions.sessionEnded()
+    startupGeneration += 1
+    activeStartup = null
+    wakeLockRequest = null
     const sessionDurationMs = sessionStartedAt
       ? Date.now() - sessionStartedAt
       : 0
     const shouldPollForSummary = shouldPollForLiveSessionSummary(
       transcripts(),
-      sessionDurationMs
+      mode() === "meeting"
+        ? Math.max(sessionDurationMs, MIN_SUMMARIZABLE_LIVE_SESSION_MS)
+        : sessionDurationMs
     )
 
     // Refresh chat feed so persisted realtime turns appear after the session
@@ -711,13 +1633,15 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resetSilenceTimer()
     resetToolResultGraceTimer()
     clearReconnectTimer()
-    if (speakingEndTimer) clearTimeout(speakingEndTimer)
-    speakingEndTimer = null
     pendingClientMessages.length = 0
     camera.stopCamera()
     audio.stopCapture()
+    if (recoveryAutoMuted && audio.isMuted()) audio.toggleMute()
+    recoveryAutoMuted = false
     audio.flushPlayback()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
+    window.removeEventListener("online", handleOnline)
+    window.removeEventListener("offline", handleOffline)
 
     // Release wake lock
     if (wakeLock) {
@@ -725,7 +1649,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       wakeLock = null
     }
 
-    if (ws) {
+    if (ws && !options.preserveSocket) {
       ws.onopen = null
       ws.onmessage = null
       ws.onerror = null
@@ -741,59 +1665,131 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     setState("idle")
     setIsActive(false)
+    setTranscriptMayBeIncomplete(false)
+    setRecoveryNeedsInput(false)
+    setRecoveryNeedsUnmute(false)
+    setCallControlNotice(false)
+    seenCallControlNotices.clear()
+    providerRecoveryId = ""
+    providerRecoveryStatus = null
+    speechActivityOpen = false
+    recoveryAwaitingSpeech = false
+    recoverySpeechCanStart = false
+    recoveryNewInputSent = false
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
     sessionStartedAt = 0
-    currentWsUrl = ""
+    currentConnection = undefined
+    resumeToken = ""
+    resumeReady = false
+    sessionEstablished = false
+    connectingGeneration = null
+    connectionGeneration += 1
     reconnectAttempts = 0
   }
 
   function sendText(text: string) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "text", text }))
+    if (text.trim() !== "") setCallControlNotice(false)
+    if (providerRecoveryStatus === "reconnecting") {
+      queuePendingLiveClientMessage(pendingClientMessages, {
+        type: "text",
+        text,
+      })
+      return
     }
+    const sent = sendLiveMessage({ type: "text", text })
+    if (
+      sent &&
+      providerRecoveryStatus === "input_required" &&
+      text.trim() !== ""
+    )
+      recoveryNewInputSent = true
   }
 
-  function sendImage(base64: string, mimeType: string) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "image", data: base64, mimeType }))
-    }
+  function cameraAvailable(): boolean {
+    return (
+      isActive() &&
+      mode() === "live" &&
+      (state() === "listening" ||
+        state() === "speaking" ||
+        state() === "tool_calling") &&
+      ws?.readyState === WebSocket.OPEN
+    )
   }
 
-  async function toggleCamera() {
+  // Video is disposable realtime input. Never queue stale frames for reconnect,
+  // and skip encoding/transmission while audio/data already fills the socket.
+  function canSendCameraFrame(): boolean {
+    return cameraAvailable() && !!ws && ws.bufferedAmount < 256 * 1024
+  }
+
+  function sendImage(base64: string, mimeType: string): void {
+    if (canSendCameraFrame())
+      ws?.send(JSON.stringify({ type: "image", data: base64, mimeType }))
+  }
+
+  function reportCameraError(error: unknown): void {
+    const cameraError =
+      error instanceof CameraCaptureError
+        ? error.info
+        : classifyCameraError(error, { isNative: isNativePlatform() })
+    const toastOptions = cameraError.canOpenSettings
+      ? {
+          action: {
+            label: t(msg("Open Settings")),
+            onClick: () => {
+              void openNativeAppSettings()
+            },
+          },
+          duration: 10_000,
+        }
+      : undefined
+    toast.error(cameraError.title, {
+      description: cameraError.message,
+      ...toastOptions,
+    })
+  }
+
+  async function toggleCamera(): Promise<void> {
     if (camera.cameraOn()) {
       camera.stopCamera()
-    } else {
-      try {
-        await camera.startCamera({
-          onFrame: (base64, mimeType) => sendImage(base64, mimeType),
-        })
-      } catch (error) {
-        const cameraError = classifyCameraError(error, {
-          isNative: isNativePlatform(),
-        })
-        const toastOptions = cameraError.canOpenSettings
-          ? {
-              action: {
-                label: "Open Settings",
-                onClick: () => {
-                  void openNativeAppSettings()
-                },
-              },
-              duration: 10_000,
-            }
-          : undefined
-        toast.error(cameraError.title, {
-          description: cameraError.message,
-          ...toastOptions,
-        })
-      }
+      return
+    }
+    if (!cameraAvailable()) return
+    try {
+      await camera.startCamera({
+        onFrame: sendImage,
+        canSendFrame: canSendCameraFrame,
+        onError: reportCameraError,
+      })
+    } catch (error) {
+      reportCameraError(error)
+    }
+  }
+
+  async function selectCamera(deviceId: string): Promise<void> {
+    if (!cameraAvailable()) return
+    try {
+      await camera.selectCamera(deviceId)
+    } catch (error) {
+      reportCameraError(error)
+    }
+  }
+
+  async function flipCamera(): Promise<void> {
+    if (!cameraAvailable()) return
+    try {
+      await camera.flipCamera()
+    } catch (error) {
+      reportCameraError(error)
     }
   }
 
   onCleanup(() => {
+    providerDisposed = true
     cleanupSession()
+    for (const socket of endingSockets.keys()) closeEndingSocket(socket)
     clearSummarizing()
   })
 
@@ -822,30 +1818,66 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   const value: LiveModeContextValue = {
     isActive,
+    mode,
     state,
     transcripts,
+    meetingSummary,
+    transcriptMayBeIncomplete,
+    recoveryNeedsInput,
+    recoveryNeedsUnmute,
+    callControlNotice,
     activeToolCall,
     pendingApproval,
     approvalResolution,
     respondToApproval,
     amplitude: audio.amplitude,
+    speechAmplitude: audio.playbackAmplitude,
     isSummarizing,
     clearSummarizing,
     startLiveMode,
+    startMeetingMode,
+    restartLiveMode,
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,
     toggleMute: () => {
+      if (
+        currentConnection?.captureMode === "continuous" &&
+        recoveryAwaitingSpeech &&
+        audio.isMuted()
+      ) {
+        if (providerRecoveryStatus === "reconnecting") {
+          toast.info(
+            t(msg("Reconnecting — you can unmute once the call recovers."))
+          )
+          return
+        }
+        // This explicit gesture arms capture only. It is never an utterance or
+        // a transcription completion, and must precede any new PCM.
+        sendLiveMessage({
+          type: "recovery_input_ready",
+          id: providerRecoveryId,
+        })
+        recoveryAwaitingSpeech = false
+        setRecoveryNeedsUnmute(false)
+      }
+      recoveryAutoMuted = false
       audio.toggleMute()
     },
     cameraOn: camera.cameraOn,
+    cameraBusy: camera.cameraBusy,
+    cameraAvailable,
+    cameras: camera.cameras,
+    selectedCameraId: camera.selectedCameraId,
+    selectCamera,
+    flipCamera,
     toggleCamera,
     getVideoElement: camera.getVideoElement,
+    liveView,
+    setLiveView,
+    actionCaption,
+    setActionCaption,
   }
 
-  return (
-    <LiveModeContext.Provider value={value}>
-      {props.children}
-    </LiveModeContext.Provider>
-  )
+  return <LiveModeContext value={value}>{props.children}</LiveModeContext>
 }

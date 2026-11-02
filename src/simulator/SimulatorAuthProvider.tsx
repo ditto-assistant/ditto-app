@@ -4,7 +4,7 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, JSX, useContext } from "solid-js"
+import { Accessor, createContext, useContext } from "solid-js"
 import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
@@ -12,11 +12,26 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import type { JSX } from "@solidjs/web"
 
 const simulatorEmail = () => {
   if (typeof window === "undefined") return SIMULATOR_EMAIL
   return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
 }
+
+// `?signedOut=1` drives the simulator as an anonymous visitor, so the login
+// and signup screens can be exercised in the harness.
+//
+// Captured ONCE at module load: the router rewrites the URL during startup, so
+// a lazy read of the query string finds it already gone.
+const SIMULATOR_SIGNED_OUT = (() => {
+  if (typeof window === "undefined") return false
+  try {
+    return new URLSearchParams(window.location.search).get("signedOut") === "1"
+  } catch {
+    return false
+  }
+})()
 
 // Minimal fake user object matching Firebase User interface
 const fakeUser = {
@@ -88,7 +103,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
   ]
 
   const value: AuthContextType = {
-    user: () => fakeUser,
+    user: () => (SIMULATOR_SIGNED_OUT ? null : fakeUser),
     isLoading: () => false,
     error: () => null,
     accountSessions: () => accountSessions,
@@ -101,7 +116,5 @@ export const AuthProvider = (props: AuthProviderProps) => {
     getToken: async () => SIMULATOR_TOKEN,
   }
 
-  return (
-    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-  )
+  return <AuthContext value={value}>{props.children}</AuthContext>
 }

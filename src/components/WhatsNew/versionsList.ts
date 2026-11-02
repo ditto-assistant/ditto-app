@@ -1,16 +1,20 @@
-import { type Component, lazy } from "solid-js"
+import type { Component } from "solid-js"
+import type { VersionNotes } from "./versions/schema"
+import { lazyVersionNotes } from "./versions/VersionNotesView"
 
 export interface VersionEntry {
   version: string
   Component: Component
 }
 
-const versionModules = import.meta.glob<{ default: Component }>(
-  "./versions/V[0-9]*.tsx"
+// Non-eager glob: every version's JSON stays its own lazy-loaded chunk, same
+// as the old per-version TSX components.
+const versionModules = import.meta.glob<{ default: VersionNotes }>(
+  "./versions/*.json"
 )
 
 const versionFromPath = (path: string) =>
-  path.replace("./versions/V", "").replace(".tsx", "").replace(/_/g, ".")
+  path.replace("./versions/", "").replace(".json", "")
 
 const compareVersions = (a: string, b: string) => {
   const pa = a.split(".").map((n) => parseInt(n, 10))
@@ -28,7 +32,7 @@ export const ALL_VERSIONS_NEWEST_FIRST: VersionEntry[] = Object.entries(
 )
   .map(([path, loader]) => ({
     version: versionFromPath(path),
-    Component: lazy(loader),
+    Component: lazyVersionNotes(loader),
   }))
   .sort((a, b) => compareVersions(b.version, a.version))
 

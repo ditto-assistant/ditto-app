@@ -1,12 +1,13 @@
 import { useMutation } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   claimKgKey,
   getKgKeyClaim,
   KgKeyClaimPreviewSchema,
 } from "@/api/kgKeyClaims"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // Preview a pending key claim (no secret). Disabled until a token is present.
@@ -24,6 +25,7 @@ export function useKgKeyClaimPreview(token: Accessor<string>) {
 // returns it once (the caller shows it + offers copy / .env export).
 export function useClaimKgKey() {
   const { user } = useAuth()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (token: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -31,7 +33,8 @@ export function useClaimKgKey() {
       if (result.err) throw result.err
       return result.ok
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to claim key"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to claim key"))),
   }))
 }
 

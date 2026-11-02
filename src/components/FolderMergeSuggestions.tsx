@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowRight,
@@ -11,7 +12,7 @@ import {
   X,
 } from "lucide-solid"
 import { type Component, createSignal, For, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   acceptFolderMergeSuggestion,
   dismissFolderMergeSuggestion,
@@ -19,11 +20,15 @@ import {
   listFolderMergeSuggestions,
 } from "@/api/folderSuggestions"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, T, useT } from "@/i18n"
 import { queryClient } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 
 export const folderMergeSuggestionKeys = {
   all: ["folder-merge-suggestions"] as const,
+  graph: (userId: string, kgId: string) =>
+    ["folder-merge-suggestions", userId, kgId] as const,
 }
 
 // FolderMergeSuggestionsBanner surfaces the backend dreaming job's pending
@@ -33,21 +38,25 @@ export const folderMergeSuggestionKeys = {
 // Approving applies the move server-side and refreshes the tree; dismissing
 // buries that group for good.
 export const FolderMergeSuggestionsBanner: Component = () => {
+  const t = useT()
   const { user: authUser } = useAuth()
+  const activeGraph = useActiveGraphState()
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [leavingId, setLeavingId] = createSignal<string | null>(null)
   const [collapsed, setCollapsed] = createSignal(false)
 
   const suggestionsQuery = useQuery(() => ({
-    queryKey: [...folderMergeSuggestionKeys.all, authUser()?.uid ?? ""],
-    queryFn: listFolderMergeSuggestions,
-    enabled: !!authUser()?.uid,
+    queryKey: folderMergeSuggestionKeys.graph(
+      authUser()?.uid ?? "",
+      activeGraph().kgID
+    ),
+    queryFn: () => listFolderMergeSuggestions(activeGraph().kgID),
+    enabled: !!authUser()?.uid && activeGraph().ready && activeGraph().canWrite,
     staleTime: 60_000,
     retry: 1,
   }))
 
-  const suggestions = () =>
-    suggestionsQuery.isPending ? [] : (suggestionsQuery.data ?? [])
+  const suggestions = () => queryData(suggestionsQuery) ?? []
 
   // Let the card's exit transition play before the refetch removes it.
   const settle = async (id: string) => {
@@ -60,17 +69,33 @@ export const FolderMergeSuggestionsBanner: Component = () => {
   const handleApprove = async (suggestion: FolderMergeSuggestion) => {
     setBusyId(suggestion.id)
     try {
-      const result = await acceptFolderMergeSuggestion(suggestion.id)
+      const result = await acceptFolderMergeSuggestion(
+        suggestion.id,
+        suggestion.kgId
+      )
       toast.success(
         suggestion.kind === "file_group"
-          ? `Filed ${result.renamedFiles} ${result.renamedFiles === 1 ? "doc" : "docs"} into “${suggestion.suggestedName}”`
-          : `Merged into “${suggestion.suggestedName}” (${result.renamedFiles} files moved)`
+          ? result.renamedFiles === 1
+            ? t(msg("Filed {{count}} doc into “{{name}}”"), {
+                count: result.renamedFiles,
+                name: suggestion.suggestedName,
+              })
+            : t(msg("Filed {{count}} docs into “{{name}}”"), {
+                count: result.renamedFiles,
+                name: suggestion.suggestedName,
+              })
+          : t(msg("Merged into “{{name}}” ({{count}} files moved)"), {
+              name: suggestion.suggestedName,
+              count: result.renamedFiles,
+            })
       )
       await settle(suggestion.id)
       queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to apply suggestion"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to apply suggestion"))
       )
     } finally {
       setBusyId(null)
@@ -80,11 +105,13 @@ export const FolderMergeSuggestionsBanner: Component = () => {
   const handleDismiss = async (suggestion: FolderMergeSuggestion) => {
     setBusyId(suggestion.id)
     try {
-      await dismissFolderMergeSuggestion(suggestion.id)
+      await dismissFolderMergeSuggestion(suggestion.id, suggestion.kgId)
       await settle(suggestion.id)
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to dismiss suggestion"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to dismiss suggestion"))
       )
     } finally {
       setBusyId(null)
@@ -93,18 +120,18 @@ export const FolderMergeSuggestionsBanner: Component = () => {
 
   return (
     <Show when={suggestions().length > 0}>
-      <div class="mb-3 overflow-hidden rounded-lg border border-[var(--construction-gold,#b58635)]/30 bg-gradient-to-b from-accent/50 to-transparent">
+      <div class="mb-3 overflow-hidden rounded-lg border border-[var(--construction-highlight,#b58635)]/30 bg-gradient-to-b from-accent/50 to-transparent">
         <button
           type="button"
           class="flex w-full select-none items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-primary/5"
-          aria-expanded={!collapsed()}
+          aria-expanded={collapsed() ? "false" : "true"}
           onClick={() => setCollapsed((value) => !value)}
         >
-          <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-gold,#b58635)]" />
+          <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-highlight,#b58635)]" />
           <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Ditto suggests
+            <T>Ditto suggests</T>
           </span>
-          <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--construction-gold,#b58635)]/15 px-1 text-[10px] font-semibold text-[var(--construction-gold,#b58635)]">
+          <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--construction-highlight,#b58635)]/15 px-1 text-[10px] font-semibold text-[var(--construction-highlight,#b58635)]">
             {suggestions().length}
           </span>
           <ChevronDown
@@ -141,6 +168,7 @@ const SuggestionCard: Component<{
   onApprove: () => void
   onDismiss: () => void
 }> = (props) => {
+  const t = useT()
   const isFileGroup = () => props.suggestion.kind === "file_group"
 
   // One chip per distinct folder/file (members repeat per agent).
@@ -159,8 +187,10 @@ const SuggestionCard: Component<{
 
   const headline = () =>
     isFileGroup()
-      ? `File ${sources().length} loose ${sources().length === 1 ? "doc" : "docs"} away`
-      : "These folders look like the same thing"
+      ? sources().length === 1
+        ? t(msg("File {{count}} loose doc away"), { count: sources().length })
+        : t(msg("File {{count}} loose docs away"), { count: sources().length })
+      : t(msg("These folders look like the same thing"))
 
   return (
     <div
@@ -203,8 +233,8 @@ const SuggestionCard: Component<{
               )}
             </For>
             <ArrowRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground/70" />
-            <span class="inline-flex max-w-[11rem] items-center gap-1 rounded-md border border-[var(--construction-gold,#b58635)]/40 bg-[var(--construction-gold,#b58635)]/10 px-1.5 py-0.5 text-[11px] font-semibold leading-4">
-              <Folder class="h-3 w-3 shrink-0 text-[var(--construction-gold,#b58635)]" />
+            <span class="inline-flex max-w-[11rem] items-center gap-1 rounded-md border border-[var(--construction-highlight,#b58635)]/40 bg-[var(--construction-highlight,#b58635)]/10 px-1.5 py-0.5 text-[11px] font-semibold leading-4">
+              <Folder class="h-3 w-3 shrink-0 text-[var(--construction-highlight,#b58635)]" />
               <span class="truncate">{props.suggestion.suggestedName}</span>
             </span>
           </div>
@@ -212,7 +242,7 @@ const SuggestionCard: Component<{
           <div class="mt-2.5 flex items-center gap-2">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-md bg-[var(--construction-gold,#b58635)]/90 px-2.5 py-1 text-xs font-semibold text-background transition-all hover:bg-[var(--construction-gold,#b58635)] disabled:opacity-60"
+              class="inline-flex items-center gap-1.5 rounded-md bg-[var(--construction-highlight,#b58635)]/90 px-2.5 py-1 text-xs font-semibold text-background transition-all hover:bg-[var(--construction-highlight,#b58635)] disabled:opacity-60"
               disabled={props.busy}
               onClick={props.onApprove}
             >
@@ -222,7 +252,7 @@ const SuggestionCard: Component<{
               >
                 <Loader2 class="h-3 w-3 animate-spin" />
               </Show>
-              {isFileGroup() ? "File them" : "Merge"}
+              {isFileGroup() ? <T>File them</T> : <T>Merge</T>}
             </button>
             <button
               type="button"
@@ -231,12 +261,12 @@ const SuggestionCard: Component<{
               onClick={props.onDismiss}
             >
               <X class="h-3 w-3" />
-              {isFileGroup() ? "Leave them" : "Not the same"}
+              {isFileGroup() ? <T>Leave them</T> : <T>Not the same</T>}
             </button>
             <Show when={props.suggestion.confidence > 0}>
               <span
                 class="ml-auto text-[10px] tabular-nums text-muted-foreground/70"
-                title="How confident Ditto is in this suggestion"
+                title={t(msg("How confident Ditto is in this suggestion"))}
               >
                 {Math.round(props.suggestion.confidence * 100)}%
               </span>

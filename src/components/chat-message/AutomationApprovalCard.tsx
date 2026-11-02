@@ -5,14 +5,27 @@ import {
   Loader2,
   Pencil,
   X,
-} from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
-import type { AutomationWriteSpec } from "@/api/automations"
+import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { AutomationForm } from "@/components/automations/AutomationForm"
 import { formatCron } from "@/components/automations/cronFormat"
-import { useAutomationByKey, useCreateAutomation } from "@/hooks/useAutomations"
+import {
+  useAutomationByKey,
+  useCreateAutomation,
+  useSetAutomationEnabled,
+} from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -62,7 +75,14 @@ export const AutomationWriteSpecSchema = z.object({
   disableOnFailureCount: z.number().optional(),
   startAt: z.string().nullable().optional(),
   expiresAt: z.string().nullable().optional(),
-  concurrencyPolicy: z.enum(["skip", "allow"]).optional(),
+  // The proposal builder serializes the Go zero value when the model omits
+  // concurrency_policy. The create endpoint treats "" as the default "skip",
+  // so normalize it here instead of rejecting the otherwise valid proposal and
+  // falling through to the raw JSON tool-result view.
+  concurrencyPolicy: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["skip", "allow"]).optional()
+  ),
 })
 
 export const AutomationApprovalProposalSchema = z.object({
@@ -76,13 +96,6 @@ export const AutomationApprovalProposalSchema = z.object({
 export type AutomationApprovalProposal = z.infer<
   typeof AutomationApprovalProposalSchema
 >
-
-export function parseAutomationApprovalProposal(
-  value: unknown
-): AutomationApprovalProposal | null {
-  const result = AutomationApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/committed status means the user already created this automation, so on
@@ -100,7 +113,9 @@ export const AutomationApprovalCard: Component<{
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
 }> = (props) => {
+  const t = useT()
   const mutation = useCreateAutomation()
+  const setEnabled = useSetAutomationEnabled()
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
@@ -108,8 +123,12 @@ export const AutomationApprovalCard: Component<{
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
-    "applying" | "applied" | "cancelled" | "error" | null
+    "applying" | "cancelling" | "dismissed" | "error" | null
   >(null)
+  // Retain the server response so edited fields immediately replace the
+  // proposal summary and remain the source of truth until the cache catches up.
+  const [persistedAutomation, setPersistedAutomation] =
+    createSignal<Automation | null>(null)
   const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
 
@@ -118,21 +137,42 @@ export const AutomationApprovalCard: Component<{
   // by-key lookup returns it and we render terminal instead of a fresh Apply
   // button. Gated so the fetch fires only when actually needed.
   const healEnabled = () =>
-    !!props.idempotencyKey && !seededApplied() && override() === null
+    !!props.idempotencyKey &&
+    !seededApplied() &&
+    !persistedAutomation() &&
+    override() === null
   const healed = useAutomationByKey(() => props.idempotencyKey, healEnabled)
 
+  // Guard the query data read at the source. This card lives in ChatFeed, so a
+  // cold by-key lookup must never suspend the surrounding message surface.
+  const healedAutomation = (): Automation | null =>
+    healed.isPending ? null : (healed.data ?? null)
+  const currentAutomation = (): Automation | null =>
+    persistedAutomation() ?? healedAutomation()
+
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
+    | "pending"
+    | "applying"
+    | "applied"
+    | "cancelling"
+    | "cancelled"
+    | "dismissed"
+    | "error"
   >(() => {
     const o = override()
     if (o) return o
+    const automation = currentAutomation()
+    if (automation?.status === "active")
+      return automation.enabled ? "applied" : "cancelled"
     if (seededApplied()) return "applied"
-    if (!healed.isPending && healed.data) return "applied"
     return "pending"
   })
   const setState = setOverride
 
-  const spec = () => props.proposal.spec
+  // Once created, render the persisted entity rather than the original
+  // proposal. This keeps edited schedules and other form changes visible.
+  const spec = (): AutomationWriteSpec =>
+    currentAutomation() ?? props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
 
   // Prefer a friendly, human-readable schedule for recurring automations;
@@ -153,32 +193,71 @@ export const AutomationApprovalCard: Component<{
     const s = spec()
     const lines: string[] = []
     if (s.budgetMillicents)
-      lines.push(`Lifetime budget ${fmtCost(s.budgetMillicents)}`)
+      lines.push(
+        t(msg("Lifetime budget {{cost}}"), {
+          cost: fmtCost(s.budgetMillicents),
+        })
+      )
     if (s.maxCostMillicents)
-      lines.push(`Per-run cap ${fmtCost(s.maxCostMillicents)}`)
-    if (s.maxRuns) lines.push(`Stops after ${s.maxRuns} runs`)
+      lines.push(
+        t(msg("Per-run cap {{cost}}"), { cost: fmtCost(s.maxCostMillicents) })
+      )
+    if (s.maxRuns)
+      lines.push(t(msg("Stops after {{n}} runs"), { n: s.maxRuns }))
     if (s.disableOnFailureCount)
-      lines.push(`Pauses after ${s.disableOnFailureCount} consecutive failures`)
-    if (s.startAt) lines.push(`Starts ${fmtDate(s.startAt)}`)
-    if (s.expiresAt) lines.push(`Expires ${fmtDate(s.expiresAt)}`)
-    if (s.concurrencyPolicy === "allow") lines.push("Allows overlapping runs")
-    if (s.timeoutSeconds) lines.push(`Timeout ${s.timeoutSeconds}s`)
+      lines.push(
+        t(msg("Pauses after {{n}} consecutive failures"), {
+          n: s.disableOnFailureCount,
+        })
+      )
+    if (s.startAt)
+      lines.push(t(msg("Starts {{date}}"), { date: fmtDate(s.startAt) }))
+    if (s.expiresAt)
+      lines.push(t(msg("Expires {{date}}"), { date: fmtDate(s.expiresAt) }))
+    if (s.concurrencyPolicy === "allow")
+      lines.push(t(msg("Allows overlapping runs")))
+    if (s.timeoutSeconds)
+      lines.push(t(msg("Timeout {{s}}s"), { s: s.timeoutSeconds }))
     return lines
   })
 
   const onApply = async () => {
+    setErrorMsg("")
     setState("applying")
     try {
       const key = props.idempotencyKey
-      await mutation.mutateAsync(
+      const created = await mutation.mutate(
         key ? { ...spec(), idempotencyKey: key } : spec()
       )
-      setState("applied")
+      setPersistedAutomation(created)
+      setState(null)
     } catch (e) {
       setState("error")
       setErrorMsg(
-        e instanceof Error ? e.message : "Failed to create automation"
+        e instanceof Error ? e.message : t(msg("Failed to schedule workflow"))
       )
+    }
+  }
+
+  const onCancelAutomation = async () => {
+    const automation = currentAutomation()
+    if (!automation) return
+    setErrorMsg("")
+    setState("cancelling")
+    try {
+      const cancelled = await setEnabled.mutate({
+        id: automation.id,
+        enabled: false,
+        idempotencyKey: props.idempotencyKey,
+      })
+      setPersistedAutomation(cancelled)
+      setState(null)
+    } catch (e) {
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to cancel workflow"))
+      )
+      // Keep the entity applied so the user can retry cancellation.
+      setState(null)
     }
   }
 
@@ -201,7 +280,11 @@ export const AutomationApprovalCard: Component<{
               } as AutomationWriteSpec
             }
             autosave={false}
-            onCreated={() => setState("applied")}
+            idempotencyKey={props.idempotencyKey}
+            onCreated={(automation) => {
+              setPersistedAutomation(automation)
+              setState(null)
+            }}
             onDone={() => setEditing(false)}
           />
         </div>
@@ -218,7 +301,9 @@ export const AutomationApprovalCard: Component<{
             <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
 
             <div class="mt-2 text-sm">
-              <span class="text-muted-foreground">Mode: </span>
+              <span class="text-muted-foreground">
+                <T>Mode:</T>{" "}
+              </span>
               {spec().executionMode}
             </div>
             <Show when={spec().executionMode === "agentic" && spec().goal}>
@@ -227,7 +312,9 @@ export const AutomationApprovalCard: Component<{
 
             <Show when={(spec().allowedTools ?? []).length > 0}>
               <p class="mt-2 text-xs text-muted-foreground">
-                Tools: {(spec().allowedTools ?? []).join(", ")}
+                <T>
+                  Tools: <Var>{(spec().allowedTools ?? []).join(", ")}</Var>
+                </T>
               </p>
             </Show>
 
@@ -240,7 +327,9 @@ export const AutomationApprovalCard: Component<{
             {/* Non-main workspace binding: every run stays scoped to it. */}
             <Show when={spec().kgId}>
               <p class="mt-2 text-xs text-muted-foreground">
-                Workspace-scoped: runs inside the workspace it was created in.
+                <T>
+                  Workspace-scoped: runs inside the workspace it was created in.
+                </T>
               </p>
             </Show>
 
@@ -250,7 +339,7 @@ export const AutomationApprovalCard: Component<{
               <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
                 <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
                   <AlertTriangle size={14} />
-                  Runs destructive actions automatically
+                  <T>Runs destructive actions automatically</T>
                 </div>
                 <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
                   <For each={implications()}>{(line) => <li>{line}</li>}</For>
@@ -258,51 +347,96 @@ export const AutomationApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={state() === "error"}>
+            <Show when={errorMsg()}>
               <p class="mt-2 text-xs text-destructive" role="alert">
                 {errorMsg()}
               </p>
             </Show>
 
-            <div class="mt-3 flex gap-2" aria-live="polite">
-              <Show
-                when={state() !== "applied" && state() !== "cancelled"}
-                fallback={
+            <div
+              class="mt-3 flex flex-wrap items-center gap-2"
+              aria-live="polite"
+            >
+              <Switch>
+                <Match
+                  when={
+                    state() === "pending" ||
+                    state() === "applying" ||
+                    state() === "error"
+                  }
+                >
+                  <Button
+                    size="sm"
+                    onClick={onApply}
+                    disabled={state() === "applying"}
+                  >
+                    <Show when={state() === "applying"} fallback={<T>Apply</T>}>
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Applying…</T>
+                    </Show>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditing(true)}
+                    disabled={state() === "applying"}
+                  >
+                    <Pencil size={14} /> <T>Edit</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setState("dismissed")}
+                    disabled={state() === "applying"}
+                  >
+                    <X size={14} /> <T>Dismiss</T>
+                  </Button>
+                </Match>
+                <Match
+                  when={
+                    (state() === "applied" || state() === "cancelling") &&
+                    currentAutomation()
+                  }
+                >
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied" ? "Automation created" : "Dismissed"}
+                    <T>Workflow scheduled</T>
                   </span>
-                }
-              >
-                <Button
-                  size="sm"
-                  onClick={onApply}
-                  disabled={state() === "applying"}
-                >
-                  <Show
-                    when={state() === "applying"}
-                    fallback={<>Create automation</>}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onCancelAutomation}
+                    disabled={state() === "cancelling"}
                   >
-                    <Loader2 size={14} class="animate-spin" /> Creating…
-                  </Show>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditing(true)}
-                  disabled={state() === "applying"}
-                >
-                  <Pencil size={14} /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setState("cancelled")}
-                  disabled={state() === "applying"}
-                >
-                  <X size={14} /> Dismiss
-                </Button>
-              </Show>
+                    <Show
+                      when={state() === "cancelling"}
+                      fallback={
+                        <>
+                          <X size={14} /> <T>Cancel workflow</T>
+                        </>
+                      }
+                    >
+                      <Loader2 size={14} class="animate-spin" />{" "}
+                      <T>Canceling…</T>
+                    </Show>
+                  </Button>
+                </Match>
+                <Match when={state() === "applied"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} /> <T>Workflow scheduled</T>
+                  </span>
+                </Match>
+                <Match when={state() === "cancelled"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} /> <T>Workflow cancelled</T>
+                  </span>
+                </Match>
+                <Match when={state() === "dismissed"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <X size={14} /> <T>Dismissed</T>
+                  </span>
+                </Match>
+              </Switch>
             </div>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,9 @@ import AppConsent from "@/screens/AppConsent"
 
 // A mutable consent-query stub the tests drive directly.
 const queryState = vi.hoisted(() => ({
+  get isSuccess() {
+    return !this.isPending && !this.isError && this.data !== undefined
+  },
   isLoading: false,
   isPending: false,
   isError: false,
@@ -28,6 +32,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@solidjs/router", () => ({
   useParams: () => ({ id: "consent-123" }),
   useNavigate: () => mocks.navigate,
+  useLocation: () => ({
+    pathname: "/apps/consent/consent-123",
+    search: "",
+    hash: "",
+  }),
 }))
 
 vi.mock("@tanstack/solid-query", async () => {
@@ -38,7 +47,14 @@ vi.mock("@tanstack/solid-query", async () => {
 })
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: mocks.user, isLoading: mocks.authLoading }),
+  useAuth: () => ({
+    user: mocks.user,
+    isLoading: mocks.authLoading,
+    accountSessions: () => [],
+    activeAccountID: () => "default",
+    switchAccount: vi.fn(),
+    addAccount: vi.fn(),
+  }),
 }))
 
 vi.mock("@/lib/authAccess", () => ({
@@ -97,6 +113,25 @@ describe("AppConsent", () => {
     expect(screen.getByText("Read your main memory")).toBeTruthy()
   })
 
+  it("names the account the approval applies to, with a way to add another", () => {
+    setRequest({
+      consentID: "consent-123",
+      appID: "app-1",
+      appName: "Katana",
+      status: "pending",
+      requestedScopes: ["profile:read:name"],
+    })
+    render(() => <AppConsent />)
+
+    expect(screen.getByText("Approving for")).toBeInTheDocument()
+    expect(screen.getByText("u@example.com")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Add account" })
+    ).toBeInTheDocument()
+  })
+
   it("never pre-checks main-KG scopes and warns about them", () => {
     setRequest({
       consentID: "consent-123",
@@ -133,7 +168,9 @@ describe("AppConsent", () => {
       /Read your main memory/
     ) as HTMLInputElement
     fireEvent.click(mainBox)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    flush()
     await waitFor(() =>
       expect(mocks.approveConsentRequest).toHaveBeenCalledWith("consent-123", [
         "profile:read:name",
@@ -155,6 +192,7 @@ describe("AppConsent", () => {
     })
     render(() => <AppConsent />)
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    flush()
     await waitFor(() =>
       expect(mocks.declineConsentRequest).toHaveBeenCalledWith("consent-123")
     )

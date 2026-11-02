@@ -1,62 +1,99 @@
+import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
+import { useLocation } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount, Show } from "solid-js"
-import { toast } from "sonner-solid"
-import { Eye } from "lucide-solid"
-import ChatFeed from "@/components/ChatFeed"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
+import { toast } from "@/lib/toast"
+import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
-import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
-import LayoutSelector from "@/components/LayoutSelector"
+import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import CameraModal from "@/components/modals/CameraModal"
-import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
+import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
+import OnboardingGate from "@/components/onboarding/OnboardingGate"
+import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
-import TopBar from "@/components/TopBar"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { Eye } from "@/components/shell/AppIcons"
+import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
+import Shell from "@/components/shell/Shell"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useRemoteSession } from "@/hooks/useRemoteSession"
+import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
-import useWhatsNew from "@/hooks/useWhatsNew"
 import {
   normalizeSettingsSurfaceTab,
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
-import { getUpdateState } from "@/lib/updateService"
+import { remoteSessionId } from "@/lib/remoteSessions"
 
 export default function HomeScreen() {
+  const location = useLocation()
+  const t = useT()
   const modal = useModal()
-  // When the active graph is read-only (a subscribed graph like @seby/@minos, or
-  // a viewer-role company graph) you can browse its Memories but not chat into it,
-  // so the composer is swapped for a view-only notice.
-  const isGraphWritable = useSelectedKgWritable()
+  // Keep unresolved access distinct from read-only access. Writes stay blocked
+  // until the workspace resolves, but the UI must not claim it is read-only
+  // while the authoritative permissions query is still pending.
+  const activeGraph = useActiveGraphState()
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
-  const setShowTOS = tosCheck.setShowTOS
   const aiDataConsent = useAIDataConsent()
-  const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  // Remote Control: a Router session thread whose harness runs on a linked
+  // device or in Ditto Code takes turns from the thread input instead of chat.
+  const { activeThreadId, sessions } = useThreads()
+  const activeSession = createMemo(() =>
+    sessions().find((s) => s.id === activeThreadId())
+  )
+  // `control()` is a query-cache projection: this component sits under the
+  // app-root Suspense, so it must never read the placement resource directly.
+  const controlId = createMemo(() => remoteSessionId(activeSession()))
+  const remoteTarget = createMemo(() => {
+    const graph = activeGraph()
+    const threadId = activeThreadId()
+    const alias = controlId()
+    return graph.ready && threadId && alias
+      ? { threadId, graphKgId: graph.kgID, controlId: alias }
+      : null
+  })
+  const remote = useRemoteSession(remoteTarget)
+  const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
+  const [scrollToBottomControl, setScrollToBottomControl] =
+    createSignal<ScrollToBottomControl | null>(null)
+  const [loadOlderMessagesControl, setLoadOlderMessagesControl] =
+    createSignal<LoadOlderMessagesControl | null>(null)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
-  onMount(() => {
+  onSettled(() => {
     if (import.meta.env.VITE_SIMULATOR) return
     prefetchModals()
   })
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
-  onMount(() => {
+  onSettled(() => {
     // Read directly from browser URL to avoid router timing issues in dev mode
     const urlParams = new URLSearchParams(window.location.search)
     const openModalParam = urlParams.get("openModal")
@@ -101,8 +138,9 @@ export default function HomeScreen() {
     }
   })
 
-  // Handle showing What's New modal when app is reloaded after update
-  createEffect(() => {
+  // Refresh the mobile viewport after an update. Update announcements and
+  // release notes are owned by the shared notification drawer.
+  onSettled(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
       localStorage.removeItem("force-reload-lazy")
@@ -123,38 +161,27 @@ export default function HomeScreen() {
         }, delay)
       })
 
-      // Show What's New modal when app is reloaded after update
-      const storedVersionToShow = localStorage.getItem("show-whats-new-version")
-      if (storedVersionToShow) {
-        // Use the stored version that was saved before the update
-        openWhatsNew(storedVersionToShow)
-        localStorage.removeItem("show-whats-new-version")
-      } else {
-        // Fallback to current version from updateState
-        const updateState = getUpdateState()
-        if (updateState.currentVersion) {
-          openWhatsNew(updateState.currentVersion)
-        }
-      }
+      // Retire the old handoff flag. Its value was the pre-update version;
+      // UpdateNotification publishes the installed version after boot instead.
+      localStorage.removeItem("show-whats-new-version")
     }
   })
 
-  createEffect(() => {
-    if (
-      showTOS() ||
-      tosCheck.loading ||
-      !tosCheck.hasAccepted ||
-      aiDataConsent.isPromptOpen() ||
-      aiDataConsent.isLoading() ||
-      aiDataConsent.hasAccepted()
-    ) {
-      return
+  createEffect(
+    () =>
+      !showTOS() &&
+      !tosCheck.loading &&
+      tosCheck.hasAccepted &&
+      !aiDataConsent.isPromptOpen() &&
+      !aiDataConsent.isLoading() &&
+      !aiDataConsent.hasAccepted(),
+    (needsConsent) => {
+      if (needsConsent)
+        void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
     }
+  )
 
-    void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
-  })
-
-  const blockUsernamePrompt = () =>
+  const consentPending = () =>
     showTOS() ||
     tosCheck.loading ||
     !tosCheck.hasAccepted ||
@@ -174,7 +201,7 @@ export default function HomeScreen() {
         const toastOptions = error.info.canOpenSettings
           ? {
               action: {
-                label: "Open Settings",
+                label: t(msg("Open Settings")),
                 onClick: () => {
                   void openNativeAppSettings()
                 },
@@ -188,8 +215,8 @@ export default function HomeScreen() {
         })
       } else {
         console.error("Native camera capture failed:", error)
-        toast.error("Camera Error", {
-          description: "Failed to access camera. Please try again.",
+        toast.error(t(msg("Camera Error")), {
+          description: t(msg("Failed to access camera. Please try again.")),
         })
       }
     } finally {
@@ -219,39 +246,93 @@ export default function HomeScreen() {
 
   return (
     <>
-      <LayoutSelector
-        topBar={<TopBar />}
-        chatFeed={
-          <ChatFeedErrorBoundary>
-            <ChatFeed
-              sendMessage={
-                <Show
-                  when={isGraphWritable()}
-                  fallback={
-                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <Eye class="h-4 w-4 shrink-0" />
-                      <span>
-                        This is a read-only workspace. Open Memories in the
-                        sidebar to browse it, or switch to one of your own
-                        Workspaces to chat.
-                      </span>
-                    </div>
-                  }
-                >
-                  <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                    <SendMessage
-                      onCameraOpen={handleCameraOpen}
-                      onImageCapture={(handler) => {
-                        imageCaptureHandlerRef = handler
-                      }}
-                    />
-                  </div>
-                </Show>
-              }
-            />
-          </ChatFeedErrorBoundary>
-        }
-      />
+      <FilesDirectoryProvider>
+        <Shell
+          loadOlderMessagesControl={loadOlderMessagesControl()}
+          chatFeed={
+            <div class="flex h-full min-h-0 flex-col">
+              <Show when={location.pathname === "/"}>
+                <div class="shrink-0 px-4">
+                  <PendingOnboardingSetups />
+                </div>
+              </Show>
+              <div class="min-h-0 flex-1">
+                <ChatFeedErrorBoundary>
+                  <ChatFeed
+                    composerSupportsCompactionDrawer={
+                      activeGraph().ready &&
+                      activeGraph().canWrite &&
+                      !isCameraOpen() &&
+                      !remoteControlled()
+                    }
+                    onScrollToBottomControlChange={setScrollToBottomControl}
+                    onLoadOlderMessagesControlChange={
+                      setLoadOlderMessagesControl
+                    }
+                    sendMessage={
+                      <Switch>
+                        <Match when={activeGraph().status === "loading"}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <span>
+                              <T>Loading workspace…</T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match when={!activeGraph().ready}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <Eye class="h-4 w-4 shrink-0" />
+                            <span>
+                              <T>
+                                This workspace is unavailable. Switch to another
+                                Workspace to chat.
+                              </T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match when={remoteControlled()}>
+                          <RemoteControlComposer
+                            threadId={activeThreadId() ?? ""}
+                            controlId={controlId() ?? ""}
+                            session={activeSession()}
+                            remote={remote}
+                          />
+                        </Match>
+                        <Match when={!activeGraph().canWrite}>
+                          <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                            <Eye class="h-4 w-4 shrink-0" />
+                            <span>
+                              <T>
+                                This is a read-only workspace. Open Memories in
+                                the sidebar to browse it, or switch to one of
+                                your own Workspaces to chat.
+                              </T>
+                            </span>
+                          </div>
+                        </Match>
+                        <Match when={activeGraph().canWrite}>
+                          <div
+                            style={{
+                              display: isCameraOpen() ? "none" : "block",
+                            }}
+                          >
+                            <SendMessage
+                              onCameraOpen={handleCameraOpen}
+                              scrollToBottomControl={scrollToBottomControl()}
+                              onImageCapture={(handler) => {
+                                imageCaptureHandlerRef = handler
+                              }}
+                            />
+                          </div>
+                        </Match>
+                      </Switch>
+                    }
+                  />
+                </ChatFeedErrorBoundary>
+              </div>
+            </div>
+          }
+        />
+      </FilesDirectoryProvider>
 
       <CameraModal
         isOpen={isCameraOpen()}
@@ -259,9 +340,14 @@ export default function HomeScreen() {
         onCapture={handleCaptureImage}
       />
 
-      <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
+      {/* Terms, the handle and first-run setup live on /onboarding now; the
+          gate sends accounts that still need them there instead of stacking
+          modals over the app. */}
+      <OnboardingGate />
 
-      <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
+      <NativeNotificationPermissionPrompt
+        enabled={!!user()?.uid && !consentPending()}
+      />
     </>
   )
 }

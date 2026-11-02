@@ -4,15 +4,15 @@ import {
   AtSign,
   BookOpen,
   Brain,
+  type DittoAppIconProps,
   FilePlus,
-  type LucideProps,
   Network,
   PencilLine,
   Shield,
   Trash2,
   User,
-} from "lucide-solid"
-import { toast } from "sonner-solid"
+} from "@/components/shell/AppIcons"
+import { toast } from "@/lib/toast"
 import type { Component } from "solid-js"
 import {
   AppGrantsResponseSchema,
@@ -21,42 +21,43 @@ import {
   revokeAppGrants,
 } from "@/api/appGrants"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // Human-readable label for a memories scope.
 export function scopeLabel(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return "Read your main memory"
+      return msg("Read your main memory")
     case "memories:create:main":
-      return "Save new memories to your main memory"
+      return msg("Save new memories to your main memory")
     case "memories:update:main":
-      return "Update your existing main memories"
+      return msg("Update your existing main memories")
     case "memories:delete:main":
-      return "Delete your main memories"
+      return msg("Delete your main memories")
     case "memories:archive:main":
-      return "Archive your main memories"
+      return msg("Archive your main memories")
     case "memories:read:app":
-      return "Read its own app memory"
+      return msg("Read its own app memory")
     case "memories:create:app":
-      return "Save new memories to its app memory"
+      return msg("Save new memories to its app memory")
     case "memories:update:app":
-      return "Update its app memories"
+      return msg("Update its app memories")
     case "memories:delete:app":
-      return "Delete its app memories"
+      return msg("Delete its app memories")
     case "memories:archive:app":
-      return "Archive its app memories"
+      return msg("Archive its app memories")
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return "Write to your main memory"
+      return msg("Write to your main memory")
     case "memories:write:app":
-      return "Write to its own app memory"
+      return msg("Write to its own app memory")
     case "memories:read:subscriptions":
-      return "Read the workspaces you've subscribed to"
+      return msg("Read the workspaces you've subscribed to")
     case "profile:read:name":
-      return "Read your name"
+      return msg("Read your name")
     case "profile:read:username":
-      return "Read your username (@handle)"
+      return msg("Read your username (@handle)")
     default:
       return scope
   }
@@ -67,43 +68,69 @@ export function scopeLabel(scope: string): string {
 export function scopeDescription(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return "The app can read everything in your personal memory — your main, private workspace."
+      return msg(
+        "The app can read everything in your personal memory — your main, private workspace."
+      )
     case "memories:create:main":
-      return "The app can save NEW memories into your personal main workspace. It cannot change or remove existing ones."
+      return msg(
+        "The app can save NEW memories into your personal main workspace. It cannot change or remove existing ones."
+      )
     case "memories:update:main":
-      return "The app can modify your EXISTING main memories. This is sensitive — it can rewrite what you've stored."
+      return msg(
+        "The app can modify your EXISTING main memories. This is sensitive — it can rewrite what you've stored."
+      )
     case "memories:delete:main":
-      return "The app can permanently DELETE memories from your main workspace. This is sensitive."
+      return msg(
+        "The app can permanently DELETE memories from your main workspace. This is sensitive."
+      )
     case "memories:archive:main":
-      return "The app can ARCHIVE memories in your main workspace, removing them from active use."
+      return msg(
+        "The app can ARCHIVE memories in your main workspace, removing them from active use."
+      )
     case "memories:read:app":
-      return "The app can read the isolated memory it keeps just for you. It cannot see your main memory."
+      return msg(
+        "The app can read the isolated memory it keeps just for you. It cannot see your main memory."
+      )
     case "memories:create:app":
-      return "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your main memory."
+      return msg(
+        "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your main memory."
+      )
     case "memories:update:app":
-      return "The app can update memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+      return msg(
+        "The app can update memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+      )
     case "memories:delete:app":
-      return "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your main memory."
+      return msg(
+        "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your main memory."
+      )
     case "memories:archive:app":
-      return "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+      return msg(
+        "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your main memory."
+      )
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return "The app can add to and change your personal memory — your main, private workspace."
+      return msg(
+        "The app can add to and change your personal memory — your main, private workspace."
+      )
     case "memories:write:app":
-      return "The app can write to the isolated memory it keeps just for you. It cannot touch your main memory."
+      return msg(
+        "The app can write to the isolated memory it keeps just for you. It cannot touch your main memory."
+      )
     case "memories:read:subscriptions":
-      return "The app can read the public workspaces you've chosen to subscribe to."
+      return msg(
+        "The app can read the public workspaces you've chosen to subscribe to."
+      )
     case "profile:read:name":
-      return "The app can see your display name."
+      return msg("The app can see your display name.")
     case "profile:read:username":
-      return "The app can see your @username."
+      return msg("The app can see your @username.")
     default:
-      return "Grant this permission to the app."
+      return msg("Grant this permission to the app.")
   }
 }
 
 // Icon paired with a scope on the consent screen.
-export function scopeIcon(scope: string): Component<LucideProps> {
+export function scopeIcon(scope: string): Component<DittoAppIconProps> {
   switch (scope) {
     case "memories:read:main":
       return Brain
@@ -157,6 +184,7 @@ function useAppGrantMutation(
   ) => Promise<{ ok?: unknown; err?: unknown }>,
   successMsg: string
 ) {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
@@ -170,22 +198,22 @@ function useAppGrantMutation(
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["appGrants"] })
-      toast.success(successMsg)
+      toast.success(t(successMsg))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Request failed")
+      toast.error(error.message || t(msg("Request failed")))
     },
   }))
 }
 
 export function useApproveAppGrants() {
-  return useAppGrantMutation(approveAppGrants, "Access approved")
+  return useAppGrantMutation(approveAppGrants, msg("Access approved"))
 }
 
 export function useDeclineAppGrants() {
-  return useAppGrantMutation(declineAppGrants, "Request declined")
+  return useAppGrantMutation(declineAppGrants, msg("Request declined"))
 }
 
 export function useRevokeAppGrants() {
-  return useAppGrantMutation(revokeAppGrants, "Access revoked")
+  return useAppGrantMutation(revokeAppGrants, msg("Access revoked"))
 }

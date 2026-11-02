@@ -3,6 +3,16 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
+import {
+  handleMockAgentSettings,
+  isMockAgentSettingsPath,
+} from "./mockAgentSettings"
+import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
+  beginSimulatorRequest,
+  finishSimulatorRequest,
+} from "./simulatorLatency"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -12,10 +22,18 @@ import {
   createSimulatorSession,
   deleteSimulatorSession,
   listSimulatorSessions,
+  searchSimulatorSubjects,
   simulatorRawResponse,
+  simulatorTopSubjects,
   updateSimulatorSession,
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
+import { updateSimulatorGoogleStatus } from "./mockGoogleState"
+import { isNewUserScenario } from "./simulatorScenario"
+import { handleSimulatorRoutes } from "./routes"
+import { simulatorArtifactContentResponse } from "./routes/agentsArtifactContent"
+import { recordSimulatorUpload, SIMULATOR_UPLOAD_ORIGIN } from "./mockUploads"
+import { mockPromptSuggestions } from "./mockPromptSuggestions"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -38,7 +56,7 @@ const simulatorProfileUploadResponse = () => ({
   planTier: 2,
   preferences: {
     preferredModels: {
-      mainModel: "openai/gpt-5.6-luna",
+      mainModel: "openai/gpt-6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -49,17 +67,192 @@ const simulatorProfileUploadResponse = () => ({
       googleSearch: true,
       readLinks: true,
     },
-    memory: {
-      shortTermMemoryCount: 20,
-      longTermMemoryChain: [],
-    },
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
+      realtimeModel: "smart",
     },
     reasoningEffort: "medium",
   },
 })
+
+// --- Slack / Discord bot installs ---
+// The workspace/server side of a chat app (the /ditto bot), as opposed to the
+// history-sync connector mocked in mockFetchDittoAPI. Slack starts with one
+// workspace installed and Discord with none, so Settings → Apps shows a
+// connected app and an unconnected one side by side.
+type SimulatorSlackInstall = {
+  id: string
+  provider: "slack"
+  teamId: string
+  teamName: string
+  status: string
+  defaultKgId: string
+  settings: Record<string, unknown>
+  createdAt: string
+}
+
+let simulatorSlackInstalls: SimulatorSlackInstall[] = isNewUserScenario()
+  ? []
+  : [
+      {
+        id: "sim-slack-install-1",
+        provider: "slack",
+        teamId: "T0SIMULATOR",
+        teamName: "Omni Aura",
+        status: "active",
+        defaultKgId: "",
+        settings: { responseMode: "mention", memorySavesEnabled: true },
+        createdAt: "2026-01-05T17:20:00.000Z",
+      },
+    ]
+
+let simulatorDiscordInstalls: {
+  id: string
+  provider: "discord"
+  teamId: string
+  teamName: string
+  status: string
+  createdAt: string
+}[] = []
+
+const simulatorSlackStatus = () => ({
+  connected: simulatorSlackInstalls.length > 0,
+  installs: simulatorSlackInstalls,
+})
+
+const simulatorDiscordStatus = () => ({
+  connected: simulatorDiscordInstalls.length > 0,
+  installs: simulatorDiscordInstalls,
+})
+
+const deleteSimulatorSlackInstall = (id: string) => {
+  simulatorSlackInstalls = simulatorSlackInstalls.filter(
+    (install) => install.id !== id
+  )
+}
+
+const updateSimulatorSlackInstall = (
+  id: string,
+  patch: { settings?: Record<string, unknown>; defaultKgId?: string }
+) => {
+  const next = simulatorSlackInstalls.find((install) => install.id === id)
+  if (!next) return null
+  const updated: SimulatorSlackInstall = {
+    ...next,
+    defaultKgId: patch.defaultKgId ?? next.defaultKgId,
+    settings: { ...next.settings, ...(patch.settings ?? {}) },
+  }
+  simulatorSlackInstalls = simulatorSlackInstalls.map((install) =>
+    install.id === id ? updated : install
+  )
+  return updated
+}
+
+const deleteSimulatorDiscordInstall = (id: string) => {
+  simulatorDiscordInstalls = simulatorDiscordInstalls.filter(
+    (install) => install.id !== id
+  )
+}
+
+/** A finished bot-install OAuth round trip (routes/connectionsApps.ts). */
+export const addSimulatorSlackInstall = (
+  install: SimulatorSlackInstall
+): SimulatorSlackInstall => {
+  const existing = simulatorSlackInstalls.find(
+    (candidate) => candidate.teamId === install.teamId
+  )
+  if (existing) return existing
+  simulatorSlackInstalls = [...simulatorSlackInstalls, install]
+  return install
+}
+
+export const addSimulatorDiscordInstall = (
+  install: (typeof simulatorDiscordInstalls)[number]
+): (typeof simulatorDiscordInstalls)[number] => {
+  const existing = simulatorDiscordInstalls.find(
+    (candidate) => candidate.teamId === install.teamId
+  )
+  if (existing) return existing
+  simulatorDiscordInstalls = [...simulatorDiscordInstalls, install]
+  return install
+}
+
+/**
+ * Paths the legacy handlers in `fetchWithDittoHeadersForUser` below answer
+ * before the route table. mockFetchDittoAPI consults the route table early
+ * (synchronously, for timing parity with its own handlers) and must defer
+ * these so a broad route such as `/kg/subjects/:subjectId` never shadows the
+ * specific `/kg/subjects/top` answered here. Keep in step with the handlers;
+ * mockFetch.test.ts checks every entry is really answered locally.
+ */
+export const MOCK_FETCH_LEGACY_PATHS: ReadonlyArray<{
+  method: string
+  pattern: RegExp
+}> = [
+  {
+    method: "GET",
+    pattern: /^\/api\/v5\/users\/[^/]+\/connectors\/groupme\/avatar$/,
+  },
+  {
+    method: "GET",
+    pattern:
+      /^\/api\/v5\/users\/[^/]+\/connectors\/(telegram|whatsapp)\/avatars\/[^/]+\/?$/,
+  },
+  { method: "PATCH", pattern: /^\/api\/v4\/users\/[^/]+\/google\/settings$/ },
+  { method: "*", pattern: /^\/api\/v3\/users\/[^/]+\/sessions(?:\/[^/]+)?$/ },
+  {
+    method: "*",
+    pattern: /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/(top|search)$/,
+  },
+  {
+    method: "*",
+    pattern: /^\/api\/v4\/users\/[^/]+\/memories\/search-with-details$/,
+  },
+  { method: "POST", pattern: /^\/api\/v2\/users\/[^/]+\/profile\/avatar$/ },
+  {
+    method: "DELETE",
+    pattern: /^\/api\/v2\/users\/[^/]+\/(slack|discord)\/installs\/[^/]+$/,
+  },
+  {
+    method: "PATCH",
+    pattern: /^\/api\/v2\/users\/[^/]+\/slack\/installs\/[^/]+$/,
+  },
+  {
+    method: "GET",
+    pattern: /^\/api\/v2\/users\/[^/]+\/(slack|discord|github)\/status$/,
+  },
+  { method: "GET", pattern: /^\/api\/v2\/users\/[^/]+\/github\/repos$/ },
+]
+
+export const answeredByMockFetchLegacy = (
+  pathname: string,
+  method: string
+): boolean =>
+  MOCK_FETCH_LEGACY_PATHS.some(
+    (entry) =>
+      (entry.method === "*" || entry.method === method.toUpperCase()) &&
+      entry.pattern.test(pathname)
+  )
+
+/**
+ * Simulator presigned upload: the simulator's presign handlers hand out
+ * `SIMULATOR_UPLOAD_ORIGIN` URLs, so the bytes stay in the page (kept as an
+ * object URL for later previews) instead of reaching a real bucket.
+ */
+export async function fetchPresignedUpload(
+  url: string,
+  init: RequestInit
+): Promise<Response> {
+  if (url.startsWith(SIMULATOR_UPLOAD_ORIGIN)) {
+    recordSimulatorUpload(url, init.body)
+    return new Response(null, { status: 200 })
+  }
+  return simulatorRawResponse(
+    { error: "Uploads to external storage are disabled in the simulator" },
+    { status: 400 }
+  )
+}
 
 /** No-op — auth is always "ready" in simulator mode */
 export function waitForAuthReady(): Promise<any> {
@@ -70,6 +263,12 @@ export function waitForAuthReady(): Promise<any> {
   })
 }
 
+type SimulatorAuthUser = {
+  uid: string
+  email: string | null
+  getIdToken: () => Promise<string>
+}
+
 /**
  * Simulator version of fetchWithDittoHeaders.
  * Always authenticated, always points to simulator server.
@@ -78,16 +277,60 @@ export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}
 ): Promise<Response> {
+  return fetchWithDittoHeadersForUser(
+    await waitForAuthReady(),
+    urlOrFn,
+    options
+  )
+}
+
+/**
+ * Simulator counterpart to the production account-pinned fetch helper.
+ * Keeping this export in the alias preserves simulator-build coverage for
+ * callers that intentionally capture an immutable auth principal.
+ */
+export async function fetchWithDittoHeadersForUser(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
+  const raw =
+    typeof urlOrFn === "function"
+      ? urlOrFn(user?.uid ?? SIMULATOR_USER_ID)
+      : urlOrFn
+  const parsed = new URL(raw, "https://simulator.local")
+  const record = beginSimulatorRequest(
+    parsed.pathname + parsed.search,
+    options.method ?? "GET"
+  )
+  const response = await answerSimulatorRequest(user, urlOrFn, options)
+  await finishSimulatorRequest(record)
+  return response
+}
+
+async function answerSimulatorRequest(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", "simulator-device")
   headers.set("X-App-Version", "simulator-0.1.0")
   headers.set("X-Platform", "web")
-  headers.set("Authorization", `Bearer ${SIMULATOR_TOKEN}`)
-  headers.set("X-Email", SIMULATOR_EMAIL)
+  if (user) {
+    headers.set("Authorization", `Bearer ${await user.getIdToken()}`)
+    headers.set("X-Email", user.email ?? "")
+  }
 
   let url: string
   if (typeof urlOrFn === "function") {
-    url = `${BASE_URL}${urlOrFn(SIMULATOR_USER_ID)}`
+    if (!user) {
+      return simulatorRawResponse(
+        { error: "User not logged in" },
+        { status: 401 }
+      )
+    }
+    url = `${BASE_URL}${urlOrFn(user.uid)}`
   } else if (urlOrFn.startsWith("http")) {
     url = urlOrFn
   } else {
@@ -97,9 +340,99 @@ export async function fetchWithDittoHeaders(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  if (
+    parsedURL.pathname === "/api/v5/prompt-suggestions" &&
+    method === "POST"
+  ) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
+    return mockPromptSuggestions(options)
+  }
+  if (isMockAgentSettingsPath(path)) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
+    const settings = handleMockAgentSettings(path, options)
+    if (settings)
+      return simulatorRawResponse(settings.body, { status: settings.status })
+  }
+  const sidebar = handleMockChatSidebar(path, options)
+  if (sidebar) {
+    return simulatorRawResponse(sidebar.body, { status: sidebar.status })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/groupme\/avatar$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    const png = atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+    )
+    return new Response(
+      Uint8Array.from(png, (c) => c.charCodeAt(0)),
+      { headers: { "Content-Type": "image/png" } }
+    )
+  }
+  // Sender avatars (#2760) resolve through fetchWithDittoHeaders, which in
+  // simulator builds is THIS module — not the fetchDittoAPI alias where the
+  // same route is already answered (mockFetchDittoAPI.ts). The simulator API
+  // server has no avatar route, so without this the request hits the real
+  // network and every connector-chat scenario logs page errors. 404 is the
+  // production answer for a peer with no cached photo; the caller renders the
+  // initials fallback.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    if (new URLSearchParams(window.location.search).has("telegramAvatarQA")) {
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><circle cx="128" cy="128" r="128" fill="#1f9bd1"/><text x="128" y="168" text-anchor="middle" font-size="128" fill="white">T</text></svg>',
+        { headers: { "Content-Type": "image/svg+xml" } }
+      )
+    }
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/whatsapp\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    if (new URLSearchParams(window.location.search).has("whatsappQA")) {
+      const png = atob(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScL/nwAAAABJRU5ErkJggg=="
+      )
+      return new Response(
+        Uint8Array.from(png, (char) => char.charCodeAt(0)),
+        {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        }
+      )
+    }
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )
+  if (
+    method === "PATCH" &&
+    /^\/api\/v4\/users\/[^/]+\/google\/settings$/.test(parsedURL.pathname)
+  ) {
+    const body = options.body ? JSON.parse(String(options.body)) : {}
+    return simulatorRawResponse(updateSimulatorGoogleStatus(body))
+  }
+
   if (sessionsMatch) {
     if (method === "GET" && !sessionsMatch[1]) {
       return simulatorRawResponse(listSimulatorSessions())
@@ -128,17 +461,177 @@ export async function fetchWithDittoHeaders(
     }
   }
 
-  if (/^\/api\/v4\/users\/[^/]+\/thought-trains/.test(path)) {
-    return simulatorRawResponse(
-      method === "POST" ? { id: Date.now() } : { thought_trains: [] },
-      { status: method === "POST" ? 201 : 200 }
+  // Subject lookups behind the V2 "New agent" sheet's context picker. Without
+  // these the sheet falls through to a real backend from inside the simulator.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/subjects\/top$/.test(parsedURL.pathname)) {
+    return simulatorRawResponse({
+      results: simulatorTopSubjects(),
+      metadata: {
+        limit: Number(parsedURL.searchParams.get("limit") ?? 15),
+        offset: Number(parsedURL.searchParams.get("offset") ?? 0),
+        totalCount: simulatorTopSubjects().length,
+      },
+    })
+  }
+
+  if (
+    /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search$/.test(parsedURL.pathname)
+  ) {
+    const query = parsedURL.searchParams.get("query") ?? ""
+    return simulatorRawResponse({
+      results: searchSimulatorSubjects(query),
+      metadata: {
+        query,
+        topK: Number(parsedURL.searchParams.get("topK") ?? 5),
+        minSimilarity: Number(parsedURL.searchParams.get("minSimilarity") ?? 0),
+      },
+    })
+  }
+
+  // The simulator has no memory graph, so memory search resolves empty rather
+  // than reaching the network. Subject seeding is what the sheet exercises.
+  if (
+    /^\/api\/v4\/users\/[^/]+\/memories\/search-with-details$/.test(
+      parsedURL.pathname
     )
+  ) {
+    return simulatorRawResponse({
+      memories: [],
+      details: {},
+      externalMemories: [],
+    })
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/profile\/avatar$/.test(path)) {
     if (method === "POST") {
       return simulatorRawResponse(simulatorProfileUploadResponse())
     }
+  }
+
+  // Slack/Discord bot installs behind Settings → Apps. The connector
+  // half of each app is mocked in mockFetchDittoAPI; without these the bot half
+  // falls through to the network and the tab renders a permanent spinner.
+  const slackInstallMatch = parsedURL.pathname.match(
+    /^\/api\/v2\/users\/[^/]+\/slack\/installs\/([^/]+)$/
+  )
+  if (slackInstallMatch && (method === "DELETE" || method === "PATCH")) {
+    if (method === "DELETE") {
+      deleteSimulatorSlackInstall(decodeURIComponent(slackInstallMatch[1]))
+      return simulatorRawResponse({ ok: true })
+    }
+    const body = options.body ? JSON.parse(String(options.body)) : {}
+    const updated = updateSimulatorSlackInstall(
+      decodeURIComponent(slackInstallMatch[1]),
+      body
+    )
+    return updated
+      ? simulatorRawResponse(updated)
+      : simulatorRawResponse({ error: "install not found" }, { status: 404 })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/slack\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse(simulatorSlackStatus())
+  }
+  const discordInstallMatch = parsedURL.pathname.match(
+    /^\/api\/v2\/users\/[^/]+\/discord\/installs\/([^/]+)$/
+  )
+  if (method === "DELETE" && discordInstallMatch) {
+    deleteSimulatorDiscordInstall(decodeURIComponent(discordInstallMatch[1]))
+    return simulatorRawResponse({ ok: true })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/discord\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse(simulatorDiscordStatus())
+  }
+
+  // GitHub, connected with an app installation. github.ts reaches the network
+  // through this same helper, so Settings → Apps renders its connected branch
+  // (login, repo picker, tool preferences) in the simulator instead of a
+  // permanently disconnected panel.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/status$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      connected: true,
+      reauthorizationRequired: false,
+      connection: {
+        id: "sim-github-connection",
+        githubLogin: "mayarivera",
+        githubUserId: 4242,
+        avatarUrl: "",
+        installationId: 99001,
+        createdAt: "2026-02-11T09:14:00.000Z",
+      },
+      dittoAccounts: [{ username: "mayarivera", current: true }],
+    })
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/github\/repos$/.test(parsedURL.pathname)
+  ) {
+    return simulatorRawResponse({
+      repos: [
+        {
+          id: 1,
+          name: "ditto-app",
+          fullName: "omniaura/ditto-app",
+          private: false,
+          description: "The Ditto web app.",
+          htmlUrl: "https://github.com/omniaura/ditto-app",
+          cloneUrl: "https://github.com/omniaura/ditto-app.git",
+          language: "TypeScript",
+          defaultBranch: "main",
+        },
+        {
+          id: 2,
+          name: "backend",
+          fullName: "omniaura/backend",
+          private: true,
+          description: "Ditto's Go backend.",
+          htmlUrl: "https://github.com/omniaura/backend",
+          cloneUrl: "https://github.com/omniaura/backend.git",
+          language: "Go",
+          defaultBranch: "main",
+        },
+      ],
+    })
+  }
+
+  // Connector sender avatars reach the network through this raw authenticated
+  // helper, not fetchDittoAPI. The simulator has no cached peer photos, so use
+  // the product's initials fallback without contacting the absent backend.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+
+  // Artifact bytes are not JSON, so they bypass the JSON route table.
+  const artifactContent = await simulatorArtifactContentResponse(
+    parsedURL,
+    method
+  )
+  if (artifactContent) return artifactContent
+
+  // Routes no legacy handler answers (src/simulator/routes/). Consulted last
+  // so the specialised handlers above keep precedence; fetchDittoAPI falls
+  // back to this helper, so both fetch layers reach the same table.
+  const routed = handleSimulatorRoutes(path, method, options.body)
+  if (routed) {
+    return simulatorRawResponse(
+      routed.status === 204 ? undefined : routed.body,
+      {
+        status: routed.status,
+      }
+    )
   }
 
   return fetch(url, { ...options, headers })

@@ -8,7 +8,70 @@ export const FLAG_APPS = "apps"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
+export const FLAG_DISCORD = "discord"
+export const FLAG_WHATSAPP = "whatsapp"
+export const FLAG_GOOGLE_MESSAGES = "google_messages"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
+// Gates the chat apps in Settings → Apps and every connector route. Ships off;
+// verified @omniaura.ai staff get it via the backend's staff bypass.
+export const FLAG_CHAT_CONNECTORS = "chat_connectors"
+// Gates SENDING from the native connector chat view (composer). Read + the
+// native view itself ride on chat_connectors; this one fails closed so the
+// composer shows its "Sending not enabled" state until rollout flips it.
+export const FLAG_CHAT_CONNECTORS_SEND = "chat_connectors_send"
+export const FLAG_TELEGRAM = "telegram"
+// Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
+// agent jobs. Off = Ditto Code only (the always-available default).
+export const FLAG_MULTI_HARNESS = "multi_harness"
+// Gates the durable notification inbox: agent jobs, chat turns finished while
+// you were elsewhere, friend requests, merge suggestions, graph transfers.
+// Ships off; with it off the app behaves exactly as it does today (the toasts
+// these events raise stay toasts, and the existing file-share path is
+// untouched — it predates this flag and is deliberately not gated by it).
+export const FLAG_NOTIFICATIONS = "notifications"
+// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
+// carries consent, Ditto's own empty chat asks what to connect with connect
+// tiles, and the backend has Ditto reply in Main as soon as an app connects.
+export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
+// Gates the generated in-chat UI tool and the V2 Cards attention surface.
+// Backroom owns rollout; the frontend fails closed while flags are unresolved.
+export const FLAG_GEN_UI = "gen_ui"
+// Gates the referral programme for the inviter: Settings → Referrals and the
+// backend's code minting. A referred account's Billing note does not depend on
+// it (the backend only binds codes whose referrer has the flag).
+export const FLAG_REFERRALS = "referrals"
+// Ditto Code launches read `repoUrls` / `contextMentions` (no prompt fallback
+// needed), and this caller's code tasks run on Ditto Router as chat threads.
+export const FLAG_CODE_TASK_REPO_URLS = "code_task_repo_urls"
+export const FLAG_CODE_ROUTER_TASKS = "code_router_tasks"
+// A code task's thread takes follow-ups through the chat queue (they run on
+// the task's VM); until then the app holds replies there.
+export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
+
+// Gates chat placement: a message sent from Home goes into the existing chat it
+// most plausibly continues, or Main chat. It changes where a message lands, so
+// the frontend fails closed while flags are unresolved.
+export const FLAG_CHAT_PLACEMENT = "chat_placement"
+
+// Streamed prompt continuations and suggested follow-ups. Ships off; the
+// account preference is a second gate, not a substitute for rollout access.
+export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"
+
+// Conversation → workflow (DITTO-121). Each ships off; the app shows nothing
+// of a part whose flag is off, and fails closed while flags are unresolved.
+// - workflow_from_chat: "Save as workflow" on a turn and "Make a workflow from
+//   this chat" in a chat's menu.
+//   Trying a workflow once before saving it ("Try it") is not behind a flag.
+// - workflow_inline_suggestions: the end-of-turn "save this as a workflow?"
+//   chip.
+// - workflow_recommendations: "Suggested for you" on the Workflows page, the
+//   nav count and the empty-chat starter.
+export const FLAG_WORKFLOW_FROM_CHAT = "workflow_from_chat"
+export const FLAG_WORKFLOW_INLINE_SUGGESTIONS = "workflow_inline_suggestions"
+export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
+// Gates "About you" in Memories: the facts Ditto keeps about the person and
+// carries into every chat (backend memory_facts). Ships off.
+export const FLAG_MEMORY_FACTS = "memory_facts"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

@@ -1,0 +1,303 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "@/lib/toast"
+import {
+  dismissNotificationPeek,
+  notificationList,
+  notificationPeek,
+  resetNotificationsForTest,
+  runNotificationAction,
+  setNotificationScope,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
+import type { InboxRow } from "@/api/notifications"
+import { DittoHTTPError } from "@/types/errors"
+import {
+  errorReportFor,
+  fileErrorNotification,
+  resetErrorInboxForTest,
+  setErrorInboxSink,
+  userFacingErrorFromEntry,
+} from "./errorInbox"
+import { notifyError } from "./notifyError"
+import { toUserFacingError, type UserFacingError } from "./userFacingError"
+
+const mocks = vi.hoisted(() => ({
+  reportErrorNotification: vi.fn(),
+}))
+
+vi.mock("@/api/notifications", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/notifications")>()),
+  reportErrorNotification: mocks.reportErrorNotification,
+}))
+
+// Everything the app must never show — or file — as an error entry.
+const SENTINEL =
+  'pq: relation "billing_ledger" does not exist; POST "https://openrouter.ai/api/v1": 503 {"org":"org_9f2x"}'
+
+const serverError = (): UserFacingError =>
+  toUserFacingError(
+    new DittoHTTPError(500, `HTTP 500: ${SENTINEL}`, {
+      bodyText: SENTINEL,
+      referenceId: "d3k1q8a0p8m2",
+    }),
+    undefined,
+    { operation: "Couldn't approve the action" }
+  )
+
+const clientError = (): UserFacingError =>
+  toUserFacingError(new TypeError(`Failed to fetch ${SENTINEL}`))
+
+function serverRow(overrides: Partial<InboxRow> = {}): InboxRow {
+  return {
+    id: "row-1",
+    type: "error",
+    actorUid: "",
+    title: "Couldn't approve the action",
+    body: "It's been logged.",
+    resourceType: "error_ref",
+    resourceId: "d3k1q8a0p8m2",
+    agentId: "",
+    kgId: "",
+    readAt: "",
+    createdAt: "2026-09-27T12:00:00Z",
+    read: false,
+    metadata: {
+      kind: "error",
+      severity: "critical",
+      ref: "d3k1q8a0p8m2",
+      where: "Workflows › approvals",
+      reportable: "true",
+      retryable: "true",
+    },
+    ...overrides,
+  }
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+function installSink() {
+  const refresh = vi.fn()
+  setErrorInboxSink({
+    toEntry: (row) => ({
+      id: `srv:${row.id}`,
+      serverId: row.id,
+      kind: "error",
+      serverKind: "error",
+      title: row.title,
+      body: row.body,
+      timestamp: Date.parse(row.createdAt),
+      error: { ref: row.resourceId, reportable: true, retryable: true },
+    }),
+    refresh,
+  })
+  return refresh
+}
+
+beforeEach(() => {
+  vi.spyOn(console, "warn").mockImplementation(() => {})
+})
+
+afterEach(() => {
+  resetErrorInboxForTest()
+  resetNotificationsForTest()
+  vi.clearAllMocks()
+  vi.restoreAllMocks()
+})
+
+describe("errorReportFor", () => {
+  it("sends only the toast's client-safe fields for a backend error", () => {
+    const report = errorReportFor(serverError(), "Workflows › approvals")
+    expect(report).toMatchObject({
+      ref: "d3k1q8a0p8m2",
+      title: "Couldn't approve the action",
+      where: "Workflows › approvals",
+      status: 500,
+      reportable: true,
+    })
+    // The server already holds everything under the ref; nothing technical
+    // leaves the app for it.
+    expect(report.detail).toBeUndefined()
+    expect(JSON.stringify(report)).not.toContain("billing_ledger")
+    expect(JSON.stringify(report)).not.toContain("org_9f2x")
+  })
+
+  it("sends the technical detail only for an error with no reference", () => {
+    const report = errorReportFor(clientError(), "Chats › rename")
+    expect(report.ref).toBeUndefined()
+    // Server-only: recorded under the ref the server mints for this report.
+    expect(report.detail).toContain("Failed to fetch")
+    expect(report.title).not.toContain("billing_ledger")
+    expect(report.message).not.toContain("billing_ledger")
+  })
+})
+
+describe("fileErrorNotification", () => {
+  it("puts the error in the drawer at once, unread, with its facts", () => {
+    fileErrorNotification(serverError(), { where: "Workflows › approvals" })
+
+    const [entry] = notificationList()
+    expect(entry).toMatchObject({
+      kind: "error",
+      title: "Couldn't approve the action",
+      severity: "critical",
+      error: {
+        ref: "d3k1q8a0p8m2",
+        where: "Workflows › approvals",
+        status: 500,
+        reportable: true,
+      },
+    })
+    expect(unreadNotificationCount()).toBe(1)
+    const shown = JSON.stringify(entry)
+    expect(shown).not.toContain("billing_ledger")
+    expect(shown).not.toContain("openrouter")
+  })
+
+  it("stays session-only while the durable inbox is off", async () => {
+    fileErrorNotification(serverError())
+    await flush()
+    expect(mocks.reportErrorNotification).not.toHaveBeenCalled()
+    expect(notificationList()).toHaveLength(1)
+  })
+
+  it("replaces the local entry with the server's row when filed", async () => {
+    const refresh = installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError(), { where: "Workflows › approvals" })
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(1)
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:row-1"])
+    expect(refresh).toHaveBeenCalled()
+  })
+
+  it("keeps retry on the durable row without reopening an expired preview", async () => {
+    installSink()
+    let settle!: (response: unknown) => void
+    mocks.reportErrorNotification.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    const retry = vi.fn()
+    fileErrorNotification(serverError(), {
+      actions: [{ id: "retry", label: "Retry", role: "primary" }],
+      runtime: { actions: { retry } },
+    })
+    dismissNotificationPeek()
+    settle({ notification: serverRow(), ref: "ref", recorded: true })
+    await flush()
+    expect(notificationPeek()).toBeUndefined()
+    await runNotificationAction("srv:row-1", "retry")
+    expect(retry).toHaveBeenCalledOnce()
+  })
+
+  it("ignores an old account's delayed persistence response", async () => {
+    setNotificationScope("alice")
+    installSink()
+    let settle!: (response: unknown) => void
+    mocks.reportErrorNotification.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve
+      })
+    )
+    fileErrorNotification(serverError())
+    setNotificationScope("bob")
+    settle({ notification: serverRow(), ref: "ref", recorded: true })
+    await flush()
+    expect(notificationList()).toHaveLength(0)
+    localStorage.clear()
+  })
+
+  it("drops the local entry when the server did not store it (muted)", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError())
+    await flush()
+
+    expect(notificationList()).toHaveLength(0)
+  })
+
+  it("keeps the local entry and never toasts when filing fails", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockRejectedValue(new Error("offline"))
+
+    fileErrorNotification(clientError())
+    await flush()
+
+    expect(notificationList()).toHaveLength(1)
+    // Reporting a failed report would loop: a filing failure is logged only.
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it("files the same failure once, however often it is raised", async () => {
+    installSink()
+    mocks.reportErrorNotification.mockResolvedValue({
+      notification: serverRow(),
+      ref: "d3k1q8a0p8m2",
+      recorded: false,
+    })
+
+    fileErrorNotification(serverError())
+    fileErrorNotification(serverError())
+    fileErrorNotification(clientError(), { where: "Chats" })
+    fileErrorNotification(clientError(), { where: "Chats" })
+    await flush()
+
+    expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("notifyError", () => {
+  it("presents and files one error in the drawer", () => {
+    notifyError(
+      new DittoHTTPError(500, `HTTP 500: ${SENTINEL}`, {
+        referenceId: "abc123",
+      }),
+      (key) => key,
+      { operation: "Couldn't rename the chat", where: "Chats › rename" }
+    )
+
+    expect(notificationList()).toHaveLength(1)
+    expect(notificationPeek()?.title).toBe("Couldn't rename the chat")
+    const [entry] = notificationList()
+    expect(entry?.title).toBe("Couldn't rename the chat")
+    expect(entry?.error?.ref).toBe("abc123")
+    expect(entry?.error?.where).toBe("Chats › rename")
+  })
+})
+
+describe("userFacingErrorFromEntry", () => {
+  it("rebuilds the entry's error without any technical text", () => {
+    const ue = userFacingErrorFromEntry({
+      id: "srv:row-1",
+      kind: "error",
+      title: "Your saved API key needs attention",
+      body: "Re-enter the key in Settings to continue.",
+      timestamp: 0,
+      error: {
+        ref: "r1",
+        code: "provider_key_undecryptable",
+        action: "update_settings",
+        reportable: false,
+        retryable: false,
+      },
+    })
+    expect(ue).toMatchObject({
+      action: "update_settings",
+      code: "provider_key_undecryptable",
+      referenceId: "r1",
+      reportable: false,
+      technical: "",
+    })
+  })
+})

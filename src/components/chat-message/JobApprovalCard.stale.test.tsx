@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // The live self-heal fetch is what tells the card whether its snapshot is stale.
@@ -52,10 +53,8 @@ vi.mock("@/api/agentJobs", () => ({
   cancelAgentJob: vi.fn(),
 }))
 
-import {
-  JobApprovalCard,
-  parseJobApprovalProposalOutput,
-} from "./JobApprovalCard"
+import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -173,6 +172,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     })
     expect(action.className).toContain("min-h-11")
     await fireEvent.click(action)
+    flush()
     expect(mocks.requestTask).toHaveBeenCalledWith({
       jobId: "docx-1",
       userId: "u1",
@@ -182,19 +182,17 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
 
   it("preserves DOCX edit source fields from the durable tool result", () => {
     expect(
-      parseJobApprovalProposalOutput(
-        JSON.stringify({
-          kind: "job_approval_proposal",
-          status: "awaiting_approval",
-          jobId: "docx-edit-1",
-          prompt: "Restyle the report",
-          executionKind: "docx",
-          sourceArtifactId: "artifact-123",
-          sourcePath: "reports/risk_status.docx",
-          baseRevision: 7,
-          kgID: "app_feedback_owner",
-        })
-      )
+      JobApprovalProposalSchema.parse({
+        kind: "job_approval_proposal",
+        status: "awaiting_approval",
+        jobId: "docx-edit-1",
+        prompt: "Restyle the report",
+        executionKind: "docx",
+        sourceArtifactId: "artifact-123",
+        sourcePath: "reports/risk_status.docx",
+        baseRevision: 7,
+        kgID: "app_feedback_owner",
+      })
     ).toMatchObject({
       jobId: "docx-edit-1",
       sourceArtifactId: "artifact-123",
@@ -231,6 +229,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeDisabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).not.toHaveBeenCalled()
     expect(mocks.requestTask).not.toHaveBeenCalled()
   })
@@ -261,6 +260,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeEnabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).toHaveBeenCalledWith("u1", "legacy-shared")
   })
 
@@ -291,5 +291,102 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     )
 
     expect(screen.getByRole("button", { name: /approve & run/i })).toBeEnabled()
+  })
+
+  it("resolves a legacy Ditto Code card to its persisted company KG", async () => {
+    mocks.legacyScope = {
+      jobId: "legacy-code-company",
+      kgID: "app_feedback_owner",
+    }
+    mocks.liveData = {
+      id: "legacy-code-company",
+      status: "awaiting_approval",
+      prompt: "Update the company dashboard",
+    }
+    render(
+      withQuery(() => (
+        <JobApprovalCard
+          proposal={{
+            ...proposal,
+            jobId: "legacy-code-company",
+            prompt: "Update the company dashboard",
+            kgID: undefined,
+          }}
+        />
+      ))
+    )
+
+    const approve = screen.getByRole("button", { name: /approve & run/i })
+    expect(approve).toBeEnabled()
+    await fireEvent.click(approve)
+    flush()
+    expect(mocks.approveJob).toHaveBeenCalledWith("u1", "legacy-code-company")
+  })
+
+  it("blocks a legacy Ditto Code card outside its persisted company KG", () => {
+    mocks.graph = {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      ready: true,
+    }
+    mocks.legacyScope = {
+      jobId: "legacy-code-company",
+      kgID: "app_feedback_owner",
+    }
+    mocks.liveData = {
+      id: "legacy-code-company",
+      status: "awaiting_approval",
+      prompt: "Update the company dashboard",
+    }
+    render(
+      withQuery(() => (
+        <JobApprovalCard
+          proposal={{
+            ...proposal,
+            jobId: "legacy-code-company",
+            prompt: "Update the company dashboard",
+            kgID: undefined,
+          }}
+        />
+      ))
+    )
+
+    expect(
+      screen.getByRole("button", { name: /approve & run/i })
+    ).toBeDisabled()
+  })
+
+  it("fails a legacy Ditto Code card closed when persisted scope is unavailable", async () => {
+    mocks.graph = {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      ready: true,
+    }
+    mocks.legacyScope = undefined
+    mocks.liveData = {
+      id: "legacy-code-unknown",
+      status: "awaiting_approval",
+      prompt: "Update the dashboard",
+    }
+    render(
+      withQuery(() => (
+        <JobApprovalCard
+          proposal={{
+            ...proposal,
+            jobId: "legacy-code-unknown",
+            prompt: "Update the dashboard",
+            kgID: undefined,
+          }}
+        />
+      ))
+    )
+
+    const approve = screen.getByRole("button", { name: /approve & run/i })
+    expect(approve).toBeDisabled()
+    await fireEvent.click(approve)
+    flush()
+    expect(mocks.approveJob).not.toHaveBeenCalled()
   })
 })

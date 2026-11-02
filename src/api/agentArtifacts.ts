@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
@@ -7,6 +8,7 @@ export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
+  kgId: z.string().optional(),
   userId: z.string().optional().default(""),
   agentId: z.string(),
   path: z.string(),
@@ -29,9 +31,14 @@ export const AgentArtifactSchema = z.object({
   // The DittoCode run (agent job) that produced this artifact, when applicable.
   jobID: z.string().optional(),
   revision: z.number(),
+  previousRevision: z.number().optional(),
   editable: z.boolean(),
   sizeBytes: z.number(),
   totalLines: z.number(),
+  // Who created the artifact — surfaced in the viewer for shared/company docs so
+  // a member sees who added it. Backend-populated; optional for older responses.
+  createdByUid: z.string().optional(),
+  createdByName: z.string().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })
@@ -142,6 +149,8 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // Files category applied by the backend before pagination.
+  surface?: "documents" | "images" | "audio" | "bookmarks"
   // When true, the server returns only artifacts that belong to a project
   // (metadata.projectDir is set). Keeps the Projects view from downloading the
   // entire artifact corpus and filtering client-side.
@@ -153,6 +162,11 @@ export interface ListAgentArtifactsOptions {
   // Restricts results to media artifacts of a kind server-side, so the
   // Images/Audio views load only what they show instead of scanning the corpus.
   kind?: "image" | "audio"
+  // Case-insensitive substring match over title, path, and original filename,
+  // applied server-side to the page AND the total. Search sends this instead
+  // of downloading the corpus and matching in the browser — the fan-out that
+  // saturated the connection pool on large accounts. Empty means no filter.
+  q?: string
   // When true, the server skips preview presigning and allows a larger page
   // size (up to 1000). Tree/folder views set this so a big project loads in one
   // request; previews are presigned on the per-artifact read instead.
@@ -216,6 +230,8 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.surface) params.set("surface", options.surface)
+  if (options.q) params.set("q", options.q)
   if (options.project) params.set("project", "true")
   if (options.projectDir) params.set("projectDir", options.projectDir)
   if (options.kind) params.set("kind", options.kind)
@@ -280,17 +296,34 @@ export function readAgentArtifact(
 export const agentArtifactContentPath = (
   agentId: string,
   artifactId: string,
-  kg?: string
-) => `${artifactPath(agentId, artifactId)}/content${kgQuery(kg)}`
+  kg?: string,
+  options: { download?: boolean } = {}
+) => {
+  const params = new URLSearchParams()
+  if (kg) params.set("kg", kg)
+  // `download=1` asks the API for an attachment Content-Disposition so the
+  // browser saves the bytes instead of rendering them.
+  if (options.download) params.set("download", "1")
+  const query = params.toString()
+  return `${artifactPath(agentId, artifactId)}/content${query ? `?${query}` : ""}`
+}
 
-/** Authenticated binary body used by native artifact viewers and downloads. */
+/**
+ * Authenticated body of any artifact (image, PDF, audio, DOCX, or the full
+ * markdown/HTML/CSV text) used by native artifact viewers and downloads. It
+ * streams through the API rather than the presigned storage URL persisted on
+ * the row, so it keeps working after that URL expires.
+ */
 export async function fetchAgentArtifactContent(
   agentId: string,
   artifactId: string,
-  options: { kg?: string; signal?: AbortSignal } = {}
+  options: { kg?: string; signal?: AbortSignal; download?: boolean } = {}
 ) {
   const response = await fetchWithDittoHeaders(
-    () => agentArtifactContentPath(agentId, artifactId, options.kg),
+    () =>
+      agentArtifactContentPath(agentId, artifactId, options.kg, {
+        download: options.download,
+      }),
     {
       method: "GET",
       cache: "no-store",
@@ -338,12 +371,16 @@ export async function readAgentArtifactDetail(
   }
 }
 
-export function createAgentArtifact(input: CreateAgentArtifactInput) {
+export function createAgentArtifact(
+  input: CreateAgentArtifactInput,
+  options: { user?: User } = {}
+) {
   return fetchDittoAPIOrThrow(
     () => agentArtifactCreatePath(input.agentId, input.kg),
     AgentArtifactSchema,
     {
       method: "POST",
+      user: options.user,
       body: {
         path: input.path ?? "",
         title: input.title ?? "",
@@ -365,7 +402,8 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
 }
 
 export function updateAgentArtifactContent(
-  input: UpdateAgentArtifactContentInput
+  input: UpdateAgentArtifactContentInput,
+  options: { user?: User } = {}
 ) {
   return fetchDittoAPIOrThrow(
     () =>
@@ -373,6 +411,7 @@ export function updateAgentArtifactContent(
     AgentArtifactSchema,
     {
       method: "PATCH",
+      user: options.user,
       body: {
         content: input.content,
         ...(input.path ? { path: input.path } : {}),
@@ -426,6 +465,19 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   )
 }
 
+export function smartNameAgentArtifact(input: {
+  agentId: string
+  artifactId: string
+  kg?: string
+}) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}/smart-name${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    { method: "POST", body: {} }
+  )
+}
+
 export function deleteAgentArtifact(
   agentId: string,
   artifactId: string,
@@ -465,5 +517,238 @@ export function deleteAgentProject(
     {
       method: "DELETE",
     }
+  )
+}
+
+// --- Artifact subjects -------------------------------------------------------
+
+export const ArtifactSubjectSchema = z.object({
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  subjectType: z.string().optional(),
+  /**
+   * Where this subject came from. "mixed" means a conversation reached the same
+   * subject as this file — the convergence the memory graph exists to surface,
+   * so the UI calls it out rather than treating all three the same.
+   */
+  originKind: z.enum(["pair", "artifact", "mixed"]).catch("artifact"),
+  isKeySubject: z.boolean().default(false),
+  sources: z.array(z.string()).default([]),
+  linkedAt: z.string().optional(),
+})
+
+export const ArtifactSubjectsResponseSchema = z.object({
+  artifactId: z.string(),
+  /**
+   * Explicit status, because an empty `subjects` array has four distinct
+   * meanings that are otherwise indistinguishable and read as a bug:
+   * not scanned yet, scanned with genuinely nothing to extract, scanned and
+   * failed, or scanned at an older revision than the file now has.
+   */
+  status: z.enum(["pending", "extracted", "failed", "stale"]).catch("pending"),
+  summary: z.string().optional(),
+  revision: z.number().default(0),
+  attempts: z.number().default(0),
+  lastError: z.string().optional(),
+  extractedAt: z.string().optional(),
+  subjects: z.array(ArtifactSubjectSchema).default([]),
+})
+
+export type ArtifactSubject = z.infer<typeof ArtifactSubjectSchema>
+export type ArtifactSubjectsResponse = z.infer<
+  typeof ArtifactSubjectsResponseSchema
+>
+
+export const agentArtifactSubjectsPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/subjects${kgQuery(kg)}`
+
+/** Knowledge-graph subjects extracted from one artifact. */
+export function fetchAgentArtifactSubjects(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactSubjectsPath(agentId, artifactId, kg),
+    ArtifactSubjectsResponseSchema
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Cross-agent reads.
+//
+// The Files browser is an overall, agent-agnostic view and the composer's
+// mention list is a catalog, but the API only listed one agent at a time — so
+// both were rebuilt here by asking every agent and merging in the browser.
+// That is one request per agent across ~1000 agents; production saw bursts of
+// ~730 inside 3-4 seconds, which saturates the per-host connection pool and
+// stalls everything else the app has in flight.
+//
+// These two calls replace that fan-out. Each is ONE request whose cost does
+// not grow with the number of agents.
+// ---------------------------------------------------------------------------
+
+/**
+ * The Files-browser row: what a tile renders plus what opening it needs.
+ * Deliberately narrower than AgentArtifact — no content, and no metadata,
+ * which on a materialized artifact embeds the whole parsed document.
+ */
+export const RecentArtifactSchema = z.object({
+  id: z.string(),
+  userId: z.string().optional().default(""),
+  agentId: z.string(),
+  kgId: z.string().optional().default(""),
+  path: z.string(),
+  title: z.string().optional().default(""),
+  artifactType: z.string().optional().default(""),
+  fileType: z.string().optional().default(""),
+  contentType: z.string().optional().default(""),
+  originalFilename: z.string().optional().default(""),
+  downloadURL: z.string().optional().default(""),
+  // Re-presigned server-side for media rows, so a tile whose stored URL has
+  // expired still renders.
+  previewURL: z.string().optional().default(""),
+  fileURL: z.string().optional().default(""),
+  storageKey: z.string().optional().default(""),
+  storageUid: z.string().optional().default(""),
+  fileId: z.string().optional().default(""),
+  jobID: z.string().optional().default(""),
+  projectDir: z.string().optional().default(""),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+  revision: z.number().optional().default(0),
+  sizeBytes: z.number().optional().default(0),
+  totalLines: z.number().optional().default(0),
+  editable: z.boolean().optional().default(false),
+})
+
+export type RecentArtifact = z.infer<typeof RecentArtifactSchema>
+
+export const RecentArtifactsPageSchema = z.object({
+  items: z
+    .array(RecentArtifactSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  nextCursor: z.string().optional().default(""),
+  hasMore: z.boolean().optional().default(false),
+})
+
+export type RecentArtifactsPage = z.infer<typeof RecentArtifactsPageSchema>
+
+export interface ListRecentArtifactsOptions {
+  cursor?: string
+  limit?: number
+  q?: string
+  /**
+   * Category narrowing happens in SQL. Filtering a keyset page client-side
+   * makes a full page look short and a category look empty while matching
+   * rows sit behind the cursor. "doc" is the server's name for
+   * artifactMatchesCategory's default branch: not image, not audio, not a
+   * bookmark or memory.
+   */
+  kind?: "image" | "audio" | "doc"
+  project?: boolean
+  kg?: string
+  /**
+   * Connector-thread files are INCLUDED by default, which is parity with the
+   * fan-out this replaces. Excluding them hides nothing noisy — connector
+   * ingestion creates no artifacts — but would hide a file the user made by
+   * talking to Ditto privately inside a connector thread.
+   */
+  includeConnectorThreads?: boolean
+}
+
+/** One keyset page of the cross-agent Files feed. */
+export function listRecentArtifactsPage(
+  options: ListRecentArtifactsOptions = {}
+) {
+  const params = new URLSearchParams()
+  if (options.cursor) params.set("cursor", options.cursor)
+  if (options.limit) params.set("limit", String(options.limit))
+  if (options.q) params.set("q", options.q)
+  if (options.kind) params.set("kind", options.kind)
+  if (options.project !== undefined)
+    params.set("project", String(options.project))
+  if (options.kg) params.set("kg", options.kg)
+  if (options.includeConnectorThreads === false) {
+    params.set("includeConnectorThreads", "false")
+  }
+  const qs = params.toString()
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/artifacts/recent${qs ? `?${qs}` : ""}`,
+    RecentArtifactsPageSchema
+  )
+}
+
+/** The composer's @mention row: enough to match, label and resolve. */
+export const MentionArtifactSchema = z.object({
+  id: z.string(),
+  path: z.string(),
+  title: z.string().optional().default(""),
+  fileType: z.string().optional().default(""),
+  artifactType: z.string().optional().default(""),
+  originalFilename: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type MentionArtifact = z.infer<typeof MentionArtifactSchema>
+
+export const MentionArtifactsResponseSchema = z.object({
+  items: z
+    .array(MentionArtifactSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
+/**
+ * The mention catalog for one agent. Replaces draining that agent's entire
+ * artifact corpus page by page to fuzzy-match four fields client-side; `q`
+ * narrows server-side, which the old path never used.
+ */
+export function listAgentArtifactMentions(
+  agentId: string,
+  options: { q?: string; limit?: number; kg?: string } = {}
+) {
+  const params = new URLSearchParams()
+  if (options.q) params.set("q", options.q)
+  if (options.limit) params.set("limit", String(options.limit))
+  if (options.kg) params.set("kg", options.kg)
+  const qs = params.toString()
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/artifacts/mentions${qs ? `?${qs}` : ""}`,
+    MentionArtifactsResponseSchema
+  )
+}
+
+export const RecentProjectSchema = AgentProjectSchema.extend({
+  agentId: z.string(),
+})
+
+export const RecentProjectsResponseSchema = z.object({
+  projects: z
+    .array(RecentProjectSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
+/**
+ * Every project across every agent, in one request.
+ *
+ * The per-agent /projects endpoint exists so the Projects grid never pages
+ * through file artifacts — but the grid is agent-agnostic, so it was still
+ * calling that endpoint once per agent. `agentId` rides on each row because a
+ * project is opened against the agent that owns its files, and without the
+ * fan-out the client no longer knows which agent it asked.
+ */
+export function listRecentProjectsPage(kg?: string) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
+  return fetchDittoAPIOrThrow(
+    () => `/api/v5/artifacts/projects${qs}`,
+    RecentProjectsResponseSchema
   )
 }

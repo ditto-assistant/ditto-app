@@ -4,8 +4,35 @@ import type { ContentV2, Memory } from "@/api/getMemories"
 import {
   getMemoryText,
   isAgentSavedMemoryPair,
+  isClientPlaceholderPairId,
   memoryFromPairDetails,
 } from "./memory-utils"
+
+describe("isClientPlaceholderPairId", () => {
+  it("flags optimistic local send ids (pending-*)", () => {
+    expect(isClientPlaceholderPairId("pending-1784835163000")).toBe(true)
+  })
+
+  it("flags remote WS-stream slot ids (remote-*)", () => {
+    // The exact shape from the incident: a `remote-` prefix + a UUID.
+    expect(
+      isClientPlaceholderPairId("remote-dd109cf5-2cba-4092-aec4-3e2fc66a408b")
+    ).toBe(true)
+    expect(isClientPlaceholderPairId("remote-1784835163000")).toBe(true)
+  })
+
+  it("does NOT flag a durable pair UUID", () => {
+    expect(
+      isClientPlaceholderPairId("c4158c91-cd3d-4524-9149-4c29019dd576")
+    ).toBe(false)
+  })
+
+  it("does NOT flag empty/nullish ids", () => {
+    expect(isClientPlaceholderPairId("")).toBe(false)
+    expect(isClientPlaceholderPairId(null)).toBe(false)
+    expect(isClientPlaceholderPairId(undefined)).toBe(false)
+  })
+})
 
 describe("isAgentSavedMemoryPair", () => {
   it("trusts a backend agentSaved: true", () => {

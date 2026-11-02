@@ -3,11 +3,11 @@ import {
   createContext,
   createEffect,
   createSignal,
-  JSX,
   onCleanup,
-  onMount,
+  onSettled,
   useContext,
 } from "solid-js"
+import { queryData } from "@/lib/queryData"
 import { normalizeUserHandle } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
@@ -16,6 +16,7 @@ import { useUser } from "@/hooks/useUser"
 import {
   Appearance,
   APPEARANCE_STORAGE_KEY,
+  appearanceMetaColor,
   AppearancePatch,
   applyAppearance,
   DEFAULT_APPEARANCE,
@@ -26,6 +27,9 @@ import {
   writeStoredAppearance,
   writeStoredAppearanceMeta,
 } from "@/lib/appearance"
+import { syncNativeSystemBars } from "@/lib/systemBars"
+import { observeAndroidNavigationSurface } from "@/lib/androidNavigationSurface"
+import type { JSX } from "@solidjs/web"
 
 interface AppearanceContextValue {
   appearance: () => Appearance
@@ -78,9 +82,14 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
 
   // Seeded synchronously from localStorage so first paint matches the
   // pre-hydration bootstrap in index.html (no flash).
-  const [appearance, setAppearanceSignal] = createSignal<Appearance>(
-    readStoredAppearance()
-  )
+  // Consecutive patches must merge even before deferred signal writes flush.
+  let currentAppearance = readStoredAppearance()
+  const [appearance, setAppearanceSignal] =
+    createSignal<Appearance>(currentAppearance)
+  const applyAppearanceSignal = (next: Appearance) => {
+    currentAppearance = next
+    setAppearanceSignal(next)
+  }
   let lastAppliedServerUpdatedAt = storedMeta.serverUpdatedAt
   let lastAppliedServerUpdatedAtMs = timestampMs(storedMeta.serverUpdatedAt)
   let hasPendingLocal = storedMeta.pendingLocal === true
@@ -97,7 +106,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         appearance: next,
         // Mirror into the legacy top-level `theme` so server-side readers and
         // older clients stay consistent. Only the legacy trio is valid there;
-        // named presets (sepia/midnight/custom/...) leave it at its last value.
+        // named presets leave it at their last value.
         ...(next.theme === "light" ||
         next.theme === "dark" ||
         next.theme === "system"
@@ -145,14 +154,17 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
   }
 
   let attemptedPendingLocalFlush = false
-  createEffect(() => {
-    if (!authUser()) return
-    if (!hasPendingLocal) return
-    if (attemptedPendingLocalFlush) return
-    attemptedPendingLocalFlush = true
-    const revision = pendingLocalRevision || localRevision || 1
-    scheduleSync(appearance(), revision)
-  })
+  createEffect(
+    () => ({ user: authUser(), appearance: appearance() }),
+    ({ user, appearance }) => {
+      if (!user) return
+      if (!hasPendingLocal) return
+      if (attemptedPendingLocalFlush) return
+      attemptedPendingLocalFlush = true
+      const revision = pendingLocalRevision || localRevision || 1
+      scheduleSync(appearance, revision)
+    }
+  )
 
   const refreshProfile = () => {
     const userID = authUser()?.uid
@@ -168,73 +180,86 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     if (document.visibilityState === "visible") refreshProfile()
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return
     window.addEventListener("focus", refreshProfile)
     document.addEventListener("visibilitychange", handleVisibilityChange)
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("focus", refreshProfile)
       document.removeEventListener("visibilitychange", handleVisibilityChange)
-    })
+    }
   })
 
   // Reconcile whenever the user profile changes. localStorage is only the
   // instant-paint cache; remote profile data wins unless a local write is still
   // pending confirmation.
-  createEffect(() => {
-    if (user.isLoading || user.isPending || user.status !== "success") return
-    const prefs = user.data?.preferences
-    const remote = prefs?.appearance
-    const remoteUpdatedAt = timestampISO(prefs?.appearanceUpdatedAt)
-    const remoteUpdatedAtMs = timestampMs(remoteUpdatedAt)
-    if (hasPendingLocal || pendingLocalRevision > 0) return
-    if (remote && Object.keys(remote).length > 0) {
-      if (
-        remoteUpdatedAtMs > 0 &&
-        remoteUpdatedAtMs < lastAppliedServerUpdatedAtMs
-      )
-        return
-      const merged = normalizeAppearance({ ...appearance(), ...remote })
-      const signature = `${remoteUpdatedAt ?? "untimed"}:${JSON.stringify(merged)}`
-      if (signature === lastRemoteSignature) return
-      lastRemoteSignature = signature
-      if (remoteUpdatedAt) {
-        lastAppliedServerUpdatedAt = remoteUpdatedAt
-        lastAppliedServerUpdatedAtMs = remoteUpdatedAtMs
+  createEffect(
+    () => queryData(user)?.preferences,
+    (prefs) => {
+      const remote = prefs?.appearance
+      const remoteUpdatedAt = timestampISO(prefs?.appearanceUpdatedAt)
+      const remoteUpdatedAtMs = timestampMs(remoteUpdatedAt)
+      if (hasPendingLocal || pendingLocalRevision > 0) return
+      if (remote && Object.keys(remote).length > 0) {
+        if (
+          remoteUpdatedAtMs > 0 &&
+          remoteUpdatedAtMs < lastAppliedServerUpdatedAtMs
+        )
+          return
+        const merged = normalizeAppearance({ ...appearance(), ...remote })
+        const signature = `${remoteUpdatedAt ?? "untimed"}:${JSON.stringify(merged)}`
+        if (signature === lastRemoteSignature) return
+        lastRemoteSignature = signature
+        if (remoteUpdatedAt) {
+          lastAppliedServerUpdatedAt = remoteUpdatedAt
+          lastAppliedServerUpdatedAtMs = remoteUpdatedAtMs
+        }
+        if (!sameAppearance(merged, appearance())) applyAppearanceSignal(merged)
+        writeStoredAppearance(merged)
+        writeStoredAppearanceMeta({
+          serverUpdatedAt: lastAppliedServerUpdatedAt,
+          pendingLocal: false,
+        })
+      } else if (prefs?.theme && !hasStoredAppearance()) {
+        // Legacy user with only a top-level theme and no stored appearance yet.
+        const merged = normalizeAppearance({
+          ...appearance(),
+          theme: prefs.theme,
+        })
+        applyAppearanceSignal(merged)
+        writeStoredAppearance(merged)
       }
-      if (!sameAppearance(merged, appearance())) setAppearanceSignal(merged)
-      writeStoredAppearance(merged)
-      writeStoredAppearanceMeta({
-        serverUpdatedAt: lastAppliedServerUpdatedAt,
-        pendingLocal: false,
-      })
-    } else if (prefs?.theme && !hasStoredAppearance()) {
-      // Legacy user with only a top-level theme and no stored appearance yet.
-      const merged = normalizeAppearance({
-        ...appearance(),
-        theme: prefs.theme,
-      })
-      setAppearanceSignal(merged)
-      writeStoredAppearance(merged)
     }
-  })
+  )
+
+  onSettled(() => observeAndroidNavigationSurface())
 
   // Apply to the DOM whenever appearance or the OS color scheme changes
   // (the latter matters for theme === "system").
-  createEffect(() => {
-    applyAppearance(document.documentElement, appearance(), !!prefersDark())
-  })
+  createEffect(
+    () => ({ next: appearance(), darkPreferred: !!prefersDark() }),
+    ({ next, darkPreferred }) => {
+      const base = resolveBase(next.theme, darkPreferred)
+      applyAppearance(document.documentElement, next, darkPreferred)
+      void syncNativeSystemBars(
+        base,
+        appearanceMetaColor(next, darkPreferred)
+      ).catch((error) => {
+        console.warn("[appearance] failed to sync native system bars", error)
+      })
+    }
+  )
 
   onCleanup(() => {
     if (syncTimer) clearTimeout(syncTimer)
   })
 
   const setAppearance = (partial: AppearancePatch) => {
-    const next = normalizeAppearance({ ...appearance(), ...partial })
+    const next = normalizeAppearance({ ...currentAppearance, ...partial })
     localRevision += 1
     pendingLocalRevision = localRevision
     hasPendingLocal = true
-    setAppearanceSignal(next)
+    applyAppearanceSignal(next)
     writeStoredAppearance(next)
     writeStoredAppearanceMeta({
       serverUpdatedAt: lastAppliedServerUpdatedAt,
@@ -250,11 +275,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
     effectiveTheme: () => resolveBase(appearance().theme, !!prefersDark()),
   }
 
-  return (
-    <AppearanceContext.Provider value={value}>
-      {props.children}
-    </AppearanceContext.Provider>
-  )
+  return <AppearanceContext value={value}>{props.children}</AppearanceContext>
 }
 
 export function useAppearance(): AppearanceContextValue {

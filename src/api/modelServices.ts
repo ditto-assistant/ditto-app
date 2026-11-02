@@ -1,4 +1,4 @@
-import { LLMModelSchema } from "@/api/schemas/model"
+import { type LLMModel, LLMModelSchema } from "@/api/schemas/model"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import { getPromptModelCatalogOrThrow } from "@/api/services"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -6,6 +6,7 @@ import {
   isOpenRouterModelId,
   openRouterModelToLLMModel,
 } from "@/lib/openrouter-models"
+import { AUTO_BASE_MODEL, autoModelDetails, isAutoModel } from "@/lib/autoModel"
 import { gmModelToLLMModel, isGMModelId } from "@/lib/gm-models"
 import { providerModelToLLMModel } from "@/lib/provider-models"
 import { Model } from "@/types/llm"
@@ -13,7 +14,18 @@ import { Model } from "@/types/llm"
 /**
  * Fetches a specific LLM model by ID
  */
-export async function getLLMModel(modelId: Model) {
+export async function getLLMModel(modelId: Model): Promise<LLMModel> {
+  // Auto is not a catalog model. Its details are the model every Auto message
+  // starts on, under Auto's own name.
+  if (isAutoModel(modelId)) {
+    // Under the canonical id, so a caller comparing names matches the stored
+    // preference however the id was spelled.
+    return autoModelDetails(
+      modelId.trim().toLowerCase(),
+      await getLLMModel(AUTO_BASE_MODEL),
+      "Auto"
+    )
+  }
   try {
     return await fetchDittoAPIOrThrow(
       `/api/v5/models/prompt?modelId=${encodeURIComponent(modelId)}`,
@@ -58,6 +70,7 @@ async function findDirectProviderModel(modelId: Model) {
     "openai",
     "anthropic",
     "chutes",
+    "engy",
     "google-ai",
   ] as const) {
     if (!modelId.startsWith(`${provider}/`)) continue
@@ -70,7 +83,7 @@ async function findDirectProviderModel(modelId: Model) {
 
 async function findModelInProviderCatalog(
   modelId: Model,
-  provider: "gm" | "openai" | "anthropic" | "chutes" | "google-ai"
+  provider: "gm" | "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
 ) {
   const query = new URLSearchParams({
     q: modelId,

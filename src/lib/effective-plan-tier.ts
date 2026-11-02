@@ -7,7 +7,8 @@ export function effectivePlanTier(user: User | undefined) {
       user?.gmKey?.enabled ||
       user?.openAIKey?.enabled ||
       user?.claudeKey?.enabled ||
-      user?.chutesKey?.enabled) &&
+      user?.chutesKey?.enabled ||
+      user?.engyKey?.enabled) &&
     planTier < 1
   ) {
     return 1

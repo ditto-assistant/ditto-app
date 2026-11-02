@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -6,22 +7,29 @@ import type { FeedbackReport, FeedbackReportSpec } from "@/api/feedbackReports"
 import {
   useCreateFeedbackReport,
   useFeedbackReportByToolCall,
+  useFeedbackReports,
+  useFeedbackSummary,
 } from "./useFeedbackReports"
 
 const mocks = vi.hoisted(() => ({
+  uid: "u1" as string | undefined,
+  listFeedbackReports: vi.fn(),
+  getFeedbackSummary: vi.fn(),
   createFeedbackReport: vi.fn(),
   getFeedbackReportByToolCall: vi.fn(),
 }))
 
 vi.mock("@/api/feedbackReports", () => ({
+  listFeedbackReports: mocks.listFeedbackReports,
+  getFeedbackSummary: mocks.getFeedbackSummary,
   createFeedbackReport: mocks.createFeedbackReport,
   getFeedbackReportByToolCall: mocks.getFeedbackReportByToolCall,
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => (mocks.uid ? { uid: mocks.uid } : undefined) }),
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -33,6 +41,8 @@ const report: FeedbackReport = {
   title: "Export freezes",
   summary: "The export freezes at 50%.",
   createdAt: "2026-07-10T15:00:00Z",
+  reproductionSteps: [],
+  attachments: [],
 }
 
 const spec: FeedbackReportSpec = {
@@ -47,6 +57,9 @@ describe("feedback report query cache", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    mocks.uid = "u1"
+    mocks.listFeedbackReports.mockReset()
+    mocks.getFeedbackSummary.mockReset()
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -56,11 +69,37 @@ describe("feedback report query cache", () => {
 
   afterEach(() => cleanup())
 
+  it("keeps real feedback queries pending and disabled while auth is unresolved", async () => {
+    mocks.uid = undefined
+    let reports!: ReturnType<typeof useFeedbackReports>
+    let summary!: ReturnType<typeof useFeedbackSummary>
+    const Harness = () => {
+      reports = useFeedbackReports()
+      summary = useFeedbackSummary()
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(reports.status).toBe("pending")
+      expect(summary.status).toBe("pending")
+      expect(reports.fetchStatus).toBe("idle")
+      expect(summary.fetchStatus).toBe("idle")
+    })
+    expect(reports.isSuccess).toBe(false)
+    expect(mocks.listFeedbackReports).not.toHaveBeenCalled()
+    expect(mocks.getFeedbackSummary).not.toHaveBeenCalled()
+  })
+
   it("replaces the cached pre-approval null after Send succeeds", async () => {
     queryClient.setQueryData(
       ["feedback-report-by-tool-call", "call-1", "u1"],
       null
     )
+    flush()
     mocks.createFeedbackReport.mockResolvedValue({ ok: report })
 
     let mutation!: ReturnType<typeof useCreateFeedbackReport>
@@ -74,7 +113,7 @@ describe("feedback report query cache", () => {
       </QueryClientProvider>
     ))
 
-    await mutation.mutateAsync(spec)
+    await mutation.mutate(spec)
 
     expect(
       queryClient.getQueryData(["feedback-report-by-tool-call", "call-1", "u1"])
@@ -86,6 +125,7 @@ describe("feedback report query cache", () => {
       ["feedback-report-by-tool-call", "call-1", "u1"],
       null
     )
+    flush()
     mocks.getFeedbackReportByToolCall.mockResolvedValue(report)
 
     let query!: ReturnType<typeof useFeedbackReportByToolCall>

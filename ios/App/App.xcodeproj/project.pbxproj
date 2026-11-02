@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B19200012D00000000000001 /* KeyboardOpeningAnimator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B19200022D00000000000001 /* KeyboardOpeningAnimator.swift */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
@@ -20,10 +21,40 @@
 		D8B4A0052C00000000000001 /* DittoSubscriptionManagementPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */; };
 		D8B4A0072C00000000000001 /* DittoAppSettingsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */; };
 		D8B4A0092C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */; };
+		D8B4A00B2C00000000000001 /* DittoLiveActivityPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */; };
+		D8B4A00D2C00000000000001 /* DittoJobActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */; };
+		A11000022D00000000000001 /* DittoLiveActivities.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A11000012D00000000000001 /* DittoLiveActivities.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A11000062D00000000000001 /* DittoJobActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000032D00000000000001 /* DittoJobActivityAttributes.swift */; };
+		A11000072D00000000000001 /* DittoLiveActivities.swift in Sources */ = {isa = PBXBuildFile; fileRef = A11000042D00000000000001 /* DittoLiveActivities.swift */; };
 		D1FF00001FED79650016851F /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = D1FF00011FED79650016851F /* GoogleService-Info.plist */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A11000112D00000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A110000C2D00000000000001;
+			remoteInfo = DittoLiveActivities;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A11000102D00000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A11000022D00000000000001 /* DittoLiveActivities.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		B19200022D00000000000001 /* KeyboardOpeningAnimator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardOpeningAnimator.swift; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		50379B222058CBB4000EE86E /* capacitor.config.json */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.json; path = capacitor.config.json; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -39,6 +70,12 @@
 		D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoSubscriptionManagementPlugin.swift; sourceTree = "<group>"; };
 		D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoAppSettingsPlugin.swift; sourceTree = "<group>"; };
 		D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoGoogleWorkspaceAuthPlugin.swift; sourceTree = "<group>"; };
+		D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoLiveActivityPlugin.swift; sourceTree = "<group>"; };
+		D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoJobActivityAttributes.swift; sourceTree = "<group>"; };
+		A11000012D00000000000001 /* DittoLiveActivities.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = DittoLiveActivities.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A11000032D00000000000001 /* DittoJobActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoJobActivityAttributes.swift; sourceTree = "<group>"; };
+		A11000042D00000000000001 /* DittoLiveActivities.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoLiveActivities.swift; sourceTree = "<group>"; };
+		A11000052D00000000000001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		D1FF00011FED79650016851F /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -51,6 +88,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A110000A2D00000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -59,6 +103,7 @@
 			children = (
 				958DCC722DB07C7200EA8C5F /* debug.xcconfig */,
 				504EC3061FED79650016851F /* App */,
+				A11000082D00000000000001 /* DittoLiveActivities */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -67,6 +112,7 @@
 			isa = PBXGroup;
 			children = (
 				504EC3041FED79650016851F /* App.app */,
+				A11000012D00000000000001 /* DittoLiveActivities.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -77,10 +123,13 @@
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				D8B4A0042C00000000000001 /* MainViewController.swift */,
+				B19200022D00000000000001 /* KeyboardOpeningAnimator.swift */,
 				D8B4A0022C00000000000001 /* DittoNativeHttpStreamPlugin.swift */,
 				D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */,
 				D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */,
 				D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */,
+				D8B4A00C2C00000000000001 /* DittoLiveActivityPlugin.swift */,
+				D8B4A00E2C00000000000001 /* DittoJobActivityAttributes.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -90,6 +139,16 @@
 				50B271D01FEDC1A000F3C39B /* public */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		A11000082D00000000000001 /* DittoLiveActivities */ = {
+			isa = PBXGroup;
+			children = (
+				A11000042D00000000000001 /* DittoLiveActivities.swift */,
+				A11000032D00000000000001 /* DittoJobActivityAttributes.swift */,
+				A11000052D00000000000001 /* Info.plist */,
+			);
+			path = DittoLiveActivities;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -102,10 +161,13 @@
 				504EC3001FED79650016851F /* Sources */,
 				504EC3011FED79650016851F /* Frameworks */,
 				504EC3021FED79650016851F /* Resources */,
+				A11000102D00000000000001 /* Embed Foundation Extensions */,
+				A11000132D00000000000001 /* Stamp app version */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A11000122D00000000000001 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -114,6 +176,26 @@
 			productName = App;
 			productReference = 504EC3041FED79650016851F /* App.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A110000C2D00000000000001 /* DittoLiveActivities */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A110000D2D00000000000001 /* Build configuration list for PBXNativeTarget "DittoLiveActivities" */;
+			buildPhases = (
+				A11000092D00000000000001 /* Sources */,
+				A110000A2D00000000000001 /* Frameworks */,
+				A110000B2D00000000000001 /* Resources */,
+				A11000142D00000000000001 /* Stamp app version */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = DittoLiveActivities;
+			packageProductDependencies = (
+			);
+			productName = DittoLiveActivities;
+			productReference = A11000012D00000000000001 /* DittoLiveActivities.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -132,7 +214,14 @@
 							com.apple.InAppPurchase = {
 								enabled = 1;
 							};
+							com.apple.Push = {
+								enabled = 1;
+							};
 						};
+					};
+					A110000C2D00000000000001 = {
+						CreatedOnToolsVersion = 16.0;
+						ProvisioningStyle = Automatic;
 					};
 				};
 			};
@@ -153,6 +242,7 @@
 			projectRoot = "";
 			targets = (
 				504EC3031FED79650016851F /* App */,
+				A110000C2D00000000000001 /* DittoLiveActivities */,
 			);
 		};
 /* End PBXProject section */
@@ -172,7 +262,57 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A110000B2D00000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A11000132D00000000000001 /* Stamp app version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp app version";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# Same version as Android for this release; see scripts/app-version.sh.\n\"${SRCROOT}/scripts/app-version.sh\" --stamp\n";
+		};
+		A11000142D00000000000001 /* Stamp app version */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Stamp app version";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/bash;
+			shellScript = "# Same version as Android for this release; see scripts/app-version.sh.\n\"${SRCROOT}/scripts/app-version.sh\" --stamp\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		504EC3001FED79650016851F /* Sources */ = {
@@ -181,14 +321,34 @@
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				D8B4A0032C00000000000001 /* MainViewController.swift in Sources */,
+				B19200012D00000000000001 /* KeyboardOpeningAnimator.swift in Sources */,
 				D8B4A0012C00000000000001 /* DittoNativeHttpStreamPlugin.swift in Sources */,
 				D8B4A0052C00000000000001 /* DittoSubscriptionManagementPlugin.swift in Sources */,
 				D8B4A0072C00000000000001 /* DittoAppSettingsPlugin.swift in Sources */,
 				D8B4A0092C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift in Sources */,
+				D8B4A00B2C00000000000001 /* DittoLiveActivityPlugin.swift in Sources */,
+				D8B4A00D2C00000000000001 /* DittoJobActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A11000092D00000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A11000072D00000000000001 /* DittoLiveActivities.swift in Sources */,
+				A11000062D00000000000001 /* DittoJobActivityAttributes.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A11000122D00000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A110000C2D00000000000001 /* DittoLiveActivities */;
+			targetProxy = A11000112D00000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
 		504EC30B1FED79650016851F /* Main.storyboard */ = {
@@ -323,9 +483,10 @@
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 958DCC722DB07C7200EA8C5F /* debug.xcconfig */;
 			buildSettings = {
+				APS_ENVIRONMENT = development;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 2012001;
 				DEVELOPMENT_TEAM = HS4W876DT9;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				INFOPLIST_FILE = App/Info.plist;
@@ -334,7 +495,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.10;
+				MARKETING_VERSION = 2.12.1;
 				OTHER_SWIFT_FLAGS = "$(inherited) \"-D\" \"COCOAPODS\" \"-DDEBUG\"";
 				PRODUCT_BUNDLE_IDENTIFIER = ai.heyditto.assistant;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -347,9 +508,10 @@
 		504EC3181FED79650016851F /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				APS_ENVIRONMENT = production;
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 2012001;
 				DEVELOPMENT_TEAM = HS4W876DT9;
 				CODE_SIGN_ENTITLEMENTS = App/App.entitlements;
 				INFOPLIST_FILE = App/Info.plist;
@@ -358,12 +520,52 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 1.0.10;
+				MARKETING_VERSION = 2.12.1;
 				PRODUCT_BUNDLE_IDENTIFIER = ai.heyditto.assistant;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A110000E2D00000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2012001;
+				DEVELOPMENT_TEAM = HS4W876DT9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DittoLiveActivities/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				MARKETING_VERSION = 2.12.1;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.heyditto.assistant.DittoLiveActivities;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A110000F2D00000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2012001;
+				DEVELOPMENT_TEAM = HS4W876DT9;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = DittoLiveActivities/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.1;
+				MARKETING_VERSION = 2.12.1;
+				PRODUCT_BUNDLE_IDENTIFIER = ai.heyditto.assistant.DittoLiveActivities;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -384,6 +586,15 @@
 			buildConfigurations = (
 				504EC3171FED79650016851F /* Debug */,
 				504EC3181FED79650016851F /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A110000D2D00000000000001 /* Build configuration list for PBXNativeTarget "DittoLiveActivities" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A110000E2D00000000000001 /* Debug */,
+				A110000F2D00000000000001 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

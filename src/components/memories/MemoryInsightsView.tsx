@@ -21,6 +21,7 @@ import { useInsightReport } from "@/hooks/useInsightReport"
 import { useInsightRateLimit } from "@/hooks/useInsightRateLimit"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 
 function formatCreatedAt(iso?: string): string {
   if (!iso) return ""
@@ -43,6 +44,7 @@ function formatCreatedAt(iso?: string): string {
  * history browsing and fresh generations both drive the same panel.
  */
 const MemoryInsightsView: Component = () => {
+  const t = useT()
   const insight = useInsightReport()
   const rateLimit = useInsightRateLimit()
   // A subscribed graph is read-only: hide the generate controls (the owner's
@@ -78,7 +80,7 @@ const MemoryInsightsView: Component = () => {
           fallback={
             <div class="flex h-40 items-center justify-center text-sm text-muted-foreground">
               <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading your insights…
+              <T>Loading your insights…</T>
             </div>
           }
         >
@@ -94,20 +96,26 @@ const MemoryInsightsView: Component = () => {
                       aria-hidden="true"
                     />
                     <p class="font-serif text-lg font-semibold text-foreground">
-                      No insight report yet
+                      <T>No insight report yet</T>
                     </p>
                     <p class="max-w-sm text-sm text-muted-foreground">
-                      Generate a synthesized, cited digest of what Ditto has
-                      learned across your memories — the themes, connections,
-                      and where they come from. Use the controls above to cover
-                      everything, a time window, or a group of topics.
+                      <T>
+                        Generate a synthesized, cited digest of what Ditto has
+                        learned across your memories — the themes, connections,
+                        and where they come from. Use the controls above to
+                        cover everything, a time window, or a group of topics.
+                      </T>
                     </p>
                   </div>
                 }
               >
                 <ErrorState
-                  title="Couldn't load your insights"
-                  message="Something went wrong fetching your latest insight report."
+                  title={t(msg("Couldn't load your insights"))}
+                  message={t(
+                    msg(
+                      "Something went wrong fetching your latest insight report."
+                    )
+                  )}
                   onRetry={() => void insight.refetch()}
                 />
               </Show>
@@ -128,7 +136,10 @@ const MemoryInsightsView: Component = () => {
                   >
                     <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                       <Clock class="h-3 w-3" aria-hidden="true" />
-                      Generated {formatCreatedAt(report().createdAt)}
+                      <T>
+                        Generated{" "}
+                        <Var>{formatCreatedAt(report().createdAt)}</Var>
+                      </T>
                     </span>
                   </Show>
                 </div>
@@ -142,12 +153,14 @@ const MemoryInsightsView: Component = () => {
                         aria-hidden="true"
                       />
                       <p class="font-serif text-lg font-semibold text-foreground">
-                        Building your insights…
+                        <T>Building your insights…</T>
                       </p>
                       <p class="max-w-sm text-sm text-muted-foreground">
-                        Ditto is reading across your memories, clustering
-                        topics, and writing up what it finds. This can take a
-                        little while on a large memory graph.
+                        <T>
+                          Ditto is reading across your memories, clustering
+                          topics, and writing up what it finds. This can take a
+                          little while on a large memory graph.
+                        </T>
                       </p>
                     </div>
                   </Match>
@@ -160,13 +173,15 @@ const MemoryInsightsView: Component = () => {
                         aria-hidden="true"
                       />
                       <p class="font-serif text-lg font-semibold text-foreground">
-                        Couldn't build this report
+                        <T>Couldn't build this report</T>
                       </p>
                       <p class="max-w-sm text-sm text-muted-foreground">
-                        {report().error
-                          ? `${report().error}.`
-                          : "Something went wrong while generating insights."}{" "}
-                        Try again with the controls above.
+                        {report().error ? (
+                          `${report().error}.`
+                        ) : (
+                          <T>Something went wrong while generating insights.</T>
+                        )}{" "}
+                        <T>Try again with the controls above.</T>
                       </p>
                     </div>
                   </Match>

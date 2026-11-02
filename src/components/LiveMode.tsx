@@ -1,110 +1,375 @@
 import {
   Camera,
   CameraOff,
-  Check,
-  CheckCircle2,
-  CircleAlert,
-  Loader2,
-  Megaphone,
   Mic,
   MicOff,
+  Minimize2,
+  NotebookPen,
   Phone,
-  X,
-  XCircle,
+  RotateCcw,
+  Square,
+  WifiOff,
 } from "lucide-solid"
-import { createEffect, createMemo, For, Show } from "solid-js"
-import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+} from "solid-js"
+import LiveModeFace from "@/components/LiveModeFace"
+import {
+  installExpandedLiveKeyGuard,
+  restoreFocusOnClose,
+  useTopPeekClearance,
+} from "@/components/live/expandedLiveKeys"
+import { useLiveAgentLabel } from "@/components/live/LiveModeDock"
+import { LiveModeApprovalDialog } from "@/components/LiveModeApprovalDialog"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import {
-  type ApprovalResolution,
-  type PendingApproval,
-  useLiveMode,
-} from "@/contexts/LiveModeContext"
+import { useLiveMode } from "@/contexts/LiveModeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-function approvalHeading(approval: PendingApproval): string {
-  if (approval.name === "file_feedback_for_team") {
-    return "Send feedback to the Ditto team?"
-  }
-  return `Allow ${approval.name}?`
+function formatMeetingTime(elapsedSeconds: number): string {
+  const hours = Math.floor(elapsedSeconds / 3600)
+  const minutes = Math.floor((elapsedSeconds % 3600) / 60)
+  const seconds = elapsedSeconds % 60
+  const clock = `${minutes.toString().padStart(2, "0")}:${seconds
+    .toString()
+    .padStart(2, "0")}`
+  return hours > 0 ? `${hours.toString().padStart(2, "0")}:${clock}` : clock
 }
 
-function approvalArgString(
-  approval: PendingApproval,
-  key: string
-): string | null {
-  const value = approval.args[key]
-  return typeof value === "string" && value.trim() !== "" ? value : null
+function TranscriptNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>
+          Your call can continue, but some speech may be missing from the
+          transcript.
+        </T>
+      </p>
+    </Show>
+  )
 }
 
-function approvalTitle(approval: PendingApproval): string | null {
-  return approvalArgString(approval, "title")
+function CallControlNotice(props: { show: boolean }) {
+  return (
+    <Show when={props.show}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <T>Call is still active. You can ask a new question or end the call.</T>
+      </p>
+    </Show>
+  )
 }
 
-function approvalSummary(approval: PendingApproval): string | null {
-  return approvalArgString(approval, "summary")
+function RecoveryNotice(props: { show: boolean; unmute: boolean }) {
+  return (
+    <Show when={props.show || props.unmute}>
+      <p
+        role="status"
+        aria-live="polite"
+        class="mx-auto w-full max-w-prose px-4 py-2 text-sm leading-5 text-muted-foreground"
+      >
+        <Show
+          when={props.unmute}
+          fallback={
+            <T>
+              Connection recovered. Please tell me what you’d like to do next.
+            </T>
+          }
+        >
+          <T>Connection recovered. Unmute to continue.</T>
+        </Show>
+      </p>
+    </Show>
+  )
 }
 
-function resolutionHeading(resolution: ApprovalResolution): string {
-  switch (resolution.status) {
-    case "sending":
-      return "Sending feedback…"
-    case "declining":
-      return "Declining feedback…"
-    case "sent":
-      return "Feedback sent to the Ditto team"
-    case "declined":
-      return "Feedback wasn’t sent"
-    case "expired":
-      return "Approval expired — feedback wasn’t sent"
-    case "failed":
-      return "Feedback couldn’t be sent"
-  }
+function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
+  const [elapsedSeconds, setElapsedSeconds] = createSignal(0)
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let transcriptRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let notesRef: HTMLDivElement | undefined
+
+  const transcript = createMemo(() =>
+    props.liveMode.transcripts().filter((line) => line.role === "user")
+  )
+  createEffect(
+    () => props.liveMode.isActive(),
+    (active) => {
+      if (!active) return
+      const startedAt = Date.now()
+      setElapsedSeconds(0)
+      const timer = window.setInterval(() => {
+        setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+      }, 1000)
+      return () => window.clearInterval(timer)
+    }
+  )
+
+  createEffect(transcript, () => {
+    if (transcriptRef) transcriptRef.scrollTop = transcriptRef.scrollHeight
+  })
+
+  createEffect(
+    () => props.liveMode.meetingSummary(),
+    () => {
+      if (notesRef) notesRef.scrollTop = notesRef.scrollHeight
+    }
+  )
+
+  return (
+    <div class="fixed inset-0 z-300 flex flex-col bg-background text-foreground">
+      <header
+        class="border-b border-border px-4 pb-4 sm:px-6"
+        style={{
+          "padding-top": "calc(env(safe-area-inset-top, 0px) + 1rem)",
+        }}
+      >
+        <div class="mx-auto flex w-full max-w-6xl items-center justify-between gap-4">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <NotebookPen class="h-5 w-5" aria-hidden="true" />
+              <h1 class="text-xl font-semibold tracking-tight">
+                <T>Meeting Mode</T>
+              </h1>
+            </div>
+            <p class="mt-1 text-sm text-muted-foreground">
+              <T>Ditto is listening quietly and taking notes.</T>
+            </p>
+          </div>
+          <div
+            class="flex shrink-0 items-center gap-2 font-mono text-sm tabular-nums"
+            role="status"
+            aria-live="polite"
+          >
+            <span class="h-2.5 w-2.5 rounded-full bg-destructive motion-safe:animate-pulse" />
+            <span>{formatMeetingTime(elapsedSeconds())}</span>
+          </div>
+        </div>
+      </header>
+      <RecoveryNotice
+        show={props.liveMode.recoveryNeedsInput()}
+        unmute={props.liveMode.recoveryNeedsUnmute()}
+      />
+      <TranscriptNotice show={props.liveMode.transcriptMayBeIncomplete()} />
+
+      <main class="mx-auto grid min-h-0 w-full max-w-6xl flex-1 grid-cols-1 grid-rows-2 md:grid-cols-[minmax(0,1.15fr)_minmax(20rem,0.85fr)] md:grid-rows-1">
+        <section class="flex min-h-0 flex-col border-b border-border md:border-r md:border-b-0">
+          <div class="flex items-baseline justify-between gap-4 px-4 py-4 sm:px-6">
+            <h2 class="text-base font-semibold">
+              <T>Live transcript</T>
+            </h2>
+            <span class="text-xs text-muted-foreground">
+              <T>Real time</T>
+            </span>
+          </div>
+          <div
+            ref={transcriptRef}
+            role="log"
+            aria-label="Live transcript"
+            aria-live="polite"
+            class="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
+          >
+            <Show
+              when={transcript().length > 0}
+              fallback={
+                <p class="max-w-prose pt-8 text-sm leading-6 text-muted-foreground">
+                  <T>Start talking. The transcript will appear here.</T>
+                </p>
+              }
+            >
+              <div class="space-y-4">
+                <For each={transcript()}>
+                  {(line) => (
+                    <p class="max-w-[72ch] text-[15px] leading-6">
+                      {line.text}
+                    </p>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
+        </section>
+
+        <section class="flex min-h-0 flex-col bg-muted/20">
+          <div class="px-4 py-4 sm:px-6">
+            <h2 class="text-base font-semibold">
+              <T>Meeting notes</T>
+            </h2>
+            <p class="mt-1 text-xs text-muted-foreground">
+              <T>Refreshed about every two minutes of conversation</T>
+            </p>
+          </div>
+          <div
+            ref={notesRef}
+            role="log"
+            aria-label="Meeting notes"
+            aria-live="polite"
+            class="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
+          >
+            <Show
+              when={props.liveMode.meetingSummary()}
+              fallback={
+                <p class="max-w-prose pt-8 text-sm leading-6 text-muted-foreground">
+                  <T>
+                    Your first summary will appear after about two minutes of
+                    conversation.
+                  </T>
+                </p>
+              }
+            >
+              {(summary) => (
+                <p class="max-w-[72ch] whitespace-pre-wrap text-sm leading-6">
+                  {summary()}
+                </p>
+              )}
+            </Show>
+          </div>
+        </section>
+      </main>
+
+      <footer class="border-t border-border px-4 py-4 pb-safe sm:px-6">
+        <div class="mx-auto flex w-full max-w-6xl flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+          <p class="text-sm text-muted-foreground">
+            <T>A final summary will be saved to this chat.</T>
+          </p>
+          <Button
+            variant="destructive"
+            size="lg"
+            onClick={props.liveMode.stopLiveMode}
+            aria-label="End meeting"
+            class="min-h-12 rounded-full px-6"
+          >
+            <Square class="h-4 w-4 fill-current" />
+            <T>End meeting</T>
+          </Button>
+        </div>
+      </footer>
+    </div>
+  )
 }
 
-function resolutionDescription(resolution: ApprovalResolution): string {
-  switch (resolution.status) {
-    case "sending":
-    case "declining":
-      return "Waiting for the server to confirm the result."
-    case "sent":
-      return "Your report was filed successfully."
-    case "declined":
-      return "You declined the request."
-    case "expired":
-      return "No approval was received before the request timed out."
-    case "failed":
-      return "The server confirmed that filing the report failed."
-  }
+/** The expanded view's header: state, the agent live is talking to, and
+ * Minimize. Escape minimizes too, and keys never reach the app behind. */
+function ExpandedLiveHeader(props: {
+  stateLabel: string
+  stateDotClass: string
+  onMinimize: () => void
+}) {
+  const t = useT()
+  const agent = useLiveAgentLabel()
+  const peekBottom = useTopPeekClearance()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let headerRef: HTMLDivElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let minimizeRef: HTMLButtonElement | undefined
+
+  // Must run before Minimize takes focus below, so it records the opener.
+  restoreFocusOnClose(() => document.querySelector<HTMLElement>(".live-orb"))
+  const minimize = () => props.onMinimize()
+  installExpandedLiveKeyGuard({
+    overlay: () =>
+      headerRef?.closest<HTMLElement>('[data-testid="live-mode-expanded"]') ??
+      undefined,
+    onEscape: minimize,
+  })
+  onSettled(() => {
+    minimizeRef?.focus()
+  })
+
+  return (
+    <div
+      ref={headerRef}
+      class="flex items-center justify-between gap-3 px-4 pb-4"
+      data-testid="live-mode-expanded-header"
+      style={{
+        "padding-top": `max(calc(env(safe-area-inset-top, 0px) + 1rem), ${
+          peekBottom() + 12
+        }px)`,
+      }}
+    >
+      <div class="flex min-w-0 items-center gap-2">
+        <div
+          class={cn("h-2.5 w-2.5 shrink-0 rounded-full", props.stateDotClass)}
+        />
+        <span
+          class="text-sm text-muted-foreground"
+          role="status"
+          aria-live="polite"
+        >
+          {props.stateLabel}
+        </span>
+        <Show when={agent()}>
+          {(name) => (
+            <span
+              class="min-w-0 truncate text-sm text-foreground"
+              data-testid="live-mode-expanded-agent"
+            >
+              {t(msg("with {{agent}}"), { agent: name() })}
+            </span>
+          )}
+        </Show>
+      </div>
+      <Button
+        ref={minimizeRef}
+        variant="ghost"
+        size="icon"
+        onClick={minimize}
+        aria-label={t(msg("Minimize live mode"))}
+        aria-keyshortcuts="Escape"
+        class="h-11 w-11 shrink-0 rounded-full"
+      >
+        <Minimize2 class="h-5 w-5" aria-hidden="true" />
+      </Button>
+    </div>
+  )
 }
 
 export default function LiveMode() {
+  const t = useT()
   const liveMode = useLiveMode()
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let transcriptContainerRef: HTMLDivElement | undefined
 
   // Auto-scroll transcripts to bottom
-  createEffect(() => {
-    // Access transcripts to track reactively
-    liveMode.transcripts()
-    if (transcriptContainerRef) {
-      transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
+  createEffect(
+    () => liveMode.transcripts(),
+    () => {
+      if (transcriptContainerRef) {
+        transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
+      }
     }
-  })
+  )
 
   const stateLabel = createMemo(() => {
     switch (liveMode.state()) {
       case "connecting":
-        return "Connecting..."
+        return t(msg("Connecting..."))
+      case "reconnecting":
+        return t(msg("Reconnecting..."))
       case "listening":
-        return "Listening..."
+        return t(msg("Listening..."))
       case "speaking":
-        return "Speaking..."
+        return t(msg("Speaking..."))
       case "tool_calling":
-        return "Thinking..."
+        return t(msg("Thinking..."))
+      case "resume_unavailable":
+        return t(msg("Connection lost"))
       default:
         return ""
     }
@@ -113,6 +378,7 @@ export default function LiveMode() {
   const stateDotClass = createMemo(() => {
     switch (liveMode.state()) {
       case "connecting":
+      case "reconnecting":
         return "bg-amber-400 animate-pulse"
       case "listening":
         return "bg-blue-500 animate-pulse"
@@ -120,242 +386,214 @@ export default function LiveMode() {
         return "bg-emerald-500"
       case "tool_calling":
         return "bg-orange-500 animate-pulse"
+      case "resume_unavailable":
+        return "bg-destructive"
       default:
         return "bg-muted-foreground"
     }
   })
 
+  const isLive = () => liveMode.isActive() && liveMode.mode() === "live"
+
   return (
-    <Show when={liveMode.isActive()}>
-      <div class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col">
-        {/* Header with state indicator */}
-        <div class="flex items-center justify-between p-4">
-          <div class="flex items-center gap-2">
-            <div class={cn("h-2.5 w-2.5 rounded-full", stateDotClass())} />
-            <span class="text-sm text-muted-foreground">{stateLabel()}</span>
-          </div>
-        </div>
-
-        {/* Audio wave visualizer - center of screen */}
-        <div class="flex-1 flex items-center justify-center">
-          <AudioWaveVisualizer
-            amplitude={liveMode.amplitude()}
-            state={liveMode.state()}
+    <>
+      {/* User approval card: a tool call is parked server-side until the
+        user taps Approve/Decline (or it times out as a denial). It is a
+        modal, so it shows over the orb as well as the expanded view. */}
+      <Show when={isLive() && liveMode.pendingApproval()}>
+        {(approval) => (
+          <LiveModeApprovalDialog
+            approval={approval()}
+            onDecision={liveMode.respondToApproval}
           />
-        </div>
-
-        {/* Transcripts - scrolling at bottom */}
+        )}
+      </Show>
+      <Show
+        when={isLive() && liveMode.liveView() === "expanded"}
+        fallback={
+          <Show when={liveMode.isActive() && liveMode.mode() === "meeting"}>
+            <MeetingModeView liveMode={liveMode} />
+          </Show>
+        }
+      >
         <div
-          ref={transcriptContainerRef}
-          class="max-h-[30vh] overflow-y-auto px-4 pb-2"
+          class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col"
+          data-testid="live-mode-expanded"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t(msg("Live mode"))}
         >
-          <For each={liveMode.transcripts()}>
-            {(t) => (
-              <div
-                class={cn(
-                  "text-sm py-1",
-                  t.role === "user"
-                    ? "text-muted-foreground"
-                    : "text-foreground"
-                )}
-              >
-                <span class="font-medium">
-                  {t.role === "user" ? "You" : "Ditto"}:
-                </span>{" "}
-                {t.text}
-              </div>
+          <ExpandedLiveHeader
+            stateLabel={stateLabel()}
+            stateDotClass={stateDotClass()}
+            onMinimize={() => liveMode.setLiveView("orb")}
+          />
+
+          <RecoveryNotice
+            show={liveMode.recoveryNeedsInput()}
+            unmute={liveMode.recoveryNeedsUnmute()}
+          />
+          <TranscriptNotice show={liveMode.transcriptMayBeIncomplete()} />
+          <CallControlNotice show={liveMode.callControlNotice()} />
+
+          {/* Paper Ditto reflects the live voice state in the center. */}
+          <div
+            class={cn(
+              "min-h-0 flex-1 flex items-center justify-center overflow-hidden",
+              liveMode.cameraOn() && "[@media(max-height:500px)]:hidden"
             )}
-          </For>
-        </div>
+          >
+            <LiveModeFace
+              state={liveMode.state()}
+              amplitude={liveMode.speechAmplitude()}
+            />
+          </div>
 
-        {/* User approval card: a tool call is parked server-side until the
-          user taps Approve/Decline (or it times out as a denial). */}
-        <Show when={liveMode.pendingApproval()}>
-          {(approval) => (
-            <div class="flex justify-center px-4 pb-2">
-              <div
-                role="alertdialog"
-                aria-label={approvalHeading(approval())}
-                class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
-              >
-                <div class="flex items-start gap-3">
-                  <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
-                  <div class="min-w-0 flex-1">
-                    <h3 class="font-medium">{approvalHeading(approval())}</h3>
-                    <Show when={approvalTitle(approval())}>
-                      <p class="mt-1 text-sm font-medium">
-                        {approvalTitle(approval())}
-                      </p>
-                    </Show>
-                    <Show when={approvalSummary(approval())}>
-                      <p class="mt-0.5 text-sm text-muted-foreground">
-                        {approvalSummary(approval())}
-                      </p>
-                    </Show>
-                    <p class="mt-2 text-xs text-muted-foreground">
-                      Only tapping Approve sends this. Voice commands cannot
-                      approve it.
-                    </p>
-                    <div class="mt-3 flex gap-2">
-                      <Button
-                        size="sm"
-                        class="min-h-11 flex-1"
-                        onClick={() => liveMode.respondToApproval(true)}
-                      >
-                        <Check size={16} /> Approve
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        class="min-h-11 flex-1"
-                        onClick={() => liveMode.respondToApproval(false)}
-                      >
-                        <X size={16} /> Decline
-                      </Button>
-                    </div>
-                  </div>
+          {/* The preview occupies its own row so it cannot cover the transcript or controls. */}
+          <VideoPreview
+            cameraOn={liveMode.cameraOn()}
+            cameraBusy={liveMode.cameraBusy()}
+            cameraAvailable={liveMode.cameraAvailable()}
+            cameras={liveMode.cameras()}
+            selectedCameraId={liveMode.selectedCameraId()}
+            getVideoElement={liveMode.getVideoElement}
+            selectCamera={liveMode.selectCamera}
+            flipCamera={liveMode.flipCamera}
+          />
+
+          {/* Transcripts - scrolling at bottom */}
+          <div
+            ref={transcriptContainerRef}
+            class="max-h-[30vh] overflow-y-auto px-4 pb-2"
+          >
+            <For each={liveMode.transcripts()}>
+              {(line) => (
+                <div
+                  class={cn(
+                    "text-sm py-1",
+                    line.role === "user"
+                      ? "text-muted-foreground"
+                      : "text-foreground"
+                  )}
+                >
+                  <span class="font-medium">
+                    {line.role === "user" ? <T>You</T> : "Ditto"}:
+                  </span>{" "}
+                  {line.text}
                 </div>
-              </div>
-            </div>
-          )}
-        </Show>
+              )}
+            </For>
+          </div>
 
-        {/* Terminal approval state. The backend reaches this only after a card
-          button response and confirmation of the actual outcome. */}
-        <Show when={liveMode.approvalResolution()}>
-          {(resolution) => (
+          <Show when={liveMode.state() === "resume_unavailable"}>
             <div class="flex justify-center px-4 pb-2">
               <div
-                role={resolution().status === "failed" ? "alert" : "status"}
-                aria-live="polite"
-                class={cn(
-                  "w-full max-w-md rounded-lg border bg-card p-4 shadow-lg",
-                  resolution().status === "sent"
-                    ? "border-emerald-500/40"
-                    : resolution().status === "failed"
-                      ? "border-destructive/40"
-                      : "border-border"
-                )}
+                role="alert"
+                class="w-full max-w-md rounded-lg border border-destructive/40 bg-card p-4 shadow-lg"
               >
                 <div class="flex items-start gap-3">
-                  <Show
-                    when={
-                      resolution().status !== "sending" &&
-                      resolution().status !== "declining"
-                    }
-                    fallback={
-                      <Loader2
-                        size={18}
-                        class="mt-0.5 animate-spin text-muted-foreground"
-                      />
-                    }
-                  >
-                    <Show
-                      when={resolution().status === "sent"}
-                      fallback={
-                        <Show
-                          when={resolution().status === "failed"}
-                          fallback={
-                            <XCircle
-                              size={18}
-                              class="mt-0.5 text-muted-foreground"
-                            />
-                          }
-                        >
-                          <CircleAlert
-                            size={18}
-                            class="mt-0.5 text-destructive"
-                          />
-                        </Show>
-                      }
-                    >
-                      <CheckCircle2 size={18} class="mt-0.5 text-emerald-500" />
-                    </Show>
-                  </Show>
+                  <WifiOff size={18} class="mt-0.5 text-destructive" />
                   <div class="min-w-0 flex-1">
                     <h3 class="font-medium">
-                      {resolutionHeading(resolution())}
+                      <T>This call couldn’t be resumed</T>
                     </h3>
                     <p class="mt-1 text-sm text-muted-foreground">
-                      {resolutionDescription(resolution())}
+                      <T>
+                        Your transcript is still here. Start a new call when
+                        you’re ready, or end Live Mode.
+                      </T>
                     </p>
+                    <Button
+                      size="sm"
+                      class="mt-3 min-h-11 w-full"
+                      onClick={() => void liveMode.restartLiveMode()}
+                    >
+                      <RotateCcw size={16} /> <T>Start new call</T>
+                    </Button>
                   </div>
                 </div>
               </div>
             </div>
-          )}
-        </Show>
+          </Show>
 
-        {/* Tool call badge (hidden while the approval card is up) */}
-        <Show
-          when={
-            liveMode.activeToolCall() &&
-            !liveMode.pendingApproval() &&
-            !liveMode.approvalResolution()
-          }
-        >
-          <div class="flex justify-center px-4 pb-2">
-            <Badge variant="secondary">
-              Using {liveMode.activeToolCall()?.name}...
-            </Badge>
-          </div>
-        </Show>
-
-        {/* Video preview */}
-        <VideoPreview
-          cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
-        />
-
-        {/* Controls */}
-        <div class="flex items-center justify-center gap-4 p-6 pb-safe">
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={liveMode.toggleMute}
-            aria-label={
-              liveMode.isMuted() ? "Unmute microphone" : "Mute microphone"
+          {/* Tool call badge (hidden while the approval card is up) */}
+          <Show
+            when={
+              liveMode.activeToolCall() &&
+              !liveMode.pendingApproval() &&
+              !liveMode.approvalResolution()
             }
-            class="h-12 w-12 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
           >
-            <Show when={liveMode.isMuted()} fallback={<Mic class="h-5 w-5" />}>
-              <MicOff class="h-5 w-5 text-destructive" />
-            </Show>
-          </Button>
+            <div class="flex justify-center px-4 pb-2">
+              <Badge variant="secondary">
+                <T>
+                  Using <Var>{liveMode.activeToolCall()?.name}</Var>...
+                </T>
+              </Badge>
+            </div>
+          </Show>
 
-          <Button
-            variant="destructive"
-            size="lg"
-            onClick={liveMode.stopLiveMode}
-            aria-label="End live mode"
-            class="rounded-full h-16 w-16 shadow-lg"
-          >
-            <Phone class="h-6 w-6 rotate-[135deg]" />
-          </Button>
-
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={liveMode.toggleCamera}
-            aria-label={
-              liveMode.cameraOn() ? "Turn off camera" : "Turn on camera"
-            }
-            class={cn(
-              "h-12 w-12 rounded-full ring-1 transition-all",
-              liveMode.cameraOn()
-                ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
-                : "ring-border hover:ring-foreground/50"
-            )}
-          >
-            <Show
-              when={liveMode.cameraOn()}
-              fallback={<CameraOff class="h-5 w-5" />}
+          {/* Controls */}
+          <div class="mt-auto flex shrink-0 items-center justify-center gap-4 p-6 pb-safe">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={liveMode.toggleMute}
+              disabled={liveMode.state() === "resume_unavailable"}
+              aria-label={
+                liveMode.isMuted()
+                  ? t(msg("Unmute microphone"))
+                  : t(msg("Mute microphone"))
+              }
+              class="h-12 w-12 rounded-full ring-1 ring-border hover:ring-foreground/50 transition-all"
             >
-              <Camera class="h-5 w-5 text-green-400" />
-            </Show>
-          </Button>
+              <Show
+                when={liveMode.isMuted()}
+                fallback={<Mic class="h-5 w-5" />}
+              >
+                <MicOff class="h-5 w-5 text-destructive" />
+              </Show>
+            </Button>
+
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={liveMode.stopLiveMode}
+              aria-label={t(msg("End live mode"))}
+              class="rounded-full h-16 w-16 shadow-lg"
+            >
+              <Phone class="h-6 w-6 rotate-[135deg]" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={liveMode.toggleCamera}
+              disabled={!liveMode.cameraOn() && !liveMode.cameraAvailable()}
+              aria-pressed={liveMode.cameraOn() ? "true" : "false"}
+              aria-busy={liveMode.cameraBusy() ? "true" : "false"}
+              aria-label={
+                liveMode.cameraOn()
+                  ? t(msg("Turn off camera"))
+                  : t(msg("Turn on camera"))
+              }
+              class={cn(
+                "h-12 w-12 rounded-full ring-1 transition-all",
+                liveMode.cameraOn()
+                  ? "ring-green-500/50 bg-green-500/10 hover:bg-green-500/20"
+                  : "ring-border hover:ring-foreground/50"
+              )}
+            >
+              <Show
+                when={liveMode.cameraOn()}
+                fallback={<CameraOff class="h-5 w-5" />}
+              >
+                <Camera class="h-5 w-5 text-green-400" />
+              </Show>
+            </Button>
+          </div>
         </div>
-      </div>
-    </Show>
+      </Show>
+    </>
   )
 }

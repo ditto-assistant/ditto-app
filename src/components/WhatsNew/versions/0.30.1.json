@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Improvements",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Smarter Agent Sorting",
+          "description": "Agents are now sorted by most recent activity instead of creation date — your busiest agents bubble to the top"
+        },
+        {
+          "type": "improved",
+          "title": "Offline-Friendly Agents",
+          "description": "Agents now show cached data immediately while refreshing in the background, so they appear even when the backend is cold-starting"
+        }
+      ]
+    }
+  ]
+}

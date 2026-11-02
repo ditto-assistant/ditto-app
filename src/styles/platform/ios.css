@@ -65,8 +65,11 @@
     visibility: visible !important;
     opacity: 1 !important;
     /* Hardware acceleration for smoother performance */
-    transform: translateZ(0) !important;
-    -webkit-transform: translateZ(0) !important;
+    /* Keep the shared left: 50% centering while retaining GPU acceleration.
+       Replacing the base translateX(-50%) with translateZ(0) shifted both the
+       idle arrow circle and the streaming typing-dots pill to the right. */
+    transform: translateX(-50%) translateZ(0) !important;
+    -webkit-transform: translateX(-50%) translateZ(0) !important;
     pointer-events: auto !important;
     /* Only activate on tap, not during scrolling */
     touch-action: manipulation !important;
@@ -198,6 +201,95 @@
     -webkit-user-select: text;
     user-select: text;
   }
+}
+
+/* Native iOS treats navigation and controls as app chrome, not document text.
+   Keep prose selectable by default: disabling selection on the body makes any
+   new Markdown surface silently impossible to copy. Scope only known chrome
+   containers and semantic controls to Capacitor's platform classes so
+   Safari/PWA and Android keep their existing behavior. Bare aside/header tags
+   also wrap file previews and document content, so they are not chrome markers.
+   Explicit .select-all content (keys, recovery codes) keeps its copy affordance. */
+body.platform-native.platform-ios
+  :is(
+    nav,
+    button,
+    label,
+    [role="button"],
+    [role="menuitem"],
+    [role="option"],
+    [role="tab"],
+    [role="toolbar"],
+    .desktop-global-rail,
+    .desktop-sidebar,
+    .mobile-sidebar,
+    .shell-header,
+    .depth-header,
+    .main-surface-header,
+    .messages-scroll-view
+  ) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Chat messages inside the non-selectable feed chrome must opt back in.
+   All other prose, including connector messages, tasks, memories and subject
+   surfaces, stays selectable through the body's default behavior. */
+body.platform-native.platform-ios .messages-scroll-view .chat-text-user,
+body.platform-native.platform-ios .messages-scroll-view .chat-text-agent {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* The header's context drawer can contain a file preview. Opt its content
+   back in even when it inherits non-selectable shell chrome; the control
+   rules below still keep preview actions and titles non-selectable. */
+body.platform-native.platform-ios .preview-canvas {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Preview images may offer WebKit's native image callout. Keep the viewer's
+   existing pan/pinch behavior; this does not add a custom save gesture. */
+body.platform-native.platform-ios .image-viewer-img,
+body.platform-native.platform-ios .preview-canvas img {
+  -webkit-touch-callout: default;
+}
+
+/* Controls inside selectable content remain controls (including copy buttons
+   and code-language labels inside Markdown). */
+body.platform-native.platform-ios
+  :is(
+    button,
+    [role="button"],
+    [role="menuitem"],
+    .ditto-link-button,
+    .code-language-label,
+    .copy-button,
+    .inline-copy-button,
+    .quote-copy-button
+  ) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+/* Opt editing surfaces back in everywhere, not just in the chat scroller.
+   Explicitly cover rich-text and plaintext-only editors as well as inputs. */
+body.platform-native.platform-ios
+  :is(
+    input,
+    textarea,
+    [contenteditable=""],
+    [contenteditable="true"],
+    [contenteditable="plaintext-only"]
+  ) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 /* iOS keyboard open state - prevent VIEWPORT scrolling while allowing internal scrolling */

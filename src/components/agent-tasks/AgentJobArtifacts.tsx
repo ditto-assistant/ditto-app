@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Ban,
   Database,
@@ -11,17 +12,20 @@ import {
   Music,
   Package,
 } from "lucide-solid"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { AgentJobArtifactManifestEntry } from "@/api/agentJobs"
 import { VirtualizedList } from "@/components/ui/VirtualizedList"
 import { useAgentJobArtifactsInfinite } from "@/hooks/useAgentJobs"
-import { setRightPaneTab, useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { CollapsibleSection } from "./CollapsibleSection"
+import type { JSX } from "@solidjs/web"
 
 interface AgentJobArtifactsProps {
   jobId: string
+  executionKind?: "agent" | "docx"
   /** Defer the fetch until true (e.g. the job has reached a terminal state). */
   enabled?: () => boolean
 }
@@ -58,14 +62,14 @@ function artifactIcon(fileType: string): JSX.Element {
 
 // Friendly text + styling for non-persisted manifest dispositions.
 const DISPOSITION_LABELS: Record<string, string> = {
-  skipped_too_big: "Too large to save",
-  skipped_binary: "Unsupported binary",
-  skipped_empty: "Empty",
-  skipped_read_error: "Couldn't read",
-  skipped_ignored: "Ignored (.gitignore)",
-  repo_placeholder: "Linked to GitHub",
-  repo_stored: "Stored in Ditto",
-  failed: "Failed to save",
+  skipped_too_big: msg("Too large to save"),
+  skipped_binary: msg("Unsupported binary"),
+  skipped_empty: msg("Empty"),
+  skipped_read_error: msg("Couldn't read"),
+  skipped_ignored: msg("Ignored (.gitignore)"),
+  repo_placeholder: msg("Linked to GitHub"),
+  repo_stored: msg("Stored in Ditto"),
+  failed: msg("Failed to save"),
 }
 
 // Dispositions shown elsewhere (Files list / Repositories), excluded from "Not saved".
@@ -96,23 +100,26 @@ const metaBool = (m: Meta, k: string): boolean => m?.[k] === true
 
 // A small "where does this live" chip. Every file Ditto keeps is stored in Ditto
 // and opens in Files; GitHub-backed repos are linked, not copied.
-const StorageBadge = (p: { kind: "ditto" | "github"; label?: string }) => (
-  <span
-    class={cn(
-      "shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-medium",
-      p.kind === "github"
-        ? "border-border bg-muted/40 text-muted-foreground"
-        : "border-primary/30 bg-primary/10 text-primary"
-    )}
-  >
-    {p.kind === "github" ? (
-      <Github class="h-2.5 w-2.5" />
-    ) : (
-      <Database class="h-2.5 w-2.5" />
-    )}
-    {p.label ?? (p.kind === "github" ? "GitHub" : "In Ditto")}
-  </span>
-)
+const StorageBadge = (p: { kind: "ditto" | "github"; label?: string }) => {
+  const t = useT()
+  return (
+    <span
+      class={cn(
+        "shrink-0 inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[9px] font-medium",
+        p.kind === "github"
+          ? "border-border bg-muted/40 text-muted-foreground"
+          : "border-primary/30 bg-primary/10 text-primary"
+      )}
+    >
+      {p.kind === "github" ? (
+        <Github class="h-2.5 w-2.5" />
+      ) : (
+        <Database class="h-2.5 w-2.5" />
+      )}
+      {p.label ?? (p.kind === "github" ? "GitHub" : t(msg("In Ditto")))}
+    </span>
+  )
+}
 
 // Row heights (px) for the virtualized "Show all" view — must clear each row's
 // actual rendered height (two-line file/repo rows vs one-line manifest rows).
@@ -130,42 +137,46 @@ const FileRow = (p: {
   sizeBytes: number
   fromRepo?: boolean
   onOpen: (artifactId: string, agentId?: string | null) => void
-}) => (
-  <button
-    type="button"
-    onClick={() => p.onOpen(p.artifactId, p.agentId ?? null)}
-    class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
-    title={`Open ${p.path} in Files`}
-  >
-    <span class="shrink-0 text-muted-foreground">
-      {artifactIcon(p.fileType)}
-    </span>
-    <span class="min-w-0 flex-1">
-      <span class="block truncate text-[12px] font-medium text-foreground/90">
-        {p.title || p.path}
+}) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      onClick={() => p.onOpen(p.artifactId, p.agentId ?? null)}
+      class="flex w-full items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-left transition-colors hover:bg-muted/50"
+      title={t(msg("Open {{path}} in Files"), { path: p.path })}
+    >
+      <span class="shrink-0 text-muted-foreground">
+        {artifactIcon(p.fileType)}
       </span>
-      <span class="block truncate text-[10px] text-muted-foreground">
-        {p.path}
+      <span class="min-w-0 flex-1">
+        <span class="block truncate text-[12px] font-medium text-foreground/90">
+          {p.title || p.path}
+        </span>
+        <span class="block truncate text-[10px] text-muted-foreground">
+          {p.path}
+        </span>
       </span>
-    </span>
-    <StorageBadge
-      kind="ditto"
-      label={p.fromRepo ? "In Ditto · repo" : "In Ditto"}
-    />
-    <Show when={p.sizeBytes > 0}>
-      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-        {formatBytes(p.sizeBytes)}
+      <StorageBadge
+        kind="ditto"
+        label={p.fromRepo ? t(msg("In Ditto · repo")) : t(msg("In Ditto"))}
+      />
+      <Show when={p.sizeBytes > 0}>
+        <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+          {formatBytes(p.sizeBytes)}
+        </span>
+      </Show>
+      <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
+        <ExternalLink class="h-3 w-3" />
+        <T>Open in Files</T>
       </span>
-    </Show>
-    <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
-      <ExternalLink class="h-3 w-3" />
-      Open in Files
-    </span>
-  </button>
-)
+    </button>
+  )
+}
 
 // A repository card: a GitHub link when we have a URL, else a non-clickable row.
 const RepoLinkRow = (p: { repo: AgentArtifact }) => {
+  const t = useT()
   const url = metaStr(p.repo.metadata, "repoUrl")
   const name =
     metaStr(p.repo.metadata, "repoFullName") || p.repo.title || p.repo.path
@@ -183,11 +194,13 @@ const RepoLinkRow = (p: { repo: AgentArtifact }) => {
         </span>
         <Show when={branch}>
           <span class="block truncate text-[10px] text-muted-foreground">
-            branch {branch}
+            <T>
+              branch <Var>{branch}</Var>
+            </T>
           </span>
         </Show>
       </span>
-      <StorageBadge kind="github" label="On GitHub" />
+      <StorageBadge kind="github" label={t(msg("On GitHub"))} />
     </>
   )
   // Only render a clickable link when we actually have a URL; otherwise an
@@ -206,12 +219,12 @@ const RepoLinkRow = (p: { repo: AgentArtifact }) => {
         target="_blank"
         rel="noopener noreferrer"
         class={`${rowClass} transition-colors hover:bg-muted/50`}
-        title={`Open ${name} on GitHub`}
+        title={t(msg("Open {{name}} on GitHub"), { name })}
       >
         <Inner />
         <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
           <ExternalLink class="h-3 w-3" />
-          View
+          <T>View</T>
         </span>
       </a>
     </Show>
@@ -226,6 +239,7 @@ const StoredRepoRow = (p: {
   archive?: AgentArtifact
   onOpen: (artifactId: string, agentId?: string | null) => void
 }) => {
+  const t = useT()
   const archivedCount = () => {
     const n = p.archive?.metadata?.archivedFileCount
     return typeof n === "number" && n > 0 ? n : 0
@@ -245,11 +259,13 @@ const StoredRepoRow = (p: {
         </span>
         <Show when={archivedCount() > 0}>
           <span class="block truncate text-[10px] text-muted-foreground">
-            {archivedCount()} files bundled into a .zip
+            <T>
+              <Var>{archivedCount()}</Var> files bundled into a .zip
+            </T>
           </span>
         </Show>
       </span>
-      <StorageBadge kind="ditto" label="Stored in Ditto" />
+      <StorageBadge kind="ditto" label={t(msg("Stored in Ditto"))} />
     </>
   )
   return (
@@ -266,12 +282,12 @@ const StoredRepoRow = (p: {
           type="button"
           onClick={() => p.onOpen(archive().id, archive().agentId)}
           class={`${rowClass} transition-colors hover:bg-primary/10`}
-          title={`Open ${archive().title} in Files`}
+          title={t(msg("Open {{title}} in Files"), { title: archive().title })}
         >
           <Inner />
           <span class="shrink-0 inline-flex items-center gap-1 text-[10px] text-muted-foreground/80">
             <ExternalLink class="h-3 w-3" />
-            Open .zip
+            <T>Open .zip</T>
           </span>
         </button>
       )}
@@ -279,27 +295,30 @@ const StoredRepoRow = (p: {
   )
 }
 
-const NotSavedRow = (p: { entry: AgentJobArtifactManifestEntry }) => (
-  <div
-    class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5"
-    title={p.entry.reason || undefined}
-  >
-    <span class="shrink-0 text-muted-foreground/70">
-      {dispositionIcon(p.entry.disposition)}
-    </span>
-    <span class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-      {p.entry.sourcePath}
-    </span>
-    <span class="shrink-0 text-[10px] text-muted-foreground/80">
-      {dispositionLabel(p.entry.disposition)}
-    </span>
-    <Show when={p.entry.sizeBytes && p.entry.sizeBytes > 0}>
-      <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
-        {formatBytes(p.entry.sizeBytes ?? 0)}
+const NotSavedRow = (p: { entry: AgentJobArtifactManifestEntry }) => {
+  const t = useT()
+  return (
+    <div
+      class="flex items-center gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-1.5"
+      title={p.entry.reason || undefined}
+    >
+      <span class="shrink-0 text-muted-foreground/70">
+        {dispositionIcon(p.entry.disposition)}
       </span>
-    </Show>
-  </div>
-)
+      <span class="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+        {p.entry.sourcePath}
+      </span>
+      <span class="shrink-0 text-[10px] text-muted-foreground/80">
+        {t(dispositionLabel(p.entry.disposition))}
+      </span>
+      <Show when={p.entry.sizeBytes && p.entry.sizeBytes > 0}>
+        <span class="shrink-0 text-[10px] tabular-nums text-muted-foreground/60">
+          {formatBytes(p.entry.sizeBytes ?? 0)}
+        </span>
+      </Show>
+    </div>
+  )
+}
 
 // Renders up to SECTION_CAP rows inline; beyond that, a "Show all N" toggle swaps
 // in a virtualized (windowed) list so large sections never mount thousands of
@@ -341,7 +360,13 @@ function CappedList<T>(props: {
           onClick={() => setShowAll((v) => !v)}
           class="self-start px-1 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:text-foreground"
         >
-          {showAll() ? "Show fewer" : `Show all ${props.items.length}`}
+          {showAll() ? (
+            <T>Show fewer</T>
+          ) : (
+            <T>
+              Show all <Var>{props.items.length}</Var>
+            </T>
+          )}
         </button>
       </Show>
     </>
@@ -355,30 +380,18 @@ function CappedList<T>(props: {
  * so a run's full output, and where each part lives, is always accountable.
  */
 export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
+  const t = useT()
   const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
   const pages = createMemo(() =>
-    query.isPending ? [] : (query.data?.pages ?? [])
+    query.isPending ? [] : (queryData(query)?.pages ?? [])
   )
   const { viewArtifact } = useArtifactViewer()
 
-  // This panel lives in the agent-tasks pane, so requesting the artifact isn't
-  // enough — viewArtifact opens the sidebar but doesn't switch the active tab,
-  // and the Files surface (ArtifactsWorkspace) only renders on the "files" tab.
-  // Bring it forward the same way AgentJobDetail's "View project in Files" does.
+  // viewArtifact does the whole job now: it opens the Files surface and the V2
+  // previewer on this artifact. The tab-switching that used to follow spoke to
+  // a right-hand pane that no longer exists.
   const openInFiles = (artifactId: string, agentId?: string | null) => {
     viewArtifact(artifactId, agentId ?? null)
-    if (typeof document !== "undefined") {
-      const filesInCenter = document.querySelector(
-        '[data-main-surface="files"]'
-      )
-      if (filesInCenter) {
-        window.dispatchEvent(
-          new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
-        )
-        return
-      }
-    }
-    setRightPaneTab("files")
   }
 
   const allArtifacts = createMemo<AgentArtifact[]>(() =>
@@ -474,8 +487,10 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   // signals the page was capped; repo-only runs drop the file count entirely.
   const sectionTitle = createMemo(() => {
     const n = artifacts().length
-    if (n === 0 && repoCount() > 0) return "Run output"
-    return `Files produced (${n}${truncated() ? "+" : ""})`
+    if (n === 0 && repoCount() > 0) return t(msg("Run output"))
+    return t(msg("Files produced ({{count}})"), {
+      count: `${n}${truncated() ? "+" : ""}`,
+    })
   })
 
   return (
@@ -491,14 +506,14 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
             <div class="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2">
               <span class="flex items-center gap-2 text-[12px] text-muted-foreground">
                 <FileWarning class="h-3.5 w-3.5 shrink-0" />
-                Couldn't load this run's files.
+                <T>Couldn't load this run's files.</T>
               </span>
               <button
                 type="button"
                 onClick={() => query.refetch()}
                 class="shrink-0 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-muted/50"
               >
-                Retry
+                <T>Retry</T>
               </button>
             </div>
           }
@@ -508,11 +523,24 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
             <div class="flex items-start gap-2 rounded-lg border border-border/60 bg-muted/10 px-3 py-2 text-[10.5px] leading-relaxed text-muted-foreground">
               <Info class="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
-                Files this run created are saved in{" "}
-                <span class="font-medium text-foreground/80">Ditto</span> and
-                open in Files. Repos connected to GitHub stay on GitHub (not
-                copied here); a repo with no GitHub link is stored in Ditto.
-                Build outputs and <code>.gitignore</code>d files are skipped.
+                <Show
+                  when={props.executionKind === "docx"}
+                  fallback={
+                    <T>
+                      Files this run created are saved in{" "}
+                      <span class="font-medium text-foreground/80">Ditto</span>{" "}
+                      and open in Files. Connected repositories remain on
+                      GitHub; unlinked repositories are stored in Ditto. Build
+                      outputs and ignored files are skipped.
+                    </T>
+                  }
+                >
+                  <T>
+                    This document revision is saved in{" "}
+                    <span class="font-medium text-foreground/80">Ditto</span>{" "}
+                    and opens in Files.
+                  </T>
+                </Show>
               </span>
             </div>
 
@@ -535,7 +563,9 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
 
             <Show when={moreSaved().length > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                More files in this run ({moreSaved().length})
+                <T>
+                  More files in this run (<Var>{moreSaved().length}</Var>)
+                </T>
               </div>
               <CappedList
                 items={moreSaved()}
@@ -559,7 +589,9 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
             {/* Repositories: where code lives — GitHub link or Ditto copy. */}
             <Show when={repoCount() > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Repositories ({repoCount()})
+                <T>
+                  Repositories (<Var>{repoCount()}</Var>)
+                </T>
               </div>
               <CappedList
                 items={repoLinks()}
@@ -581,7 +613,9 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
 
             <Show when={notSaved().length > 0}>
               <div class="mt-2 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Not saved ({notSaved().length})
+                <T>
+                  Not saved (<Var>{notSaved().length}</Var>)
+                </T>
               </div>
               <CappedList
                 items={notSaved()}
@@ -599,7 +633,7 @@ export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
                 disabled={query.isFetchingNextPage}
                 class="mt-1 self-center rounded-md border border-border px-3 py-1 text-[11px] font-medium text-foreground/90 transition-colors hover:bg-muted/50 disabled:opacity-60"
               >
-                {query.isFetchingNextPage ? "Loading…" : "Load more"}
+                {query.isFetchingNextPage ? <T>Loading…</T> : <T>Load more</T>}
               </button>
             </Show>
           </div>

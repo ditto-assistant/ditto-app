@@ -1,0 +1,244 @@
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal, flush, Loading } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { useChatAgentDirectory } from "./useChatAgentDirectory"
+import { useAppScopedThreads } from "./useAppScopedThreads"
+import { ChatSidebarListSchema } from "@/api/chatSidebar"
+
+const mocks = vi.hoisted(() => ({
+  kg: (() => "") as () => string,
+  fetch: vi.fn(),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user" }) }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kg(),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (url: () => string) => mocks.fetch(url()),
+}))
+
+const page = (id: string, cursor = "") =>
+  ChatSidebarListSchema.parse({
+    agents: id ? [{ id, name: id, mainThreadId: id, threadCount: 1 }] : [],
+    agentNextCursor: cursor,
+    items: id
+      ? [
+          {
+            id,
+            agentId: "owner",
+            title: id,
+            createdAt: "2026-09-16T10:00:00Z",
+            updatedAt: "2026-09-16T10:00:00Z",
+          },
+        ]
+      : [],
+  })
+let client: QueryClient
+beforeEach(() => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  mocks.kg = () => ""
+  mocks.fetch.mockReset().mockResolvedValue(page("first", "next"))
+})
+afterEach(() => {
+  cleanup()
+  client.clear()
+})
+
+describe("agent directory and owned chats", () => {
+  it("includes pinned chats and pages their independent cursor after recents are exhausted", async () => {
+    const first = page("recent")
+    first.pinned = {
+      ...first.pinned,
+      items: page("pinned-one").items,
+      nextCursor: "more-pinned",
+      hasMore: true,
+    }
+    mocks.fetch.mockResolvedValueOnce(first)
+    let lane!: ReturnType<typeof useAppScopedThreads>
+    const Harness = () => {
+      lane = useAppScopedThreads({
+        provider: () => "",
+        agentId: () => "owner",
+        search: () => "",
+      })
+      return (
+        <span>
+          {lane
+            .sessions()
+            .map((chat) => chat.title)
+            .join(",")}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await screen.findByText("pinned-one,recent")
+    const second = page("recent")
+    second.pinned = {
+      ...second.pinned,
+      items: page("pinned-two").items,
+      nextCursor: "",
+      hasMore: false,
+    }
+    mocks.fetch.mockResolvedValueOnce(second)
+    await lane.fetchNextPage()
+    expect(
+      new URL(
+        mocks.fetch.mock.lastCall?.[0],
+        "https://example.test"
+      ).searchParams.get("pinnedCursor")
+    ).toBe("more-pinned")
+    expect(screen.getByText("pinned-one,recent,pinned-two")).toBeInTheDocument()
+    expect(lane.hasNextPage()).toBe(false)
+  })
+  it("pages agent identities independently and searches beyond the loaded page", async () => {
+    const [enabled, setEnabled] = createSignal(false)
+    const [search, setSearch] = createSignal("")
+    let lane!: ReturnType<typeof useChatAgentDirectory>
+    const Harness = () => {
+      lane = useChatAgentDirectory(enabled, search)
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",")}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    expect(mocks.fetch).not.toHaveBeenCalled()
+    setEnabled(true)
+    await screen.findByText("first")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
+    mocks.fetch.mockResolvedValueOnce(page("older"))
+    await lane.fetchNextPage()
+    expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
+    // Continuation pages ask for the backend's cap: one round trip per 100
+    // agents, not 50.
+    expect(mocks.fetch.mock.calls[1][0]).toContain("agentLimit=500")
+    expect(screen.getByText("first,older")).toBeInTheDocument()
+    mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
+    setSearch("Claude Code")
+    await screen.findByText("Claude Code")
+    expect(mocks.fetch.mock.lastCall?.[0]).toContain("q=Claude+Code")
+    expect(screen.queryByText("first,older")).not.toBeInTheDocument()
+  })
+
+  it("retains directory rows through reset, adopts empty, and clears on a Space change without suspending", async () => {
+    const [kg, setKg] = createSignal("")
+    mocks.kg = kg
+    const Harness = () => {
+      const lane = useChatAgentDirectory(
+        () => true,
+        () => ""
+      )
+      return (
+        <span>
+          {lane
+            .agents()
+            .map((agent) => agent.name)
+            .join(",") || "Empty"}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback="Suspended">
+          <Harness />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    await screen.findByText("first")
+    let resolve!: (result: ReturnType<typeof page>) => void
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const resetting = client.resetQueries({
+      queryKey: ["sessions", "", "user", "agent-directory"],
+    })
+    await waitFor(() => expect(resolve).toBeTypeOf("function"))
+    expect(screen.getByText("first")).toBeInTheDocument()
+    expect(screen.queryByText("Suspended")).not.toBeInTheDocument()
+    resolve(page(""))
+    await resetting
+    await screen.findByText("Empty")
+    mocks.fetch.mockResolvedValueOnce(page("private"))
+    setKg("private-space")
+    await screen.findByText("private")
+    mocks.fetch.mockImplementationOnce(() => new Promise(() => {}))
+    setKg("different-space")
+    flush()
+    expect(screen.queryByText("private")).not.toBeInTheDocument()
+  })
+
+  it("uses exact owning agent and Space before pagination and retains chats through a scoped reset", async () => {
+    mocks.kg = () => "work-space"
+    const [agentId, setAgentId] = createSignal("owner")
+    const Harness = () => {
+      const lane = useAppScopedThreads({
+        provider: () => "",
+        agentId,
+        search: () => "",
+      })
+      return (
+        <span>
+          {lane
+            .sessions()
+            .map((chat) => chat.title)
+            .join(",") || "Empty"}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback="Suspended">
+          <Harness />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    await screen.findByText("first")
+    const url = new URL(mocks.fetch.mock.calls[0][0], "https://example.test")
+    expect(url.searchParams.get("agentId")).toBe("owner")
+    expect(url.searchParams.get("kg")).toBe("work-space")
+    let resolve!: (result: ReturnType<typeof page>) => void
+    mocks.fetch.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const resetting = client.resetQueries({
+      queryKey: ["sessions", "work-space", "user", "app-scoped", "agent:owner"],
+    })
+    await waitFor(() => expect(resolve).toBeTypeOf("function"))
+    expect(screen.getByText("first")).toBeInTheDocument()
+    expect(screen.queryByText("Suspended")).not.toBeInTheDocument()
+    resolve(page(""))
+    await resetting
+    await screen.findByText("Empty")
+    mocks.fetch.mockResolvedValueOnce(page("second"))
+    setAgentId("Agent:Case")
+    await screen.findByText("second")
+    expect(
+      new URL(
+        mocks.fetch.mock.lastCall?.[0],
+        "https://example.test"
+      ).searchParams.get("agentId")
+    ).toBe("Agent:Case")
+  })
+})

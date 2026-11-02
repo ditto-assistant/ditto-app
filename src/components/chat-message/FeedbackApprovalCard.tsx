@@ -1,19 +1,39 @@
-import { Check, Loader2, Megaphone, Send, X } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Check,
+  Loader2,
+  Megaphone,
+  Paperclip,
+  Send,
+  X,
+} from "@/components/shell/AppIcons"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
-import type { FeedbackReportSpec } from "@/api/feedbackReports"
+import {
+  FEEDBACK_CATEGORY_LABELS,
+  type FeedbackReport,
+  type FeedbackReportSpec,
+  ticketLabel,
+} from "@/api/feedbackReports"
 import { Button } from "@/components/ui/button"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   useCreateFeedbackReport,
+  useDeleteFeedbackDraft,
+  useFeedbackReport,
   useFeedbackReportByToolCall,
+  useSubmitFeedbackDraft,
 } from "@/hooks/useFeedbackReports"
+import { FeedbackReportDialog } from "./FeedbackReportDialog"
 
 /**
  * FeedbackApprovalProposalSchema mirrors the backend feedbackProposal emitted
- * by the in-chat file_feedback_for_team tool
- * (pkg/api/v2/chatv2-feedback-tool.go). The tool only DRAFTS the report; this
- * card files it when the user clicks Send (POST .../feedback-reports). This is
- * the user-approval gate: nothing reaches the team without that click.
+ * by the in-chat file_feedback_for_team / update_feedback_draft tools
+ * (pkg/api/v2/chatv2-feedback-tool.go, chatv2-feedback-lifecycle.go).
+ *
+ * New proposals carry `draftId`: the report already exists server-side as the
+ * user's DRAFT (invisible to the team) and Send submits it. Proposals without a
+ * draftId (older backends) create the report on Send. Either way nothing
+ * reaches the team without that click — this card is the approval gate.
  */
 export const FeedbackReportSpecSchema = z.object({
   category: z.string(),
@@ -40,10 +60,25 @@ export const FeedbackReportSpecSchema = z.object({
   metadata: z.record(z.string(), z.unknown()).nullable().optional(),
 })
 
+const ProposalAttachmentSchema = z.object({
+  id: z.string(),
+  kind: z.string(),
+  filename: z.string().default(""),
+  contentType: z.string().optional(),
+  included: z.boolean().default(true),
+})
+
 export const FeedbackApprovalProposalSchema = z.object({
   kind: z.literal("feedback_proposal"),
   status: z.string(),
   message: z.string().default(""),
+  draftId: z.string().optional(),
+  draftRevision: z.number().optional(),
+  attachments: z
+    .array(ProposalAttachmentSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
   spec: FeedbackReportSpecSchema,
 })
 
@@ -58,12 +93,37 @@ export function parseFeedbackApprovalProposal(
   return result.success ? result.data : null
 }
 
-const CATEGORY_LABELS: Record<string, string> = {
-  bug: "Bug report",
-  feature: "Feature request",
-  improvement: "Improvement",
-  other: "Feedback",
+/** A local view of the proposal so the card renders before the draft loads. */
+function reportFromProposal(p: FeedbackApprovalProposal): FeedbackReport {
+  const s = p.spec
+  return {
+    id: p.draftId ?? "",
+    userId: "",
+    category: s.category,
+    status: p.draftId ? "draft" : "draft",
+    title: s.title,
+    summary: s.summary,
+    createdAt: new Date().toISOString(),
+    userMessageQuote: s.userMessageQuote,
+    expectedBehavior: s.expectedBehavior,
+    actualBehavior: s.actualBehavior,
+    impact: s.impact,
+    requestedFollowUp: s.requestedFollowUp ?? true,
+    reproductionSteps: s.reproductionSteps,
+    attachments: p.attachments.map((a) => ({ ...a, addedBy: "agent" })),
+    engineering: null,
+    draftRevision: p.draftRevision,
+    ticketNumber: null,
+  }
 }
+
+type CardState =
+  | "pending"
+  | "sending"
+  | "sent"
+  | "cancelled"
+  | "superseded"
+  | "error"
 
 export const FeedbackApprovalCard: Component<{
   proposal: FeedbackApprovalProposal
@@ -71,150 +131,196 @@ export const FeedbackApprovalCard: Component<{
   // no-op, and used to self-heal the card to its terminal state on reload.
   idempotencyKey?: string
 }> = (props) => {
-  const mutation = useCreateFeedbackReport()
-  // Optimistic override for the in-flight click / dismiss; null = derive from
-  // the self-heal query.
-  const [override, setOverride] = createSignal<
-    "sending" | "sent" | "cancelled" | "error" | null
-  >(null)
+  const t = useT()
+  const create = useCreateFeedbackReport()
+  const submit = useSubmitFeedbackDraft()
+  const discard = useDeleteFeedbackDraft()
+  const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  const [open, setOpen] = createSignal(false)
 
   const idempotencyKey = () =>
     props.proposal.spec.sourceToolCallId || props.idempotencyKey
+  const draftId = () => props.proposal.draftId
 
-  // Self-heal: if this card would show pending but the report was already
-  // filed under this tool-call id (e.g. Send clicked before a chat reload),
-  // the lookup returns it and we render terminal instead of a fresh Send
-  // button. Gated so the fetch fires only when actually needed.
-  const healEnabled = () => !!idempotencyKey() && override() === null
+  // Draft cards render the SERVER state of the draft (a later
+  // update_feedback_draft may have changed it) and self-heal to sent/superseded
+  // from it. Legacy cards self-heal through the tool-call lookup instead.
+  const draft = useFeedbackReport(draftId, () => override() === null)
+  const healEnabled = () =>
+    !draftId() && !!idempotencyKey() && override() === null
   const healed = useFeedbackReportByToolCall(idempotencyKey, healEnabled)
 
-  const state = createMemo<
-    "pending" | "sending" | "sent" | "cancelled" | "error"
-  >(() => {
+  // Guarded reads: a pending query must never be dereferenced during render
+  // (it would suspend the nearest boundary — see AGENTS.md, Solid Query).
+  const draftReport = () => (draft.isSuccess ? draft.data : undefined)
+  const healedReport = () => (healed.isSuccess ? healed.data : undefined)
+
+  const report = createMemo<FeedbackReport>(() => {
+    const d = draftReport()
+    if (draftId() && d) return d
+    const h = healedReport()
+    if (!draftId() && h) return h
+    return reportFromProposal(props.proposal)
+  })
+
+  const state = createMemo<CardState>(() => {
     const o = override()
     if (o) return o
-    if (!healed.isPending && healed.data) return "sent"
+    if (draftId()) {
+      if (draft.isError) return "cancelled" // discarded elsewhere
+      const d = draftReport()
+      if (!d) return "pending"
+      if (d.status !== "draft") return "sent"
+      if (
+        props.proposal.draftRevision != null &&
+        (d.draftRevision ?? 0) > props.proposal.draftRevision
+      )
+        return "superseded"
+      return "pending"
+    }
+    if (healedReport()) return "sent"
     return "pending"
   })
 
-  const spec = () => props.proposal.spec
-
   const categoryLabel = () =>
-    CATEGORY_LABELS[spec().category] ?? CATEGORY_LABELS.other
-
-  const detailLines = createMemo(() => {
-    const s = spec()
-    const lines: { label: string; value: string }[] = []
-    if (s.expectedBehavior)
-      lines.push({ label: "Expected", value: s.expectedBehavior })
-    if (s.actualBehavior)
-      lines.push({ label: "Actual", value: s.actualBehavior })
-    if (s.impact) lines.push({ label: "Impact", value: s.impact })
-    return lines
-  })
+    FEEDBACK_CATEGORY_LABELS[report().category] ??
+    FEEDBACK_CATEGORY_LABELS.other
+  const includedCount = () =>
+    report().attachments.filter((a) => a.included).length
 
   const onSend = async () => {
     setOverride("sending")
     try {
-      await mutation.mutateAsync(spec() as FeedbackReportSpec)
+      if (draftId()) {
+        await submit.mutate({
+          reportId: draftId()!,
+          toolCallId: idempotencyKey(),
+        })
+      } else {
+        await create.mutate(props.proposal.spec as FeedbackReportSpec)
+      }
       setOverride("sent")
+      setOpen(false)
     } catch (e) {
       setOverride("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to send feedback")
+      setErrorMsg(
+        e instanceof Error ? e.message : t(msg("Failed to send feedback"))
+      )
     }
   }
+  const onDismiss = () => {
+    setOverride("cancelled")
+    setOpen(false)
+    if (draftId()) discard.mutate({ reportId: draftId()! })
+  }
+
+  const actions = () => (
+    <div class="flex flex-wrap items-center gap-2" aria-live="polite">
+      <Show
+        when={
+          state() === "pending" || state() === "sending" || state() === "error"
+        }
+        fallback={
+          <span class="flex items-center gap-1 text-sm text-muted-foreground">
+            <Check size={14} />
+            <Show when={state() === "sent"}>
+              <T>Sent to the Ditto team</T>
+              <Show when={ticketLabel(report())}>
+                {" "}
+                <span class="font-mono">{ticketLabel(report())}</span>
+              </Show>
+            </Show>
+            <Show when={state() === "cancelled"}>
+              <T>Dismissed — nothing was sent</T>
+            </Show>
+            <Show when={state() === "superseded"}>
+              <T>Updated — see the newer draft below</T>
+            </Show>
+          </span>
+        }
+      >
+        <Button size="sm" onClick={onSend} disabled={state() === "sending"}>
+          <Show
+            when={state() === "sending"}
+            fallback={
+              <>
+                <Send size={14} /> <T>Send to team</T>
+              </>
+            }
+          >
+            <Loader2 size={14} class="animate-spin" /> <T>Sending…</T>
+          </Show>
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onDismiss}
+          disabled={state() === "sending"}
+        >
+          <X size={14} /> <T>Dismiss</T>
+        </Button>
+      </Show>
+    </div>
+  )
 
   return (
-    <div class="my-2 rounded-lg border border-border bg-card p-4">
-      <div class="flex items-start gap-3">
-        <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
+    <div class="my-2 rounded-lg border border-border bg-card p-3">
+      <div class="flex items-start gap-2.5">
+        <Megaphone size={16} class="mt-0.5 shrink-0 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs text-muted-foreground">
-            {categoryLabel()} for the Ditto team
+            <T>
+              <Var>{t(categoryLabel())}</Var> for the Ditto team
+            </T>
+            <Show when={state() === "pending"}>
+              {" · "}
+              <T>draft</T>
+            </Show>
           </p>
-          <h3 class="font-medium">{spec().title}</h3>
-          <p class="mt-1 whitespace-pre-wrap text-sm">{spec().summary}</p>
-
-          <Show when={spec().userMessageQuote}>
-            <blockquote class="mt-2 border-l-2 border-border pl-2 text-sm italic text-muted-foreground">
-              {spec().userMessageQuote}
-            </blockquote>
-          </Show>
-
-          <Show when={detailLines().length > 0}>
-            <dl class="mt-2 space-y-0.5 text-sm">
-              <For each={detailLines()}>
-                {(line) => (
-                  <div class="flex gap-1.5">
-                    <dt class="shrink-0 text-muted-foreground">
-                      {line.label}:
-                    </dt>
-                    <dd class="min-w-0 whitespace-pre-wrap">{line.value}</dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-          </Show>
-
-          <Show when={spec().reproductionSteps.length > 0}>
-            <ol class="mt-2 list-inside list-decimal text-sm text-muted-foreground">
-              <For each={spec().reproductionSteps}>
-                {(step) => <li>{step}</li>}
-              </For>
-            </ol>
-          </Show>
-
-          <p class="mt-2 text-xs text-muted-foreground">
-            Only tapping Approve sends this.
-          </p>
-
+          <button
+            type="button"
+            class="mt-0.5 block w-full text-left"
+            onClick={() => setOpen(true)}
+            aria-label={t(msg("Review feedback draft"))}
+          >
+            <h3 class="truncate font-medium">{report().title}</h3>
+            <p class="line-clamp-2 text-sm text-muted-foreground">
+              {report().summary}
+            </p>
+          </button>
+          <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <Show when={report().attachments.length > 0}>
+              <span class="inline-flex items-center gap-1">
+                <Paperclip size={12} />
+                <T>
+                  <Var>{includedCount()}</Var> of{" "}
+                  <Var>{report().attachments.length}</Var> attachments
+                </T>
+              </span>
+            </Show>
+            <button
+              type="button"
+              class="underline-offset-2 underline hover:decoration-2"
+              onClick={() => setOpen(true)}
+            >
+              <T>Review</T>
+            </button>
+          </div>
           <Show when={state() === "error"}>
             <p class="mt-2 text-xs text-destructive" role="alert">
               {errorMsg()}
             </p>
           </Show>
-
-          <div class="mt-3 flex gap-2" aria-live="polite">
-            <Show
-              when={state() !== "sent" && state() !== "cancelled"}
-              fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  {state() === "sent"
-                    ? "Sent to the Ditto team"
-                    : "Dismissed — nothing was sent"}
-                </span>
-              }
-            >
-              <Button
-                size="sm"
-                onClick={onSend}
-                disabled={state() === "sending"}
-              >
-                <Show
-                  when={state() === "sending"}
-                  fallback={
-                    <>
-                      <Send size={14} /> Send to team
-                    </>
-                  }
-                >
-                  <Loader2 size={14} class="animate-spin" /> Sending…
-                </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setOverride("cancelled")}
-                disabled={state() === "sending"}
-              >
-                <X size={14} /> Dismiss
-              </Button>
-            </Show>
-          </div>
+          <div class="mt-2">{actions()}</div>
         </div>
       </div>
+      <FeedbackReportDialog
+        report={report()}
+        open={open()}
+        onOpenChange={setOpen}
+        actions={actions}
+      />
     </div>
   )
 }

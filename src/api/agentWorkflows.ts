@@ -68,6 +68,7 @@ export const AgentWorkflowSchema = z.object({
   id: z.string(),
   userId: z.string(),
   parentChatId: z.string().nullable().optional(),
+  kgId: z.string(),
   goal: z.string(),
   status: AgentWorkflowStatusSchema,
   plan: WorkflowPlanSchema.nullable().optional(),

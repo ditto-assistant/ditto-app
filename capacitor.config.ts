@@ -19,9 +19,16 @@ const config: CapacitorConfig = {
     androidScheme: "https",
   },
   ios: {
-    contentInset: "automatic",
+    // V2 owns the real device inset with env(safe-area-inset-*). Letting
+    // UIScrollView adjust the WKWebView as well applies the top inset twice,
+    // leaves the native controller showing behind the status bar, and pushes
+    // the header down even on phones without a Dynamic Island.
+    contentInset: "never",
     allowsLinkPreview: false,
-    scrollEnabled: false,
+    // UIKit's interactive keyboard dismissal is driven by the WKWebView's
+    // scroll-view pan recognizer. The document itself stays viewport-locked in
+    // CSS, while chat and list surfaces keep their existing inner scrollers.
+    scrollEnabled: true,
   },
   android: {
     allowMixedContent: false,
@@ -36,6 +43,12 @@ const config: CapacitorConfig = {
       // in charge of session state, so onAuthStateChanged fires normally.
       skipNativeAuth: true,
       providers: ["google.com", "github.com", "apple.com", "twitter.com"],
+    },
+    FirebaseMessaging: {
+      // Foreground iOS notifications render through Ditto's liquid island. The
+      // listener still receives the payload; this suppresses a duplicate system
+      // banner while the app is visible.
+      presentationOptions: [],
     },
   },
 }

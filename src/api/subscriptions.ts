@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { HttpsUrlSchema } from "@/api/httpsUrl"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 const SubscriptionPriceSchema = z.object({
@@ -57,7 +58,7 @@ export type RevenueCatRefreshResponse = z.infer<
 >
 
 const SessionURLResponseSchema = z.object({
-  url: z.string().url(),
+  url: HttpsUrlSchema,
 })
 
 // Stripe returns the user here after checkout/portal. The backend appends its

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A Clearer Message Edit Banner",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Editing the latest message is easier to see",
+          "description": "The message-edit notice now spans the composer, keeping its text and Cancel action readable on narrow screens."
+        }
+      ]
+    }
+  ]
+}

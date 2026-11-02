@@ -5,6 +5,7 @@ import {
   type InsightReport as InsightReportData,
   recencyLabel,
 } from "@/api/insights"
+import { msg, T, useT, Var } from "@/i18n"
 
 interface InsightReportProps {
   report: InsightReportData
@@ -45,11 +46,12 @@ const SourceChip: Component<{ source: string }> = (props) => (
 
 /** Presentational render of a synthesized, cited memory insight report. */
 const InsightReport: Component<InsightReportProps> = (props) => {
+  const t = useT()
   const h = createMemo(() => props.report.highlights)
   const stats = createMemo(() => h().stats)
   const themes = createMemo(() => {
-    const t = h().themes
-    return props.compact ? t.slice(0, 4) : t
+    const all = h().themes
+    return props.compact ? all.slice(0, 4) : all
   })
   const bridges = createMemo(() => {
     const b = h().bridges
@@ -75,8 +77,11 @@ const InsightReport: Component<InsightReportProps> = (props) => {
     const label = formatYearMonth(a.busiestMonth)
     if (!label) return ""
     return a.busiestMonthPairs > 0
-      ? `Busiest in ${label} — ${a.busiestMonthPairs.toLocaleString()} memories`
-      : `Busiest in ${label}`
+      ? t(msg("Busiest in {{month}} — {{count}} memories"), {
+          month: label,
+          count: a.busiestMonthPairs.toLocaleString(),
+        })
+      : t(msg("Busiest in {{month}}"), { month: label })
   })
 
   return (
@@ -86,7 +91,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
         <div class="flex items-center gap-2 text-primary">
           <Sparkles class="h-4 w-4" aria-hidden="true" />
           <span class="text-[10px] font-semibold uppercase tracking-wide">
-            Memory insight
+            <T>Memory insight</T>
           </span>
         </div>
         <h2 class="font-serif text-xl font-bold leading-tight text-foreground">
@@ -101,14 +106,17 @@ const InsightReport: Component<InsightReportProps> = (props) => {
 
       {/* Stats */}
       <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Stat label="Memories" value={stats().memories} />
-        <Stat label="Subjects" value={stats().subjects} />
-        <Stat label="Sources" value={stats().sources} />
+        <Stat label={t(msg("Memories"))} value={stats().memories} />
+        <Stat label={t(msg("Subjects"))} value={stats().subjects} />
+        <Stat label={t(msg("Sources"))} value={stats().sources} />
         <Show
           when={stats().mergedConcepts > 0}
-          fallback={<Stat label="Span" value={span() || "—"} />}
+          fallback={<Stat label={t(msg("Span"))} value={span() || "—"} />}
         >
-          <Stat label="Concepts unified" value={stats().mergedConcepts} />
+          <Stat
+            label={t(msg("Concepts unified"))}
+            value={stats().mergedConcepts}
+          />
         </Show>
       </div>
       <Show when={stats().mergedConcepts > 0 && span()}>
@@ -120,12 +128,12 @@ const InsightReport: Component<InsightReportProps> = (props) => {
         <section class="space-y-2">
           <SectionHeader
             icon={Share2}
-            label="Connections across your sources"
+            label={t(msg("Connections across your sources"))}
           />
           <div class="space-y-2">
             <For each={bridges()}>
               {(b) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="text-sm font-semibold text-foreground">
                       {b.subject}
@@ -149,7 +157,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
       {/* Themes */}
       <Show when={themes().length > 0}>
         <section class="space-y-2">
-          <SectionHeader icon={Layers} label="Themes" />
+          <SectionHeader icon={Layers} label={t(msg("Themes"))} />
           {/* Honest coverage line — what fraction of the graph these themes span */}
           <Show when={coverage()}>
             <p class="-mt-1 text-[11px] text-muted-foreground">{coverage()}</p>
@@ -157,7 +165,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
           <div class="grid gap-2 sm:grid-cols-2">
             <For each={themes()}>
               {(theme) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex items-baseline justify-between gap-2">
                     <span class="flex min-w-0 items-baseline gap-1.5">
                       <span class="truncate text-sm font-semibold text-foreground">
@@ -173,7 +181,9 @@ const InsightReport: Component<InsightReportProps> = (props) => {
                       </Show>
                     </span>
                     <span class="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-                      {theme.pairCount} memories
+                      <T>
+                        <Var>{theme.pairCount}</Var> memories
+                      </T>
                     </span>
                   </div>
                   <Show when={theme.blurb}>
@@ -212,11 +222,11 @@ const InsightReport: Component<InsightReportProps> = (props) => {
           themes miss. Big-graph reports only; hidden in compact embeds. */}
       <Show when={distinctive().length > 0}>
         <section class="space-y-2">
-          <SectionHeader icon={Gem} label="Distinctive to you" />
+          <SectionHeader icon={Gem} label={t(msg("Distinctive to you"))} />
           <div class="space-y-2">
             <For each={distinctive()}>
               {(d) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex items-baseline justify-between gap-2">
                     <Show
                       when={props.onOpenSubject && d.subjectId}
@@ -237,7 +247,9 @@ const InsightReport: Component<InsightReportProps> = (props) => {
                       </button>
                     </Show>
                     <span class="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
-                      {d.pairCount} memories
+                      <T>
+                        <Var>{d.pairCount}</Var> memories
+                      </T>
                     </span>
                   </div>
                   <Show when={d.description}>
@@ -255,7 +267,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
       {/* Source mix */}
       <Show when={h().sourceMix.length > 0}>
         <section class="space-y-2">
-          <SectionHeader icon={Sparkles} label="Where it came from" />
+          <SectionHeader icon={Sparkles} label={t(msg("Where it came from"))} />
           <SourceMixBars sources={h().sourceMix} />
         </section>
       </Show>
@@ -263,7 +275,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
       {/* Timeline */}
       <Show when={!props.compact && h().timeline.length > 1}>
         <section class="space-y-2">
-          <SectionHeader icon={Clock} label="Over time" />
+          <SectionHeader icon={Clock} label={t(msg("Over time"))} />
           {/* Busiest stretch, surfaced from the activity highlights */}
           <Show when={busiest()}>
             <p class="-mt-1 text-[11px] text-muted-foreground">{busiest()}</p>
@@ -300,12 +312,14 @@ const Stat: Component<{ label: string; value: string | number }> = (props) => {
         {props.label}
       </p>
       <p
-        class="mt-0.5 font-serif font-bold text-foreground"
-        classList={{
-          "truncate text-lg": !isText(),
-          "flex min-h-[1.75rem] items-center text-sm leading-tight break-words":
-            isText(),
-        }}
+        class={[
+          "mt-0.5 font-serif font-bold text-foreground",
+          {
+            "truncate text-lg": !isText(),
+            "flex min-h-[1.75rem] items-center text-sm leading-tight break-words":
+              isText(),
+          },
+        ]}
       >
         {props.value}
       </p>
@@ -317,11 +331,13 @@ const Stat: Component<{ label: string; value: string | number }> = (props) => {
 // primary tint) or "Core" (long-standing, muted). Steady themes render no badge.
 const RecencyBadge: Component<{ recency: string; label: string }> = (props) => (
   <span
-    class="shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide"
-    classList={{
-      "bg-primary/15 text-primary": props.recency === "emerging",
-      "bg-muted text-muted-foreground": props.recency === "core",
-    }}
+    class={[
+      "shrink-0 rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide",
+      {
+        "bg-primary/15 text-primary": props.recency === "emerging",
+        "bg-muted text-muted-foreground": props.recency === "core",
+      },
+    ]}
   >
     {props.label}
   </span>

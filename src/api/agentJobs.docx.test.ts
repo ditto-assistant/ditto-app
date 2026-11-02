@@ -14,6 +14,8 @@ describe("DOCX edit proposal transport", () => {
     mocks.fetch.mockResolvedValue({ jobId: "docx-job-1" })
     const input = {
       prompt: "Use a navy theme",
+      agentId: "miner-ops",
+      jobId: "original-docx-job",
       title: "Risk report",
       artifactId: "artifact-1",
       path: "reports/risk.docx",

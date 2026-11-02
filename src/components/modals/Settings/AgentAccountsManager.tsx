@@ -6,17 +6,21 @@ import {
   Play,
   Search,
   Trash2,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js"
 import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
+import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -47,7 +51,9 @@ import {
   useSetAgentThreads,
   useUpdateAgentAccount,
 } from "@/hooks/useAgentAccounts"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreadSearch } from "@/hooks/useThreads"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 // AgentAccountsManager surfaces the user's claimed agent accounts: status,
 // read-only toggle, pause/resume/revoke, and a per-agent readable-threads
@@ -72,62 +78,87 @@ const STATUS_VARIANT: Record<
 }
 
 const STATUS_LABEL: Record<AgentStatus, string> = {
-  active: "Active",
-  paused: "Paused",
-  revoked: "Revoked",
+  active: msg("Active"),
+  paused: msg("Paused"),
+  revoked: msg("Revoked"),
 }
 
 type SessionOption = { id: string; title: string }
-
-/** Lightweight read-only fetch of the user's threads for the picker. */
-function useSessionOptions() {
-  const { sessions, isPending } = useThreads()
-  return {
-    isPending,
-    sessions: () =>
-      sessions().map((s) => ({
-        id: s.id,
-        title: s.title,
-      })),
-  }
-}
 
 // Exported for tests (see AgentAccountsManager.test.tsx); rendered only by
 // AgentRow below.
 export const ReadableThreadsPicker: Component<{
   agent: AgentAccount
-  sessions: SessionOption[]
+  sessions?: SessionOption[]
   disabled: boolean
 }> = (props) => {
+  const t = useT()
+  const { user } = useAuth()
   const agentId = () => props.agent.id
   const threadsQuery = useAgentThreads(agentId)
   const setThreads = useSetAgentThreads()
   const [open, setOpen] = createSignal(false)
   const [filter, setFilter] = createSignal("")
-
-  const selectedIds = createMemo<string[]>(() => {
-    if (threadsQuery.isPending || threadsQuery.isError) return []
-    return threadsQuery.data?.threadIds ?? []
+  const threadOptions = useThreadSearch(filter, {
+    enabled: open,
+    includeEmpty: true,
   })
+
+  const [retainedThreadIds, setRetainedThreadIds] = createStore<string[]>([])
+  const [hasRetainedThreads, setHasRetainedThreads] = createSignal(false)
+  let retainedScope = `${user()?.uid ?? ""}:${agentId()}`
+  createEffect(
+    () => ({ scope: `${user()?.uid ?? ""}:${agentId()}`, uid: user()?.uid }),
+    ({ scope, uid }) => {
+      if (scope !== retainedScope || !uid) {
+        retainedScope = scope
+        setRetainedThreadIds(reconcile([], () => undefined))
+        setHasRetainedThreads(false)
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      error: threadsQuery.error,
+      data: threadsQuery.isSuccess ? deep(threadsQuery.data) : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetainedThreadIds(reconcile([], () => undefined))
+        setHasRetainedThreads(false)
+      } else if (data) {
+        setRetainedThreadIds(reconcile(data.threadIds, () => undefined))
+        setHasRetainedThreads(true)
+      }
+    }
+  )
+  const selectedIds = () => retainedThreadIds
 
   const selectedSet = createMemo(() => new Set(selectedIds()))
 
-  // The picker lists the top-50 active sessions. Threads granted earlier but
-  // missing from that list must stay visible so they can be deselected;
+  // This picker's bounded, server-searched lane is independent of Recents.
+  // Threads granted earlier but missing from the loaded pages stay visible;
   // fall back to the raw thread id as the label.
   const allOptions = createMemo<SessionOption[]>(() => {
-    const listed = new Set(props.sessions.map((s) => s.id))
+    const sessions = [
+      ...new Map(
+        [...(props.sessions ?? []), ...threadOptions.sessions()].map(
+          (session) => [session.id, session]
+        )
+      ).values(),
+    ]
+    const listed = new Set(sessions.map((s) => s.id))
     const extras = selectedIds()
       .filter((id) => !listed.has(id))
       .map((id) => ({ id, title: id }))
-    return [...extras, ...props.sessions]
+    return [...extras, ...sessions]
   })
 
   const filteredSessions = createMemo(() => {
     const term = filter().trim().toLowerCase()
     if (!term) return allOptions()
     return allOptions().filter((s) =>
-      (s.title || "Untitled thread").toLowerCase().includes(term)
+      (s.title || t(msg("Untitled thread"))).toLowerCase().includes(term)
     )
   })
 
@@ -159,11 +190,13 @@ export const ReadableThreadsPicker: Component<{
   // thread; otherwise restricted to the N selected. (The backend keeps read_scope
   // in lockstep with this list.)
   const summary = createMemo(() => {
-    if (threadsQuery.isError) return "Unavailable"
-    if (threadsQuery.isPending) return "Loading..."
+    if (threadsQuery.isError) return t(msg("Unavailable"))
+    if (threadsQuery.isPending) return t(msg("Loading..."))
     const count = selectedIds().length
-    if (count === 0) return "All threads"
-    return `${count} thread${count === 1 ? "" : "s"}`
+    if (count === 0) return t(msg("All threads"))
+    return count === 1
+      ? t(msg("1 thread"))
+      : t(msg("{{count}} threads"), { count })
   })
 
   return (
@@ -174,7 +207,9 @@ export const ReadableThreadsPicker: Component<{
         size="sm"
         class="h-8 justify-between gap-2"
         disabled={props.disabled}
-        aria-label={`Readable threads for ${getAgentDisplayName(props.agent)}`}
+        aria-label={t(msg("Readable threads for {{name}}"), {
+          name: getAgentDisplayName(props.agent),
+        })}
       >
         <span class="truncate">{summary()}</span>
         <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -184,15 +219,15 @@ export const ReadableThreadsPicker: Component<{
           <div class="border-b p-2">
             <div class="flex items-center justify-between gap-2 px-1 pb-2">
               <span class="text-xs font-medium text-muted-foreground">
-                Readable threads
+                <T>Readable threads</T>
               </span>
               <Show when={selectedIds().length > 0}>
                 <button
                   type="button"
-                  class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+                  class="text-xs text-muted-foreground underline-offset-2 hover:text-foreground underline hover:decoration-2"
                   onClick={clearAll}
                 >
-                  Clear all
+                  <T>Clear all</T>
                 </button>
               </Show>
             </div>
@@ -201,8 +236,8 @@ export const ReadableThreadsPicker: Component<{
               <Input
                 value={filter()}
                 onInput={(e) => setFilter(e.currentTarget.value)}
-                placeholder="Search threads"
-                aria-label="Search threads"
+                placeholder={t(msg("Search threads"))}
+                aria-label={t(msg("Search threads"))}
                 class="h-8 pl-7"
               />
             </div>
@@ -215,15 +250,22 @@ export const ReadableThreadsPicker: Component<{
               <div
                 role="listbox"
                 aria-multiselectable="true"
-                aria-label="Readable threads"
+                aria-label={t(msg("Readable threads"))}
                 class="max-h-64 overflow-y-auto p-1"
               >
                 <Show
                   when={filteredSessions().length > 0}
                   fallback={
-                    <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                      No threads found.
-                    </p>
+                    <Show when={!threadOptions.isError()}>
+                      <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                        <Show
+                          when={!threadOptions.isFetching()}
+                          fallback={<T>Loading threads...</T>}
+                        >
+                          <T>No threads found.</T>
+                        </Show>
+                      </p>
+                    </Show>
                   }
                 >
                   <For each={filteredSessions()}>
@@ -233,12 +275,13 @@ export const ReadableThreadsPicker: Component<{
                         <button
                           type="button"
                           role="option"
-                          aria-selected={checked()}
+                          aria-selected={checked() ? "true" : "false"}
+                          disabled={!threadsQuery.isSuccess}
                           class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                           onClick={() => toggleThread(session.id)}
                         >
                           <span class="truncate">
-                            {session.title || "Untitled thread"}
+                            {session.title || t(msg("Untitled thread"))}
                           </span>
                           <Show when={checked()}>
                             <Check class="h-4 w-4 shrink-0 text-primary" />
@@ -248,13 +291,35 @@ export const ReadableThreadsPicker: Component<{
                     }}
                   </For>
                 </Show>
+                <Show when={threadOptions.isError()}>
+                  <p class="px-2 pt-2 text-xs text-muted-foreground">
+                    <T>Couldn&apos;t load threads.</T>
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => threadOptions.refetch()}
+                  >
+                    <T>Retry thread search</T>
+                  </Button>
+                </Show>
+                <Show when={threadOptions.hasNextPage()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={threadOptions.isFetching()}
+                    onClick={() => threadOptions.fetchNextPage()}
+                  >
+                    <T>Load more threads</T>
+                  </Button>
+                </Show>
               </div>
             }
           >
-            <Match when={threadsQuery.isError}>
+            <Match when={threadsQuery.isError && !hasRetainedThreads()}>
               <div class="flex flex-col items-center gap-2 px-2 py-6 text-center">
                 <p class="text-xs text-muted-foreground">
-                  Couldn&apos;t load this agent&apos;s thread grants.
+                  <T>Couldn&apos;t load this agent&apos;s thread grants.</T>
                 </p>
                 <Button
                   variant="outline"
@@ -262,12 +327,15 @@ export const ReadableThreadsPicker: Component<{
                   class="h-7"
                   onClick={() => threadsQuery.refetch()}
                 >
-                  Retry
+                  <T>Retry</T>
                 </Button>
               </div>
             </Match>
-            <Match when={threadsQuery.isPending}>
-              <div aria-label="Loading thread grants" class="space-y-1 p-2">
+            <Match when={threadsQuery.isPending && !hasRetainedThreads()}>
+              <div
+                aria-label={t(msg("Loading thread grants"))}
+                class="space-y-1 p-2"
+              >
                 <Skeleton class="h-8 w-full" />
                 <Skeleton class="h-8 w-full" />
                 <Skeleton class="h-8 w-full" />
@@ -275,8 +343,10 @@ export const ReadableThreadsPicker: Component<{
             </Match>
           </MatchSwitch>
           <div class="border-t px-3 py-2 text-[11px] leading-4 text-muted-foreground">
-            Selecting threads restricts this agent to reading only those. Clear
-            all to allow reading every thread.
+            <T>
+              Selecting threads restricts this agent to reading only those.
+              Clear all to allow reading every thread.
+            </T>
           </div>
         </PopoverContent>
       </PopoverPortal>
@@ -286,8 +356,8 @@ export const ReadableThreadsPicker: Component<{
 
 const AgentRow: Component<{
   agent: AgentAccount
-  sessions: SessionOption[]
 }> = (props) => {
+  const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const pauseMutation = usePauseAgentAccount()
   const resumeMutation = useResumeAgentAccount()
@@ -315,10 +385,15 @@ const AgentRow: Component<{
 
   const handleRevoke = () => {
     showConfirmationDialog({
-      title: "Revoke agent",
-      content: `Are you sure you want to revoke "${name()}"? Its credential will be disabled immediately and it will lose access to your Ditto memories. This cannot be undone.`,
-      confirmLabel: "Revoke",
-      cancelLabel: "Cancel",
+      title: t(msg("Revoke agent")),
+      content: t(
+        msg(
+          'Are you sure you want to revoke "{{name}}"? Its credential will be disabled immediately and it will lose access to your Ditto memories. This cannot be undone.'
+        ),
+        { name: name() }
+      ),
+      confirmLabel: t(msg("Revoke")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => revokeMutation.mutate(props.agent.id),
     })
@@ -337,15 +412,19 @@ const AgentRow: Component<{
                 {name()}
               </span>
               <Badge variant={STATUS_VARIANT[props.agent.status]}>
-                {STATUS_LABEL[props.agent.status]}
+                {t(STATUS_LABEL[props.agent.status])}
               </Badge>
               <Show when={props.agent.readonly}>
-                <Badge variant="outline">Read-only</Badge>
+                <Badge variant="outline">
+                  <T>Read-only</T>
+                </Badge>
               </Show>
             </div>
             <p class="mt-1 text-xs text-muted-foreground">
-              Claimed {formatDate(props.agent.claimedAt)} · Last used{" "}
-              {formatDate(props.agent.lastUsedAt)}
+              <T>
+                Claimed <Var>{formatDate(props.agent.claimedAt)}</Var> · Last
+                used <Var>{formatDate(props.agent.lastUsedAt)}</Var>
+              </T>
             </p>
           </div>
         </div>
@@ -358,19 +437,27 @@ const AgentRow: Component<{
             disabled={
               isRevoked() || pauseMutation.isPending || resumeMutation.isPending
             }
-            aria-label={isPaused() ? `Resume ${name()}` : `Pause ${name()}`}
+            aria-label={
+              isPaused()
+                ? t(msg("Resume {{name}}"), { name: name() })
+                : t(msg("Pause {{name}}"), { name: name() })
+            }
           >
             <Show
               when={isPaused()}
               fallback={
                 <>
                   <Pause class="h-3.5 w-3.5" />
-                  <span class="hidden sm:inline">Pause</span>
+                  <span class="hidden sm:inline">
+                    <T>Pause</T>
+                  </span>
                 </>
               }
             >
               <Play class="h-3.5 w-3.5" />
-              <span class="hidden sm:inline">Resume</span>
+              <span class="hidden sm:inline">
+                <T>Resume</T>
+              </span>
             </Show>
           </Button>
           <Button
@@ -404,7 +491,6 @@ const AgentRow: Component<{
             <span class="text-xs text-muted-foreground">Readable threads</span>
             <ReadableThreadsPicker
               agent={props.agent}
-              sessions={props.sessions}
               disabled={updateMutation.isPending}
             />
           </div>
@@ -415,18 +501,31 @@ const AgentRow: Component<{
 }
 
 const AgentAccountsManager: Component = () => {
+  const { user } = useAuth()
   const agentsQuery = useAgentAccountsList()
-  const sessionsQuery = useSessionOptions()
 
-  const agents = createMemo<AgentAccount[]>(() => {
-    if (agentsQuery.isPending) return []
-    return agentsQuery.data?.agents ?? []
-  })
-
-  const sessions = createMemo<SessionOption[]>(() => {
-    if (sessionsQuery.isPending()) return []
-    return sessionsQuery.sessions()
-  })
+  const [agents, setAgents] = createStore<AgentAccount[]>([])
+  let retainedUserID = user()?.uid
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setAgents(reconcile([], (item) => item.id))
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      error: agentsQuery.error,
+      data: agentsQuery.isSuccess ? deep(agentsQuery.data) : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setAgents(reconcile([], (item) => item.id))
+      else if (data) setAgents(reconcile(data.agents, (item) => item.id))
+    }
+  )
 
   return (
     <Card>
@@ -442,28 +541,26 @@ const AgentAccountsManager: Component = () => {
         <MatchSwitch
           fallback={
             <div class="space-y-3">
-              <For each={agents()}>
-                {(agent) => <AgentRow agent={agent} sessions={sessions()} />}
-              </For>
+              <For each={agents}>{(agent) => <AgentRow agent={agent} />}</For>
             </div>
           }
         >
           {/* Gate the error branch on "nothing to show" so a failed
               background refetch doesn't blow away an already-rendered list. */}
-          <Match when={agentsQuery.isError && agents().length === 0}>
+          <Match when={agentsQuery.isError && agents.length === 0}>
             <ErrorState
               title="Couldn't load agents"
               message="Something went wrong fetching your agents. Check your connection and try again."
               onRetry={() => agentsQuery.refetch()}
             />
           </Match>
-          <Match when={agentsQuery.isPending}>
+          <Match when={agentsQuery.isPending && agents.length === 0}>
             <div class="space-y-3">
               <Skeleton class="h-24 w-full" />
               <Skeleton class="h-24 w-full" />
             </div>
           </Match>
-          <Match when={agents().length === 0}>
+          <Match when={agents.length === 0}>
             <div class="rounded-lg border border-dashed p-6 text-center">
               <Bot class="mx-auto h-6 w-6 text-muted-foreground" />
               <p class="mt-2 text-sm font-medium text-foreground">

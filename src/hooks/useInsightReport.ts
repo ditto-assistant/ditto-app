@@ -1,6 +1,7 @@
-import { createMemo, createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { notify } from "@/lib/notify"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
@@ -11,6 +12,7 @@ import {
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
 import { hasErrorStatus } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
@@ -47,7 +49,7 @@ async function pollUntilSettled(
   return null
 }
 
-function insightQueryKey(uid: string | undefined, kg: string) {
+function insightQueryKey(uid: string | undefined, kg: string | undefined) {
   return ["insight-latest", uid, kg]
 }
 
@@ -62,6 +64,7 @@ function insightQueryKey(uid: string | undefined, kg: string) {
 export function useInsightReport(options: { poll?: boolean } = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   const [generating, setGenerating] = createSignal(false)
   const startedAt = Date.now()
   // Scope to the RESOLVED kg_id (not the ?graph= alias) so insights read the
@@ -72,14 +75,16 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const query = useQuery(() => ({
     queryKey: insightQueryKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<InsightReport | null> => {
-      const res = await getLatestInsight(activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return null
+      const res = await getLatestInsight(kg)
       if (res.err) {
         if (hasErrorStatus(res.err, 404)) return null
         throw res.err
       }
       return res.ok ?? null
     },
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchInterval: options.poll
@@ -113,24 +118,36 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     // Capture the KG up front too, so the cache writes below target the graph
     // the report was generated for (not whatever is selected when they resolve).
     const kg = activeKgID()
+    if (kg === undefined) return null
     setGenerating(true)
     try {
       const res = await generateInsight(scope, kg)
       if (res.err) {
         if (hasErrorStatus(res.err, 429)) {
           toast.error(
-            `Daily insight limit reached (${DAILY_ON_DEMAND_INSIGHT_LIMIT} per day). Try again later.`
+            t(
+              msg(
+                "Daily insight limit reached ({{limit}} per day). Try again later."
+              ),
+              { limit: DAILY_ON_DEMAND_INSIGHT_LIMIT }
+            )
           )
           // Refresh the rate-limit accounting so the button reflects the cap.
           queryClient.invalidateQueries({
             queryKey: ["insight-rate-limit", uid],
           })
         } else if (hasErrorStatus(res.err, 422)) {
-          toast.error("Not enough memory yet to generate insights.")
+          toast.error(t(msg("Not enough memory yet to generate insights.")))
         } else if (hasErrorStatus(res.err, 400)) {
-          toast.error("That insight scope isn't valid — adjust it and retry.")
+          toast.error(
+            t(msg("That insight scope isn't valid — adjust it and retry."))
+          )
         } else {
-          toast.error(`Couldn't generate insights: ${res.err.message}`)
+          toast.error(
+            t(msg("Couldn't generate insights: {{error}}"), {
+              error: res.err.message,
+            })
+          )
         }
         return null
       }
@@ -145,18 +162,38 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       })
 
       const final = await pollUntilSettled(pending.id)
+      // Generation runs for minutes. By the time it settles the user has
+      // usually moved on, so these outcomes go to the inbox as well as the
+      // toast — "both", not "toast": if they ARE still watching, the toast is
+      // still the fastest way to tell them.
       if (!final) {
-        toast.error(
-          "Insights are taking longer than expected — check back shortly."
-        )
+        notify({
+          id: `insight:${pending.id}:slow`,
+          kind: "memory",
+          surface: "both",
+          severity: "warning",
+          title: t(msg("Insights are taking longer than expected")),
+          body: t(msg("Check back shortly.")),
+        })
         return pending
       }
       if (final.status === "failed") {
-        toast.error(
-          final.error
-            ? `Couldn't generate insights: ${final.error}.`
-            : "Couldn't generate insights. Try again."
-        )
+        notify({
+          id: `insight:${final.id}:failed`,
+          kind: "memory",
+          surface: "both",
+          severity: "critical",
+          title: t(msg("Couldn't generate insights")),
+          body: final.error ?? t(msg("Try again.")),
+        })
+      } else {
+        notify({
+          id: `insight:${final.id}:ready`,
+          kind: "memory",
+          surface: "both",
+          title: t(msg("Your insight report is ready")),
+          body: t(msg("Open Memories to read it.")),
+        })
       }
       queryClient.setQueryData(insightQueryKey(uid, kg), final)
       queryClient.invalidateQueries({
@@ -171,16 +208,60 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     }
   }
 
-  // Guard .data behind pending checks so reading `report()` inside a Suspense
-  // boundary can't suspend the surrounding tree while the fetch is unresolved.
-  const report = createMemo(() =>
-    query.isLoading || query.isPending ? null : (query.data ?? null)
+  // Keep a completed report mounted while its query resets in the background.
+  // Read the exact cache scope so a re-keyed observer cannot leak the old report.
+  const [report, setReport] = createSignal<InsightReport | null>(null)
+  const [reportResolved, setReportResolved] = createSignal(false)
+  let reportScope = ""
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      const kg = activeKgID()
+      const scope = JSON.stringify([uid, kg])
+      void query.dataUpdatedAt
+      return {
+        uid,
+        kg,
+        scope,
+        error: query.error,
+        next:
+          uid && kg !== undefined
+            ? queryClient.getQueryData<InsightReport | null>(
+                insightQueryKey(uid, kg)
+              )
+            : undefined,
+      }
+    },
+    ({ uid, kg, scope, error, next }) => {
+      if (
+        scope !== reportScope ||
+        !uid ||
+        kg === undefined ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        reportScope = scope
+        setReport(null)
+        setReportResolved(false)
+        if (
+          !uid ||
+          kg === undefined ||
+          hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403)
+        )
+          return
+      }
+      if (next !== undefined) {
+        setReport(next)
+        setReportResolved(true)
+      }
+    }
   )
 
   return {
     report,
-    isLoading: () => query.isLoading || query.isPending,
-    isFetching: () => query.isFetching,
+    isLoading: () => !reportResolved() && query.isPending,
+    isFetching: () => !query.isPending && query.isFetching,
     error: () => query.error,
     generating,
     generate,

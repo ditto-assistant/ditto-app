@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { createSignal, JSX } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
 import {
@@ -12,6 +12,7 @@ import {
   APPEARANCE_STORAGE_KEY,
   DEFAULT_APPEARANCE,
 } from "@/lib/appearance"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   authUser: { uid: "user-1" } as { uid: string } | null,
@@ -20,10 +21,13 @@ const mocks = vi.hoisted(() => ({
         readonly data: User | undefined
         readonly isLoading: boolean
         readonly isPending: boolean
+        readonly isSuccess: boolean
+        readonly isRefetchError: boolean
         readonly status: "success"
       }
     | undefined,
   updateUserPreferences: vi.fn(),
+  syncNativeSystemBars: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -38,6 +42,10 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/api/userPreferences", () => ({
   updateUserPreferences: mocks.updateUserPreferences,
+}))
+
+vi.mock("@/lib/systemBars", () => ({
+  syncNativeSystemBars: mocks.syncNativeSystemBars,
 }))
 
 function makeUser(
@@ -80,9 +88,6 @@ function makeUser(
         githubTools: false,
         githubReadOnly: false,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       reasoningEffort: "medium",
     },
   }
@@ -99,6 +104,12 @@ function renderAppearanceProvider(initialUser: User) {
   mocks.userQuery = {
     get data() {
       return userData()
+    },
+    get isSuccess() {
+      return true
+    },
+    get isRefetchError() {
+      return false
     },
     get isLoading() {
       return false
@@ -137,6 +148,7 @@ describe("AppearanceProvider", () => {
     localStorage.clear()
     mocks.authUser = { uid: "user-1" }
     mocks.updateUserPreferences.mockReset()
+    mocks.syncNativeSystemBars.mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -158,7 +170,7 @@ describe("AppearanceProvider", () => {
     const provider = renderAppearanceProvider(
       makeUser(
         {
-          theme: "sepia",
+          theme: "retired-theme" as never,
           fontFamily: "serif",
         },
         remoteUpdatedAt
@@ -166,8 +178,8 @@ describe("AppearanceProvider", () => {
     )
 
     await waitFor(() => {
-      expect(provider.appearance().appearance().theme).toBe("sepia")
-      expect(provider.appearance().appearance().fontFamily).toBe("serif")
+      expect(provider.appearance().appearance().theme).toBe("system")
+      expect(provider.appearance().appearance().fontFamily).toBe("system")
     })
 
     expect(
@@ -175,6 +187,28 @@ describe("AppearanceProvider", () => {
     ).toEqual({
       serverUpdatedAt: remoteUpdatedAt.toISOString(),
       pendingLocal: false,
+    })
+  })
+
+  it("merges consecutive appearance patches before the reactive flush", () => {
+    const provider = renderAppearanceProvider(makeUser({ theme: "dark" }))
+    provider.appearance().setAppearance({ theme: "tide-dark" })
+    provider.appearance().setAppearance({ density: "compact" })
+    flush()
+    expect(provider.appearance().appearance().theme).toBe("tide-dark")
+    expect(provider.appearance().appearance().density).toBe("compact")
+  })
+
+  it("keeps native system bars aligned with the effective appearance", async () => {
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, theme: "dark" })
+    )
+
+    renderAppearanceProvider(makeUser({ theme: "dark" }))
+
+    await waitFor(() => {
+      expect(mocks.syncNativeSystemBars).toHaveBeenCalledWith("dark", "#08090c")
     })
   })
 
@@ -189,7 +223,7 @@ describe("AppearanceProvider", () => {
       makeUser(
         {
           ...DEFAULT_APPEARANCE,
-          theme: "midnight",
+          theme: "tide-dark",
           fontFamily: "mono",
         },
         savedServerTime
@@ -197,12 +231,13 @@ describe("AppearanceProvider", () => {
     )
 
     provider.appearance().setAppearance({
-      theme: "midnight",
+      theme: "tide-dark",
       fontFamily: "mono",
     })
     provider.setUserData(makeUser({ theme: "light" }, oldServerTime))
 
-    expect(provider.appearance().appearance().theme).toBe("midnight")
+    flush()
+    expect(provider.appearance().appearance().theme).toBe("tide-dark")
     expect(
       JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
         .pendingLocal
@@ -214,8 +249,8 @@ describe("AppearanceProvider", () => {
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
     })
     const patch = mocks.updateUserPreferences.mock.calls[0][0]
-    expect(patch.appearance.theme).toBe("midnight")
-    expect(patch.appearance.fontFamily).toBe("mono")
+    expect(patch.appearance.theme).toBe("tide-dark")
+    expect(patch.appearance.fontFamily).toBe("system")
     expect(patch.appearance.userChat).toEqual(DEFAULT_APPEARANCE.userChat)
 
     await waitFor(() => {

@@ -1,3 +1,4 @@
+import type { TranslateFn } from "@/i18n"
 import { formatTokenBalance } from "@/lib/billingFormat"
 import type { NativeBillingPeriod } from "@/lib/revenueCatPurchases"
 
@@ -26,8 +27,9 @@ export function subscriptionTokenGrantForTier(
 
 export function formatSubscriptionTokenGrant(
   planTier: number,
-  billingPeriod: NativeBillingPeriod
+  billingPeriod: NativeBillingPeriod,
+  t?: TranslateFn
 ): string | null {
   const tokenGrant = subscriptionTokenGrantForTier(planTier, billingPeriod)
-  return tokenGrant === null ? null : formatTokenBalance(tokenGrant)
+  return tokenGrant === null ? null : formatTokenBalance(tokenGrant, t)
 }

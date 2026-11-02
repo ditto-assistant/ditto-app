@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "GroupMe chats",
+      "features": [
+        {
+          "type": "new",
+          "title": "Work with GroupMe conversations in Ditto",
+          "description": "Read and reply to GroupMe messages from a connected chat, with support for rich message content, attachments and conversation actions. Your conversations remain available as you switch between threads."
+        },
+        {
+          "type": "new",
+          "title": "Manage GroupMe group content",
+          "description": "Use conversation tools to browse pins, polls, events and albums, and take supported actions on them. You can also create content and attach files while composing a message."
+        }
+      ]
+    }
+  ]
+}

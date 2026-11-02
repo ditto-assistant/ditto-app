@@ -1,141 +1,155 @@
-import { ImageIcon, Layers, Loader2 } from "lucide-solid"
-import { Component, createMemo, Show } from "solid-js"
+import { ChevronRight, ImageIcon, Layers, Loader2 } from "lucide-solid"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
+import { Button } from "@/components/ui/button"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { msg, T, useT, Var } from "@/i18n"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Model, Vendor } from "@/types/llm"
+import { ModelDetails } from "./ModelDetails"
 
-export const SelectedModel: Component = () => {
-  // Don't destructure - maintain SolidJS getter reactivity
+export const SelectedModel: Component<{
+  compact?: boolean
+  manualModelsAllowed?: boolean
+}> = (props) => {
+  const t = useT()
   const modelPrefs = useModelPreferences()
-  const fusion = useFusionModels()
-
-  const selectedModelId = createMemo(() => {
-    if (!modelPrefs.preferences) return undefined
-    return modelPrefs.preferences.mainModel as Model
-  })
-
-  // Pass accessor, not value, for reactivity
+  const fusion = useFusionModels(undefined, () => false)
+  const [detailsOpen, setDetailsOpen] = createSignal(false)
+  let detailsTrigger: HTMLButtonElement | undefined
+  const selectedModelId = createMemo(
+    () => modelPrefs.preferences?.mainModel as Model | undefined
+  )
   const modelQuery = useLLMModelDetails(selectedModelId)
-
   const selectedModel = () =>
-    modelQuery.isLoading || modelQuery.isPending ? undefined : modelQuery.data
-
-  const provider = () => {
-    const model = selectedModel()
-    return model
-      ? (model.provider.toLowerCase() as Vendor)
-      : ("openai" as Vendor)
-  }
-
-  // Loading skeleton for the "now playing" bar
-  const LoadingSkeleton = () => (
-    <div class="w-full h-16 bg-background border-t flex items-center px-4 shadow-2xl z-50 relative animate-pulse">
-      {/* Left: Model Info skeleton */}
-      <div class="flex min-w-0 items-center gap-3">
-        <div class="h-10 w-10 rounded bg-muted" />
-        <div class="flex flex-col gap-2 overflow-hidden">
-          <div class="h-4 w-24 bg-muted rounded" />
-        </div>
-      </div>
-    </div>
-  )
-
-  // Error row for the "now playing" bar — shown when model details fail to load
-  const ErrorRow = () => (
-    <div class="w-full h-16 bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
-      <div class="flex min-w-0 items-center gap-3">
-        <div class="h-10 w-10 rounded bg-muted shrink-0" />
-        <div class="min-w-0 overflow-hidden">
-          <h4 class="text-sm font-semibold truncate">
-            {modelPrefs.preferences?.mainModel ?? "Model"}
-          </h4>
-          <p class="text-xs text-muted-foreground">
-            Couldn't load model details
-          </p>
-        </div>
-      </div>
-    </div>
-  )
+    modelQuery.isPending ? undefined : modelQuery.data
+  const provider = () =>
+    (selectedModel()?.provider.toLowerCase() || "openai") as Vendor
 
   return (
-    <Show
-      when={fusion.enabled()}
-      fallback={
-        <Show
-          when={selectedModel()}
-          fallback={
-            <Show when={modelQuery.isError} fallback={<LoadingSkeleton />}>
-              <ErrorRow />
-            </Show>
-          }
-        >
-          {(model) => (
-            <div class="w-full h-16 bg-background border-t flex items-center justify-between gap-4 px-4 shadow-2xl z-50 relative">
-              {/* Left: Model Info ("Now Playing") */}
-              <div class="flex min-w-0 items-center gap-3">
-                <div class="h-10 w-10 rounded bg-muted flex items-center justify-center shrink-0 overflow-hidden relative group">
-                  {/* Mini Album Art */}
-                  <div class="absolute inset-0 bg-linear-to-br from-muted-foreground/20 to-muted opacity-50" />
-                  <div class="h-5 w-5 z-10">
-                    {getModelIcon(model().displayName, provider())}
-                  </div>
-                </div>
-                <div class="min-w-0 overflow-hidden">
-                  <h4 class="text-sm font-semibold truncate">
-                    {model().displayName}
-                  </h4>
-                </div>
-              </div>
-
-              {/* Right: image attachment capability when supported */}
-              <div class="ml-auto flex shrink-0 items-center gap-3 pr-2">
-                <Show when={modelPrefs.isPending}>
-                  <div class="flex items-center gap-2 text-muted-foreground">
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                    <span class="text-xs font-medium uppercase tracking-widest opacity-70">
-                      Switching...
-                    </span>
-                  </div>
-                </Show>
-                <Show when={model().attachableImageCount > 0}>
-                  <div
-                    class="flex flex-col items-end gap-0.5"
-                    title={`Supports up to ${model().attachableImageCount} image attachments`}
-                  >
-                    <ImageIcon class="w-4 h-4 text-muted-foreground" />
-                    <span class="text-[10px] text-muted-foreground font-mono">
-                      x{model().attachableImageCount}
-                    </span>
-                  </div>
-                </Show>
-              </div>
-            </div>
-          )}
-        </Show>
-      }
+    <section
+      class={`flex min-w-0 items-center justify-between gap-3 ${props.compact ? "min-h-11" : "min-h-20 pb-4"}`}
+      aria-label={t(msg("Current model"))}
     >
-      <div class="relative z-50 flex h-16 w-full items-center justify-between gap-4 border-t bg-background px-4 shadow-2xl">
-        <div class="flex min-w-0 items-center gap-3">
-          <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-primary text-primary-foreground">
-            <Layers class="h-5 w-5" />
+      <Show
+        when={!fusion.enabled() || props.manualModelsAllowed === false}
+        fallback={
+          <div class="flex min-w-0 items-center gap-3">
+            <span class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted">
+              <Layers class="size-6" />
+            </span>
+            <div class="min-w-0">
+              <strong class="block text-base font-semibold">
+                <T>Fusion</T>
+              </strong>
+              <p class="text-sm text-muted-foreground">
+                <T>
+                  <Var>{fusion.count()}</Var> of <Var>{MAX_FUSION_MODELS}</Var>{" "}
+                  models selected
+                </T>
+              </p>
+            </div>
+            <Show when={fusion.isPending}>
+              <Loader2
+                class="size-4 animate-spin text-muted-foreground"
+                aria-label={t(msg("Saving Fusion"))}
+              />
+            </Show>
           </div>
+        }
+      >
+        <div class="flex min-w-0 items-center gap-3">
+          <span
+            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-muted"
+            aria-hidden="true"
+          >
+            <Show
+              when={selectedModel()}
+              fallback={<span class="size-6 rounded bg-muted-foreground/20" />}
+            >
+              {(model) => (
+                <span class="size-6">
+                  {getModelIcon(model().displayName, provider())}
+                </span>
+              )}
+            </Show>
+          </span>
           <div class="min-w-0">
-            <h4 class="truncate text-sm font-semibold">Fusion</h4>
-            <p class="text-xs text-muted-foreground">
-              {fusion.count()} of {MAX_FUSION_MODELS} models selected
+            <p class="mb-0.5 text-xs text-muted-foreground">
+              <T>Current model</T>
             </p>
+            <strong
+              class="block break-words text-base font-semibold"
+              aria-live="polite"
+            >
+              {selectedModel()?.displayName ||
+                modelPrefs.preferences?.mainModel ||
+                t(msg("Loading model…"))}
+            </strong>
+            <Show when={modelQuery.isError}>
+              <p class="text-xs text-muted-foreground" role="status">
+                <T>Couldn't load model details</T>
+              </p>
+            </Show>
+            <div
+              class={[
+                "mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+                { hidden: !!props.compact && !modelPrefs.isPending },
+              ]}
+            >
+              <Show when={(selectedModel()?.attachableImageCount ?? 0) > 0}>
+                <span
+                  class="flex items-center gap-1"
+                  title={t(msg("Supports up to {{count}} image attachments"), {
+                    count: selectedModel()?.attachableImageCount ?? 0,
+                  })}
+                >
+                  <ImageIcon class="size-3.5" aria-hidden="true" />
+                  <T>Image input</T>
+                  <span class="tabular-nums">
+                    x{selectedModel()?.attachableImageCount}
+                  </span>
+                </span>
+              </Show>
+              <Show when={modelPrefs.isPending}>
+                <span class="flex items-center gap-1.5" role="status">
+                  <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                  <T>Switching...</T>
+                </span>
+              </Show>
+            </div>
           </div>
         </div>
-        <Show when={fusion.isPending}>
-          <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
-        </Show>
-      </div>
-    </Show>
+        <div class="flex shrink-0 items-center gap-2">
+          <Show when={selectedModel()}>
+            <Button
+              ref={(element) => {
+                detailsTrigger = element
+              }}
+              type="button"
+              variant="ghost"
+              class="h-11 min-w-11 gap-1 rounded-full px-3"
+              aria-label={t(msg("Current model details"))}
+              onClick={() => setDetailsOpen(true)}
+            >
+              <span class="hidden text-sm sm:inline">
+                <T>Details</T>
+              </span>
+              <ChevronRight class="size-4" />
+            </Button>
+          </Show>
+        </div>
+        <ModelDetails
+          model={selectedModel() ?? null}
+          isOpen={detailsOpen()}
+          onClose={() => setDetailsOpen(false)}
+          returnFocusTo={detailsTrigger}
+        />
+      </Show>
+    </section>
   )
 }
 
-/** @public - Used by ModelPreferencesModal */
 export default SelectedModel

@@ -1,8 +1,11 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import type { DittoCodePreferences, User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+import { userQueryKey } from "./useUser"
 import { useUser } from "./useUser"
 
 /**
@@ -17,19 +20,39 @@ export function useDittoCodeSettings() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const userQuery = useUser()
+  const [resolvedUser, setResolvedUser] = createSignal<User>()
+  let resolvedUID = user()?.uid
+
+  createEffect(
+    () => [user()?.uid, userQuery.dataUpdatedAt, userQuery.error] as const,
+    () => {
+      const uid = user()?.uid
+      // Subscribe to successful cache replacements without reading the query
+      // resource while its reset is pending.
+      void userQuery.dataUpdatedAt
+      if (!uid || uid !== resolvedUID) {
+        resolvedUID = uid
+        setResolvedUser(undefined)
+      }
+      if (!uid) return
+      if (
+        hasErrorStatus(userQuery.error, 401) ||
+        hasErrorStatus(userQuery.error, 403)
+      ) {
+        setResolvedUser(undefined)
+        return
+      }
+      const cached = queryClient.getQueryData<User>(userQueryKey(uid))
+      if (cached !== undefined) setResolvedUser(cached)
+    }
+  )
 
   const settings = createMemo<DittoCodePreferences>(() => {
-    if (userQuery.isPending) {
-      return {
-        model: "",
-        customInstructions: "",
-      }
-    }
-
-    const dittoCode = userQuery.data?.preferences?.dittoCode
+    const dittoCode = resolvedUser()?.preferences?.dittoCode
     return {
       model: dittoCode?.model ?? "",
       customInstructions: dittoCode?.customInstructions ?? "",
+      harness: dittoCode?.harness ?? "",
     }
   })
 
@@ -40,35 +63,43 @@ export function useDittoCodeSettings() {
         dittoCode: {
           model: next.model ?? "",
           customInstructions: next.customInstructions ?? "",
+          harness: next.harness ?? "",
         },
       })
     },
-    onMutate: async (next) => {
-      const userId = user()?.uid
-      await queryClient.cancelQueries({ queryKey: ["user", userId] })
-      const previousUser = queryClient.getQueryData(["user", userId])
-      queryClient.setQueryData(["user", userId], (old: User | undefined) => {
-        if (!old) return old
-        return {
-          ...old,
-          preferences: {
-            ...old.preferences,
-            dittoCode: { ...next },
-          },
-        }
-      })
-      return { previousUser }
-    },
-    onError: (error, _next, context) => {
-      if (context?.previousUser) {
-        queryClient.setQueryData(["user", user()?.uid], context.previousUser)
-      }
-      console.error("Ditto Code settings update error:", error)
-    },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
-    },
   }))
+
+  const save = async (patch: Partial<DittoCodePreferences>) => {
+    const userId = user()?.uid
+    if (!userId) throw new Error("No user")
+    const next = { ...settings(), ...patch }
+    const key = ["user", userId]
+    await queryClient.cancelQueries({ queryKey: key })
+    try {
+      return await optimisticMutate(
+        () => {
+          const previousUser = queryClient.getQueryData<User>(key)
+          queryClient.setQueryData<User>(key, (old) =>
+            old
+              ? {
+                  ...old,
+                  preferences: { ...old.preferences, dittoCode: { ...next } },
+                }
+              : old
+          )
+          return () => {
+            queryClient.setQueryData(key, previousUser)
+          }
+        },
+        () => mutation.mutate(next)
+      )
+    } catch (error) {
+      console.error("Ditto Code settings update error:", error)
+      throw error
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: key })
+    }
+  }
 
   return {
     get settings() {
@@ -80,13 +111,15 @@ export function useDittoCodeSettings() {
     get customInstructions() {
       return settings().customInstructions
     },
-    save: (next: Partial<DittoCodePreferences>) =>
-      mutation.mutate({ ...settings(), ...next }),
+    get harness() {
+      return settings().harness ?? ""
+    },
+    save,
     get isPending() {
       return mutation.isPending
     },
     get isLoading() {
-      return userQuery.isPending
+      return resolvedUser() === undefined && userQuery.isPending
     },
   }
 }

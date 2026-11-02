@@ -1,9 +1,11 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { CheckCircle, Loader2, ShieldX, Terminal, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 import { isOmniauraAdmin } from "@/lib/authAccess"
 
 type AuthorizeState = "idle" | "sending" | "success" | "error"
@@ -23,6 +25,7 @@ type AuthorizeState = "idle" | "sending" | "success" | "error"
 //   - Wrapped in <AuthenticatedRoute>, so an unauthenticated visitor is bounced
 //     to /login first.
 export default function CLIAuth() {
+  const t = useT()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const { user, getToken } = useAuth()
@@ -73,7 +76,7 @@ export default function CLIAuth() {
       setErrorMessage(
         err instanceof Error
           ? err.message
-          : "Failed to deliver the token to the local CLI"
+          : t(msg("Failed to deliver the token to the local CLI"))
       )
     }
   }
@@ -87,13 +90,31 @@ export default function CLIAuth() {
               <Terminal class="h-8 w-8 text-primary" />
             </div>
           </div>
-          <CardTitle class="text-2xl">Authorize CLI Access</CardTitle>
+          <CardTitle class="text-2xl">
+            <T>Authorize CLI Access</T>
+          </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
-            A command-line tool on this machine is requesting admin access using
-            your Ditto identity.
+            <T>
+              A command-line tool on this machine is requesting admin access
+              using your Ditto identity.
+            </T>
           </p>
         </CardHeader>
         <CardContent>
+          {/* Only an Omniaura admin can authorize; a browser signed in to a
+              personal account first needs to switch to (or add) that one. */}
+          <Show when={paramsValid() && authorizeState() !== "success"}>
+            <ActingAccountChooser
+              id="cli-auth"
+              class="mb-6"
+              heading={<T>Signed in as</T>}
+              disabled={authorizeState() === "sending"}
+              onBeforeSwitch={() => {
+                setErrorMessage("")
+                setAuthorizeState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             {/* Invalid / missing params */}
             <Match when={!paramsValid()}>
@@ -102,10 +123,14 @@ export default function CLIAuth() {
                   <XCircle class="h-16 w-16 text-destructive" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Invalid Request</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Invalid Request</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    This page was opened without a valid local port and state.
-                    Re-run the CLI command to start over.
+                    <T>
+                      This page was opened without a valid local port and state.
+                      Re-run the CLI command to start over.
+                    </T>
                   </p>
                 </div>
               </div>
@@ -118,10 +143,17 @@ export default function CLIAuth() {
                   <ShieldX class="h-16 w-16 text-destructive" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Admin Access Required</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Admin Access Required</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    This tool is restricted to verified OmniAura administrators.
-                    {user()?.email ? ` Signed in as ${user()!.email}.` : ""}
+                    <T>
+                      This tool is restricted to verified OmniAura
+                      administrators.
+                    </T>
+                    {user()?.email
+                      ? ` ${t(msg("Signed in as {{email}}."), { email: user()!.email! })}`
+                      : ""}
                   </p>
                 </div>
                 <Button
@@ -129,7 +161,7 @@ export default function CLIAuth() {
                   onClick={() => navigate("/")}
                   class="w-full"
                 >
-                  Go to Ditto
+                  <T>Go to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -141,10 +173,14 @@ export default function CLIAuth() {
                   <CheckCircle class="h-16 w-16 text-green-500" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">CLI Authorized</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>CLI Authorized</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    The command-line tool now has your token. You can close this
-                    page and return to your terminal.
+                    <T>
+                      The command-line tool now has your token. You can close
+                      this page and return to your terminal.
+                    </T>
                   </p>
                 </div>
               </div>
@@ -157,17 +193,23 @@ export default function CLIAuth() {
                   <XCircle class="h-16 w-16 text-destructive" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Authorization Failed</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Authorization Failed</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
-                      "Could not reach the local CLI. It may have timed out."}
+                      t(
+                        msg(
+                          "Could not reach the local CLI. It may have timed out."
+                        )
+                      )}
                   </p>
                 </div>
                 <Button
                   onClick={() => setAuthorizeState("idle")}
                   class="w-full"
                 >
-                  Try Again
+                  <T>Try Again</T>
                 </Button>
               </div>
             </Match>
@@ -180,14 +222,20 @@ export default function CLIAuth() {
             >
               <div class="space-y-6 py-2">
                 <div class="rounded-md bg-muted/50 px-4 py-3 text-sm">
-                  <p class="text-muted-foreground">Signed in as</p>
+                  <p class="text-muted-foreground">
+                    <T>Signed in as</T>
+                  </p>
                   <p class="font-medium break-all">{user()?.email}</p>
-                  <p class="text-muted-foreground mt-3">Delivering token to</p>
+                  <p class="text-muted-foreground mt-3">
+                    <T>Delivering token to</T>
+                  </p>
                   <p class="font-mono">127.0.0.1:{port()}</p>
                 </div>
                 <p class="text-xs text-muted-foreground text-center">
-                  Only authorize if you just started a Ditto CLI command in your
-                  terminal.
+                  <T>
+                    Only authorize if you just started a Ditto CLI command in
+                    your terminal.
+                  </T>
                 </p>
                 <Button
                   onClick={handleAuthorize}
@@ -196,10 +244,10 @@ export default function CLIAuth() {
                 >
                   <Show
                     when={authorizeState() === "sending"}
-                    fallback="Authorize CLI"
+                    fallback={<T>Authorize CLI</T>}
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-                    Authorizing...
+                    <T>Authorizing...</T>
                   </Show>
                 </Button>
               </div>

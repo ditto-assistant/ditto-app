@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 /**
  * PersonalitySidebarContent - Personality content for the right-hand sidebar.
  * Renders the same content as PersonalityAssessmentOverlay but without the modal wrapper.
@@ -21,7 +22,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
@@ -39,6 +40,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import Spinner from "@/components/ui/Spinner"
+import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
 import {
@@ -69,7 +71,7 @@ const ASSESSMENT_CONFIG: Record<
 > = {
   "big-five": {
     label: "Big Five",
-    subtitle: "Core personality traits",
+    subtitle: msg("Core personality traits"),
     gradient: "from-[var(--construction-red)] to-[var(--construction-red)]",
     bgColor: "bg-card", // Solid light paper sheet
     iconBg: "bg-[var(--construction-red)]",
@@ -77,7 +79,7 @@ const ASSESSMENT_CONFIG: Record<
   },
   disc: {
     label: "DISC",
-    subtitle: "Communication style",
+    subtitle: msg("Communication style"),
     gradient: "from-[var(--construction-green)] to-[var(--construction-green)]",
     bgColor: "bg-card",
     iconBg: "bg-[var(--construction-green)]",
@@ -85,7 +87,7 @@ const ASSESSMENT_CONFIG: Record<
   },
   mbti: {
     label: "MBTI",
-    subtitle: "Personality type",
+    subtitle: msg("Personality type"),
     gradient:
       "from-[var(--construction-purple)] to-[var(--construction-purple)]",
     bgColor: "bg-card",
@@ -157,6 +159,7 @@ const formatHoursUntilNextSync = (hours: number | null | undefined): string => {
 }
 
 export default function PersonalitySidebarContent() {
+  const t = useT()
   const { user } = useAuth()
   const memoryCount = useMemoryCount()
   // Don't destructure - preserve reactivity by accessing through the object
@@ -176,13 +179,13 @@ export default function PersonalitySidebarContent() {
   const isSyncing = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return false
     return (
-      jobStatusQuery.data?.status.status === "processing" ||
-      jobStatusQuery.data?.status.status === "pending"
+      queryData(jobStatusQuery)?.status.status === "processing" ||
+      queryData(jobStatusQuery)?.status.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return null
-    return jobStatusQuery.data?.status.errorMessage || null
+    return queryData(jobStatusQuery)?.status.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
@@ -194,8 +197,8 @@ export default function PersonalitySidebarContent() {
       jobStatusQuery.isPending
     )
       return null
-    const lastSyncData = lastSyncQuery.data?.rateLimit
-    const jobStatusData = jobStatusQuery.data
+    const lastSyncData = queryData(lastSyncQuery)?.rateLimit
+    const jobStatusData = queryData(jobStatusQuery)
     const jobStatus = jobStatusData?.status
 
     if (!lastSyncData && !jobStatusData) return null
@@ -220,56 +223,63 @@ export default function PersonalitySidebarContent() {
   )
 
   // Handle sync completion
-  createEffect(() => {
-    if (jobStatusQuery.isPending) return
-    const jobData = jobStatusQuery.data?.status
-    if (!jobData) return
+  createEffect(
+    () => {
+      const status = queryData(jobStatusQuery)?.status
+      return status ? { ...status } : undefined
+    },
+    (jobData) => {
+      if (!jobData) return
 
-    const jobStateKey = [
-      jobData.status,
-      jobData.startedAt ?? "",
-      jobData.completedAt ?? "",
-      jobData.errorMessage ?? "",
-    ].join("|")
+      const jobStateKey = [
+        jobData.status,
+        jobData.startedAt ?? "",
+        jobData.completedAt ?? "",
+        jobData.errorMessage ?? "",
+      ].join("|")
 
-    if (jobStateKey === lastHandledJobState()) return
+      if (jobStateKey === lastHandledJobState()) return
 
-    if (jobData.status === "completed") {
-      setLastHandledJobState(jobStateKey)
-      personalityQuery.refetch()
-    } else if (jobData.status === "error") {
-      setLastHandledJobState(jobStateKey)
-      toast.error(
-        jobData.errorMessage || "Ditto couldn't update their understanding"
-      )
-    } else {
-      setLastHandledJobState(null)
+      if (jobData.status === "completed") {
+        setLastHandledJobState(jobStateKey)
+        personalityQuery.refetch()
+      } else if (jobData.status === "error") {
+        setLastHandledJobState(jobStateKey)
+        toast.error(
+          jobData.errorMessage ||
+            t(msg("Ditto couldn't update their understanding"))
+        )
+      } else {
+        setLastHandledJobState(null)
+      }
     }
-  })
+  )
 
   const handleRefresh = () => {
     personalityQuery.refetch()
-    toast.success("Refreshed Ditto's personality understanding")
+    toast.success(t(msg("Refreshed Ditto's personality understanding")))
   }
 
   const handleStartAssessment = async () => {
     const currentUser = user()
     if (!currentUser?.uid) {
-      toast.error("Please log in to update Ditto's understanding")
+      toast.error(t(msg("Please log in to update Ditto's understanding")))
       return
     }
 
     if (!hasEnoughMessages()) {
-      toast.error("Send at least 30 messages before updating personality")
+      toast.error(
+        t(msg("Send at least 30 messages before updating personality"))
+      )
       return
     }
 
     try {
       await triggerPersonalityAssessment()
-      toast.success("Starting personality analysis...")
+      toast.success(t(msg("Starting personality analysis...")))
       jobStatusQuery.refetch()
     } catch {
-      toast.error("Failed to start personality analysis")
+      toast.error(t(msg("Failed to start personality analysis")))
     }
   }
 
@@ -322,10 +332,10 @@ export default function PersonalitySidebarContent() {
             <div class="flex items-start justify-between mb-4 gap-3">
               <div class="min-w-0 flex-1">
                 <h2 class="text-lg font-bold text-foreground">
-                  How Well Does Ditto Know You?
+                  <T>How Well Does Ditto Know You?</T>
                 </h2>
                 <p class="text-muted-foreground text-sm">
-                  Based on your conversations and shared experiences
+                  <T>Based on your conversations and shared experiences</T>
                 </p>
               </div>
               <Button
@@ -336,7 +346,7 @@ export default function PersonalitySidebarContent() {
                   setShowInfoModal(true)
                 }}
                 class="text-muted-foreground hover:text-foreground shrink-0"
-                aria-label="How Ditto learns about you"
+                aria-label={t(msg("How Ditto learns about you"))}
               >
                 <Info class="h-4 w-4" />
               </Button>
@@ -345,7 +355,7 @@ export default function PersonalitySidebarContent() {
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
               <div class="mb-6">
-                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
+                <Card class="border-0 shadow-surface bg-card ring-1 ring-border overflow-hidden">
                   <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
                     <div class="flex items-center gap-4">
@@ -359,11 +369,11 @@ export default function PersonalitySidebarContent() {
                       </div>
                       <div class="flex-1 min-w-0">
                         <h3 class="font-bold text-sm text-foreground">
-                          Ditto is Learning...
+                          <T>Ditto is Learning...</T>
                         </h3>
                         <p class="text-xs text-muted-foreground truncate">
                           {syncStatus() ||
-                            "Analyzing your recent conversations"}
+                            t(msg("Analyzing your recent conversations"))}
                         </p>
                       </div>
                     </div>
@@ -380,12 +390,17 @@ export default function PersonalitySidebarContent() {
                     <Brain class="h-8 w-8 text-primary-foreground" />
                   </div>
                   <h3 class="font-bold text-foreground mb-2">
-                    Help Ditto Know You
+                    <T>Help Ditto Know You</T>
                   </h3>
                   <p class="text-muted-foreground text-sm mb-4">
-                    {hasEnoughMessages()
-                      ? "Start your first personality analysis"
-                      : `Send ${30 - memoryCount.count} more messages to unlock`}
+                    {hasEnoughMessages() ? (
+                      <T>Start your first personality analysis</T>
+                    ) : (
+                      <T>
+                        Send <Var>{30 - memoryCount.count}</Var> more messages
+                        to unlock
+                      </T>
+                    )}
                   </p>
                   <Show when={hasEnoughMessages()}>
                     <Button
@@ -393,7 +408,7 @@ export default function PersonalitySidebarContent() {
                       disabled={!lastSyncStatus()?.canSync}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
-                      Start Analysis
+                      <T>Start Analysis</T>
                     </Button>
                   </Show>
                 </div>
@@ -404,7 +419,7 @@ export default function PersonalitySidebarContent() {
                 <div class="widescreen-sidebar-loading">
                   <Spinner size="lg" />
                   <div class="text-muted-foreground mt-4">
-                    Loading personality...
+                    <T>Loading personality...</T>
                   </div>
                 </div>
               </Match>
@@ -420,10 +435,12 @@ export default function PersonalitySidebarContent() {
                   class="h-48"
                   iconBgClass="bg-red-100 dark:bg-red-900/20"
                   icon={<AlertCircle class="h-6 w-6 text-red-500" />}
-                  title="Couldn't load insights"
-                  message={personalityQuery.error || "An error occurred"}
+                  title={t(msg("Couldn't load insights"))}
+                  message={
+                    personalityQuery.error || t(msg("An error occurred"))
+                  }
                   onRetry={handleRefresh}
-                  retryLabel="Retry"
+                  retryLabel={t(msg("Retry"))}
                 />
               </Match>
 
@@ -433,7 +450,7 @@ export default function PersonalitySidebarContent() {
                   {/* Last sync info */}
                   <Show when={lastSyncStatus()?.lastSyncTime}>
                     <div class="text-xs text-muted-foreground mb-2">
-                      Last updated:{" "}
+                      <T>Last updated:</T>{" "}
                       {formatSidebarLastUpdated(
                         lastSyncStatus()!.lastSyncTime!
                       )}
@@ -451,7 +468,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
+                            "border-0 shadow-surface pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -483,7 +500,7 @@ export default function PersonalitySidebarContent() {
                                       {config?.label || assessment.name}
                                     </div>
                                     <div class="text-xs text-muted-foreground">
-                                      {config?.subtitle}
+                                      {config?.subtitle && t(config.subtitle)}
                                     </div>
                                   </div>
                                   <ChevronRight class="h-4 w-4 text-muted-foreground shrink-0" />
@@ -543,7 +560,7 @@ export default function PersonalitySidebarContent() {
                                         >
                                           <Heart class="h-3 w-3 mr-1" />
                                           {results.primary_style?.name ||
-                                            "Primary"}
+                                            t(msg("Primary"))}
                                         </Badge>
                                         <Show when={results.secondary_style}>
                                           <Badge
@@ -585,7 +602,10 @@ export default function PersonalitySidebarContent() {
                                           {results.personality_type || "—"}
                                         </Badge>
                                         <span class="text-xs text-muted-foreground font-medium">
-                                          {Math.round(avgStrength)}% clarity
+                                          <T>
+                                            <Var>{Math.round(avgStrength)}</Var>
+                                            % clarity
+                                          </T>
                                         </span>
                                       </div>
                                     )
@@ -607,17 +627,24 @@ export default function PersonalitySidebarContent() {
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
                       class={cn(
-                        "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
+                        "w-full mt-6 py-5 rounded-xl border-none shadow-surface bg-card",
                         "text-[var(--construction-purple-text)] font-bold tracking-tight",
                         "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
                       )}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
-                      {lastSyncStatus()?.canSync
-                        ? "Update Ditto's Understanding"
-                        : `Available in ${formatHoursUntilNextSync(
-                            lastSyncStatus()?.hoursUntilNextSync
-                          )}`}
+                      {lastSyncStatus()?.canSync ? (
+                        <T>Update Ditto's Understanding</T>
+                      ) : (
+                        <T>
+                          Available in{" "}
+                          <Var>
+                            {formatHoursUntilNextSync(
+                              lastSyncStatus()?.hoursUntilNextSync
+                            )}
+                          </Var>
+                        </T>
+                      )}
                     </Button>
                   </Show>
                 </div>

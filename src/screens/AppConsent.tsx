@@ -22,6 +22,8 @@ import {
   ConsentRequestResponseSchema,
   declineConsentRequest,
 } from "@/api/appGrants"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
@@ -31,8 +33,10 @@ import {
   scopeIcon,
   scopeLabel,
 } from "@/hooks/useAppGrants"
+import { msg, T, useT, Var } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { queryData } from "@/lib/queryData"
 import { getErrorMessage } from "@/types/errors"
 
 type ActionState = "idle" | "approving" | "declining" | "done"
@@ -48,6 +52,7 @@ type ActionState = "idle" | "approving" | "declining" | "done"
 // so it never appears here. After a decision the screen shows a "return to the
 // app" message — the app reconciles the outcome via its own callback/poll.
 export default function AppConsent() {
+  const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -57,15 +62,22 @@ export default function AppConsent() {
   // Redirect to login if not authenticated, preserving the consent id so the
   // user lands back here after signing in. Uses the same gate Login uses so
   // social logins (no email verification) don't bounce in a redirect loop.
-  createEffect(() => {
-    if (authLoading()) return
-    if (!canAccessAuthenticatedRoutes(user())) {
-      const redirectPath = `/apps/consent/${consentId()}`
-      navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
-        replace: true,
-      })
+  createEffect(
+    () => ({
+      loading: authLoading(),
+      allowed: canAccessAuthenticatedRoutes(user()),
+      id: consentId(),
+    }),
+    ({ loading, allowed, id }) => {
+      if (loading) return
+      if (!allowed) {
+        const redirectPath = `/apps/consent/${id}`
+        navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
+          replace: true,
+        })
+      }
     }
-  })
+  )
 
   // Server-driven consent request. Public-read so it can load regardless of
   // auth, but we only render the approve/decline UI once the user is allowed in.
@@ -83,10 +95,8 @@ export default function AppConsent() {
     staleTime: 0,
   })
 
-  const request = createMemo<ConsentRequest | undefined>(() =>
-    consentQuery.isLoading || consentQuery.isPending
-      ? undefined
-      : consentQuery.data?.consentRequest
+  const request = createMemo<ConsentRequest | undefined>(
+    () => queryData(consentQuery)?.consentRequest
   )
 
   // The set of scopes the user has checked. Main-KG scopes start unchecked and
@@ -94,16 +104,18 @@ export default function AppConsent() {
   const [checked, setChecked] = createSignal<Record<string, boolean>>({})
   const [initialized, setInitialized] = createSignal(false)
 
-  createEffect(() => {
-    const req = request()
-    if (!req || initialized()) return
-    const next: Record<string, boolean> = {}
-    for (const scope of req.requestedScopes) {
-      next[scope] = !isMainScope(scope)
+  createEffect(
+    () => ({ req: request(), initialized: initialized() }),
+    ({ req, initialized }) => {
+      if (!req || initialized) return
+      const next: Record<string, boolean> = {}
+      for (const scope of req.requestedScopes) {
+        next[scope] = !isMainScope(scope)
+      }
+      setChecked(next)
+      setInitialized(true)
     }
-    setChecked(next)
-    setInitialized(true)
-  })
+  )
 
   const [actionState, setActionState] = createSignal<ActionState>("idle")
   const [decision, setDecision] = createSignal<"approved" | "declined" | null>(
@@ -155,7 +167,7 @@ export default function AppConsent() {
     setActionState("done")
   }
 
-  const appName = () => request()?.appName || "this app"
+  const appName = () => request()?.appName || t(msg("this app"))
   const busy = () =>
     actionState() === "approving" || actionState() === "declining"
 
@@ -168,17 +180,20 @@ export default function AppConsent() {
               <ShieldCheck class="h-8 w-8 text-primary" />
             </div>
           </div>
-          <CardTitle class="text-2xl">Authorize app access</CardTitle>
+          <CardTitle class="text-2xl">
+            <T>Authorize app access</T>
+          </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
           <Switch>
             {/* Loading */}
-            <Match when={consentQuery.isLoading || consentQuery.isPending}>
+            <Match when={consentQuery.isPending}>
               <div class="flex flex-col items-center gap-3 py-6 text-center">
-                <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-                <p class="text-sm text-muted-foreground">
-                  Loading the request…
-                </p>
+                <DittoLoader
+                  size={48}
+                  label={t(msg("Loading the request…"))}
+                  delayedLabel
+                />
               </div>
             </Match>
 
@@ -187,11 +202,14 @@ export default function AppConsent() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <XCircle class="h-10 w-10 text-destructive" />
                 <p class="text-sm text-muted-foreground">
-                  This authorization request could not be found. It may have
-                  expired or already been used. Please start again from the app.
+                  <T>
+                    This authorization request could not be found. It may have
+                    expired or already been used. Please start again from the
+                    app.
+                  </T>
                 </p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Return to Ditto
+                  <T>Return to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -206,16 +224,20 @@ export default function AppConsent() {
                   <CheckCircle class="h-16 w-16 text-green-500" />
                 </Show>
                 <h3 class="text-lg font-semibold">
-                  {decision() === "approved"
-                    ? "Access approved"
-                    : "Request declined"}
+                  {decision() === "approved" ? (
+                    <T>Access approved</T>
+                  ) : (
+                    <T>Request declined</T>
+                  )}
                 </h3>
                 <p class="text-sm text-muted-foreground">
-                  You can close this window and return to{" "}
-                  <strong>{appName()}</strong>. It will pick up your decision
-                  automatically.
+                  <T>You can close this window and return to</T>{" "}
+                  <strong>{appName()}</strong>
+                  <T>. It will pick up your decision automatically.</T>
                 </p>
-                <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+                <Button onClick={() => navigate("/")}>
+                  <T>Go to Ditto</T>
+                </Button>
               </div>
             </Match>
 
@@ -224,26 +246,37 @@ export default function AppConsent() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <XCircle class="h-10 w-10 text-muted-foreground" />
                 <p class="text-sm text-muted-foreground">
-                  This authorization request is no longer pending (
-                  {request()?.status}). You can close this window and return to{" "}
+                  <T>
+                    This authorization request is no longer pending (
+                    <Var>{request()?.status}</Var>). You can close this window
+                    and return to
+                  </T>{" "}
                   <strong>{appName()}</strong>.
                 </p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Return to Ditto
+                  <T>Return to Ditto</T>
                 </Button>
               </div>
             </Match>
 
             {/* The consent prompt */}
             <Match when={isActionable()}>
+              <ActingAccountChooser
+                id="app-consent"
+                heading={<T>Approving for</T>}
+                disabled={busy()}
+                onBeforeSwitch={() => setErrorMessage("")}
+              />
               <div class="space-y-1 text-center">
                 <p class="text-sm text-muted-foreground">
-                  <strong>{appName()}</strong> is asking to access your Ditto
-                  account.
+                  <strong>{appName()}</strong>{" "}
+                  <T>is asking to access your Ditto account.</T>
                 </p>
                 <Show when={request()?.adminEmail}>
                   <p class="text-xs text-muted-foreground">
-                    Requested by {request()?.adminEmail}
+                    <T>
+                      Requested by <Var>{request()?.adminEmail}</Var>
+                    </T>
                   </p>
                 </Show>
               </div>
@@ -252,12 +285,14 @@ export default function AppConsent() {
                 when={(request()?.requestedScopes.length ?? 0) > 0}
                 fallback={
                   <p class="text-sm text-muted-foreground">
-                    This app isn't requesting any permissions.
+                    <T>This app isn't requesting any permissions.</T>
                   </p>
                 }
               >
                 <p class="text-xs text-muted-foreground">
-                  Choose what to share. You can approve only some of these.
+                  <T>
+                    Choose what to share. You can approve only some of these.
+                  </T>
                 </p>
                 <ul class="space-y-2">
                   <For each={request()?.requestedScopes ?? []}>
@@ -269,11 +304,13 @@ export default function AppConsent() {
                         <li>
                           <label
                             for={inputId}
-                            class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
-                            classList={{
-                              "border-amber-500/60 bg-amber-500/5": main,
-                              "border-border": !main,
-                            }}
+                            class={[
+                              "flex cursor-pointer items-start gap-3 rounded-lg border p-3",
+                              {
+                                "border-amber-500/60 bg-amber-500/5": main,
+                                "border-border": !main,
+                              },
+                            ]}
                           >
                             <input
                               id={inputId}
@@ -283,11 +320,7 @@ export default function AppConsent() {
                               onChange={() => toggle(scope)}
                             />
                             <Icon
-                              class="mt-0.5 h-4 w-4 shrink-0"
-                              classList={{
-                                "text-amber-600": main,
-                                "text-muted-foreground": !main,
-                              }}
+                              class={`mt-0.5 h-4 w-4 shrink-0 ${main ? "text-amber-600" : "text-muted-foreground"}`}
                             />
                             <div class="min-w-0 flex-1">
                               <span class="block text-sm font-medium">
@@ -299,8 +332,10 @@ export default function AppConsent() {
                               <Show when={main}>
                                 <span class="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600">
                                   <AlertTriangle class="h-3 w-3 shrink-0" />
-                                  This grants access to your private main
-                                  memory.
+                                  <T>
+                                    This grants access to your private main
+                                    memory.
+                                  </T>
                                 </span>
                               </Show>
                             </div>
@@ -325,7 +360,7 @@ export default function AppConsent() {
                   <Show when={actionState() === "approving"}>
                     <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                   </Show>
-                  Approve
+                  <T>Approve</T>
                 </Button>
                 <Button
                   variant="outline"
@@ -336,7 +371,7 @@ export default function AppConsent() {
                   <Show when={actionState() === "declining"}>
                     <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                   </Show>
-                  Decline
+                  <T>Decline</T>
                 </Button>
               </div>
             </Match>

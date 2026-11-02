@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "iOS updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep iOS app versions in sync",
+          "description": "The iOS app now derives its version and build number from the release, matching Android. Its live activity extension uses the same version as the app."
+        }
+      ]
+    }
+  ]
+}

@@ -11,6 +11,7 @@ export type ArtifactDisplayKind =
   | "pdf"
   | "document"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -22,6 +23,7 @@ export type ArtifactSourceKind =
   | "pdf"
   | "document"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -41,6 +43,12 @@ export type ArtifactActionCapabilities = {
   canDownloadMarkdown: boolean
   canDownloadPdf: boolean
   canDownloadCsv: boolean
+  /**
+   * The stored file itself (image, PDF, audio, HTML, DOCX, attachment) can be
+   * saved through the authenticated content route. Markdown and CSV keep their
+   * export menu instead; bookmarks and URL-only rows have no stored body.
+   */
+  canDownloadFile: boolean
   canPublish: boolean
 }
 
@@ -128,7 +136,18 @@ export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+export const isVideoArtifact = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+) =>
+  [artifact.contentType, attachment?.contentType].some((type) =>
+    type?.trim().toLowerCase().startsWith("video/")
+  )
+
 export const isAudioArtifact = (artifact: AgentArtifact) => {
+  // MP4/WebM can contain audio or video. A declared video MIME wins over the
+  // legacy extension fallback; audio and old untyped MP4 rows keep that route.
+  if (isVideoArtifact(artifact)) return false
   const contentType = artifact.contentType.toLowerCase()
   const fileType = artifact.fileType.toLowerCase()
   return (
@@ -141,6 +160,74 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
+
+/** Text artifact types the backend's create endpoint stores as text. */
+export type CreatableTextArtifactType = "markdown" | "html" | "csv"
+
+/**
+ * The `artifactType` to send when creating a text artifact from a file name.
+ * The backend creates text artifacts only as markdown (`.md`), HTML or CSV and
+ * rejects any other type, including "document" (DITTO-847). Returns undefined
+ * for text it cannot store; callers must not send those (see
+ * `uploadArtifactPlan`).
+ */
+export function creatableTextArtifactType(
+  extension: string | undefined
+): CreatableTextArtifactType | undefined {
+  switch (extension?.trim().toLowerCase()) {
+    case "md":
+    case "markdown":
+      return "markdown"
+    case "html":
+    case "htm":
+      return "html"
+    case "csv":
+      return "csv"
+    default:
+      return undefined
+  }
+}
+
+const textUploadExtensions = new Set([
+  "css",
+  "csv",
+  "html",
+  "js",
+  "json",
+  "md",
+  "ts",
+  "txt",
+])
+
+export type UploadArtifactPlan =
+  | { encoding: "text"; artifactType: CreatableTextArtifactType }
+  | { encoding: "binary"; artifactType: "image" | "attachment" }
+  | { encoding: "unsupported" }
+
+/**
+ * How to send a Library upload. Text the backend cannot store (anything but
+ * markdown, HTML or CSV) is "unsupported": sending it without a type makes the
+ * backend default to markdown and fail the non-`.md` path with a 500.
+ */
+export function uploadArtifactPlan(
+  fileName: string,
+  mimeType: string
+): UploadArtifactPlan {
+  const extension = fileName.includes(".")
+    ? (fileName.split(".").pop() ?? "").trim().toLowerCase()
+    : ""
+  const isText =
+    mimeType.startsWith("text/") || textUploadExtensions.has(extension)
+  if (!isText)
+    return {
+      encoding: "binary",
+      artifactType: mimeType.startsWith("image/") ? "image" : "attachment",
+    }
+  const artifactType = creatableTextArtifactType(extension)
+  return artifactType
+    ? { encoding: "text", artifactType }
+    : { encoding: "unsupported" }
+}
 
 // Filename endings are included so `.csv` files stored under the markdown
 // file type still get the spreadsheet display route: Ditto Code outputs keep
@@ -184,6 +271,119 @@ export const isHtmlArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+/**
+ * Only hand the browser a URL it can actually navigate to. Artifact metadata
+ * is server-supplied, so a `javascript:` or `data:` value must never reach an
+ * `href`, `src` or `window.open`.
+ */
+export const safeBrowserURL = (value: string | undefined): string => {
+  if (!value) return ""
+  try {
+    const base =
+      typeof window === "undefined"
+        ? "https://localhost/"
+        : window.location.href
+    const url = new URL(value, base)
+    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
+ * Sandbox that runs artifact HTML in an opaque origin. Use it for inline
+ * `srcdoc` content and generic preview URLs; `htmlFrameSandbox` reserves the
+ * own-origin exception for recognized Ditto Code deployment URLs. Without it
+ * an app-origin frame could run as the app: with `allow-scripts`
+ * the artifact could then read the app's storage (including the Firebase
+ * refresh token) and remove its own sandbox (DITTO-400).
+ */
+export const OPAQUE_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-scripts"
+
+/**
+ * Own-origin sandbox for recognized Ditto Code deployment URLs. Full-stack
+ * apps need their origin for relative `fetch` calls, storage and cookies.
+ * Generic external previews stay opaque, including after self-navigation.
+ */
+export const CROSS_ORIGIN_HTML_FRAME_SANDBOX =
+  "allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
+
+/**
+ * `value` when it is an http(s) URL on a different origin from the app;
+ * "" otherwise. This origin check alone does not grant `allow-same-origin`.
+ * `javascript:`,
+ * `data:` and `blob:` URLs, relative paths and app-origin URLs are refused.
+ */
+export const crossOriginFrameURL = (value: string | undefined): string => {
+  const safe = safeBrowserURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  if (url.protocol !== "http:" && url.protocol !== "https:") return ""
+  if (typeof window !== "undefined" && url.origin === window.location.origin) {
+    return ""
+  }
+  return url.href
+}
+
+// Cloud Run's URL for a Ditto Code deployment: the backend names each service
+// `ditto-app-<12 hex>`. This recognizes the supported deployment URL shape;
+// it does not verify who deployed it. Only these full-stack URLs keep their
+// own origin for compatibility. Other preview URLs remain opaque even when
+// their initial address is cross-origin, because a frame can self-navigate.
+const DEPLOYED_APP_HOST =
+  /^ditto-app-[a-f0-9]{12}(?:-[a-z0-9-]+)?\.(?:[a-z0-9-]+\.)*run\.app$/
+
+/**
+ * `value` when it matches the supported https Ditto Code deployment URL shape;
+ * "" otherwise. This is not proof of deployment ownership.
+ */
+export const deployedAppFrameURL = (value: string | undefined): string => {
+  const safe = crossOriginFrameURL(value)
+  if (!safe) return ""
+  const url = new URL(safe)
+  return url.protocol === "https:" && DEPLOYED_APP_HOST.test(url.hostname)
+    ? url.href
+    : ""
+}
+
+/** Generic HTML previews stay opaque; supported full-stack apps keep their origin. */
+export const htmlFrameSandbox = (src: string): string =>
+  deployedAppFrameURL(src)
+    ? CROSS_ORIGIN_HTML_FRAME_SANDBOX
+    : OPAQUE_HTML_FRAME_SANDBOX
+
+/** Preserve the legacy viewer's exports without widening V2 iframe permissions. */
+export const legacyHtmlFrameSandbox = (src = ""): string =>
+  `${htmlFrameSandbox(src)} allow-downloads`
+
+/**
+ * The best URL for showing or downloading a file, preferring a render-ready
+ * preview over the raw original.
+ */
+export const artifactOpenURL = (
+  artifact?: {
+    previewURL?: string
+    fileURL?: string
+    downloadURL?: string
+  } | null,
+  attachment?: {
+    previewURL?: string
+    fileURL?: string
+    url?: string
+  } | null
+): string => {
+  if (!artifact) return ""
+  return safeBrowserURL(
+    artifact.previewURL ||
+      attachment?.previewURL ||
+      artifact.fileURL ||
+      attachment?.fileURL ||
+      artifact.downloadURL ||
+      attachment?.url
+  )
+}
+
 export const hasArtifactOpenURL = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null
@@ -211,6 +411,7 @@ export const artifactDisplayKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isDocxArtifact(artifact)) return "document"
+  if (isVideoArtifact(artifact, options.attachment)) return "video"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   // CSV outranks markdown so legacy `.csv`-as-markdown rows display as tables.
@@ -234,6 +435,7 @@ export const artifactSourceKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isDocxArtifact(artifact)) return "document"
+  if (isVideoArtifact(artifact, options.attachment)) return "video"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   if (isCsvArtifact(artifact)) return "csv"
@@ -307,9 +509,15 @@ export const artifactActionCapabilities = (
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
     canDownloadCsv: csvSource,
-    // Publish stays markdown/html/image-only; the share flow has no CSV
-    // rendering yet (phase 3 of #1885).
-    canPublish: markdownSource || sourceKind === "html" || image,
+    canDownloadFile:
+      !markdownSource &&
+      !csvSource &&
+      !isBookmarkArtifact(artifact) &&
+      (!!artifact.storageKey ||
+        (sourceKind !== "external" && sourceKind !== "unknown")),
+    // Publishable source kinds: markdown, HTML, image, and CSV. The share flow
+    // renders CSV server-side as an HTML table (phase 3 of #1885).
+    canPublish: markdownSource || sourceKind === "html" || image || csvSource,
   }
 }
 
@@ -330,4 +538,31 @@ export const artifactCapabilities = (
     ...artifactViewerCapabilities(artifact, options),
     ...artifactActionCapabilities(artifact, options),
   }
+}
+
+/**
+ * Human label for an artifact's kind, shared by the production artifacts modal
+ * and the V2 file details dialog so both name a file the same way.
+ * Pass attachment context only when it is the read result for this artifact.
+ */
+export const getArtifactKindLabel = (
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment | null
+): string => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return "Bookmark"
+  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isImageArtifact(artifact)) return "Image"
+  if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
+  if (isVideoArtifact(artifact, attachment)) return "Video"
+  if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
+  if (artifact.artifactType === "attachment") {
+    return artifact.fileType === "markdown"
+      ? "Markdown attachment"
+      : "Attachment"
+  }
+  if (artifact.fileType === "markdown") return "Markdown"
+  return artifact.fileType || "File"
 }

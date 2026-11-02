@@ -5,9 +5,11 @@ import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { msg, T, useT } from "@/i18n"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
+import { queryData } from "@/lib/queryData"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const MEMORY_LIMIT = 25
@@ -51,6 +53,7 @@ function headlineFor(m: {
 }
 
 export default function SubjectModal() {
+  const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { createCloseHandler } = useModal()
@@ -74,7 +77,9 @@ export default function SubjectModal() {
     queryFn: async () => {
       const id = subjectId()
       if (!id) return []
-      const res = await fetchSubjectWithMemories(id, activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return []
+      const res = await fetchSubjectWithMemories(id, kg)
       return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
         const headline = headlineFor(m)
         const description = m.description.trim()
@@ -88,14 +93,14 @@ export default function SubjectModal() {
         }
       })
     },
-    enabled: !!user()?.uid && !!subjectId(),
+    enabled: !!user()?.uid && !!subjectId() && activeKgID() !== undefined,
     staleTime: FIVE_MINUTES_MS,
   }))
 
   return (
     <Modal
       id={ModalId.subjectViewer}
-      title="Subject"
+      title={t(msg("Subject"))}
       icon={<Hash class="h-5 w-5 text-primary" />}
       initialSize={{ width: 540, height: 620 }}
     >
@@ -103,13 +108,15 @@ export default function SubjectModal() {
         when={subjectViewerData()}
         fallback={
           <div class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-muted-foreground">
-            <p class="text-sm">This subject could not be loaded.</p>
+            <p class="text-sm">
+              <T>This subject could not be loaded.</T>
+            </p>
             <button
               type="button"
-              class="text-xs text-primary hover:underline"
+              class="text-xs text-primary underline hover:decoration-2"
               onClick={closeModal}
             >
-              Close
+              <T>Close</T>
             </button>
           </div>
         }
@@ -132,7 +139,7 @@ export default function SubjectModal() {
 
             <section class="flex-1 overflow-y-auto px-5 py-4">
               <div class="mb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Memories
+                <T>Memories</T>
               </div>
 
               <Show
@@ -140,29 +147,29 @@ export default function SubjectModal() {
                 fallback={
                   <div class="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    Loading memories…
+                    <T>Loading memories…</T>
                   </div>
                 }
               >
                 <Show
-                  when={memoriesQuery.data && memoriesQuery.data.length > 0}
+                  when={(queryData(memoriesQuery)?.length ?? 0) > 0}
                   fallback={
                     <Show
                       when={!memoriesQuery.error}
                       fallback={
                         <p class="py-6 text-sm text-destructive">
-                          Failed to load memories for this subject.
+                          <T>Failed to load memories for this subject.</T>
                         </p>
                       }
                     >
                       <p class="py-6 text-sm italic text-muted-foreground">
-                        No memories tagged with this subject yet.
+                        <T>No memories tagged with this subject yet.</T>
                       </p>
                     </Show>
                   }
                 >
                   <ul class="space-y-2">
-                    <For each={memoriesQuery.data}>
+                    <For each={queryData(memoriesQuery)}>
                       {(memory) => (
                         <li>
                           <button
@@ -170,7 +177,9 @@ export default function SubjectModal() {
                             disabled={isMemoryLoading(memory.pairId)}
                             onClick={() => viewMemory(memory.pairId)}
                             class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
-                            aria-label={`View memory: ${memory.headline}`}
+                            aria-label={t(msg("View memory: {{headline}}"), {
+                              headline: memory.headline,
+                            })}
                           >
                             <div class="flex items-start gap-2">
                               <Show

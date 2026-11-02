@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createMemo } from "solid-js"
 import {
   AgentWorkflowListResponseSchema,
@@ -34,11 +35,13 @@ export function useAgentWorkflowsList(
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
-      if (activeKgID()) params.set("kg", activeKgID())
+      const kg = activeKgID()
+      if (kg) params.set("kg", kg)
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/workflows${qs ? `?${qs}` : ""}`
     },
     schema: AgentWorkflowListResponseSchema,
+    enabled: () => activeKgID() !== undefined,
     refetchInterval: 15_000,
     // Match agent jobs: avoid remount/refetch bursts while the poll keeps the
     // surface fresh enough for active workflow badges.
@@ -54,9 +57,9 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
     // transitions decided → actionable can't collide on a stale shared key.
     queryKey: () => ["agent-workflow", workflowId() ?? "", activeKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/workflows/${workflowId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
+      `/api/v2/users/${userId}/agent/workflows/${workflowId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentWorkflowSchema,
-    enabled: () => !!workflowId(),
+    enabled: () => !!workflowId() && activeKgID() !== undefined,
     // Poll tightly while in flight, then stop — a completed/failed/cancelled
     // workflow is immutable, so polling it forever is wasted refetches.
     refetchInterval: (q) => {
@@ -72,13 +75,13 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
 export function useRunningWorkflowCount() {
   const query = useAgentWorkflowsList()
   const count = createMemo(() => {
-    if (query.isLoading || query.isPending) return 0
-    const list = query.data?.workflows ?? []
+    if (query.isPending) return 0
+    const list = queryData(query)?.workflows ?? []
     return list.filter((w) =>
       RUNNING_STATUSES.includes(w.status as AgentWorkflowStatus)
     ).length
   })
-  return { count, isLoading: () => query.isLoading || query.isPending }
+  return { count, isLoading: () => query.isPending }
 }
 
 function invalidateAgentWorkflowQueries() {

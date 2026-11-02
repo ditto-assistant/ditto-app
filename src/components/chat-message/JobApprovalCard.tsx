@@ -1,12 +1,14 @@
 import {
   AlertTriangle,
   Check,
+  ExternalLink,
   FileText,
+  KeyRound,
   Loader2,
   Terminal,
   X,
-} from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
@@ -18,7 +20,24 @@ import {
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_MULTI_HARNESS } from "@/api/features"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
+import {
+  billingLabelForHarness,
+  HARNESS_DITTO_CODE,
+  HARNESSES,
+  type HarnessId,
+  harnessOption,
+} from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
+import {
+  beginHarnessSetup,
+  rememberHarnessForJob,
+  selectedHarnessForJob,
+} from "@/lib/harnessSetupFlow"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -49,6 +68,9 @@ export const JobApprovalProposalSchema = z.object({
   executionKind: z.enum(["agent", "docx"]).optional(),
   model: z.string().optional(),
   billingMode: z.string().optional(),
+  // Execution harness the job will run with (#1962). Absent on older
+  // envelopes → treated as ditto-code by harnessOption().
+  harness: z.string().optional(),
   timeoutSeconds: z.number().optional(),
   repoUrl: z.string().nullable().optional(),
   createdAt: z.string().optional(),
@@ -59,23 +81,6 @@ export const JobApprovalProposalSchema = z.object({
 })
 
 export type JobApprovalProposal = z.infer<typeof JobApprovalProposalSchema>
-
-export function parseJobApprovalProposal(
-  value: unknown
-): JobApprovalProposal | null {
-  const result = JobApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
-
-export function parseJobApprovalProposalOutput(
-  output: string
-): JobApprovalProposal | null {
-  try {
-    return parseJobApprovalProposal(JSON.parse(output))
-  } catch {
-    return null
-  }
-}
 
 function formatTimeout(seconds: number | undefined): string {
   if (!seconds || seconds <= 0) return "45 min"
@@ -98,22 +103,17 @@ function formatTimeout(seconds: number | undefined): string {
 export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
+  const t = useT()
   const { user } = useAuth()
   const activeGraph = useActiveGraphState()
   const isDocx = () => props.proposal.executionKind === "docx"
   const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
   const legacyScope = useAgentJobScope(() =>
-    isDocx() && props.proposal.kgID === undefined
-      ? props.proposal.jobId
-      : undefined
+    props.proposal.kgID === undefined ? props.proposal.jobId : undefined
   )
   const proposalKgID = () =>
     props.proposal.kgID ??
-    (isDocx()
-      ? legacyScope.isSuccess
-        ? legacyScope.data?.kgID
-        : undefined
-      : activeGraph().kgID)
+    (legacyScope.isSuccess ? legacyScope.data?.kgID : undefined)
   const scopeReady = () => {
     const graph = activeGraph()
     const kgID = proposalKgID()
@@ -133,6 +133,82 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Harness selection (#1962). Seeded from the proposed harness; the user can
+  // switch before approving. A BYO harness the user hasn't connected is shown
+  // but disabled (deep-linkable in Settings → API Keys).
+  const [harness, setHarness] = createSignal<HarnessId>(
+    selectedHarnessForJob(
+      user()?.uid ?? "",
+      proposalKgID() ?? "",
+      props.proposal.jobId,
+      harnessOption(props.proposal.harness).id
+    )
+  )
+  // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
+  // forces every job to Ditto Code, so the picker is hidden and the card never
+  // offers a harness choice — the job simply runs on the free default.
+  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
+  // All configured+enabled key providers, to gate BYO harness options.
+  const keys = useUserKeyStorage()
+  const enabledProviders = createMemo(() => {
+    if (keys.isPending) return new Set<string>()
+    const set = new Set<string>()
+    for (const k of keys.data?.keys ?? []) {
+      if (k.configured && k.enabled) set.add(k.provider)
+    }
+    return set
+  })
+  const harnessAvailable = (id: HarnessId) => {
+    const provider = harnessOption(id).keyProvider
+    return provider === null || enabledProviders().has(provider)
+  }
+  // Whether this job has been dispatched (approved), so the live row is
+  // authoritative. Reads the optimistic override + live status directly (not the
+  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  const isDispatched = createMemo(() => {
+    const o = override()
+    if (o === "applied" || o === "applying") return true
+    const s = live.isPending ? undefined : live.data?.status
+    return !!s && s !== "awaiting_approval"
+  })
+  // The harness the job will actually run with.
+  //   - While still actionable, the user's dropdown pick (harness()) is truth —
+  //     the live job row hasn't been updated to the switched harness yet, so a
+  //     truthy live "ditto-code" must NOT short-circuit and hide the pick.
+  //   - Once dispatched, the server-authoritative job harness wins (reflecting
+  //     an approve-time override, incl. one made on another device).
+  const effectiveHarness = createMemo(() => {
+    if (!isDispatched()) return harness()
+    return (live.isPending ? undefined : live.data?.harness) || harness()
+  })
+  // The "billing:" line: a BYO harness bills the user's own connected account,
+  // so the platform billingMode (e.g. ditto_tokens) is misleading — show the
+  // harness's own billing label instead. Ditto Code shows the humanized
+  // billingMode. Empty when there's nothing meaningful to show (#2098).
+  const billingText = createMemo(() =>
+    billingLabelForHarness(effectiveHarness(), props.proposal.billingMode)
+  )
+  // The selected harness needs its account connected before it can run: the
+  // card swaps Approve for a Configure action rather than blocking silently.
+  const needsConfig = createMemo(
+    () => !keys.isPending && !harnessAvailable(harness())
+  )
+  const openHarnessConfig = () => {
+    const provider = harnessOption(harness()).keyProvider
+    const userId = user()?.uid
+    const kgID = proposalKgID()
+    if (!provider || !userId || kgID === undefined) return
+    beginHarnessSetup({
+      userId,
+      kgID,
+      jobId: props.proposal.jobId,
+      harness: harness(),
+      provider,
+    })
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
   const local = createMemo<CardState>(() => {
     // Guard the .data read: an unguarded read while the query is enabled and
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
@@ -178,23 +254,40 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const onApply = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
+      return
+    }
+    // needsConfig() gates the Approve button (swapped for Configure), so this
+    // path is only reached for a runnable harness — guard defensively anyway.
+    if (needsConfig()) {
+      openHarnessConfig()
       return
     }
     const kgID = proposalKgID()
     if (!scopeReady() || kgID === undefined) {
-      setErrorMsg("Open the task's workspace before approving")
+      setErrorMsg(t(msg("Open the task's workspace before approving")))
       setOverride("error")
       return
     }
     setOverride("applying")
     setErrorMsg("")
     try {
-      await approveAgentJob(uid, props.proposal.jobId)
+      // Only send an override when the user changed it from the planned value,
+      // so ditto-code jobs keep sending a bare approve (2-arg call).
+      const chosen = harness()
+      const harnessOverride =
+        chosen !== harnessOption(props.proposal.harness).id ? chosen : undefined
+      if (harnessOverride) {
+        await approveAgentJob(uid, props.proposal.jobId, harnessOverride)
+      } else {
+        await approveAgentJob(uid, props.proposal.jobId)
+      }
       setOverride("applied")
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
+      setErrorMsg(
+        err instanceof Error ? err.message : t(msg("Failed to approve job"))
+      )
       setOverride("error")
     } finally {
       invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
@@ -215,13 +308,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const onCancel = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
+      setErrorMsg(t(msg("Not signed in")))
       setOverride("error")
       return
     }
     const kgID = proposalKgID()
     if (!scopeReady() || kgID === undefined) {
-      setErrorMsg("Open the task's workspace before cancelling")
+      setErrorMsg(t(msg("Open the task's workspace before cancelling")))
       setOverride("error")
       return
     }
@@ -231,7 +324,9 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       await cancelAgentJob(uid, props.proposal.jobId)
       setOverride("cancelled")
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to cancel job")
+      setErrorMsg(
+        err instanceof Error ? err.message : t(msg("Failed to cancel job"))
+      )
       setOverride("error")
     } finally {
       invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
@@ -259,33 +354,50 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
             <Show
               when={local() === "applied"}
-              fallback={isDocx() ? "Word document" : "Agent job"}
+              fallback={isDocx() ? <T>Word document</T> : <T>Agent job</T>}
             >
-              {isDocx() ? "Document queued" : "Agent dispatched"}
+              {isDocx() ? <T>Document queued</T> : <T>Agent dispatched</T>}
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
             <Show
               when={local() === "applied"}
               fallback={
-                isDocx()
-                  ? "Design, compile, render, and visually inspect a real DOCX"
-                  : "Ditto Code coding harness — review and approve to run"
+                isDocx() ? (
+                  <T>
+                    Design, compile, render, and visually inspect a real DOCX
+                  </T>
+                ) : (
+                  t(
+                    msg("{{label}} coding harness — review and approve to run"),
+                    {
+                      label: harnessOption(harness()).label,
+                    }
+                  )
+                )
               }
             >
-              {isDocx()
-                ? "DOCX Studio is building and checking this document"
-                : "Ditto Code is working on this task"}
+              {isDocx() ? (
+                <T>DOCX Studio is building and checking this document</T>
+              ) : (
+                t(msg("{{label}} is working on this task"), {
+                  label: harnessOption(effectiveHarness()).label,
+                })
+              )}
             </Show>
           </div>
         </div>
         <Show when={isStale()}>
           <span
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
-            title="These instructions were updated after this card. The task below shows the latest version."
+            title={t(
+              msg(
+                "These instructions were updated after this card. The task below shows the latest version."
+              )
+            )}
           >
             <AlertTriangle size={11} />
-            Updated
+            <T>Updated</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
@@ -295,10 +407,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 
       <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
         <div class="flex items-center gap-1.5">
-          <div class="text-xs font-medium text-muted-foreground">Task</div>
+          <div class="text-xs font-medium text-muted-foreground">
+            <T>Task</T>
+          </div>
           <Show when={isStale()}>
             <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
-              · latest
+              · <T>latest</T>
             </span>
           </Show>
         </div>
@@ -307,8 +421,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </p>
         <Show when={isStale()}>
           <p class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
-            The instructions for this task were updated after this card was
-            posted. You&apos;re approving the latest version shown above.
+            <T>
+              The instructions for this task were updated after this card was
+              posted. You&apos;re approving the latest version shown above.
+            </T>
           </p>
         </Show>
       </div>
@@ -316,70 +432,172 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">
         <Show when={props.proposal.repoUrl}>
           <span>
-            repo:{" "}
+            <T>repo:</T>{" "}
             <span class="font-mono text-foreground">
               {props.proposal.repoUrl}
             </span>
           </span>
         </Show>
-        <span>
-          pipeline:{" "}
-          <span class="font-mono text-foreground">{agentLabel()}</span>
-        </span>
-        <Show when={props.proposal.model}>
+        {/* DOCX Studio jobs show a fixed pipeline; agent (code) jobs show the
+            execution-harness dropdown so the user can switch before approving. */}
+        <Show
+          when={isDocx()}
+          fallback={
+            <Show when={multiHarness()}>
+              <Show
+                when={local() === "pending"}
+                fallback={
+                  <span>
+                    <T>harness:</T>{" "}
+                    <span class="font-mono text-foreground">
+                      {harnessOption(effectiveHarness()).label}
+                    </span>
+                  </span>
+                }
+              >
+                <label class="flex items-center gap-1">
+                  <span>
+                    <T>harness:</T>
+                  </span>
+                  <select
+                    class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
+                    aria-label={t(msg("Execution harness"))}
+                    value={harness()}
+                    onChange={(e) => {
+                      const selected = e.currentTarget.value as HarnessId
+                      setHarness(selected)
+                      rememberHarnessForJob(
+                        user()?.uid ?? "",
+                        proposalKgID() ?? "",
+                        props.proposal.jobId,
+                        selected
+                      )
+                    }}
+                  >
+                    <For each={HARNESSES}>
+                      {(h) => (
+                        <option value={h.id}>
+                          {h.label}
+                          {h.id === HARNESS_DITTO_CODE
+                            ? ` ${t(msg("(free)"))}`
+                            : ""}
+                          {!harnessAvailable(h.id)
+                            ? ` ${t(msg("— needs setup"))}`
+                            : ""}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              </Show>
+            </Show>
+          }
+        >
           <span>
-            model:{" "}
+            <T>pipeline:</T>{" "}
+            <span class="font-mono text-foreground">{agentLabel()}</span>
+          </span>
+        </Show>
+        {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
+            harnesses use their own account's model, so showing the Ditto Code
+            default is misleading; hide it for a non-ditto-code harness. */}
+        <Show
+          when={
+            props.proposal.model &&
+            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+          }
+        >
+          <span>
+            <T>model:</T>{" "}
             <span class="font-mono text-foreground">
               {props.proposal.model}
             </span>
           </span>
         </Show>
         <span>
-          timeout:{" "}
+          <T>timeout:</T>{" "}
           <span class="font-mono text-foreground">
             {formatTimeout(props.proposal.timeoutSeconds)}
           </span>
         </span>
-        <Show when={props.proposal.billingMode}>
+        <Show when={billingText()}>
           <span>
-            billing:{" "}
-            <span class="font-mono text-foreground">
-              {props.proposal.billingMode}
-            </span>
+            <T>billing:</T>{" "}
+            <span class="font-mono text-foreground">{billingText()}</span>
           </span>
         </Show>
       </div>
 
+      {/* Selected a BYO harness that isn't connected yet: point the user to
+          configure it (deep-link to API Keys) + a docs link, instead of a dead
+          Approve button. */}
+      <Show when={local() === "pending" && needsConfig()}>
+        <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+          <KeyRound size={14} class="shrink-0" />
+          <span class="min-w-0 flex-1">
+            <T>
+              Connect your <Var>{harnessOption(harness()).label}</Var> account
+              to run this harness.
+            </T>
+          </span>
+          <Show when={harnessOption(harness()).keyDocsUrl}>
+            <a
+              href={harnessOption(harness()).keyDocsUrl!}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 underline hover:decoration-2"
+            >
+              <T>Get a key</T>
+              <ExternalLink size={12} />
+            </a>
+          </Show>
+        </div>
+      </Show>
+
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
-          <Button
-            size="sm"
-            onClick={onApply}
-            disabled={!scopeReady()}
-            title={
-              !scopeReady()
-                ? "Open this task's workspace to approve"
-                : undefined
+          <Show
+            when={needsConfig()}
+            fallback={
+              <Button
+                size="sm"
+                onClick={onApply}
+                disabled={!scopeReady()}
+                title={
+                  !scopeReady()
+                    ? t(msg("Open this task's workspace to approve"))
+                    : undefined
+                }
+              >
+                <T>Approve &amp; run</T>
+              </Button>
             }
           >
-            Approve &amp; run
-          </Button>
+            <Button size="sm" onClick={openHarnessConfig}>
+              <KeyRound size={14} class="mr-1.5" />
+              <T>
+                Configure <Var>{harnessOption(harness()).label}</Var>
+              </T>
+            </Button>
+          </Show>
           <Button
             size="sm"
             variant="outline"
             onClick={onCancel}
             disabled={!scopeReady()}
             title={
-              !scopeReady() ? "Open this task's workspace to cancel" : undefined
+              !scopeReady()
+                ? t(msg("Open this task's workspace to cancel"))
+                : undefined
             }
           >
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Dispatching...
+            <T>Dispatching...</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
@@ -390,20 +608,22 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             disabled={!scopeReady()}
             title={
               !scopeReady()
-                ? "Open this task's workspace to track it"
+                ? t(msg("Open this task's workspace to track it"))
                 : undefined
             }
             class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
-            aria-label={`Track task ${props.proposal.jobId} in Tasks`}
+            aria-label={t(msg("Track task {{jobId}} in Tasks"), {
+              jobId: props.proposal.jobId,
+            })}
           >
             <Check size={14} />
-            Track progress in Tasks
+            <T>Track progress in Tasks</T>
           </Button>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={local() === "error"}>
@@ -422,7 +642,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
                 setOverride(null)
               }}
             >
-              Try again
+              <T>Try again</T>
             </Button>
           </div>
         </Show>

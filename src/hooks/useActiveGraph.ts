@@ -1,6 +1,15 @@
-import { type Accessor, createMemo } from "solid-js"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
+import { queryData } from "@/lib/queryData"
+import { type Accessor, createEffect, createMemo } from "solid-js"
+import {
+  findKnowledgeGraphByAlias,
+  useAccessibleKnowledgeGraphs,
+  useResolvedAccessibleKnowledgeGraphAlias,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  activeGraphAlias,
+  canonicalizeActiveGraphAlias,
+  graphAliasMatches,
+} from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
 // like "feedback-triager"). It lives in the URL as ?graph= (absent or "main" =
@@ -26,41 +35,166 @@ export type ActiveGraphStatus = "main" | "resolved" | "loading" | "missing"
 export interface ActiveGraphState {
   alias: string
   kgID: string
+  threadOwnerUID?: string
   status: ActiveGraphStatus
+  /** Stable, user-facing workspace name for persistent context UI. */
+  label: string
+  /** False for unresolved aliases and resolved read-only workspaces. */
+  canWrite: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
+  companyID?: string
+  companySlug?: string
+  companyName?: string
+}
+
+export interface ActiveGraphTarget {
+  alias: string
+  kgID: string
+  label: string
+  companyID?: string
+  companySlug?: string
+  companyName?: string
+}
+
+/** Capture one immutable, authoritative workspace for an async write flow. */
+export function writableActiveGraphTarget(
+  graph: ActiveGraphState
+): ActiveGraphTarget | null {
+  if (!graph.ready || !graph.canWrite) return null
+  return {
+    alias: graph.alias,
+    kgID: graph.kgID,
+    label: graph.label,
+    companyID: graph.companyID,
+    companySlug: graph.companySlug,
+    companyName: graph.companyName,
+  }
+}
+
+export function activeGraphTargetMatches(
+  target: ActiveGraphTarget,
+  graph: ActiveGraphState
+): boolean {
+  return (
+    graph.ready &&
+    graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID &&
+    graph.companyID === target.companyID
+  )
 }
 
 export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const accessible = useAccessibleKnowledgeGraphs()
+  const alias = activeGraphAlias
+  const shouldResolveRedirect = () => {
+    const requested = alias()
+    if (
+      !requested.includes("/") ||
+      requested.startsWith("@") ||
+      accessible.isPending
+    ) {
+      return false
+    }
+    return !findKnowledgeGraphByAlias(
+      queryData(accessible)?.knowledgeGraphs ?? [],
+      requested
+    )
+  }
+  const redirected = useResolvedAccessibleKnowledgeGraphAlias(
+    alias,
+    shouldResolveRedirect
+  )
+  // Once the redirect-aware API has authorized and resolved the old path,
+  // replace it in the URL. Several settings surfaces intentionally consume the
+  // canonical accessible-graph list directly; converging the URL lets every
+  // existing consumer use that one cache and prevents a stale alias from
+  // lingering across the next reload.
+  createEffect(
+    () => ({
+      canonicalAlias: queryData(redirected)?.alias,
+      requestedAlias: alias(),
+    }),
+    ({ canonicalAlias, requestedAlias }) => {
+      if (
+        canonicalAlias &&
+        !graphAliasMatches(canonicalAlias, requestedAlias)
+      ) {
+        canonicalizeActiveGraphAlias(canonicalAlias, requestedAlias)
+      }
+    }
+  )
   return createMemo<ActiveGraphState>(() => {
-    const alias = activeGraphAlias()
-    if (!alias || alias === "main") {
-      return { alias: "main", kgID: "", status: "main", ready: true }
+    const requestedAlias = alias()
+    if (!requestedAlias || requestedAlias === "main") {
+      return {
+        alias: "main",
+        kgID: "",
+        status: "main",
+        label: "Main Memory",
+        canWrite: true,
+        ready: true,
+      }
     }
     // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
     // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
     // undefined), and reading .data there still suspends. (#1845)
-    if (accessible.isLoading || accessible.isPending) {
-      return { alias, kgID: "", status: "loading", ready: false }
+    if (accessible.isPending) {
+      return {
+        alias: requestedAlias,
+        kgID: "",
+        status: "loading",
+        label: "Loading Space…",
+        canWrite: false,
+        ready: false,
+      }
     }
-    const list = accessible.data?.knowledgeGraphs ?? []
-    const match =
-      list.find((g) => g.alias === alias) ??
-      list.find((g) => graphAliasMatches(g.alias, alias))
+    const list = queryData(accessible)?.knowledgeGraphs ?? []
+    let match = findKnowledgeGraphByAlias(list, requestedAlias)
+    if (!match && shouldResolveRedirect()) {
+      if (redirected.isPending) {
+        return {
+          alias: requestedAlias,
+          kgID: "",
+          status: "loading",
+          label: "Loading Space…",
+          canWrite: false,
+          ready: false,
+        }
+      }
+      match = redirected.isSuccess ? queryData(redirected) : undefined
+    }
     if (!match) {
-      return { alias, kgID: "", status: "missing", ready: false }
+      return {
+        alias: requestedAlias,
+        kgID: "",
+        status: "missing",
+        label: "Unavailable Space",
+        canWrite: false,
+        ready: false,
+      }
     }
-    return { alias, kgID: match.kgID, status: "resolved", ready: true }
+    return {
+      alias: requestedAlias,
+      kgID: match.kgID,
+      threadOwnerUID: match.threadOwnerUID,
+      status: "resolved",
+      label: match.name?.trim() || match.alias,
+      canWrite: match.canWrite,
+      ready: true,
+      companyID: match.companyID,
+      companySlug: match.companySlug,
+      companyName: match.companyName,
+    }
   })
 }
 
-// useActiveGraphKgID maps the active alias to the concrete kg_id the chat/thread/
-// save APIs use — "" for the main KG (the historical default). It returns "" both
-// for the main graph AND while a non-main alias is unresolved; this is intentional
-// for READ query keys (they re-key on resolution). WRITERS must use
-// useActiveGraphState() and check `ready`/`status` instead — see the note above.
-export function useActiveGraphKgID(): Accessor<string> {
+// useActiveGraphKgID maps the active alias to its authoritative namespace.
+// Explicit Personal Main is ""; an unresolved/loading/missing non-main alias is
+// undefined. Consumers must gate graph reads while undefined so an unavailable
+// company route can never hydrate Personal Main data under the wrong label.
+export function useActiveGraphKgID(): Accessor<string | undefined> {
   const state = useActiveGraphState()
-  return createMemo(() => state().kgID)
+  return createMemo(() => (state().ready ? state().kgID : undefined))
 }

@@ -1,10 +1,13 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Accessor } from "solid-js"
 import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { useRetainedUserTools } from "@/hooks/useRetainedUserTools"
+import { msg, useT } from "@/i18n"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
 type CodeModePatch = {
@@ -29,11 +32,9 @@ export function useCodeModePreference(): {
   const { user } = useAuth()
   const userQuery = useUser()
   const queryClient = useQueryClient()
+  const t = useT()
 
-  const safeTools = () => {
-    if (userQuery.isPending) return undefined
-    return userQuery.data?.preferences?.tools
-  }
+  const safeTools = useRetainedUserTools(userQuery)
   // Default off in the UI. An explicit value (true/false) reflects the user's
   // choice; undefined ("never set") displays as off.
   const codeMode = () => safeTools()?.codeMode ?? false
@@ -43,6 +44,9 @@ export function useCodeModePreference(): {
   const fullTools = (patch: CodeModePatch) => {
     const t = safeTools()
     return {
+      // Preserve provider-specific and future tool preferences the current app
+      // version does not know about yet.
+      ...t,
       imageGeneration: t?.imageGeneration ?? true,
       googleSearch: t?.googleSearch ?? true,
       readLinks: t?.readLinks ?? true,
@@ -52,59 +56,53 @@ export function useCodeModePreference(): {
     }
   }
 
-  const mutation = useMutation<
-    User,
-    Error,
-    CodeModePatch,
-    { previousUser: User | undefined; userId: string | undefined }
-  >(() => ({
+  const mutation = useMutation(() => ({
     scope: { id: "code-mode-preference" },
-    mutationFn: (patch) => updateUserPreferences({ tools: fullTools(patch) }),
-    onMutate: async (patch) => {
-      const userId = user()?.uid
-      if (!userId) return { previousUser: undefined, userId }
-
-      await queryClient.cancelQueries({ queryKey: ["user", userId] })
-      const previousUser = queryClient.getQueryData<User>(["user", userId])
-
-      queryClient.setQueryData<User>(["user", userId], (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                tools: { ...current.preferences.tools, ...patch },
-              },
-            }
-          : current
-      )
-
-      return { previousUser, userId }
-    },
-    onSuccess: (updatedUser, _patch, context) => {
-      const userId = context?.userId
-      if (!userId) return
-      queryClient.setQueryData<User>(["user", userId], (currentUser) =>
-        mergeUserProfileUpdate(currentUser, updatedUser)
-      )
-    },
-    onError: (error, _patch, context) => {
-      if (context?.previousUser && context.userId) {
-        queryClient.setQueryData(["user", context.userId], context.previousUser)
-      }
-      console.error("Code Mode preference update error:", error)
-      toast.error("Couldn't save Code Mode setting")
-    },
-    onSettled: (_user, _error, _patch, context) => {
-      if (context?.userId) {
-        queryClient.invalidateQueries({ queryKey: ["user", context.userId] })
-      }
-    },
+    mutationFn: (patch: CodeModePatch) =>
+      updateUserPreferences({ tools: fullTools(patch) }),
   }))
+
+  const persist = async (patch: CodeModePatch) => {
+    const userId = user()?.uid
+    if (!userId) return
+    const key = ["user", userId]
+    await queryClient.cancelQueries({ queryKey: key })
+    try {
+      const updatedUser = await optimisticMutate(
+        () => {
+          const previousUser = queryClient.getQueryData<User>(key)
+          queryClient.setQueryData<User>(key, (current) =>
+            current
+              ? {
+                  ...current,
+                  preferences: {
+                    ...current.preferences,
+                    tools: { ...current.preferences.tools, ...patch },
+                  },
+                }
+              : current
+          )
+          return () => {
+            queryClient.setQueryData(key, previousUser)
+          }
+        },
+        () => mutation.mutate(patch)
+      )
+      queryClient.setQueryData<User>(key, (current) =>
+        mergeUserProfileUpdate(current, updatedUser)
+      )
+    } catch (error) {
+      console.error("Code Mode preference update error:", error)
+      toast.error(t(msg("Couldn't save Code Mode setting")))
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: key })
+    }
+  }
 
   return {
     codeMode,
-    setCodeMode: (enabled) => mutation.mutate({ codeMode: enabled }),
-    isPending: () => userQuery.isPending || mutation.isPending,
+    setCodeMode: (enabled) => persist({ codeMode: enabled }),
+    isPending: () =>
+      (safeTools() === undefined && userQuery.isPending) || mutation.isPending,
   }
 }

@@ -1,4 +1,4 @@
-import { Flag } from "lucide-solid"
+import { Flag } from "@/components/shell/AppIcons"
 import { Component, createSignal, For } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
@@ -10,22 +10,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { FeedbackFlagReason } from "@/hooks/usePairFeedback"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 interface FeedbackFlagDialogProps {
   open: boolean
   onSubmit: (reason: FeedbackFlagReason, details?: string) => Promise<boolean>
   onClose: () => void
+  /** Stable return target when opened from a menu item that unmounts. */
+  returnFocus?: () => HTMLElement | undefined
 }
 
 const FLAG_REASON_OPTIONS: { value: FeedbackFlagReason; label: string }[] = [
-  { value: "inappropriate", label: "Inappropriate" },
-  { value: "harmful", label: "Harmful" },
-  { value: "offensive", label: "Offensive" },
-  { value: "other", label: "Other" },
+  { value: "inappropriate", label: msg("Inappropriate") },
+  { value: "harmful", label: msg("Harmful") },
+  { value: "offensive", label: msg("Offensive") },
+  { value: "other", label: msg("Other") },
 ]
 
 const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
+  const t = useT()
   const [selectedReason, setSelectedReason] =
     createSignal<FeedbackFlagReason>("inappropriate")
   const [details, setDetails] = createSignal("")
@@ -54,14 +58,25 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="max-w-sm sm:max-w-md">
+      <DialogContent
+        class="message-dialog max-w-sm sm:max-w-md"
+        onCloseAutoFocus={(event) => {
+          const target = props.returnFocus?.()
+          if (target?.isConnected) {
+            event.preventDefault()
+            target.focus({ preventScroll: true })
+          }
+        }}
+      >
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
-            <Flag class="h-5 w-5 text-amber-500" />
-            Report response
+            <Flag class="h-5 w-5 text-muted-foreground" />
+            <T>Report response</T>
           </DialogTitle>
           <DialogDescription>
-            Report content that may be inappropriate, harmful, or offensive.
+            <T>
+              Report content that may be inappropriate, harmful, or offensive.
+            </T>
           </DialogDescription>
         </DialogHeader>
 
@@ -74,15 +89,14 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
                   variant={
                     selectedReason() === option.value ? "default" : "outline"
                   }
-                  class={cn(
-                    "justify-start",
-                    selectedReason() === option.value &&
-                      "bg-amber-600 hover:bg-amber-700"
-                  )}
+                  class="justify-start"
+                  aria-pressed={
+                    selectedReason() === option.value ? "true" : "false"
+                  }
                   onClick={() => setSelectedReason(option.value)}
                   disabled={isSubmitting()}
                 >
-                  {option.label}
+                  {t(option.label)}
                 </Button>
               )}
             </For>
@@ -95,7 +109,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
               "focus:ring-ring focus:ring-offset-2 disabled:opacity-50",
               "resize-none"
             )}
-            placeholder="Optional details"
+            placeholder={t(msg("Optional details"))}
             value={details()}
             onInput={(event) => setDetails(event.currentTarget.value)}
             disabled={isSubmitting()}
@@ -109,14 +123,14 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
             disabled={isSubmitting()}
             class="flex-1"
           >
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button
             onClick={handleSubmit}
             disabled={isSubmitting()}
-            class="flex-1 bg-amber-600 hover:bg-amber-700"
+            class="flex-1"
           >
-            {isSubmitting() ? "Submitting..." : "Submit report"}
+            {isSubmitting() ? <T>Submitting...</T> : <T>Submit report</T>}
           </Button>
         </DialogFooter>
       </DialogContent>

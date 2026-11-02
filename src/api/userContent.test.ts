@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
 import { z } from "zod"
 
 // ============================================================================
@@ -15,11 +16,16 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 const mockFetchWithDittoHeaders = vi.fn()
+const mockFetchWithDittoHeadersForUser = vi.fn()
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) =>
     mockFetchWithDittoHeaders(...args),
+  fetchWithDittoHeadersForUser: (...args: unknown[]) =>
+    mockFetchWithDittoHeadersForUser(...args),
   waitForAuthReady: vi.fn(() => Promise.resolve(null)),
+  // The real helper is a plain fetch; keep the tests' global fetch stub.
+  fetchPresignedUpload: (url: string, init: RequestInit) => fetch(url, init),
 }))
 
 const mockPresignURLV2 = vi.fn()
@@ -28,9 +34,13 @@ vi.mock("@/api/bucket", () => ({
   presignURLV2: (...args: unknown[]) => mockPresignURLV2(...args),
 }))
 
+const mockCompressImage = vi.hoisted(() =>
+  vi.fn((file: File) => Promise.resolve(file))
+)
+
 // Mock compressImage to pass through (no-op) so existing tests aren't affected
 vi.mock("@/lib/imageCompression", () => ({
-  compressImage: (file: File) => Promise.resolve(file),
+  compressImage: (file: File) => mockCompressImage(file),
 }))
 
 // Mock global fetch for uploadImage base64 conversion and S3 upload
@@ -99,7 +109,6 @@ const validUploadFileResponse: UploadFileResponse = {
   size: 1024,
   expiration: "2026-03-01T00:00:00Z",
   converted: false,
-  storageKey: "uid-1/attachments/gallery/document.pdf",
 }
 
 const validDeleteConversationResponse: DeleteConversationResponse = {
@@ -132,18 +141,11 @@ describe("UploadFileResponseSchema", () => {
     size: z.number(),
     expiration: z.string(),
     converted: z.boolean(),
-    storageKey: z.string().optional().default(""),
   })
 
   it("should parse a valid upload file response with all fields", () => {
     const result = UploadFileResponseSchema.parse(validUploadFileResponse)
     expect(result).toEqual(validUploadFileResponse)
-  })
-
-  it("defaults storageKey for compatibility with older backends", () => {
-    const { storageKey: _, ...data } = validUploadFileResponse
-    const result = UploadFileResponseSchema.parse(data)
-    expect(result.storageKey).toBe("")
   })
 
   it("should reject missing fileID", () => {
@@ -441,6 +443,31 @@ describe("uploadFile", () => {
     expect(options.body).toBeInstanceOf(FormData)
   })
 
+  it("pins an explicitly captured principal and abort signal for upload", async () => {
+    mockFetchWithDittoHeadersForUser.mockResolvedValue(
+      createMockResponse(validUploadFileResponse)
+    )
+    const controller = new AbortController()
+    const user = { uid: "captured-user" }
+    const file = new File(["content"], "test.txt", { type: "text/plain" })
+
+    await uploadFile(file, "gallery", {
+      user: user as User,
+      signal: controller.signal,
+    })
+
+    expect(mockFetchWithDittoHeaders).not.toHaveBeenCalled()
+    expect(mockFetchWithDittoHeadersForUser).toHaveBeenCalledTimes(1)
+    const [capturedUser, urlBuilder, options] =
+      mockFetchWithDittoHeadersForUser.mock.calls[0]
+    expect(capturedUser).toBe(user)
+    expect(urlBuilder("captured-user")).toBe(
+      "/api/v2/users/captured-user/upload"
+    )
+    expect(options.signal).toBe(controller.signal)
+    expect(options.body).toBeInstanceOf(FormData)
+  })
+
   it("should include subfolder in FormData when provided", async () => {
     mockFetchWithDittoHeaders.mockResolvedValue(
       createMockResponse(validUploadFileResponse)
@@ -615,6 +642,52 @@ describe("uploadImage", () => {
     expect(result).toBe("https://cdn.example.com/presigned/photo.jpg")
   })
 
+  it("keeps the initiating Firebase user through delayed compression", async () => {
+    const accountA = {
+      uid: "account-a",
+      email: "a@example.com",
+      getIdToken: vi.fn(),
+    }
+    let releaseCompression!: (file: File) => void
+    mockCompressImage.mockImplementationOnce(
+      () =>
+        new Promise<File>((resolve) => {
+          releaseCompression = resolve
+        })
+    )
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: {
+        uploadURL: "https://s3.example.com/account-a-upload",
+        fileURL:
+          "https://storage.example.com/account-a/attachments/gallery/photo.jpg",
+        presignedURL: "https://cdn.example.com/account-a/photo.jpg",
+        expiration: new Date("2026-03-01T00:00:00Z"),
+      },
+    })
+    mockGlobalFetch.mockResolvedValue(createMockResponse("", { status: 200 }))
+    const file = new File(["image data"], "photo.jpg", {
+      type: "image/jpeg",
+    })
+
+    const upload = uploadImage(file, { user: accountA as unknown as User })
+    await vi.waitFor(() => expect(mockCompressImage).toHaveBeenCalledOnce())
+    Object.defineProperty(auth, "currentUser", {
+      value: { ...accountA, uid: "account-b" },
+      writable: true,
+      configurable: true,
+    })
+    releaseCompression(file)
+
+    await expect(upload).resolves.toBe(
+      "https://cdn.example.com/account-a/photo.jpg"
+    )
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.anything(),
+      expect.objectContaining({ user: accountA })
+    )
+  })
+
   it("should convert base64 string to File before uploading", async () => {
     const base64Data = "data:image/png;base64,iVBORw0KGgo="
 
@@ -646,7 +719,9 @@ describe("uploadImage", () => {
 
     expect(result).toBe("https://cdn.example.com/presigned/image.jpg")
     // First fetch should be the base64 conversion
-    expect(mockGlobalFetch).toHaveBeenCalledWith(base64Data)
+    expect(mockGlobalFetch).toHaveBeenCalledWith(base64Data, {
+      signal: undefined,
+    })
   })
 
   it("should default to image/jpeg when blob type is empty (base64 input)", async () => {
@@ -887,7 +962,11 @@ describe("uploadImage", () => {
     await uploadImage(file)
 
     expect(mockPresignURLV2).toHaveBeenCalledWith(
-      "attachments/gallery/photo.jpg"
+      "attachments/gallery/photo.jpg",
+      expect.objectContaining({
+        user: expect.objectContaining({ uid: "test-user-456" }),
+        signal: undefined,
+      })
     )
   })
 
@@ -1023,6 +1102,17 @@ describe("deleteConversation", () => {
 
     const url = resolveUrlBuilder(mockFetchDittoAPI)
     expect(url).toBe("/api/v4/users/test-user-123/conversations/conv-abc-456")
+  })
+
+  it("forwards an encoded knowledge graph ID when deleting shared memory", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: validDeleteConversationResponse })
+
+    await deleteConversation("conv-shared", "app_company owner/shared")
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe(
+      "/api/v4/users/test-user-123/conversations/conv-shared?kg=app_company%20owner%2Fshared"
+    )
   })
 
   it("should use DELETE method", async () => {

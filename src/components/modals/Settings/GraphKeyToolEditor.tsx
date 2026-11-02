@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   type Component,
   createEffect,
@@ -7,6 +8,7 @@ import {
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { useMCPTools, useUpdateGraphKeyTools } from "@/hooks/useAppStore"
+import { T } from "@/i18n"
 import ToolPicker from "./ToolPicker"
 
 const GraphKeyToolEditor: Component<{
@@ -18,7 +20,7 @@ const GraphKeyToolEditor: Component<{
   const updateTools = useUpdateGraphKeyTools()
 
   const allTools = createMemo<MCPTool[]>(() =>
-    mcpTools.isPending ? [] : (mcpTools.data?.tools ?? [])
+    mcpTools.isPending ? [] : (queryData(mcpTools)?.tools ?? [])
   )
   const allNames = createMemo(() => allTools().map((t) => t.name))
   const [sel, setSel] = createSignal<string[]>(
@@ -28,14 +30,19 @@ const GraphKeyToolEditor: Component<{
   )
   const [seededAll, setSeededAll] = createSignal(false)
 
-  createEffect(() => {
-    if (seededAll()) return
-    if (props.initialTools && props.initialTools.length) return
-    const names = allNames()
-    if (names.length === 0) return
-    setSel([...names])
-    setSeededAll(true)
-  })
+  createEffect(
+    () => ({
+      seeded: seededAll(),
+      initial: props.initialTools,
+      names: allNames(),
+    }),
+    ({ seeded, initial, names }) => {
+      if (seeded || initial?.length) return
+      if (names.length === 0) return
+      setSel([...names])
+      setSeededAll(true)
+    }
+  )
 
   const toggle = (name: string) =>
     setSel((s) =>
@@ -48,10 +55,10 @@ const GraphKeyToolEditor: Component<{
     const isAll =
       sel().length === all.length && all.every((t) => sel().includes(t))
     const tools = isAll ? [] : sel()
-    updateTools.mutate(
-      { keyId: props.keyId, tools },
-      { onSuccess: () => props.onSaved?.(tools) }
-    )
+    updateTools
+      .mutate({ keyId: props.keyId, tools })
+      .then(() => props.onSaved?.(tools))
+      .catch(() => {})
   }
 
   return (
@@ -67,7 +74,7 @@ const GraphKeyToolEditor: Component<{
           disabled={updateTools.isPending || allNames().length === 0}
           onClick={save}
         >
-          Save
+          <T>Save</T>
         </Button>
       </div>
     </div>

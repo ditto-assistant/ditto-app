@@ -356,6 +356,84 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("serializes selected chat-app recall sources", async () => {
+    await promptFn({
+      input: [makeInput()],
+      memorySourceProviders: ["telegram", "slack"],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.memorySourceProviders).toEqual(["telegram", "slack"])
+  })
+
+  it("serializes connected integration mentions for backend resolution", async () => {
+    await promptFn({
+      input: [{ type: "text", content: "Use @app:notion" }],
+      contextMentions: [{ type: "app", id: "notion", token: "@app:notion" }],
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.contextMentions).toEqual([
+      { type: "app", id: "notion", token: "@app:notion" },
+    ])
+  })
+
+  it("serializes the validated A2UI action without reshaping it", async () => {
+    const a2uiAction = {
+      version: "v0.9" as const,
+      action: {
+        name: "respond" as const,
+        surfaceId: "ui_board",
+        sourceComponentId: "action-0",
+        timestamp: "2026-08-09T18:30:00.000Z",
+        context: {
+          actionId: "approve",
+          response: "Approve the board-call brief.",
+        },
+      },
+    }
+
+    await promptFn({ input: [makeInput()], a2uiAction })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.a2uiAction).toEqual(a2uiAction)
+  })
+
+  it("omits A2UI action metadata from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("a2uiAction")
+  })
+
+  it("serializes the typed temporary-chat surface context", async () => {
+    await promptFn({
+      input: [makeInput()],
+      surfaceContext: { kind: "temporary_chat", version: 1 },
+    })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.surfaceContext).toEqual({
+      kind: "temporary_chat",
+      version: 1,
+    })
+  })
+
+  it("omits surface context from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("surfaceContext")
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 
@@ -773,6 +851,39 @@ describe("prompt SSE events", () => {
     })
   })
 
+  it("preserves backend provenance for code-mode billing results", async () => {
+    const onToolResult = vi.fn()
+    const data = {
+      id: "code:parent:1",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    }
+    simulateSSE([{ event: "tool.result", data: JSON.stringify({ data }) }])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith(data)
+  })
+
+  it("preserves Go-cased backend tool provenance", async () => {
+    const onToolResult = vi.fn()
+    simulateSSE([
+      {
+        event: "tool.result",
+        data: JSON.stringify({
+          data: {
+            ID: "direct-billing",
+            OriginToolName: "manage_billing",
+            Output: '{"kind":"billing_control"}',
+          },
+        }),
+      },
+    ])
+    await promptFn({ input: [makeInput()], onToolResult })
+    expect(onToolResult).toHaveBeenCalledWith({
+      id: "direct-billing",
+      originToolName: "manage_billing",
+      output: '{"kind":"billing_control"}',
+    })
+  })
   it("serializes object tool outputs before invoking onToolResult", async () => {
     const onToolResult = vi.fn()
     const resultData = {
@@ -808,7 +919,7 @@ describe("prompt SSE events", () => {
     expect(onToolResult).not.toHaveBeenCalled()
   })
 
-  it("does not invoke onToolResult when output is empty", async () => {
+  it("invokes onToolResult for empty outputs so the call still completes", async () => {
     const onToolResult = vi.fn()
     simulateSSE([
       {
@@ -818,7 +929,9 @@ describe("prompt SSE events", () => {
     ])
 
     await promptFn({ input: [makeInput()], onToolResult })
-    expect(onToolResult).not.toHaveBeenCalled()
+    // An empty output is still a completion — dropping it left the tool call
+    // spinning forever in the UI.
+    expect(onToolResult).toHaveBeenCalledWith({ id: "tc-1", output: "" })
   })
 
   it("does not invoke onToolResult when data is null", async () => {
@@ -978,6 +1091,27 @@ describe("prompt SSE events", () => {
 
     await promptFn({ input: [makeInput()], onSeedMemories })
     expect(onSeedMemories).not.toHaveBeenCalled()
+  })
+
+  // --- workflow.suggestion ---
+
+  // The suggestion is decided after the turn and arrives on the user stream
+  // (ChatSocketContext); an older backend's SSE copy is ignored.
+  it("ignores a workflow.suggestion event inside the turn", async () => {
+    const onUsage = vi.fn()
+    simulateSSE([
+      {
+        event: "workflow.suggestion",
+        data: JSON.stringify({
+          data: { pairId: "pair-1", suggestion: { status: "open" } },
+        }),
+      },
+    ])
+
+    await expect(
+      promptFn({ input: [makeInput()], onUsage })
+    ).resolves.not.toThrow()
+    expect(onUsage).not.toHaveBeenCalled()
   })
 
   // --- tool.calls ---
@@ -1357,5 +1491,34 @@ describe("prompt complex scenarios", () => {
     expect(body.input).toHaveLength(2)
     expect(body.input[0].type).toBe("text")
     expect(body.input[1].type).toBe("image")
+  })
+})
+
+describe("prompt concurrent-send refusal (HTTP 208)", () => {
+  let promptFn: typeof import("./LLM").prompt
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    const mod = await import("./LLM")
+    promptFn = mod.prompt
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // The backend's single-prompt lock answers 208 Already Reported — a
+  // success-class status. response.ok is TRUE for it, so without an explicit
+  // check the refusal looked like an opened stream with zero events and the
+  // send resolved as an EMPTY SUCCESS (Search rendered "no answer" while the
+  // first, superseded request streamed the real card). Observed on staging-7:
+  // "request aborted: already streaming" answered three of four rapid sends.
+  it("rejects with a human message instead of resolving empty", async () => {
+    simulateSSE([], { status: 208, ok: true, statusText: "Already Reported" })
+    await expect(promptFn({ input: [makeInput()] })).rejects.toThrow(
+      /already answering/i
+    )
   })
 })

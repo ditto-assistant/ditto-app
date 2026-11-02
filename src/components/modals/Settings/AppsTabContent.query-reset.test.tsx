@@ -1,0 +1,402 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { For, Loading } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => (resolve = done))
+  return { promise, resolve }
+}
+
+const state = vi.hoisted(() => ({
+  pending: undefined as Deferred<unknown> | undefined,
+  chatEnabled: false,
+  retryChatLists: vi.fn(),
+  githubNeedsAuth: false,
+  googleStatusError: false,
+  workspaceConnected: [] as string[],
+  reconnectGitHub: vi.fn(),
+  fetch: vi.fn<(url: string) => Promise<unknown>>(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "apps-user" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (url: string) => state.fetch(url),
+  fetchDittoAPI: () => Promise.resolve({ ok: [], err: null }),
+}))
+vi.mock("@/components/apps/AppCatalog", () => ({
+  default: (props: {
+    onRetryNative?: () => void
+    nativeApps: {
+      slug: string
+      name: string
+      status?: string
+      connected?: boolean
+      recommendationSlugs?: string[]
+      onManage: () => void
+    }[]
+  }) => (
+    <>
+      <button onClick={() => props.onRetryNative?.()}>
+        Retry linked connector
+      </button>
+      <For each={props.nativeApps}>
+        {(app) => (
+          <button
+            type="button"
+            data-status={app.status}
+            data-connected={String(app.connected)}
+            data-recommendation-slugs={app.recommendationSlugs?.join(",") ?? ""}
+            onClick={app.onManage}
+          >
+            Open {app.name}
+          </button>
+        )}
+      </For>
+    </>
+  ),
+}))
+vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
+  GitHubLinkedAccounts: () => null,
+}))
+vi.mock("@/components/automations/ToolAccessMatrix", () => ({
+  ToolAccessMatrix: () => null,
+}))
+vi.mock("@/hooks/useGoogleApps", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useGoogleApps")>()
+  return {
+    ...actual,
+    useGoogleStatus: (options: Parameters<typeof actual.useGoogleStatus>[0]) =>
+      state.googleStatusError
+        ? {
+            data: undefined,
+            isPending: false,
+            isSuccess: false,
+            isError: true,
+            error: new Error("Google status unavailable"),
+            refetch: vi.fn(),
+          }
+        : actual.useGoogleStatus(options),
+  }
+})
+vi.mock("@/hooks/useGoogleOAuth", () => ({
+  useGoogleOAuth: () => ({ connect: vi.fn(), isConnecting: () => false }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useGitHub", () => ({
+  useGitHubStatus: () => ({
+    refetch: vi.fn(),
+    isSuccess: true,
+    data: {
+      connected: true,
+      reauthorizationRequired: state.githubNeedsAuth,
+      connection: {
+        id: "gh1",
+        githubLogin: "existing-user",
+        avatarUrl: "",
+        createdAt: "2026-01-01",
+      },
+    },
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubRepos: () => ({
+    isSuccess: true,
+    data: [],
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubOAuth: () => ({
+    connect: state.reconnectGitHub,
+    disconnect: vi.fn(),
+    prepareAppInstallation: vi.fn(),
+    isConnecting: () => false,
+    isDisconnecting: () => false,
+    isInstalling: () => false,
+  }),
+}))
+vi.mock("@/hooks/useSlack", () => ({
+  useSlackStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    isSuccess: true,
+    data: { features: {} },
+    error: null,
+    refetch: vi.fn(),
+  }),
+  useFeature: (key: string) => () =>
+    key === "chat_connectors" && state.chatEnabled,
+}))
+vi.mock("@/hooks/useAppStore", () => ({
+  useMyAppInvites: () => ({
+    isSuccess: true,
+    data: { invites: [] },
+    error: null,
+  }),
+  useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
+  useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
+}))
+vi.mock("@/hooks/useCodeModePreference", () => ({
+  useCodeModePreference: () => ({
+    codeMode: () => false,
+    setCodeMode: vi.fn(),
+    isPending: () => false,
+  }),
+}))
+// V2-only surfaces the Apps tab mounts unconditionally.
+vi.mock("./useChatApps", () => ({
+  useChatApps: () => ({
+    apps: () => [],
+    loading: () => false,
+    error: () => null,
+    retryLists: state.retryChatLists,
+    refreshConnections: vi.fn(),
+    handleConnect: vi.fn(),
+    handleDisconnect: vi.fn(),
+  }),
+}))
+vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
+  GoogleWorkspaceBundleDialog: () => null,
+  useGoogleWorkspaceBundle: () => ({
+    summary: () => ({
+      apps: state.workspaceConnected.map((slug) => ({ slug })),
+      accounts: [],
+      connectedSlugs: state.workspaceConnected,
+      needsAttention: false,
+    }),
+    isError: () => false,
+    isPending: () => false,
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useGitHubToolPreferences", () => ({
+  useGitHubToolPreferences: () => ({
+    githubTools: () => false,
+    githubReadOnly: () => false,
+    setGitHubTools: vi.fn(),
+    setGitHubReadOnly: vi.fn(),
+    isPending: () => false,
+  }),
+}))
+
+import AppsTabContent from "./AppsTabContent"
+
+const google = {
+  isConnected: true,
+  gmailEnabled: true,
+  calendarEnabled: false,
+  docsEnabled: false,
+  sheetsEnabled: false,
+  driveEnabled: false,
+  gcpProjectId: null,
+  accounts: [
+    {
+      id: "acct-1",
+      email: "work@example.com",
+      nickname: "Work",
+      isPrimary: true,
+    },
+  ],
+}
+
+beforeEach(() => {
+  state.chatEnabled = false
+  state.retryChatLists.mockClear()
+  state.pending = undefined
+  state.githubNeedsAuth = false
+  state.googleStatusError = false
+  state.workspaceConnected = []
+  state.reconnectGitHub.mockClear()
+  state.fetch.mockReset()
+  state.fetch.mockImplementation((url) =>
+    url === "/api/v4/users/apps-user/google/status"
+      ? (state.pending?.promise ?? Promise.resolve(google))
+      : Promise.reject(new Error(`Unexpected request ${url}`))
+  )
+})
+afterEach(() => cleanup())
+
+describe("Linked connector retries", () => {
+  it.each([false, true])(
+    "respects chat connector access when enabled=%s",
+    async (enabled) => {
+      state.chatEnabled = enabled
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      })
+      render(() => (
+        <QueryClientProvider client={client}>
+          <AppsTabContent />
+        </QueryClientProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Retry linked connector" })
+      )
+      expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
+    }
+  )
+})
+
+describe("GitHub access recovery", () => {
+  it("prioritizes expired access over a stale connected flag", async () => {
+    state.githubNeedsAuth = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Open GitHub" })
+    )
+    expect(
+      await screen.findByText("GitHub connection expired")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reconnect GitHub" })
+    )
+    expect(state.reconnectGitHub).toHaveBeenCalledOnce()
+  })
+})
+
+describe("Apps native Google manager query reset", () => {
+  it("excludes only the catalog services actually covered by native accounts", async () => {
+    state.workspaceConnected = ["googledocs", "googlesheets"]
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const legacy = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
+    expect(
+      screen.getByRole("button", { name: "Open Google Workspace" })
+    ).toHaveAttribute("data-recommendation-slugs", "googledocs,googlesheets")
+    expect(screen.getByRole("button", { name: "Open GitHub" })).toHaveAttribute(
+      "data-recommendation-slugs",
+      "github"
+    )
+    state.fetch.mockRejectedValue(new Error("background Google status outage"))
+    await client.invalidateQueries({ queryKey: ["google-status", "apps-user"] })
+    await waitFor(() =>
+      expect(client.getQueryState(["google-status", "apps-user"])?.status).toBe(
+        "error"
+      )
+    )
+    expect(legacy).toHaveAttribute("data-connected", "true")
+    expect(legacy).toHaveAttribute("data-recommendation-slugs", "gmail")
+  })
+  it("keeps legacy Google management reachable when its initial status fails", async () => {
+    state.googleStatusError = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const openGoogle = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    expect(openGoogle).toHaveAttribute("data-status", "attention")
+    // An initial failure has never supplied accounts to the retained store.
+    expect(openGoogle).toHaveAttribute("data-connected", "false")
+    expect(openGoogle).toHaveAttribute("data-recommendation-slugs", "")
+    await fireEvent.click(openGoogle)
+    expect(
+      await screen.findByRole("dialog", {
+        name: /^Google Workspace \(legacy\)/,
+      })
+    ).toBeVisible()
+  })
+
+  it("keeps the open focused nickname input through a delayed status reset", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Loading fallback={<p data-testid="apps-suspended">Loading</p>}>
+          <AppsTabContent />
+        </Loading>
+      </QueryClientProvider>
+    ))
+    // The V2 Apps tab lists the legacy Google connection as its own row and
+    // opens the manager from there.
+    const openGoogle = await screen.findByRole("button", {
+      name: "Open Google Workspace (legacy)",
+    })
+    await fireEvent.click(openGoogle)
+    const nickname = await screen.findByRole("textbox", {
+      name: "Nickname for work@example.com",
+    })
+    await fireEvent.input(nickname, { target: { value: "Focused draft" } })
+    nickname.focus()
+
+    const pending = deferred<unknown>()
+    state.pending = pending
+    void client.resetQueries({ queryKey: ["google-status", "apps-user"] })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["google-status", "apps-user"])
+      ).toMatchObject({ status: "pending", fetchStatus: "fetching" })
+    )
+    await waitFor(() => {
+      expect(screen.queryByTestId("apps-suspended")).toBeNull()
+      expect(
+        screen.getByRole("textbox", { name: "Nickname for work@example.com" })
+      ).toBe(nickname)
+      expect(document.activeElement).toBe(nickname)
+      expect(nickname).toHaveValue("Focused draft")
+    })
+    pending.resolve(google)
+  })
+})

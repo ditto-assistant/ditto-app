@@ -10,6 +10,7 @@ import {
   listAppInvites,
   listApps,
   putTryoutLink,
+  StoreAppsResponseSchema,
   submitPublishRequest,
   TryoutLinkSchema,
   updateApp,
@@ -63,6 +64,14 @@ describe("AppsListResponseSchema", () => {
 
   it("defaults apps to empty array", () => {
     const result = AppsListResponseSchema.parse({})
+    expect(result.apps).toEqual([])
+  })
+})
+
+describe("StoreAppsResponseSchema", () => {
+  it("normalizes a null app catalog to an empty list", () => {
+    const result = StoreAppsResponseSchema.parse({ apps: null })
+
     expect(result.apps).toEqual([])
   })
 })

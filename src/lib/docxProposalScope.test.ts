@@ -10,6 +10,8 @@ describe("DOCX canonical graph scope", () => {
       alias: "feedback",
       kgID: "",
       status: "loading" as const,
+      label: "Loading workspace…",
+      canWrite: false,
       ready: false,
     }
 
@@ -23,6 +25,8 @@ describe("DOCX canonical graph scope", () => {
         alias: "main",
         kgID: "",
         status: "main",
+        label: "Main memory",
+        canWrite: true,
         ready: true,
       })
     ).toBe("")
@@ -32,6 +36,8 @@ describe("DOCX canonical graph scope", () => {
           alias: "feedback",
           kgID: "app_feedback_owner",
           status: "resolved",
+          label: "Feedback",
+          canWrite: true,
           ready: true,
         },
         "app_feedback_owner"

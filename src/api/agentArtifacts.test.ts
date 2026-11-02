@@ -55,6 +55,18 @@ describe("agentArtifactContentPath", () => {
     expect(agentArtifactContentPath("agent/a", "word doc", "kg/a")).toBe(
       "/api/v5/agents/agent%2Fa/artifacts/word%20doc/content?kg=kg%2Fa"
     )
+    expect(agentArtifactContentPath("main", "a1")).toBe(
+      "/api/v5/agents/main/artifacts/a1/content"
+    )
+  })
+
+  it("asks for an attachment disposition when downloading", () => {
+    expect(
+      agentArtifactContentPath("main", "a1", "kg/a", { download: true })
+    ).toBe("/api/v5/agents/main/artifacts/a1/content?kg=kg%2Fa&download=1")
+    expect(agentArtifactContentPath("main", "a1", "", { download: true })).toBe(
+      "/api/v5/agents/main/artifacts/a1/content?download=1"
+    )
   })
 
   it("uses Ditto auth headers and returns the streaming response", async () => {
@@ -207,6 +219,21 @@ describe("deleteAgentProject", () => {
 })
 
 describe("listAgentArtifactsPage", () => {
+  it("sends a Files surface with the same page request", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ items: [] })
+
+    await listAgentArtifactsPage("main", {
+      surface: "documents",
+      page: 2,
+      pageSize: 1000,
+      compact: true,
+    })
+
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
+      "/api/v5/agents/main/artifacts?page=2&pageSize=1000&surface=documents&compact=true"
+    )
+  })
+
   it("combines exact path and projectDir filters with encoded values", async () => {
     fetchDittoAPIOrThrowMock.mockResolvedValue({ items: [] })
 
@@ -220,6 +247,16 @@ describe("listAgentArtifactsPage", () => {
 
     expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
       "/api/v5/agents/agent%2Fa/artifacts?page=1&pageSize=1&path=shared%2Findex.html.md&projectDir=project+%231%2Foriginal&compact=true&kg=kg%2Fa"
+    )
+  })
+
+  it("serializes q for server-side text search", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ items: [] })
+
+    await listAgentArtifactsPage("main", { q: "muscle shoals", compact: true })
+
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
+      "/api/v5/agents/main/artifacts?page=1&pageSize=10&q=muscle+shoals&compact=true"
     )
   })
 })

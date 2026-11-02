@@ -1,7 +1,6 @@
 ---
 name: handle-review-comments
-description: Background task to address PR review comments on a Ditto repo — clones the repo fresh, checks out the branch via Graphite, fixes review comments, submits, and resolves threads. Use when handling review feedback on a PR in ditto-app or backend.
-argument-hint: "<branch-name-or-PR-URL> [--repo ditto-app|backend]"
+description: "Background agent for Ditto PR review comments: fresh clone, GitHub Stack checkout, focused fixes, submit, and thread resolution."
 ---
 
 # Review Comments (background agent)
@@ -19,11 +18,11 @@ Designed to run via the `Agent` tool with `run_in_background: true`.
 End-to-end review-feedback resolution:
 
 1. Clone the target Ditto repo into a fresh directory **one level above** the current cwd
-2. Initialize Graphite and check out the target branch
+2. Check out the target GitHub Stack and PR branch
 3. Fetch all unresolved review comments via the GitHub REST API
 4. Read referenced source files, understand each comment
 5. Apply fixes
-6. Amend the branch via `gt modify` and `gt submit --no-edit`
+6. Commit the fix, rebase descendants, and push the stack with `gh stack`
 7. Resolve all review threads via the GraphQL API
 8. Update PR title/body if scope changed
 9. Report
@@ -77,19 +76,17 @@ if [ -d "$SRC_DIR/.git" ]; then
 fi
 ```
 
-### 3. Initialize Graphite & Check Out
+### 3. Check Out the GitHub Stack
 
 ```bash
-gt init --trunk main
-gt get "$BRANCH"
+git config rerere.enabled true
+git config remote.pushDefault origin
+gh stack checkout "$PR_NUMBER"
+gh stack checkout "$BRANCH"
+gh stack view --json
 ```
 
-If the branch arrives "frozen," unfreeze:
-```bash
-gt unfreeze
-```
-
-See [`graphite`](../graphite/SKILL.md) for full reference.
+If local stack tracking conflicts with GitHub, inspect both definitions before changing anything. Use `gh stack unstack --local` only when replacing stale local tracking is safe. See [GitHub's stack workflow](../github/SKILL.md#branches-and-pr-stacks) for the full reference.
 
 ### 4. Fetch Review Comments
 
@@ -112,6 +109,30 @@ gh api repos/ditto-assistant/$REPO/pulls/$PR_NUMBER/reviews --paginate \
   --jq '.[] | select(.state != "APPROVED") | {id, state, body}'
 ```
 
+#### Stack-wide triage (`scripts/stack-review-comments.sh`)
+
+When working a GitHub Stack of many PRs, use the helper script to list every
+**unresolved** review thread across the **entire stack** at once — so you can
+triage which PRs need attention before diving into any single one.
+
+It determines the branches from `gh stack view --json`, resolves each branch's PR number, queries the GitHub GraphQL API for
+review threads, keeps only the unresolved ones, and prints a compact per-PR
+summary (`#<num> <branch>` with each thread as `[<author> @ <path>] <body…>`)
+plus a total count. PRs with no unresolved threads are noted as "clean".
+
+```bash
+# From inside the repo, on any branch in the stack:
+./scripts/stack-review-comments.sh
+
+# Or pass an explicit branch list:
+./scripts/stack-review-comments.sh --branches "br1 br2 br3"
+
+# Override repo detection if needed:
+./scripts/stack-review-comments.sh --repo backend
+```
+
+Once you've picked a PR to handle, run this skill for that branch as usual.
+
 ### 5. Understand & Fix
 
 For every comment:
@@ -129,20 +150,14 @@ For Ditto-specific surfaces:
 ### 6. Modify & Submit
 
 ```bash
-gt modify                       # amend HEAD, keep commit message, restack descendants
-gt submit --no-edit             # force-push
+git add path/to/fixed-file
+git commit -m "fix: address review feedback"
+gh stack rebase --upstack
+gh stack push --remote origin
+gh stack view --json
 ```
 
-If `gt submit` fails with a restack warning:
-```bash
-gt restack
-gt submit --no-edit
-```
-
-If new commit message is warranted (rare — only when the scope materially changed):
-```bash
-gt modify -m "<new commit/PR title>"
-```
+If the branch should remain a single commit, amend deliberately with `git commit --amend --no-edit` before rebasing. Otherwise keep focused review-fix commits and let squash merge produce the final single commit.
 
 ### 7. Resolve Review Threads
 
@@ -202,4 +217,4 @@ Output a short summary:
 - The clone directory under `${TMPDIR:-/tmp}` is disposable — the user can delete it after the PR merges. The skill does NOT clean up automatically.
 - If a comment requires **architectural judgment** or is ambiguous, **do NOT guess** — leave the thread open and surface it in the final report.
 - Never use `--no-verify` on commits, even if pre-commit hooks fail. Fix the underlying issue.
-- For backend PRs that touch generated code: run `just generate` and stage the result before `gt modify`.
+- For backend PRs that touch generated code: run `just generate` and stage the result before committing.

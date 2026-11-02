@@ -1,4 +1,4 @@
-import { ThumbsDown, ThumbsUp } from "lucide-solid"
+import { ThumbsDown, ThumbsUp } from "@/components/shell/AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { msg, T, useT } from "@/i18n"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +28,7 @@ interface FeedbackCommentDialogProps {
 const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
   props
 ) => {
+  const t = useT()
   const { isMobile, isMac } = getPlatformInfo()
   const [comment, setComment] = createSignal("")
   const [isSubmitting, setIsSubmitting] = createSignal(false)
@@ -61,7 +63,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="max-w-sm sm:max-w-md">
+      <DialogContent class="message-dialog max-w-sm sm:max-w-md">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Show
@@ -70,11 +72,14 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
             >
               <ThumbsUp class="h-5 w-5 text-green-500" />
             </Show>
-            Add a comment
+            <T>Add a comment</T>
           </DialogTitle>
           <DialogDescription>
-            Tell us more about why you {isLike() ? "liked" : "didn't like"} this
-            response.
+            {isLike() ? (
+              <T>Tell us more about why you liked this response.</T>
+            ) : (
+              <T>Tell us more about why you didn't like this response.</T>
+            )}
           </DialogDescription>
         </DialogHeader>
 
@@ -88,8 +93,8 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
             )}
             placeholder={
               isLike()
-                ? "What made this response helpful?"
-                : "How could this response be improved?"
+                ? t(msg("What made this response helpful?"))
+                : t(msg("How could this response be improved?"))
             }
             value={comment()}
             onInput={(e) => setComment(e.currentTarget.value)}
@@ -106,7 +111,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
             disabled={isSubmitting()}
             class="flex-1"
           >
-            Skip
+            <T>Skip</T>
           </Button>
           <Button
             onClick={handleSubmit}
@@ -118,9 +123,14 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
                 : "bg-red-600 hover:bg-red-700"
             )}
           >
-            {isSubmitting()
-              ? "Saving..."
-              : `Save comment${!isMobile ? ` (${isMac ? "⌘" : "Ctrl"}+↵)` : ""}`}
+            {isSubmitting() ? (
+              <T>Saving...</T>
+            ) : (
+              <>
+                <T>Save comment</T>
+                {!isMobile ? ` (${isMac ? "⌘" : "Ctrl"}+↵)` : ""}
+              </>
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

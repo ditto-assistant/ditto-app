@@ -5,17 +5,15 @@ import {
   addCompanyDomain,
   addCompanyMember,
   CompaniesListSchema,
-  type CompanyDomain,
   CompanyDomainsListSchema,
-  type CompanyInvitation,
   CompanyInvitationsListSchema,
-  type CompanyInvite,
   CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
-  type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
+  CompanyMCPConnectionRequestsListSchema,
+  type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
@@ -29,6 +27,7 @@ import {
   promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
+  reviewCompanyMCPConnectionRequest,
   revokeCompanyInvite,
   revokeCompanyInviteLink,
   updateCompany,
@@ -73,7 +72,6 @@ export function useMyCompanyInvitations() {
     queryKey: "companyInvitations",
     url: "/api/v5/company-invitations",
     schema: CompanyInvitationsListSchema,
-    fallback: { invitations: [] as CompanyInvitation[] },
     staleTime: 30 * 1000,
   })
 }
@@ -105,6 +103,13 @@ export function useCompanyMembers(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
+    // This always-mounted query is disabled while no company graph is active.
+    // Seed the disabled key so even an accidental render-time `.data` read
+    // cannot suspend the app-wide shell; updatedAt=0 still forces a real fetch
+    // as soon as a concrete company id enables the query.
+    initialData: { members: [] as CompanyMember[] },
+    initialDataUpdatedAt: 0,
+    placeholderData: { members: [] as CompanyMember[] },
     staleTime: 60 * 1000,
   })
 }
@@ -115,8 +120,48 @@ export function useCompanyDomains(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
     schema: CompanyDomainsListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { domains: [] as CompanyDomain[] },
   })
+}
+
+export function useCompanyMCPConnectionRequests(
+  companyId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["companyMCPConnectionRequests", companyId()],
+    url: () =>
+      `/api/v5/companies/${encodeURIComponent(companyId())}/mcp-connection-requests`,
+    schema: CompanyMCPConnectionRequestsListSchema,
+    enabled: () => enabled() && companyId().length > 0,
+    staleTime: 30 * 1000,
+    refetchInterval: 15_000,
+  })
+}
+
+export function useReviewCompanyMCPConnectionRequest(
+  companyId: Accessor<string>
+) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      requestId: string
+      status: "approved" | "denied"
+    }) => {
+      const result = await reviewCompanyMCPConnectionRequest(
+        companyId(),
+        input.requestId,
+        input.status
+      )
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["companyMCPConnectionRequests", companyId()],
+      })
+      queryClient.invalidateQueries({ queryKey: ["agent-tools"] })
+    },
+  }))
 }
 
 export function useCompanyInvites(companyId: Accessor<string>) {
@@ -125,7 +170,6 @@ export function useCompanyInvites(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
     schema: CompanyInvitesListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { invites: [] as CompanyInvite[] },
   })
 }
 
@@ -244,7 +288,8 @@ export function useUpgradeHandleToCompany() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: {
-      newHandle: string
+      newHandle?: string
+      companyHandle?: string
       kgOption: "adopt" | "empty"
     }) => {
       const r = await upgradeHandleToCompany(input)
@@ -458,7 +503,6 @@ export function useCompanyJoinOptions() {
     queryKey: "companyJoinOptions",
     url: "/api/v5/company-join-options",
     schema: CompanyJoinOptionsListSchema,
-    fallback: { companies: [] as CompanyJoinOption[] },
     staleTime: 30 * 1000,
   })
 }

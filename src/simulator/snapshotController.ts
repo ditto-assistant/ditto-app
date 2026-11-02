@@ -1,7 +1,5 @@
-import {
-  requestArtifactViewer,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { installSimulatorFeedbackReview } from "./feedbackReview"
+import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   normalizeMemoriesTab,
   normalizeSettingsSurfaceTab,
@@ -14,6 +12,8 @@ import {
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
+import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
+import { getUpdateState, UPDATE_READY } from "@/lib/updateService"
 
 function markSnapshotReady() {
   requestAnimationFrame(() => {
@@ -31,11 +31,25 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
   if (typeof window === "undefined") return
 
   const params = new URL(window.location.href).searchParams
+  installSimulatorFeedbackReview(params.get("feedback"))
   const snapshot = params.get("snapshot")
   if (!snapshot) return
 
   try {
-    setRightSidebarOpen(false)
+    // Visual update-state review without depending on service-worker timing.
+    // Keep this fixture simulator-only; it exercises the real update listener,
+    // notification store, bell badge, and drawer.
+    if (import.meta.env.VITE_SIMULATOR && params.get("update") === "ready") {
+      const state = getUpdateState()
+      window.setTimeout(() => {
+        window.dispatchEvent(
+          new CustomEvent(UPDATE_READY, {
+            detail: { ...state, status: "update-ready", needsRefresh: true },
+          })
+        )
+        toggleNotificationsPopover(true)
+      }, 300)
+    }
 
     if (snapshot === "files" || snapshot === "mobile-files") {
       threads.setActiveThreadId(null, { invalidateConversations: false })
