@@ -74,6 +74,7 @@ const mocks = vi.hoisted(() => ({
   fileAgent: vi.fn(),
   unfileAgent: vi.fn(),
   renameSection: vi.fn(),
+  foldThreads: false,
 }))
 
 vi.mock("@/hooks/useChatSections", () => ({
@@ -161,9 +162,14 @@ vi.mock("./RemoteSessions", () => ({
     <p>remote sessions for {props.harness}</p>
   ),
 }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "fold_threads" && mocks.foldThreads,
+}))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
     agentName: string
+    newThread?: boolean
     onShowHistory?: () => void
     onArchive?: () => void
     onNewSection?: () => void
@@ -172,6 +178,9 @@ vi.mock("./AgentRowMenu", () => ({
       <button aria-label={`Ditto actions for ${props.agentName}`}>
         Actions
       </button>
+      {props.newThread !== false && (
+        <button aria-label={`New thread in ${props.agentName}`} />
+      )}
       {props.onShowHistory && (
         <button
           aria-label={`${props.agentName} chats`}
@@ -245,6 +254,7 @@ describe("BotSidebar", () => {
     mocks.streaming = []
     mocks.laneOptions = []
     mocks.laneRows = []
+    mocks.foldThreads = false
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -499,6 +509,40 @@ describe("BotSidebar", () => {
     expect(ditto.textContent).toContain("ditto-today")
     fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
     expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
+  })
+
+  it("lists agents only, with no thread rows or new threads, when threads are folded", () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString()
+    mocks.sessions = [
+      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
+      thread("ops-pinned", { agentId: "ops", pinned: true }),
+      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+    ]
+    mocks.foldThreads = true
+    render(() => <BotSidebar />)
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("list", { name: "Recent Ditto chats" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /^ops-today/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^New thread in/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ops agent chats" })).toBeNull()
+    // The agents themselves are all still there and open their chats.
+    expect(screen.getByRole("button", { name: /^Ops agent/ })).toBeVisible()
+  })
+
+  it("keeps thread rows and New Thread with threads not folded", () => {
+    mocks.sessions = [thread("ops-pinned", { agentId: "ops", pinned: true })]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    expect(
+      screen.getAllByRole("button", { name: /^New thread in/ }).length
+    ).toBeGreaterThan(0)
   })
 
   it("marks Ditto current on a Main draft, as when Main does not exist yet", () => {
