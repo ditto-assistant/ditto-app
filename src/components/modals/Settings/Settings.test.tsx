@@ -848,6 +848,45 @@ describe("Studio settings navigation", () => {
     ).toBeNull()
   })
 
+  // DITTO-2126: where your data and credentials live is Settings, not
+  // Customize. Each moved page is reachable from its new home and gone from
+  // the old one.
+  it("lists Secrets and Private storage under Settings › Data & Privacy", () => {
+    const { container } = render(() => (
+      <StudioSettingsNav
+        space="settings"
+        activeTab="general"
+        items={visibleNavigationSpaceItems("settings", () => true)}
+        onSelect={vi.fn()}
+      />
+    ))
+    const group = [
+      ...container.querySelectorAll(".studio-settings-nav-group"),
+    ].find(
+      (node) =>
+        node.querySelector(".studio-settings-nav-label")?.textContent ===
+        "Data & Privacy"
+    ) as HTMLElement
+    expect(group).toBeTruthy()
+    expect(
+      within(group)
+        .getAllByRole("tab")
+        .map((tab) => tab.textContent)
+    ).toEqual([
+      "Import",
+      "Export & backup",
+      "Secrets",
+      "Private storage",
+      "Privacy & account",
+    ])
+    const customize = [
+      ...visibleNavigationSpaceItems("ai", () => true),
+      ...visibleNavigationSpaceItems("connections", () => true),
+    ].map((item) => item.id)
+    expect(customize).not.toContain("secrets")
+    expect(customize).not.toContain("storage")
+  })
+
   it("moves through the grouped Settings rail in visible order", async () => {
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")

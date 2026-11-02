@@ -14,6 +14,10 @@ export const NAVIGATION_SPACE_TABS = {
     "referrals",
     "import",
     "passport",
+    // Where your data and credentials live (DITTO-2126); /connections/secrets
+    // and /connections/storage open them here.
+    "secrets",
+    "storage",
     "danger",
     "consoles",
     "dev",
@@ -21,7 +25,7 @@ export const NAVIGATION_SPACE_TABS = {
     "about",
   ],
   ai: ["instructions", "groups", "models", "workflows", "agents"],
-  connections: ["apps", "mcp", "ditto-code", "teleport", "storage", "secrets"],
+  connections: ["apps", "mcp", "ditto-code", "teleport"],
 } as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
 
 export function isNavigationSpace(value: string): value is NavigationSpace {

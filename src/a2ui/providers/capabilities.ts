@@ -27,11 +27,16 @@ import {
 
 // Pure navigation data keeps this provider usable from the prompt pipeline:
 // importing settings components here would pull auth/platform UI into LLM.ts.
+// Every configuration prefix opens a tab where it lives now (DITTO-2122), so
+// a deep link written before a page moved (an older manifest, the backend's
+// copy of it) still resolves to that page.
 const tabsByCapabilityPath = new Map<string, SettingsSurfaceTab>(
   Object.values(NAVIGATION_SPACE_TABS).flatMap((tabs) =>
     tabs.flatMap((tab) => [
       [navigationPathForTab(tab), tab] as const,
       [`/settings/${tab}`, tab] as const,
+      [`/ai/${tab}`, tab] as const,
+      [`/connections/${tab}`, tab] as const,
     ])
   )
 )

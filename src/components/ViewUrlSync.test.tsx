@@ -315,6 +315,10 @@ describe("ViewUrlSync", () => {
     ["/ai/apps", "connections", "apps", "/connections/apps"],
     ["/connections/models", "ai", "models", "/ai/models"],
     ["/connections/instructions", "ai", "instructions", "/ai/instructions"],
+    // DITTO-2126
+    ["/connections/secrets", "settings", "secrets", "/settings/secrets"],
+    ["/connections/storage", "settings", "storage", "/settings/storage"],
+    ["/connections/hippius", "settings", "storage", "/settings/storage"],
   ])("redirects %s to the page's home", (path, surface, tab, canonical) => {
     setPathname(path!)
     flush()

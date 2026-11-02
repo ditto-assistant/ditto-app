@@ -507,7 +507,10 @@ describe("configuration destination ownership", () => {
     ["models", "ai"],
     ["apps", "connections"],
     ["mcp", "connections"],
-    ["storage", "connections"],
+    ["teleport", "connections"],
+    // Data and credentials live in Settings (DITTO-2126).
+    ["storage", "settings"],
+    ["secrets", "settings"],
     ["general", "settings"],
     ["preferences", "settings"],
     ["friends", "friends"],
@@ -525,11 +528,11 @@ describe("configuration destination ownership", () => {
     flush()
     requestAI("models")
     flush()
-    requestConnections("storage")
+    requestConnections("mcp")
     flush()
     expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
     expect(getLastNavigationSpaceTab("ai")).toBe("models")
-    expect(getLastNavigationSpaceTab("connections")).toBe("storage")
+    expect(getLastNavigationSpaceTab("connections")).toBe("mcp")
     requestAI()
     flush()
     expect(settingsSurfaceTab()).toBe("models")
