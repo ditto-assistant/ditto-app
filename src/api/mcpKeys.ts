@@ -59,14 +59,28 @@ export const DeviceVerifyResponseSchema = z.object({
   message: z.string(),
 })
 
-/** CLI actions a device code can carry (FUNNEL-CONTRACT §1). */
-export const DEVICE_CODE_INTENTS = ["login", "claude", "codex"] as const
+/**
+ * Actions a device code can carry (FUNNEL-CONTRACT §1). `mcp_link` is not the
+ * CLI: an MCP connection's `link_account` tool asks the approving account to
+ * join that connection.
+ */
+export const DEVICE_CODE_INTENTS = [
+  "login",
+  "claude",
+  "codex",
+  "mcp_link",
+] as const
 export const DeviceCodeIntentSchema = z.enum(DEVICE_CODE_INTENTS)
 export type DeviceCodeIntent = z.infer<typeof DeviceCodeIntentSchema>
 
 export function parseDeviceCodeIntent(raw: unknown): DeviceCodeIntent {
   const parsed = DeviceCodeIntentSchema.safeParse(raw)
   return parsed.success ? parsed.data : "login"
+}
+
+/** The coding harnesses pick an inference endpoint; login and links do not. */
+export function deviceIntentWantsEndpoint(intent: DeviceCodeIntent): boolean {
+  return intent === "claude" || intent === "codex"
 }
 
 /** Context the backend stored when the CLI requested the device code. */
