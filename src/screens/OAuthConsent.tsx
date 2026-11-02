@@ -127,6 +127,30 @@ export function skipsConsent(
   )
 }
 
+/**
+ * For a client identified by a metadata URL, whoever hosts that document sets
+ * the client and its redirect, so the consent screen names both hosts.
+ */
+export function urlClientHosts(
+  id: string,
+  redirectUri?: string
+): { client: string; redirect: string } | null {
+  if (!/^https?:\/\//i.test(id)) return null
+  // Only a web URL has a host worth naming; cursor://cb is a native handoff.
+  const host = (value?: string) => {
+    try {
+      const url = new URL(value ?? "")
+      return url.protocol === "https:" || url.protocol === "http:"
+        ? url.host
+        : ""
+    } catch {
+      return ""
+    }
+  }
+  const client = host(id)
+  return client ? { client, redirect: host(redirectUri) } : null
+}
+
 /** Returns a friendly display name for known client metadata URLs (e.g. Claude). */
 export function oauthClientDisplayName(
   id: string,
@@ -149,8 +173,22 @@ export function oauthClientDisplayName(
   } catch {
     // Opaque registered client IDs retain the existing fallback.
   }
-  if (id.endsWith("mcp-oauth-client-metadata") || id.includes("claude.ai")) {
-    return "Claude"
+  // Claude's client metadata URL, matched exactly: a substring match let any
+  // https client_id that mentioned claude.ai appear as "Claude" (DITTO-896).
+  try {
+    const client = new URL(id)
+    if (
+      client.origin === "https://claude.ai" &&
+      !client.username &&
+      !client.password &&
+      !client.search &&
+      !client.hash &&
+      client.pathname === "/oauth/mcp-oauth-client-metadata"
+    ) {
+      return "Claude"
+    }
+  } catch {
+    // Not a URL client ID.
   }
   // A generated client_id ("ditto-<hex>") means nothing to the person
   // consenting; the site they will be sent back to does. Only reached when
@@ -887,6 +925,20 @@ export default function OAuthConsent() {
               </Show>
             </Show>
           </p>
+          <Show when={urlClientHosts(clientId(), redirectUri())}>
+            {(hosts) => (
+              <p
+                class="mt-2 text-xs text-muted-foreground [overflow-wrap:anywhere]"
+                data-testid="oauth-client-hosts"
+              >
+                <T>Client hosted at</T> <strong>{hosts().client}</strong>
+                <Show when={hosts().redirect}>
+                  {" · "}
+                  <T>returns you to</T> <strong>{hosts().redirect}</strong>
+                </Show>
+              </p>
+            )}
+          </Show>
           <Show when={partnerConsent()}>
             <p class="mt-2 text-sm text-muted-foreground">
               <T>
