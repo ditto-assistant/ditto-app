@@ -419,3 +419,32 @@ it("lets one agent override a style choice and saves it to that agent", async ()
     })
   )
 })
+
+it("numbers same-titled instructions by visible rows, not style entries", async () => {
+  const withStyle = initial()
+  withStyle.settings.extensions.unshift({
+    key: "writing.length",
+    title: "Response length",
+    text: "Prefer concise answers.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withStyle)
+  mocks.data = data
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  const add = screen.getByRole("button", { name: "Add instruction" })
+  fireEvent.click(add)
+  flush()
+  fireEvent.click(add)
+  flush()
+  const added = await screen.findAllByRole("switch", {
+    name: /^Enable Custom instruction/,
+  })
+  expect(added.map((element) => element.getAttribute("aria-label"))).toEqual([
+    "Enable Custom instruction 2",
+    "Enable Custom instruction 3",
+  ])
+})

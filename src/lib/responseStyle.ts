@@ -123,12 +123,14 @@ export function withResponseStyle(
   return [
     ...rest,
     {
-      ...(previous ?? { evidence: [] }),
+      ...previous,
       key: control.key,
       title: control.title,
       text: option.text,
       enabled: true,
       origin: "user",
+      // An explicit choice carries no learned provenance.
+      evidence: [],
       updatedAt: now.toISOString(),
     },
   ]

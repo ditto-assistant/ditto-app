@@ -209,12 +209,16 @@ export default function InstructionExtensionsSection() {
   }
   // Accessible name for an entry's controls. "Add instruction" gives every new
   // entry the same title, so number entries whose title is not unique.
+  // Style entries render as controls, not rows, so number by visible rows.
   const controlName = (index: number) => {
     const extensions = draft.view?.settings.extensions ?? []
+    const rows = extensions.flatMap((extension, i) =>
+      isResponseStyleKey(extension.key) ? [] : [i]
+    )
     const title = (i: number) => extensions[i]?.title || "Custom instruction"
     const name = title(index)
-    const shared = extensions.filter((_, i) => title(i) === name).length > 1
-    return shared ? `${name} ${index + 1}` : name
+    const shared = rows.filter((i) => title(i) === name).length > 1
+    return shared ? `${name} ${rows.indexOf(index) + 1}` : name
   }
   return (
     <section

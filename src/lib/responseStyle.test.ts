@@ -103,11 +103,18 @@ describe("response style (DITTO-2123)", () => {
     ])
     // A learned value becomes the person's explicit choice when changed.
     const learned = [
-      entry("writing.tone", "Prefer a formal tone.", { origin: "inferred" }),
+      entry("writing.tone", "Prefer a formal tone.", {
+        origin: "inferred",
+        evidence: [{ memoryId: "m1" }],
+      }),
     ]
     expect(
       withResponseStyle(learned, control("writing.tone"), "warm")[0]
-    ).toMatchObject({ origin: "user", text: "Prefer a warm, friendly tone." })
+    ).toMatchObject({
+      origin: "user",
+      text: "Prefer a warm, friendly tone.",
+      evidence: [],
+    })
     expect(withResponseStyle(chosen, emoji, "")).toEqual([other])
   })
 })
