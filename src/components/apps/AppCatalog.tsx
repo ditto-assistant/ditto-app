@@ -921,8 +921,24 @@ export const AppCatalog: Component<{
         .filter((app) => issueSlugs.has(app.slug))
         .map((app) => app.slug)
     ).size
+    // Variants the list folds into a native app are in the server total.
+    const folded = new Set(
+      pages()
+        .flatMap((page) => page.apps)
+        .map(presentComposioApp)
+        .filter(
+          (app) =>
+            app.connections.length === 0 &&
+            nativeVendorKeys().has(catalogVendorKey(app.name))
+        )
+        .map((app) => app.slug)
+    ).size
     return (
-      total() + nativeApps().length + (issuePages()[0]?.total ?? 0) - overlap
+      total() +
+      nativeApps().length +
+      (issuePages()[0]?.total ?? 0) -
+      overlap -
+      folded
     )
   })
   const catalogPending = () =>

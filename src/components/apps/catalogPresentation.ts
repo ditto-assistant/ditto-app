@@ -46,13 +46,14 @@ const containsWords = (text: string, words: string) =>
 
 /**
  * The product an entry connects, so variants compare equal: "GitHub MCP" and
- * the native GitHub, or two "Rev AI" toolkits. Mirrors the backend's
+ * the native GitHub, or two "Rev AI" toolkits. Only a separate trailing "MCP"
+ * word is dropped, so "AcmeMCP" stays its own product. Mirrors the backend's
  * catalogVendorKey.
  */
 export const catalogVendorKey = (name: string): string => {
-  const key = compact(normalizeCatalogText(name))
-  const trimmed = key.replace(/mcp$/, "")
-  return trimmed || key
+  const words = normalizeCatalogText(name).split(" ").filter(Boolean)
+  if (words.length > 1 && words.at(-1) === "mcp") words.pop()
+  return words.join("")
 }
 
 /**
@@ -69,13 +70,14 @@ export const catalogSearchRank = (
   const needle = normalizeCatalogText(query)
   if (!needle) return 0
   const compactNeedle = compact(needle)
+  const needleVendor = catalogVendorKey(query)
   let rank = CATALOG_SEARCH_MISS
   for (const field of [app.name, app.slug]) {
     const text = normalizeCatalogText(field)
     if (!text) continue
     if (
       compact(text) === compactNeedle ||
-      catalogVendorKey(field) === compactNeedle
+      catalogVendorKey(field) === needleVendor
     )
       rank = Math.min(rank, 0)
     else if (compact(text).startsWith(compactNeedle)) rank = Math.min(rank, 1)

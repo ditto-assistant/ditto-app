@@ -2216,6 +2216,7 @@ describe("AppCatalog", () => {
       variant("zulip_mcp", "Zulip MCP", true),
       apps[2],
     ]
+    mocks.catalogTotal = 3
     const { container } = render(() => (
       <AppCatalog
         connectionDirectory
@@ -2246,6 +2247,8 @@ describe("AppCatalog", () => {
         )
       ).toEqual(["Zulip MCP", "Notion", "GitHub", "Zulip"])
     )
+    // The count leaves out the folded GitHub MCP row.
+    expect(container.textContent).toContain("4 apps")
   })
 
   // DITTO-1888: a prefix match must not read as "Ditto has Loom".

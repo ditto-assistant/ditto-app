@@ -112,4 +112,16 @@ describe("catalog presentation", () => {
   ])("treats %s as a variant of %s", (variant, product) => {
     expect(catalogVendorKey(variant)).toBe(catalogVendorKey(product))
   })
+
+  it("keeps an MCP suffix that is part of the product name", () => {
+    expect(catalogVendorKey("AcmeMCP")).toBe("acmemcp")
+    expect(catalogVendorKey("MCP")).toBe("mcp")
+    expect(catalogSearchRank(app("acmemcp", "AcmeMCP", ""), "mcp")).toBe(
+      CATALOG_SEARCH_MISS
+    )
+  })
+
+  it("finds the native app when the query names its MCP variant", () => {
+    expect(catalogSearchRank(app("github", "GitHub", ""), "GitHub MCP")).toBe(0)
+  })
 })
