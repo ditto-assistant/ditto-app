@@ -49,4 +49,3 @@ export const temporaryChatStreaming = streaming
 export function setTemporaryChatStreaming(active: boolean): void {
   setStreaming(active)
 }
-

@@ -204,6 +204,8 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalled())
     // Foundation B: the card stays in place through scroll anchoring of the
     // column-reverse feed, not a scripted hold; the card itself must survive.
-    expect(container.querySelector("[data-recipe-proposal-card]")).not.toBeNull()
+    expect(
+      container.querySelector("[data-recipe-proposal-card]")
+    ).not.toBeNull()
   })
 })
