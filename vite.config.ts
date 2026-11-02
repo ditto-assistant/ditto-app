@@ -265,6 +265,13 @@ export default defineConfig(({ mode }) => ({
                 // build — and the update prompt never reaches a one-off
                 // visitor arriving from another app's sign-in (DITTO-1057).
                 /^\/oauth\//,
+                // Firebase Hosting's reserved auth handler and helpers. The
+                // app shell must never answer them, or a sign-in that returns
+                // through this origin lands on "This link doesn't go anywhere".
+                /^\/__\//,
+                // Desktop 3.5.3's sign-in handoff. Newer desktops open
+                // /oauth/desktop-sign-in, which the rule above already covers.
+                /^\/connect\/desktop-google/,
               ],
               runtimeCaching: [
                 {

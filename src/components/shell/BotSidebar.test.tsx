@@ -49,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   sessions: [] as Session[],
+  streaming: [] as string[],
   surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
@@ -123,7 +124,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.surface,
 }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: (id: string) => mocks.streaming.includes(id),
+    streamingThreadIds: () => mocks.streaming,
+  }),
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: 10 },
@@ -238,6 +242,7 @@ describe("BotSidebar", () => {
     mocks.fetching = () => false
     mocks.counts = null
     mocks.sessions = []
+    mocks.streaming = []
     mocks.laneOptions = []
     mocks.laneRows = []
     setSidebarDrill(null)
@@ -379,6 +384,41 @@ describe("BotSidebar", () => {
     expect(mocks.renameSection).toHaveBeenCalledWith("s1", "Personal")
   })
   afterEach(cleanup)
+
+  it("animates every working agent at once and leaves idle ones still", () => {
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...["a1", "a2", "a3", "a4", "a5", "idle1", "idle2"].map((id) =>
+        agent(id, { name: `Agent ${id}` })
+      ),
+    ]
+    // Five agents busy: three on their main thread, one on a side thread,
+    // one through a socket frame on a thread outside the loaded page.
+    mocks.sessions = [thread("a4-side", { agentId: "a4" })]
+    mocks.streaming = [
+      "main",
+      "a1-main",
+      "a2-main",
+      "a3-main",
+      "a4-side",
+      "a5-main",
+    ]
+    render(() => <BotSidebar />)
+    const working = [
+      ...document.querySelectorAll(".agent-avatar[data-working]"),
+    ]
+    expect(working).toHaveLength(6)
+    const animated = document.querySelectorAll(".paper-avatar--working")
+    expect(animated).toHaveLength(5)
+    const list = screen.getByRole("list", { name: "Agents" })
+    for (const id of ["idle1", "idle2"]) {
+      const row = [...list.querySelectorAll(".bot-row")].find((el) =>
+        el.textContent?.includes(`Agent ${id}`)
+      )!
+      expect(row.querySelector(".agent-avatar[data-working]")).toBeNull()
+      expect(row.querySelector("svg.paper-avatar")).not.toBeNull()
+    }
+  })
 
   it("lists only Ditto agents, with Ditto as the primary card", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }

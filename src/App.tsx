@@ -66,8 +66,8 @@ const UpdateNotificationWrapper = () => {
 }
 
 // Lazy-loaded app shells — only one of these downloads on first paint, decided
-// by the entry pathname. /mcp* and /connect/* routes get the slim onboarding
-// shell; everything else gets the full provider tree (chat, memories,
+// by the entry pathname. /mcp*, /connect/* and the desktop sign-in handoff get
+// the slim onboarding shell; everything else gets the full provider tree (chat, memories,
 // threads, modals, etc.).
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
@@ -81,7 +81,8 @@ const StudioPrototype = import.meta.env.VITE_SIMULATOR
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
-    window.location.pathname.startsWith("/connect/"))
+    window.location.pathname.startsWith("/connect/") ||
+    window.location.pathname === "/oauth/desktop-sign-in")
 const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&

@@ -204,7 +204,10 @@ vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),
 }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
 }))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({

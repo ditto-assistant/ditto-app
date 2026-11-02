@@ -8,42 +8,62 @@ import {
 import type { AddressInfo } from "node:net"
 
 /**
- * Google sign-in for the desktop app runs in the person's default browser, where
- * their Google session already lives, instead of an embedded Electron window
- * that starts with no cookies.
+ * Social sign-in for the desktop app runs in the person's default browser,
+ * where their Google, Apple, GitHub or X session already lives, instead of an
+ * embedded Electron window that starts with no cookies.
  *
- * The app opens `<app origin>/connect/desktop-google?port=…&state=…&code=…`.
- * After the person confirms the pairing code the app is showing, that page
- * signs in with Google and form-POSTs the short-lived Google credential to this
- * loopback listener, which only accepts one request carrying the matching
- * one-time state from the app's own origin. The renderer then exchanges the
- * credential with Firebase exactly as the native mobile flow does.
+ * The app opens `<app origin>/oauth/desktop-sign-in?provider=…&port=…&state=…&code=…`.
+ * The `/oauth/` path is one every shipped service worker leaves to the
+ * network, so a browser holding an older cached build still gets this page.
+ * After the person confirms the pairing code the app is showing, the page
+ * signs in with a popup and form-POSTs the serialized Firebase OAuth
+ * credential to this loopback listener, which only accepts one request
+ * carrying the matching one-time state. The renderer then rebuilds the
+ * credential and exchanges it with Firebase.
  */
 
-export const DESKTOP_GOOGLE_HANDOFF_PATH = "/connect/desktop-google"
+export const DESKTOP_SIGN_IN_PATH = "/oauth/desktop-sign-in"
 const CALLBACK_PATH = "/callback"
 const MAX_BODY_BYTES = 64 * 1024
-const MAX_TOKEN_LENGTH = 16 * 1024
-export const GOOGLE_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000
+const MAX_FIELD_LENGTH = 16 * 1024
+export const BROWSER_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000
 export const PAIRING_CODE_PATTERN = /^\d{6}$/
 
-export type GoogleSignInCredential = {
-  idToken?: string
-  accessToken?: string
+/** Providers the desktop app signs in with through the browser. */
+export const BROWSER_SIGN_IN_PROVIDERS = {
+  google: "google.com",
+  apple: "apple.com",
+  github: "github.com",
+  twitter: "twitter.com",
+} as const
+
+export type BrowserSignInProvider = keyof typeof BROWSER_SIGN_IN_PROVIDERS
+
+export function isBrowserSignInProvider(
+  value: unknown
+): value is BrowserSignInProvider {
+  return (
+    typeof value === "string" && Object.hasOwn(BROWSER_SIGN_IN_PROVIDERS, value)
+  )
 }
 
-export type GoogleSignInResult =
-  | ({ ok: true } & GoogleSignInCredential)
+export type BrowserSignInResult =
+  | {
+      ok: true
+      /** `OAuthCredential.toJSON()` output, for `OAuthCredential.fromJSON`. */
+      credential: string
+    }
   | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
-export type GoogleSignInOptions = {
+export type BrowserSignInOptions = {
   /** Origin of the hosted app the desktop window loads. */
   appOrigin: string
+  provider: BrowserSignInProvider
   /**
-   * Six digits the app shows next to its Google button. The browser page shows
-   * the same digits and only starts Google sign-in after the person confirms
-   * them, so a handoff link the app did not open cannot quietly collect a
-   * credential for some other local listener.
+   * Six digits the app shows next to its sign-in button. The browser page
+   * shows the same digits and only starts sign-in after the person confirms
+   * them, so a link the app did not open cannot quietly collect a credential
+   * for some other local listener.
    */
   pairingCode: string
   openExternal(url: string): Promise<void>
@@ -52,8 +72,8 @@ export type GoogleSignInOptions = {
   createState?: () => string
 }
 
-export type GoogleSignInHandle = {
-  result: Promise<GoogleSignInResult>
+export type BrowserSignInHandle = {
+  result: Promise<BrowserSignInResult>
   cancel(): void
 }
 
@@ -87,10 +107,23 @@ function readBody(request: IncomingMessage): Promise<string | null> {
   })
 }
 
-function tokenField(form: URLSearchParams, name: string): string | undefined {
-  const value = form.get(name)?.trim()
-  if (!value || value.length > MAX_TOKEN_LENGTH) return undefined
-  return value
+/**
+ * Accepts only a serialized credential for the provider this sign-in asked
+ * for, so a page cannot hand back a different provider's account.
+ */
+function readCredential(
+  form: URLSearchParams,
+  provider: BrowserSignInProvider
+): string | null {
+  const raw = form.get("credential")
+  if (!raw || raw.length > MAX_FIELD_LENGTH) return null
+  try {
+    const parsed = JSON.parse(raw) as { providerId?: unknown }
+    if (parsed?.providerId !== BROWSER_SIGN_IN_PROVIDERS[provider]) return null
+  } catch {
+    return null
+  }
+  return raw
 }
 
 function reply(response: ServerResponse, status: number, body: string): void {
@@ -103,34 +136,39 @@ function reply(response: ServerResponse, status: number, body: string): void {
   response.end(body)
 }
 
-export function buildHandoffURL(
+export function buildSignInURL(
   appOrigin: string,
+  provider: BrowserSignInProvider,
   port: number,
   state: string,
   pairingCode: string
 ): string {
-  const url = new URL(DESKTOP_GOOGLE_HANDOFF_PATH, appOrigin)
+  const url = new URL(DESKTOP_SIGN_IN_PATH, appOrigin)
+  url.searchParams.set("provider", provider)
   url.searchParams.set("port", String(port))
   url.searchParams.set("state", state)
   url.searchParams.set("code", pairingCode)
   return url.toString()
 }
 
-export function startGoogleSignIn(
-  options: GoogleSignInOptions
-): GoogleSignInHandle {
+export function startBrowserSignIn(
+  options: BrowserSignInOptions
+): BrowserSignInHandle {
   const state = options.createState?.() ?? randomBytes(32).toString("base64url")
   const appOrigin = new URL(options.appOrigin).origin
-  if (!PAIRING_CODE_PATTERN.test(options.pairingCode)) {
-    throw new Error("Google sign-in needs a six-digit pairing code.")
+  if (!isBrowserSignInProvider(options.provider)) {
+    throw new Error("Unsupported sign-in provider.")
   }
-  let settle: (result: GoogleSignInResult) => void = () => undefined
+  if (!PAIRING_CODE_PATTERN.test(options.pairingCode)) {
+    throw new Error("Sign-in needs a six-digit pairing code.")
+  }
+  let settle: (result: BrowserSignInResult) => void = () => undefined
   let settled = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let server: Server | undefined
   let claimed = false
 
-  const result = new Promise<GoogleSignInResult>((resolve) => {
+  const result = new Promise<BrowserSignInResult>((resolve) => {
     settle = (value) => {
       if (settled) return
       settled = true
@@ -170,19 +208,18 @@ export function startGoogleSignIn(
       return
     }
     claimed = true
-    const idToken = tokenField(form, "idToken")
-    const accessToken = tokenField(form, "accessToken")
+    const credential = readCredential(form, options.provider)
     // Settle (which closes the listener) only once the page has been written.
     // A browser that disconnects mid-response emits close without finish.
-    if (!idToken && !accessToken) {
+    if (!credential) {
       const fail = () => settle({ ok: false, code: "failed" })
       response.once("finish", fail).once("close", fail)
-      reply(response, 400, "Google did not return a credential.")
+      reply(response, 400, "The sign-in did not return a credential.")
       // close fired before the listeners existed; settle() ignores repeats.
       if (response.destroyed) fail()
       return
     }
-    const succeed = () => settle({ ok: true, idToken, accessToken })
+    const succeed = () => settle({ ok: true, credential })
     response.once("finish", succeed).once("close", succeed)
     reply(response, 200, DONE_PAGE)
     if (response.destroyed) succeed()
@@ -194,11 +231,17 @@ export function startGoogleSignIn(
     const { port } = server!.address() as AddressInfo
     timer = setTimeout(
       () => settle({ ok: false, code: "timeout" }),
-      options.timeoutMs ?? GOOGLE_SIGN_IN_TIMEOUT_MS
+      options.timeoutMs ?? BROWSER_SIGN_IN_TIMEOUT_MS
     )
     options
       .openExternal(
-        buildHandoffURL(appOrigin, port, state, options.pairingCode)
+        buildSignInURL(
+          appOrigin,
+          options.provider,
+          port,
+          state,
+          options.pairingCode
+        )
       )
       .catch(() => settle({ ok: false, code: "failed" }))
   })
