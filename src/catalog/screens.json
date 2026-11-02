@@ -333,7 +333,7 @@
   {
     "id": "ai-agents",
     "label": "Agent integrations",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/agents",
     "source": "src/components/shell/AgentsSurface.tsx",
     "kind": "screen",
@@ -342,7 +342,7 @@
   {
     "id": "ai-instructions",
     "label": "Instructions",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/instructions",
     "source": "src/components/modals/Settings/InstructionExtensionsSection.tsx",
     "kind": "screen",
@@ -351,7 +351,7 @@
   {
     "id": "ai-groups",
     "label": "Memory settings",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/groups",
     "source": "src/components/modals/Settings/KnowledgeGraphsTabContent.tsx",
     "kind": "screen",
@@ -360,7 +360,7 @@
   {
     "id": "ai-workflows",
     "label": "Workflows",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/workflows",
     "source": "src/components/workflows/WorkflowsSurface.tsx",
     "kind": "screen",
@@ -369,7 +369,7 @@
   {
     "id": "ai-models",
     "label": "Models",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/models",
     "source": "src/components/model-preferences/ModelPreferencesModal.tsx",
     "kind": "screen",
@@ -1099,7 +1099,7 @@
   {
     "id": "new-agent-legacy",
     "label": "New task",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/files/tasks",
     "source": "src/components/agent-tasks/NewAgentModal.tsx",
     "kind": "overlay",
@@ -1294,7 +1294,7 @@
   {
     "id": "model-picker",
     "label": "Model picker",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/chat",
     "source": "src/components/modals/ModelSwitchModal.tsx",
     "kind": "overlay",
@@ -1304,7 +1304,7 @@
   {
     "id": "model-detail",
     "label": "Model details",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/models",
     "source": "src/components/model-preferences/ModelDetailSheet.tsx",
     "kind": "overlay",
@@ -1388,7 +1388,7 @@
   {
     "id": "agent-projects",
     "label": "Agent projects",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/agents",
     "source": "src/components/agents/AgentProjectsDialog.tsx",
     "kind": "overlay",
@@ -1398,7 +1398,7 @@
   {
     "id": "agent-merge",
     "label": "Merge agents",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/agents",
     "source": "src/components/agents/MergeAgentsDialog.tsx",
     "kind": "overlay",
@@ -1408,7 +1408,7 @@
   {
     "id": "agent-move",
     "label": "Move agent",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/agents",
     "source": "src/components/agents/MoveAgentDialog.tsx",
     "kind": "overlay",
@@ -1418,7 +1418,7 @@
   {
     "id": "agent-transfer",
     "label": "Transfer agent",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/agents",
     "source": "src/components/agents/TransferAgentDialog.tsx",
     "kind": "overlay",
@@ -1616,7 +1616,7 @@
   {
     "id": "model-comparison",
     "label": "Compare models",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/models",
     "source": "src/components/model-preferences/ModelComparison.tsx",
     "kind": "overlay",
@@ -1676,7 +1676,7 @@
   {
     "id": "model-details-full",
     "label": "Model capabilities",
-    "group": "Agents & AI",
+    "group": "Customize",
     "route": "/ai/models",
     "source": "src/components/model-preferences/ModelDetails.tsx",
     "kind": "overlay",

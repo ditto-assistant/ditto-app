@@ -559,9 +559,8 @@ function AccountLanding(props: {
   const returnLabel = createMemo(() => {
     switch (settingsReturnSurface()) {
       case "ai":
-        return t(msg("Agents & AI"))
       case "connections":
-        return t(msg("Connections"))
+        return t(msg("Customize"))
       case "archived":
         return t(msg("Archived chats"))
       case "friends":

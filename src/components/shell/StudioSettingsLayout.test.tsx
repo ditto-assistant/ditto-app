@@ -100,7 +100,9 @@ describe("Studio Settings keyboard navigation", () => {
       expect(screen.queryByRole("tablist")).toBeNull()
       expect(screen.queryByRole("tab")).toBeNull()
       expect(screen.queryByRole("group", { name: "Customize" })).toBeNull()
-      expect(screen.queryByRole("button", { name: "Agents & AI" })).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "Customize section" })
+      ).toBeNull()
       expect(screen.queryByRole("button", { name: /section$/ })).toBeNull()
       // The content still names the sidebar tab that labels it.
       expect(screen.getByRole("tabpanel")).toHaveAttribute(
@@ -141,7 +143,7 @@ describe("Studio Settings keyboard navigation", () => {
       await fireEvent.click(element)
       flush()
     }
-    const trigger = screen.getByRole("button", { name: "Agents & AI section" })
+    const trigger = screen.getByRole("button", { name: "Customize section" })
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     flush()
     await press(await screen.findByRole("menuitemradio", { name: "Models" }))

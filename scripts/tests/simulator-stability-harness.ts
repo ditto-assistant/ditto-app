@@ -2954,7 +2954,7 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
       label: "Appearance",
       section: "Preferences",
     },
-    { id: "models", label: "Models", section: "Agents & AI" },
+    { id: "models", label: "Models", section: "Ditto" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3001,33 +3001,24 @@ async function runMobileSidebarColdSettingsStability(page: Page) {
 type MobileSettingsTab = {
   id: "apps" | "consoles" | "models" | "preferences"
   label: "Connectors" | "Admin & developer" | "Models" | "Appearance"
-  section: "Advanced" | "Connections" | "Preferences" | "Agents & AI"
+  section: "Advanced" | "Connections" | "Preferences" | "Ditto"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "consoles", label: "Admin & developer", section: "Advanced" },
-  { id: "models", label: "Models", section: "Agents & AI" },
+  { id: "models", label: "Models", section: "Ditto" },
   { id: "apps", label: "Connectors", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   const destination =
-    tab.id === "models"
-      ? "Agents & AI"
-      : tab.id === "apps"
-        ? "Connections"
-        : "Settings"
+    tab.id === "models" || tab.id === "apps" ? "Customize" : "Settings"
   const sectionLabel =
-    tab.id === "models"
-      ? "Agents & AI section"
-      : tab.id === "apps"
-        ? "Connections section"
-        : "Settings section"
+    destination === "Customize" ? "Customize section" : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // Agents & AI and Connections are the two halves of Customize, which is a
-  // launcher item since the rail left the drawer (DITTO-1753); the page's
-  // switch picks the half. Settings stays the drawer's footer gear.
+  // Customize (its Ditto and Connections groups) is a launcher item since the
+  // rail left the drawer (DITTO-1753). Settings stays the drawer's footer gear.
   if (destination === "Settings") {
     await menu.getByRole("button", { name: "Settings", exact: true }).click()
   } else {
@@ -3038,13 +3029,9 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
     state: "detached",
     timeout: 30_000,
   })
-  // Customize lands on Agents & AI; its mobile picker also lists the
-  // Connections sections, so both halves are one picker choice away.
-  await selectMobileSettingsSection(
-    page,
-    tab.label,
-    destination === "Settings" ? sectionLabel : "Agents & AI section"
-  )
+  // Customize's mobile picker lists both its groups, so every tab is one
+  // picker choice away.
+  await selectMobileSettingsSection(page, tab.label, sectionLabel)
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)

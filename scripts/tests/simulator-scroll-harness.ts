@@ -796,8 +796,8 @@ async function openStudioAgentHistory(scope: Locator, agent: string) {
 
 /**
  * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
- * chat are launcher items; Agents & AI and Connections are the two halves of
- * Customize; Settings is the footer gear; Chats is the pane's "Back to
+ * chat are launcher items; "Customize: Connections" opens Customize on its
+ * Connections group (DITTO-2122); Settings is the footer gear; Chats is the pane's "Back to
  * agents". `scope` is the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
@@ -825,9 +825,9 @@ async function clickStudioDestination(
       .click()
     await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
-  if (label === "Agents & AI" || label === "Connections") {
+  if (label === "Customize" || label === "Customize: Connections") {
     await launch("Customize")
-    if (label === "Connections") {
+    if (label === "Customize: Connections") {
       // Desktop lists both halves of Customize in the sidebar panel; the
       // mobile section picker lists them too.
       const panelNav = page.locator(".studio-customize-nav")
@@ -839,7 +839,7 @@ async function clickStudioDestination(
         await selectMobileSettingsSection(
           page,
           "Connectors",
-          "Agents & AI section"
+          "Customize section"
         )
     }
     return
@@ -1909,8 +1909,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   for (const group of [
     {
       space: "ai",
-      label: "Agents & AI",
-      sectionLabel: "Agents & AI section",
+      label: "Customize",
+      sectionLabel: "Customize section",
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
@@ -1920,8 +1920,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     },
     {
       space: "connections",
-      label: "Connections",
-      sectionLabel: "Connections section",
+      label: "Customize: Connections",
+      sectionLabel: "Customize section",
       tabs: [
         ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],
