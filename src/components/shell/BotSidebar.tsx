@@ -100,9 +100,9 @@ const AGENT_RECENT_LIMIT = 3
  * agent sit only its pinned threads and the ones active in the last day,
  * read from the threads page the shell already loaded; older threads stay in
  * the agent's history, its drill-in, which loads them only when opened.
- * New chat always starts in Ditto; a thread with another agent is started on
- * purpose from that agent's +. Messaging apps and coding clients are in the
- * launcher, not here.
+ * Opening an agent opens its conversation where it left off; a new thread is
+ * started on purpose from the agent's ··· menu, and its full history is in the
+ * same menu. Messaging apps and coding clients are in the launcher, not here.
  */
 export default function BotSidebar(props: { onNavigate?: () => void }) {
   const t = useT()
@@ -216,11 +216,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
   const onChat = () => mainSurface() === "chat"
   const isActive = (agent: ChatAgent): boolean => {
-    // Ditto's empty Home screen is Ditto's conversation too.
+    // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
     if (
       agent.kind === "main" &&
       mainSurface() === "new-chat" &&
-      pendingAgentThread()?.continueMain
+      pendingAgentThread()?.main
     )
       return true
     if (!onChat()) return false
@@ -232,11 +232,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const agentName = (agent: ChatAgent): string =>
     agent.kind === "main" ? t(msg("Ditto")) : agent.name
 
-  // Ditto opens on its empty Home screen and the send continues its one Main
-  // conversation; no thread is created. Threads are started only on purpose
-  // (New Thread in the ··· menu) or opened from the list (DITTO-1753).
+  // Every agent, Ditto included, opens on its conversation's latest messages;
+  // no thread is created. Threads are started only on purpose (New Thread in
+  // the ··· menu) or opened from the list (DITTO-1753).
   const openBot = (agent: ChatAgent): void => {
-    if (agent.kind === "main") surfaces.openMainChat()
+    if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
       surfaces.openThread(mainThreadOf(agent))
@@ -246,10 +246,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const openRecent = (agent: ChatAgent, session: Session): void => {
     threads.registerThreadMetadata(session, [agent])
     surfaces.openThread(session.id)
-    props.onNavigate?.()
-  }
-  const newThread = (agent: ChatAgent): void => {
-    surfaces.openNewChat({ agentId: agent.id, agentName: agent.name })
     props.onNavigate?.()
   }
 
@@ -486,18 +482,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </div>
                 <CollapseToggle agent={main()} />
                 <RecentThreads agent={main()} />
-                <button
-                  type="button"
-                  class="bot-history"
-                  onClick={() =>
-                    setSidebarDrill({ kind: "agent", agent: main() })
-                  }
-                >
-                  <BrandIcon name="clock" size={14} />
-                  <span>
-                    <T>All Ditto chats</T>
-                  </span>
-                </button>
               </div>
             )}
           </Show>
@@ -675,21 +659,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                   aria-label={t(msg("Replying"))}
                                 />
                               </Show>
-                            </button>
-                            {/* A new thread with an agent is a choice, made here.
-                          Plain New chat always goes to Ditto. */}
-                            <button
-                              type="button"
-                              class="bot-row__threads"
-                              aria-label={t(msg("New thread with {{name}}"), {
-                                name: agent().name,
-                              })}
-                              title={t(msg("New thread with {{name}}"), {
-                                name: agent().name,
-                              })}
-                              onClick={() => newThread(agent())}
-                            >
-                              <BrandIcon name="plus" size={16} />
                             </button>
                             <span class="bot-row__threads bot-row__menu">
                               <AgentRowMenu
