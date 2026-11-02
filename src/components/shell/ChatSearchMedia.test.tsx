@@ -90,9 +90,11 @@ describe("ChatSearchMedia", () => {
   it("finds messages in this chat and reveals the one picked", () => {
     const feed = document.createElement("div")
     feed.className = "messages-scroll-view"
-    feed.innerHTML = '<div data-message-id="p1">row</div>'
+    feed.innerHTML =
+      '<div data-message-id="p1"><div class="chat-message-row is-user">prompt</div><div class="chat-message-row">reply</div></div>'
     document.body.append(feed)
-    const row = feed.firstElementChild as HTMLElement
+    // The matched prompt is revealed, not the whole (possibly tall) pair.
+    const row = feed.querySelector<HTMLElement>(".is-user")!
     row.scrollIntoView = vi.fn()
     const onReveal = vi.fn()
 

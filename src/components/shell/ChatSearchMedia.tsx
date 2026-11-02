@@ -23,13 +23,26 @@ import {
 } from "./chatSearchRequest"
 import "./ChatSearchMedia.css"
 
-/** Brings a message in the open chat into view and marks it briefly. */
-export function revealChatMessage(messageId: string): boolean {
-  const row = document.querySelector<HTMLElement>(
+/**
+ * Brings the matched side of a message in the open chat into view and marks
+ * it briefly. A whole pair can be taller than the feed, so the prompt or the
+ * reply is the target, not the pair.
+ */
+export function revealChatMessage(
+  messageId: string,
+  role: ChatSearchHit["role"] = "assistant"
+): boolean {
+  const pair = document.querySelector<HTMLElement>(
     `.messages-scroll-view [data-message-id="${CSS.escape(messageId)}"]`
   )
-  if (!row) return false
-  row.scrollIntoView({ block: "center", behavior: "smooth" })
+  if (!pair) return false
+  const row =
+    pair.querySelector<HTMLElement>(
+      role === "user"
+        ? ".chat-message-row.is-user"
+        : ".chat-message-row:not(.is-user)"
+    ) ?? pair
+  row.scrollIntoView({ block: "start", behavior: "smooth" })
   row.classList.add("is-search-target")
   setTimeout(() => row.classList.remove("is-search-target"), 1600)
   return true
@@ -67,7 +80,7 @@ export default function ChatSearchMedia(props: {
   const searching = () => query().trim().length >= MIN_CHAT_SEARCH_LENGTH
 
   const openHit = (hit: ChatSearchHit) => {
-    if (revealChatMessage(hit.messageId)) props.onRevealMessage?.()
+    if (revealChatMessage(hit.messageId, hit.role)) props.onRevealMessage?.()
   }
 
   const tabs = (): { id: ChatSearchMediaTab; label: string }[] => [

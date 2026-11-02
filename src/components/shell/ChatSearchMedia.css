@@ -189,6 +189,7 @@
 
 /* The message a search result revealed, marked for a moment. */
 
+.chat-message-row.is-search-target,
 [data-message-id].is-search-target {
   border-radius: 12px;
   box-shadow: 0 0 0 2px color-mix(in oklch, var(--primary) 55%, transparent);

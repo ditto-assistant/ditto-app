@@ -64,4 +64,25 @@ describe("searchChatMessages", () => {
   it("returns nothing when no loaded message matches", () => {
     expect(searchChatMessages(messages, "tides")).toEqual([])
   })
+
+  it("matches what the reader sees, not markdown link targets", () => {
+    const [hit] = searchChatMessages(
+      [
+        pair(
+          "md",
+          "2026-11-02T10:00:00Z",
+          "",
+          "[Here's a **harbor** seal](ditto://artifact/main/seal.png)"
+        ),
+      ],
+      "harbor"
+    )
+    expect(`${hit.before}${hit.match}${hit.after}`).toBe("Here's a harbor seal")
+    expect(
+      searchChatMessages(
+        [pair("md", "2026-11-02T10:00:00Z", "", "[seal](ditto://artifact/x)")],
+        "artifact"
+      )
+    ).toEqual([])
+  })
 })

@@ -19,6 +19,18 @@ const CONTEXT_CHARS = 48
 
 const normalize = (text: string): string => text.toLocaleLowerCase()
 
+/**
+ * What the reader sees of a message's markdown: link and image text without
+ * their targets, and no emphasis, code or heading marks. Searching the raw
+ * source would match URLs and show `[text](ditto://…)` in results.
+ */
+export function readableText(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(?:#{1,6}|>)\s+/gm, "")
+    .replace(/(\*\*|__|`+)/g, "")
+}
+
 function snippet(
   text: string,
   index: number,
@@ -54,10 +66,11 @@ export function searchChatMessages(
   )
   for (const message of newestFirst) {
     const { prompt, response } = getMemoryText(message)
-    for (const [role, text] of [
+    for (const [role, source] of [
       ["assistant", response],
       ["user", prompt],
     ] as const) {
+      const text = readableText(source)
       const index = normalize(text).indexOf(needle)
       if (index < 0) continue
       hits.push({
