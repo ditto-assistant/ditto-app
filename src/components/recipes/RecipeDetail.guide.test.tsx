@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Recipe } from "@/api/recipes"
 import type { Automation } from "@/api/automations"
@@ -213,6 +214,7 @@ describe("a guide's page", () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     show(row({ runsInChat: false }))
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
     expect(screen.getByTestId("workflow-editor")).toBeTruthy()
     expect(mocks.editorProps).toMatchObject({
       existing: { recipeId: "r1" },
@@ -236,6 +238,7 @@ describe("a guide's page", () => {
     } as Automation
     show(row({ runsInChat: false }), [schedule])
     fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    flush()
     expect(mocks.editorProps).toMatchObject({
       existing: {
         recipeId: "r1",
