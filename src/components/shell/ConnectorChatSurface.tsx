@@ -3222,12 +3222,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         resolved.meta,
       ])
       if (identity === lastAppliedDraft) return
+      const firstHydration = lastAppliedDraft === null
       lastAppliedDraft = identity
       untrack(() => {
         if (!switching && draft() !== "" && draft() !== resolved.prompt) return
         const meta = resolved.meta
         setSendIntent(meta?.connectorSend)
         setRetryIntent(meta?.connectorRetry ?? meta?.connectorSend)
+        // After navigation/remount, a persisted send is still unconfirmed.
+        // Restore recovery from this scope's intent; never carry another
+        // thread/account's transient failure ID through the reset.
+        if (firstHydration || switching)
+          setFailedSendActionId(
+            (meta?.connectorSend ?? meta?.connectorRetry)?.actionId
+          )
         // A reply-only draft restores nothing into the textarea, so the
         // text-equality shortcut must not skip its metadata.
         if (

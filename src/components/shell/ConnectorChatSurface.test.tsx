@@ -1414,6 +1414,34 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     expect(field()).toHaveValue("")
   })
 
+  it("restores the failed draft's retry notice after switching threads", () => {
+    const active = session()
+    const other = session()
+    const [current, setCurrent] = createSignal(active)
+    render(() => <ConnectorChatSurface session={current()} />)
+    type("Unconfirmed thread reply")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.(
+      "Unconfirmed thread reply",
+      active.id,
+      actionId,
+      []
+    )
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    setCurrent(other)
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    setCurrent(active)
+    flush()
+    expect(field()).toHaveValue("Unconfirmed thread reply")
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(actionId)
+  })
+
   it.each([false, true])(
     "accepts a late canonical receipt and preserves newer text=%s",
     async (newer) => {
@@ -1535,6 +1563,7 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
       view.unmount()
       view = render(() => <ConnectorChatSurface session={active} />)
       expect(field().value).toBe("Uncertain original")
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
       submitViaEnter()
       expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
         sent[1].retryActionId

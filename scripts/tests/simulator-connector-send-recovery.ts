@@ -79,6 +79,18 @@ export async function runConnectorSendRecovery(page: Page) {
     const navigationCount = await page.evaluate(
       () => performance.getEntriesByType("navigation").length
     )
+    await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+    await surface.waitFor({ state: "hidden" })
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.openThread(id),
+      sessionID
+    )
+    await recovery.waitFor({ state: "visible" })
+    assert.equal(
+      await field.inputValue(),
+      text,
+      "returning must retain the failed draft"
+    )
     await recovery.getByRole("button", { name: "Try again" }).click()
     await page.waitForFunction(
       () =>
@@ -131,6 +143,7 @@ export async function runConnectorSendRecovery(page: Page) {
       timeoutMs: 30_000,
       draftRetained: true,
       retryWithoutReload: true,
+      recoveryAfterThreadSwitch: true,
       confirmedRows: 1,
       staleOfflineHintSent: true,
     }
