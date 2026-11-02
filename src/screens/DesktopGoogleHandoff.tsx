@@ -21,12 +21,12 @@ import {
 
 const POPUP_APP_NAME = "ditto-desktop-google-handoff"
 
-type Phase = "working" | "needs-click" | "sent" | "error"
+type Phase = "confirm" | "working" | "sent" | "error"
 
 export type DesktopHandoffRequest = {
   port: number
   state: string
-  chooseAccount: boolean
+  pairingCode: string
 }
 
 /** Reads and validates the request the desktop app put in this page's URL. */
@@ -38,16 +38,18 @@ export function parseDesktopHandoffRequest(
   const state = params.get("state") ?? ""
   if (!Number.isInteger(port) || port < 1024 || port > 65535) return null
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(state)) return null
-  return {
-    port,
-    state,
-    chooseAccount: params.get("prompt") === "select_account",
-  }
+  const pairingCode = params.get("code") ?? ""
+  if (!/^\d{6}$/.test(pairingCode)) return null
+  return { port, state, pairingCode }
 }
 
-function googleProvider(chooseAccount: boolean): GoogleAuthProvider {
+/**
+ * Always ask Google to show its account chooser: this page acts for an app,
+ * so Google must never finish without the person picking the account.
+ */
+function googleProvider(): GoogleAuthProvider {
   const provider = new GoogleAuthProvider()
-  if (chooseAccount) provider.setCustomParameters({ prompt: "select_account" })
+  provider.setCustomParameters({ prompt: "select_account" })
   return provider
 }
 
@@ -85,16 +87,14 @@ function sendToDesktop(
  * (local development, the dev channel). It uses its own in-memory Firebase
  * app, so this browser is never left signed in to Ditto.
  */
-async function popupCredential(
-  chooseAccount: boolean
-): Promise<OAuthCredential> {
+async function popupCredential(): Promise<OAuthCredential> {
   const app =
     getApps().find((candidate) => candidate.name === POPUP_APP_NAME) ??
     initializeApp(firebaseConfig, POPUP_APP_NAME)
   const auth = getAuth(app)
   await setPersistence(auth, inMemoryPersistence)
   try {
-    const result = await signInWithPopup(auth, googleProvider(chooseAccount))
+    const result = await signInWithPopup(auth, googleProvider())
     const credential = GoogleAuthProvider.credentialFromResult(result)
     if (!credential) {
       throw new Error("Google sign-in returned without an OAuth credential.")
@@ -110,13 +110,16 @@ async function popupCredential(
  * default browser so Google sign-in uses the Google session they already have
  * there. The page never signs this browser in to Ditto; it only passes the
  * Google credential back to the app that opened it.
+ *
+ * Anyone can link to this page with a port of their choosing, so nothing
+ * starts until the person confirms the pairing code their Ditto app shows.
  */
 export default function DesktopGoogleHandoff() {
   const t = useT()
-  const [phase, setPhase] = createSignal<Phase>("working")
   const request = parseDesktopHandoffRequest(window.location.search)
-  const redirectCapable = supportsGoogleRedirectHostname(
-    window.location.hostname
+  const returningFromGoogle = request !== null && hasPendingGoogleRedirect()
+  const [phase, setPhase] = createSignal<Phase>(
+    !request ? "error" : returningFromGoogle ? "working" : "confirm"
   )
 
   const fail = (error: unknown) => {
@@ -130,36 +133,29 @@ export default function DesktopGoogleHandoff() {
     sendToDesktop(request, credential)
   }
 
-  const startWithPopup = async () => {
+  const confirm = async () => {
     if (!request) return
     setPhase("working")
     try {
-      finish(await popupCredential(request.chooseAccount))
+      if (supportsGoogleRedirectHostname(window.location.hostname)) {
+        await startGoogleRedirect(googleProvider())
+        return
+      }
+      finish(await popupCredential())
     } catch (error) {
       fail(error)
     }
   }
 
   onSettled(() => {
-    if (!request) {
-      setPhase("error")
-      return
-    }
+    // Only a redirect this page started (after the person confirmed) resumes
+    // on its own.
+    if (!returningFromGoogle) return
     void (async () => {
       try {
-        if (hasPendingGoogleRedirect()) {
-          const credential = await takeGoogleRedirectCredential()
-          if (credential) {
-            finish(credential)
-            return
-          }
-        }
-        if (redirectCapable) {
-          await startGoogleRedirect(googleProvider(request.chooseAccount))
-          return
-        }
-        // A popup needs a click from the person on this page.
-        setPhase("needs-click")
+        const credential = await takeGoogleRedirectCredential()
+        if (!credential) throw new Error("No Google redirect to finish.")
+        finish(credential)
       } catch (error) {
         fail(error)
       }
@@ -168,21 +164,43 @@ export default function DesktopGoogleHandoff() {
 
   return (
     <main class="flex h-screen items-center justify-center p-6">
-      <div class="flex w-full max-w-sm flex-col items-center gap-3 text-center">
+      <div class="flex w-full max-w-sm flex-col items-center gap-4 text-center">
         <h1 class="text-lg font-semibold">
           {t(msg("Sign in to the Ditto desktop app"))}
         </h1>
         <Switch>
+          <Match when={phase() === "confirm"}>
+            <p class="text-sm text-muted-foreground">
+              {t(
+                msg(
+                  "Continue only if the Ditto app on this computer shows this code:"
+                )
+              )}
+            </p>
+            <p
+              class="font-mono text-3xl font-semibold tracking-[0.3em]"
+              aria-label={t(msg("Pairing code {{code}}"), {
+                code: request?.pairingCode.split("").join(" ") ?? "",
+              })}
+            >
+              {request?.pairingCode}
+            </p>
+            <Button class="w-full" onClick={() => void confirm()}>
+              {t(msg("Codes match, continue with Google"))}
+            </Button>
+            <p class="text-xs text-muted-foreground">
+              {t(
+                msg(
+                  "If you didn't just choose Continue with Google in the Ditto app, close this tab."
+                )
+              )}
+            </p>
+          </Match>
           <Match when={phase() === "working"}>
             <Loader2 class="h-8 w-8 animate-spin text-primary" />
             <p class="text-sm text-muted-foreground">
               {t(msg("Opening Google…"))}
             </p>
-          </Match>
-          <Match when={phase() === "needs-click"}>
-            <Button class="w-full" onClick={() => void startWithPopup()}>
-              {t(msg("Continue with Google"))}
-            </Button>
           </Match>
           <Match when={phase() === "sent"}>
             <Loader2 class="h-8 w-8 animate-spin text-primary" />

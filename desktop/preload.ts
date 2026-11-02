@@ -59,9 +59,9 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   computerLive: computerLivePreload,
   auth: {
-    googleSignIn: (options: { chooseAccount: boolean }) =>
+    googleSignIn: (options: { pairingCode: string }) =>
       ipcRenderer.invoke("desktop:google-sign-in", {
-        chooseAccount: options.chooseAccount === true,
+        pairingCode: String(options.pairingCode),
       }),
     cancelGoogleSignIn: () =>
       ipcRenderer.invoke("desktop:google-sign-in-cancel"),

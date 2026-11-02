@@ -15,7 +15,11 @@ import { installLegacyImport } from "./legacyImport"
 import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
-import { type GoogleSignInHandle, startGoogleSignIn } from "./googleSignIn"
+import {
+  type GoogleSignInHandle,
+  PAIRING_CODE_PATTERN,
+  startGoogleSignIn,
+} from "./googleSignIn"
 import {
   appendFileSync,
   existsSync,
@@ -714,15 +718,22 @@ let pendingGoogleSignIn: GoogleSignInHandle | null = null
 // existing Google session; see googleSignIn.ts.
 ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
   if (!trustedSender(event)) return { ok: false, code: "failed" }
-  const chooseAccount =
-    typeof options === "object" &&
-    options !== null &&
-    (options as { chooseAccount?: unknown }).chooseAccount === true
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { pairingCode?: unknown })
+      : {}
+  const pairingCode = request.pairingCode
+  if (
+    typeof pairingCode !== "string" ||
+    !PAIRING_CODE_PATTERN.test(pairingCode)
+  ) {
+    return { ok: false, code: "failed" }
+  }
 
   pendingGoogleSignIn?.cancel()
   const handle = startGoogleSignIn({
     appOrigin: desktopAppURL.origin,
-    chooseAccount,
+    pairingCode,
     openExternal: async (url) => {
       if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
     },

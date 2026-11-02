@@ -5,12 +5,12 @@ import { startGoogleSignIn } from "./googleSignIn"
 const APP_ORIGIN = "https://assistant.heyditto.ai"
 const STATE = "s".repeat(43)
 
-function begin(options: { timeoutMs?: number; chooseAccount?: boolean } = {}) {
+function begin(options: { timeoutMs?: number } = {}) {
   let resolveOpened: (url: URL) => void = () => undefined
   const opened = new Promise<URL>((resolve) => (resolveOpened = resolve))
   const handle = startGoogleSignIn({
     appOrigin: APP_ORIGIN,
-    chooseAccount: options.chooseAccount ?? false,
+    pairingCode: "042137",
     createState: () => STATE,
     openExternal: async (url) => resolveOpened(new URL(url)),
     timeoutMs: options.timeoutMs,
@@ -36,12 +36,12 @@ function post(
 
 describe("desktop Google sign-in in the default browser", () => {
   it("opens the app's handoff page on the app origin with a loopback port and state", async () => {
-    const { handle, opened } = begin({ chooseAccount: true })
+    const { handle, opened } = begin()
     const url = await opened
     expect(url.origin).toBe(APP_ORIGIN)
     expect(url.pathname).toBe("/connect/desktop-google")
     expect(url.searchParams.get("state")).toBe(STATE)
-    expect(url.searchParams.get("prompt")).toBe("select_account")
+    expect(url.searchParams.get("code")).toBe("042137")
     expect(Number(url.searchParams.get("port"))).toBeGreaterThan(0)
     handle.cancel()
     await expect(handle.result).resolves.toEqual({
@@ -104,6 +104,37 @@ describe("desktop Google sign-in in the default browser", () => {
     await expect(
       post(url, { state: STATE, idToken: "again" })
     ).rejects.toThrow()
+  })
+
+  it("answers an oversized body with 413 and keeps waiting", async () => {
+    const { handle, opened } = begin()
+    const url = await opened
+    const response = await post(url, {
+      state: STATE,
+      idToken: "x".repeat(70 * 1024),
+    })
+    expect(response.status).toBe(413)
+    expect(await response.text()).toBe("Request too large")
+    handle.cancel()
+    await handle.result
+  })
+
+  it("delivers the signed-in page before closing", async () => {
+    const { handle, opened } = begin()
+    const url = await opened
+    const response = await post(url, { state: STATE, idToken: "page" })
+    expect(await response.text()).toContain("You're signed in")
+    await handle.result
+  })
+
+  it("refuses to start without a six-digit pairing code", () => {
+    expect(() =>
+      startGoogleSignIn({
+        appOrigin: APP_ORIGIN,
+        pairingCode: "12ab",
+        openExternal: async () => undefined,
+      })
+    ).toThrow(/pairing code/)
   })
 
   it("times out when the browser never comes back", async () => {

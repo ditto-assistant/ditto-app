@@ -12,7 +12,8 @@ import type { AddressInfo } from "node:net"
  * their Google session already lives, instead of an embedded Electron window
  * that starts with no cookies.
  *
- * The app opens `<app origin>/connect/desktop-google?port=…&state=…`. That page
+ * The app opens `<app origin>/connect/desktop-google?port=…&state=…&code=…`.
+ * After the person confirms the pairing code the app is showing, that page
  * signs in with Google and form-POSTs the short-lived Google credential to this
  * loopback listener, which only accepts one request carrying the matching
  * one-time state from the app's own origin. The renderer then exchanges the
@@ -24,6 +25,7 @@ const CALLBACK_PATH = "/callback"
 const MAX_BODY_BYTES = 64 * 1024
 const MAX_TOKEN_LENGTH = 16 * 1024
 export const GOOGLE_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000
+export const PAIRING_CODE_PATTERN = /^\d{6}$/
 
 export type GoogleSignInCredential = {
   idToken?: string
@@ -37,7 +39,13 @@ export type GoogleSignInResult =
 export type GoogleSignInOptions = {
   /** Origin of the hosted app the desktop window loads. */
   appOrigin: string
-  chooseAccount: boolean
+  /**
+   * Six digits the app shows next to its Google button. The browser page shows
+   * the same digits and only starts Google sign-in after the person confirms
+   * them, so a handoff link the app did not open cannot quietly collect a
+   * credential for some other local listener.
+   */
+  pairingCode: string
   openExternal(url: string): Promise<void>
   timeoutMs?: number
   /** Overridable for tests. */
@@ -67,9 +75,9 @@ function readBody(request: IncomingMessage): Promise<string | null> {
     let size = 0
     request.on("data", (chunk: Buffer) => {
       size += chunk.length
+      // Keep draining so the 413 below still reaches the browser.
       if (size > MAX_BODY_BYTES) {
         resolve(null)
-        request.destroy()
         return
       }
       chunks.push(chunk)
@@ -99,12 +107,12 @@ export function buildHandoffURL(
   appOrigin: string,
   port: number,
   state: string,
-  chooseAccount: boolean
+  pairingCode: string
 ): string {
   const url = new URL(DESKTOP_GOOGLE_HANDOFF_PATH, appOrigin)
   url.searchParams.set("port", String(port))
   url.searchParams.set("state", state)
-  if (chooseAccount) url.searchParams.set("prompt", "select_account")
+  url.searchParams.set("code", pairingCode)
   return url.toString()
 }
 
@@ -113,21 +121,22 @@ export function startGoogleSignIn(
 ): GoogleSignInHandle {
   const state = options.createState?.() ?? randomBytes(32).toString("base64url")
   const appOrigin = new URL(options.appOrigin).origin
+  if (!PAIRING_CODE_PATTERN.test(options.pairingCode)) {
+    throw new Error("Google sign-in needs a six-digit pairing code.")
+  }
   let settle: (result: GoogleSignInResult) => void = () => undefined
   let settled = false
   let timer: ReturnType<typeof setTimeout> | undefined
   let server: Server | undefined
+  let claimed = false
 
   const result = new Promise<GoogleSignInResult>((resolve) => {
     settle = (value) => {
       if (settled) return
       settled = true
       if (timer) clearTimeout(timer)
-      // Let the success page flush before the listener goes away.
-      setImmediate(() => {
-        server?.close()
-        server?.closeAllConnections()
-      })
+      server?.close()
+      server?.closeAllConnections()
       resolve(value)
     }
   })
@@ -156,19 +165,21 @@ export function startGoogleSignIn(
       reply(response, 403, "This sign-in link has expired. Try again in Ditto.")
       return
     }
-    if (settled) {
+    if (settled || claimed) {
       reply(response, 409, "This sign-in has already finished.")
       return
     }
+    claimed = true
     const idToken = tokenField(form, "idToken")
     const accessToken = tokenField(form, "accessToken")
+    // Settle (which closes the listener) only once the page has been written.
     if (!idToken && !accessToken) {
+      response.once("finish", () => settle({ ok: false, code: "failed" }))
       reply(response, 400, "Google did not return a credential.")
-      settle({ ok: false, code: "failed" })
       return
     }
+    response.once("finish", () => settle({ ok: true, idToken, accessToken }))
     reply(response, 200, DONE_PAGE)
-    settle({ ok: true, idToken, accessToken })
   })
 
   server.on("error", () => settle({ ok: false, code: "failed" }))
@@ -181,7 +192,7 @@ export function startGoogleSignIn(
     )
     options
       .openExternal(
-        buildHandoffURL(appOrigin, port, state, options.chooseAccount)
+        buildHandoffURL(appOrigin, port, state, options.pairingCode)
       )
       .catch(() => settle({ ok: false, code: "failed" }))
   })

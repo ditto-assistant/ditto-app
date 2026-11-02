@@ -743,6 +743,9 @@ const Login = () => {
   }
 
   const desktopAuth = () => window.dittoDesktop?.auth
+  // Shown on the Google button and on the browser page so the person can tell
+  // the page really belongs to this sign-in.
+  const [desktopPairingCode, setDesktopPairingCode] = createSignal("")
 
   // The desktop app signs in with Google in the default browser, where the
   // person's Google session already is, rather than an embedded window that
@@ -750,10 +753,14 @@ const Login = () => {
   const handleDesktopGoogleSignIn = async (
     bridge: NonNullable<ReturnType<typeof desktopAuth>>
   ) => {
+    const pairingCode = String(
+      crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000
+    ).padStart(6, "0")
+    setDesktopPairingCode(pairingCode)
     setSocialProviderLoading("google-browser")
     try {
       const result = await bridge.googleSignIn({
-        chooseAccount: wantsAccountChooser(),
+        pairingCode,
       })
       if (!result.ok) {
         if (result.code === "cancelled") return
@@ -773,6 +780,7 @@ const Login = () => {
       handleSocialSignInError(error, "google")
     } finally {
       setSocialProviderLoading(null)
+      setDesktopPairingCode("")
     }
   }
 
@@ -1012,7 +1020,9 @@ const Login = () => {
         >
           <Dynamic component={option.icon} class="h-4 w-4" />
           {isWaitingOnBrowser(option.loadingKey)
-            ? t(msg("Finish in your browser · Cancel"))
+            ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
+                code: desktopPairingCode(),
+              })
             : socialProviderLoading() === option.loadingKey
               ? t(msg("Opening {{label}}..."), { label: option.label })
               : option.label}

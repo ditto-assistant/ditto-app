@@ -21,7 +21,8 @@ export type DittoDesktopGoogleSignInResult =
 export interface DittoDesktopAuthAPI {
   /** Signs in with Google in the default browser and returns its credential. */
   googleSignIn(options: {
-    chooseAccount: boolean
+    /** Six digits shown in the app and on the browser page for the person to match. */
+    pairingCode: string
   }): Promise<DittoDesktopGoogleSignInResult>
   cancelGoogleSignIn(): Promise<{ ok: boolean }>
 }

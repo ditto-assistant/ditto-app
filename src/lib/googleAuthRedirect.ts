@@ -136,6 +136,8 @@ export async function beginGoogleRedirectSignIn(
   returnTo: string,
   hostname = currentHostname()
 ): Promise<void> {
+  // Reject an unsupported host before remembering where to return.
+  getGoogleRedirectAuth(hostname)
   setPendingRedirect(returnTo)
   await startGoogleRedirect(provider, hostname)
 }
