@@ -8,7 +8,7 @@ import {
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
-  type OAuthCredential,
+  OAuthCredential,
   OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -84,6 +84,9 @@ import {
 } from "@/lib/displayName"
 import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
 import type { JSX } from "@solidjs/web"
+import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
+
+type DesktopSignInMethod = DittoDesktopBrowserSignInProvider
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -742,60 +745,94 @@ const Login = () => {
     return provider
   }
 
-  const desktopAuth = () => window.dittoDesktop?.auth
-  // Shown on the Google button and on the browser page so the person can tell
-  // the page really belongs to this sign-in.
+  // Shown on the provider button and on the browser page so the person can
+  // tell the page really belongs to this sign-in.
   const [desktopPairingCode, setDesktopPairingCode] = createSignal("")
 
-  // The desktop app signs in with Google in the default browser, where the
-  // person's Google session already is, rather than an embedded window that
-  // starts with no cookies. The browser hands back a Google credential.
-  const handleDesktopGoogleSignIn = async (
-    bridge: NonNullable<ReturnType<typeof desktopAuth>>
-  ) => {
-    const pairingCode = String(
-      crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000
-    ).padStart(6, "0")
-    setDesktopPairingCode(pairingCode)
-    setSocialProviderLoading("google-browser")
-    try {
-      const result = await bridge.googleSignIn({
-        pairingCode,
-      })
-      if (!result.ok) {
-        if (result.code === "cancelled") return
-        throw new Error(
-          result.code === "timeout"
-            ? "Google sign-in in the browser timed out."
-            : "Google sign-in in the browser did not finish."
-        )
+  /**
+   * In the desktop app, social sign-in runs in the default browser, where the
+   * person's provider session already is, rather than an embedded window that
+   * starts with no cookies. The browser hands back the provider credential.
+   * Desktop 3.5.3 only has the Google bridge, so other providers there keep
+   * the popup. Returns false when this shell cannot do it.
+   */
+  const startDesktopBrowserSignIn = (method: DesktopSignInMethod): boolean => {
+    const bridge = window.dittoDesktop?.auth
+    // Only take over the button when the shell can also cancel the attempt;
+    // otherwise a closed browser tab would leave sign-in stuck until timeout.
+    const run =
+      bridge?.browserSignIn && bridge.cancelBrowserSignIn
+        ? async (pairingCode: string) => {
+            const result = await bridge.browserSignIn!({
+              provider: method,
+              pairingCode,
+            })
+            if (!result.ok) return result
+            return {
+              ok: true as const,
+              credential: OAuthCredential.fromJSON(result.credential),
+            }
+          }
+        : method === "google" &&
+            bridge?.googleSignIn &&
+            bridge.cancelGoogleSignIn
+          ? async (pairingCode: string) => {
+              const result = await bridge.googleSignIn!({ pairingCode })
+              if (!result.ok) return result
+              return {
+                ok: true as const,
+                credential: GoogleAuthProvider.credential(
+                  result.idToken ?? null,
+                  result.accessToken ?? null
+                ),
+              }
+            }
+          : null
+    if (!run) return false
+
+    void (async () => {
+      const pairingCode = String(
+        crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000
+      ).padStart(6, "0")
+      setDesktopPairingCode(pairingCode)
+      setSocialProviderLoading(`${method}-browser`)
+      try {
+        const result = await run(pairingCode)
+        if (!result.ok) {
+          if (result.code === "cancelled") return
+          throw new Error(
+            result.code === "timeout"
+              ? "Sign-in in the browser timed out."
+              : "Sign-in in the browser did not finish."
+          )
+        }
+        if (!result.credential) {
+          throw new Error("The browser returned an unreadable credential.")
+        }
+        const { user } = await signInWithCredential(auth, result.credential)
+        await handlePostSocialSignIn(user, method)
+      } catch (error) {
+        handleSocialSignInError(error, method)
+      } finally {
+        setSocialProviderLoading(null)
+        setDesktopPairingCode("")
       }
-      const credential = GoogleAuthProvider.credential(
-        result.idToken ?? null,
-        result.accessToken ?? null
-      )
-      const { user } = await signInWithCredential(auth, credential)
-      await handlePostSocialSignIn(user, "google")
-    } catch (error) {
-      handleSocialSignInError(error, "google")
-    } finally {
-      setSocialProviderLoading(null)
-      setDesktopPairingCode("")
-    }
+    })()
+    return true
+  }
+
+  /** A second click while waiting on the browser cancels that attempt. */
+  const cancelDesktopBrowserSignIn = (method: DesktopSignInMethod): boolean => {
+    if (socialProviderLoading() !== `${method}-browser`) return false
+    const bridge = window.dittoDesktop?.auth
+    void (bridge?.cancelBrowserSignIn ?? bridge?.cancelGoogleSignIn)?.()
+    return true
   }
 
   const handleGoogleSignIn = async () => {
-    // A second click while waiting on the browser cancels that attempt.
-    if (socialProviderLoading() === "google-browser") {
-      void desktopAuth()?.cancelGoogleSignIn()
-      return
-    }
+    if (cancelDesktopBrowserSignIn("google")) return
     if (isAuthBusy()) return
-    const desktopBridge = desktopAuth()
-    if (desktopBridge) {
-      await handleDesktopGoogleSignIn(desktopBridge)
-      return
-    }
+    if (startDesktopBrowserSignIn("google")) return
     setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -852,7 +889,9 @@ const Login = () => {
   }
 
   const handleGithubSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("github")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("github")) return
     setSocialProviderLoading("github")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -894,7 +933,9 @@ const Login = () => {
   }
 
   const handleTwitterSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("twitter")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("twitter")) return
     setSocialProviderLoading("twitter")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -923,7 +964,9 @@ const Login = () => {
   }
 
   const handleAppleSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("apple")) return
     if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("apple")) return
     setSocialProviderLoading("apple")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -1000,7 +1043,7 @@ const Login = () => {
       : [googleOption, appleOption, twitterOption, githubOption]
 
   const isWaitingOnBrowser = (loadingKey: string) =>
-    loadingKey === "google" && socialProviderLoading() === "google-browser"
+    socialProviderLoading() === `${loadingKey}-browser`
 
   // Shared renderer for the social provider buttons — used below the sign-in
   // form and at the top of the create-account picker.
@@ -1015,9 +1058,12 @@ const Login = () => {
             isWaitingOnBrowser(option.loadingKey)
               ? t(
                   msg(
-                    "Pairing code {{code}}. Finish signing in with Google in your browser, or press to cancel."
+                    "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
                   ),
-                  { code: desktopPairingCode().split("").join(" ") }
+                  {
+                    code: desktopPairingCode().split("").join(" "),
+                    label: option.label,
+                  }
                 )
               : option.ariaLabel
           }

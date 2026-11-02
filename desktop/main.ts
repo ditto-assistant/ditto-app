@@ -16,10 +16,11 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
-  type GoogleSignInHandle,
+  type BrowserSignInHandle,
+  isBrowserSignInProvider,
   PAIRING_CODE_PATTERN,
-  startGoogleSignIn,
-} from "./googleSignIn"
+  startBrowserSignIn,
+} from "./browserSignIn"
 import {
   appendFileSync,
   existsSync,
@@ -712,35 +713,37 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
   }
 })
 
-let pendingGoogleSignIn: GoogleSignInHandle | null = null
+let pendingBrowserSignIn: BrowserSignInHandle | null = null
 
-// Google sign-in happens in the default browser so it reuses the person's
-// existing Google session; see googleSignIn.ts.
-ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
+// Social sign-in happens in the default browser so it reuses the person's
+// existing provider session; see browserSignIn.ts.
+ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
   if (!trustedSender(event)) return { ok: false, code: "failed" }
   const request =
     typeof options === "object" && options !== null
-      ? (options as { pairingCode?: unknown })
+      ? (options as { provider?: unknown; pairingCode?: unknown })
       : {}
-  const pairingCode = request.pairingCode
+  const { provider, pairingCode } = request
   if (
+    !isBrowserSignInProvider(provider) ||
     typeof pairingCode !== "string" ||
     !PAIRING_CODE_PATTERN.test(pairingCode)
   ) {
     return { ok: false, code: "failed" }
   }
 
-  pendingGoogleSignIn?.cancel()
-  const handle = startGoogleSignIn({
+  pendingBrowserSignIn?.cancel()
+  const handle = startBrowserSignIn({
     appOrigin: desktopAppURL.origin,
+    provider,
     pairingCode,
     openExternal: async (url) => {
       if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
     },
   })
-  pendingGoogleSignIn = handle
+  pendingBrowserSignIn = handle
   const result = await handle.result
-  if (pendingGoogleSignIn === handle) pendingGoogleSignIn = null
+  if (pendingBrowserSignIn === handle) pendingBrowserSignIn = null
 
   if (result.ok) {
     const window = BrowserWindow.fromWebContents(event.sender)
@@ -750,14 +753,14 @@ ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
     }
     app.focus({ steal: true })
   } else if (result.code === "failed") {
-    logDesktopError("Google sign-in in the default browser failed")
+    logDesktopError(`${provider} sign-in in the default browser failed`)
   }
   return result
 })
 
-ipcMain.handle("desktop:google-sign-in-cancel", (event) => {
+ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
   if (!trustedSender(event)) return { ok: false }
-  pendingGoogleSignIn?.cancel()
+  pendingBrowserSignIn?.cancel()
   return { ok: true }
 })
 

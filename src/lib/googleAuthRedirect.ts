@@ -143,11 +143,9 @@ export async function beginGoogleRedirectSignIn(
 }
 
 /**
- * Starts the secondary-app Google redirect without choosing where the main
- * app goes afterwards. The desktop handoff page uses this directly because it
- * never signs this browser into Ditto.
+ * Starts the secondary-app Google redirect.
  */
-export async function startGoogleRedirect(
+async function startGoogleRedirect(
   provider: AuthProvider,
   hostname = currentHostname()
 ): Promise<void> {
@@ -167,7 +165,7 @@ export async function startGoogleRedirect(
  * and signs the secondary app out again, so no Firebase session is left in
  * this browser. Returns null when no redirect is pending.
  */
-export async function takeGoogleRedirectCredential(
+async function takeGoogleRedirectCredential(
   hostname = currentHostname()
 ): Promise<OAuthCredential | null> {
   if (!hasPendingGoogleRedirect()) return null
