@@ -31,6 +31,12 @@ import {
 } from "./ChatFeed/constants"
 import type { JSX } from "@solidjs/web"
 
+// Jump-control settle (see checkOverflow): how long an away state the reader
+// did not cause must hold before the control shows, and how long after a
+// wheel/touch/pointer/key the scroll still counts as the reader's own.
+const JUMP_CONTROL_SETTLE_MS = 160
+const READER_SCROLL_WINDOW_MS = 400
+
 // Re-pin tuning for the fresh-load bottom latch (see scheduleReadyScrollToBottom).
 // After the initial pin settles we keep nudging to the bottom while the feed is
 // still growing, then retire once it has been stable for SETTLE_MS — or after
@@ -242,7 +248,31 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     teardownReadyRepin()
   }
 
+  // The jump control is for a reader who is away from the latest message, and
+  // the composer swaps its context deck for it (on a phone the drawer also
+  // changes height). Layout the app causes on its own — a send appending the
+  // prompt, the streaming gesture buffer collapsing at the end of a reply, a
+  // programmatic follow-scroll — crosses the at-bottom tolerance for a frame
+  // or two and comes back. Measured on the simulator (DITTO-1241), the control
+  // flipped on and off on alternate painted frames for ~250 ms after each
+  // reply, so the composer flashed between its two decks. Hiding stays
+  // immediate; showing waits for the away state to settle, unless the reader
+  // is scrolling themselves, which shows it at once.
+  let lastReaderScrollAt = Number.NEGATIVE_INFINITY
+  let jumpControlSettleTimer: ReturnType<typeof setTimeout> | undefined
+  const cancelJumpControlSettle = () => {
+    if (jumpControlSettleTimer === undefined) return
+    clearTimeout(jumpControlSettleTimer)
+    jumpControlSettleTimer = undefined
+  }
+  const markReaderScroll = () => {
+    lastReaderScrollAt = performance.now()
+  }
+  const readerIsScrolling = () =>
+    performance.now() - lastReaderScrollAt < READER_SCROLL_WINDOW_MS
+
   const hideScrollToBottom = () => {
+    cancelJumpControlSettle()
     setShowScrollToBottom(false)
   }
 
@@ -325,7 +355,23 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     checkOverflow()
   })
 
+  // Passive, like ChatFeed's own reader-intent listeners: a non-passive wheel
+  // listener moves when Chromium applies the scroll, and the stream reader's
+  // position is captured on the frame after the wheel.
+  onSettled(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const
+    for (const type of events)
+      el.addEventListener(type, markReaderScroll, { passive: true })
+    return () => {
+      for (const type of events)
+        el.removeEventListener(type, markReaderScroll)
+    }
+  })
+
   onCleanup(() => {
+    cancelJumpControlSettle()
     cancelReadyScroll()
     scrollResetGuard?.dispose()
     scrollResetGuard = undefined
@@ -393,7 +439,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     )
   }
 
-  const checkOverflow = () => {
+  /** `settled`: the away state has held for the settle window; show it. */
+  const checkOverflow = (settled = false) => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
     // The gesture buffer (and what is retained of it under a short exchange)
@@ -407,10 +454,24 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
     const hasOverflow = scrollHeight - bufferPx > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
-    setShowScrollToBottom(hasOverflow && !isAtBottom)
+    const away = hasOverflow && !isAtBottom
+    if (!away) {
+      hideScrollToBottom()
+      return
+    }
+    if (settled || readerIsScrolling()) {
+      cancelJumpControlSettle()
+      setShowScrollToBottom(true)
+      return
+    }
+    if (jumpControlSettleTimer !== undefined || showScrollToBottom()) return
+    jumpControlSettleTimer = setTimeout(() => {
+      jumpControlSettleTimer = undefined
+      checkOverflow(true)
+    }, JUMP_CONTROL_SETTLE_MS)
   }
 
-  const handleScroll = checkOverflow
+  const handleScroll = () => checkOverflow()
 
   onSettled(() => {
     const el = scrollContainerRef
