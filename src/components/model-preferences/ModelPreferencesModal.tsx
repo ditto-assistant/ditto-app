@@ -273,6 +273,7 @@ const ManualModelPreferences: Component<{
     }
   )
   const [catalogOpen, setCatalogOpen] = createSignal(false)
+  const [keysOpen, setKeysOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
@@ -617,7 +618,12 @@ const ManualModelPreferences: Component<{
           hidden={!setupOpen()}
           inert={!setupOpen()}
           style={{ display: !setupOpen() ? "none" : undefined }}
-          class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
+          class={[
+            "mt-2 flex flex-wrap items-center gap-3 overflow-y-auto border-t pt-3",
+            // The provider key editor needs room; the model list yields it
+            // only while the keys are open (DITTO-2127).
+            keysOpen() ? "max-h-[70dvh]" : "max-h-[36dvh]",
+          ]}
         >
           <Show
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
@@ -660,7 +666,7 @@ const ManualModelPreferences: Component<{
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
-          <ProviderKeysSection class="w-full" />
+          <ProviderKeysSection class="w-full" onOpenChange={setKeysOpen} />
           <label class="model-browser-mobile-view w-full text-sm">
             <span>
               <T>Model view</T>

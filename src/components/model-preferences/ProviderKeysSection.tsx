@@ -21,7 +21,11 @@ import { cn } from "@/lib/utils"
  * execution key sends the person, and it returns them to that task once the
  * key is saved.
  */
-export const ProviderKeysSection: Component<{ class?: string }> = (props) => {
+export const ProviderKeysSection: Component<{
+  class?: string
+  /** Told whenever the disclosure opens or closes. */
+  onOpenChange?: (open: boolean) => void
+}> = (props) => {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   let disclosure: HTMLDetailsElement | undefined
@@ -67,6 +71,7 @@ export const ProviderKeysSection: Component<{ class?: string }> = (props) => {
       id="provider-keys"
       class={cn("usage-provider-disclosure", props.class)}
       open={untrack(() => !!setup() || providerKeysRevealPending())}
+      onToggle={(event) => props.onOpenChange?.(event.currentTarget.open)}
     >
       <summary class="billing-disclosure">
         <T>Your provider keys</T>
