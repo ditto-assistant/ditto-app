@@ -6,7 +6,7 @@ import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { msg, T, useT } from "@/i18n"
-import { isImageArtifact } from "@/lib/artifactTypes"
+import { isImageArtifact, safeBrowserURL } from "@/lib/artifactTypes"
 import {
   type ChatSearchHit,
   MIN_CHAT_SEARCH_LENGTH,
@@ -18,14 +18,16 @@ import { formatChatTimestamp } from "@/lib/time"
 import {
   type ChatSearchMediaTab,
   focusRequest,
-  requestedTab,
-  setRequestedTab,
-  takeChatSearchFocus,
+  takeChatSearchRequest,
 } from "./chatSearchRequest"
 import "./ChatSearchMedia.css"
 
 // Room above a revealed message so it does not sit under the feed's edge.
 const REVEAL_MARGIN_PX = 16
+const highlightTimers = new WeakMap<
+  HTMLElement,
+  ReturnType<typeof setTimeout>
+>()
 
 /**
  * Brings the matched side of a message in the open chat into view and marks
@@ -53,7 +55,12 @@ export function revealChatMessage(
     row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
   scrollGuardedTo(scroller, scroller.scrollTop + offset - REVEAL_MARGIN_PX)
   row.classList.add("is-search-target")
-  setTimeout(() => row.classList.remove("is-search-target"), 1600)
+  // A second reveal of the same row restarts its highlight.
+  clearTimeout(highlightTimers.get(row))
+  highlightTimers.set(
+    row,
+    setTimeout(() => row.classList.remove("is-search-target"), 1600)
+  )
   return true
 }
 
@@ -73,15 +80,16 @@ export default function ChatSearchMedia(props: {
   const [query, setQuery] = createSignal("")
   let input: HTMLInputElement | undefined
 
-  const activeTab = () => requestedTab() ?? tab()
-  const selectTab = (next: ChatSearchMediaTab) => {
-    setRequestedTab(undefined)
-    setTab(next)
-  }
-  // Each header request focuses the field, including one made while the
-  // panel was already open.
+  const activeTab = tab
+  const selectTab = (next: ChatSearchMediaTab) => setTab(next)
+  // Each header request opens its tab and focuses the field, including one
+  // made while the panel was already open (Solid 2: the first argument is the
+  // tracked source, the second the effect).
   createEffect(focusRequest, () => {
-    if (takeChatSearchFocus() && activeTab() === "messages")
+    const requested = takeChatSearchRequest()
+    if (!requested) return
+    setTab(requested)
+    if (requested === "messages")
       queueMicrotask(() => input?.focus({ preventScroll: true }))
   })
 
@@ -271,9 +279,11 @@ function ChatArtifacts(props: {
               <Show
                 when={
                   props.mode === "media" &&
-                  (artifact().previewURL ||
-                    artifact().fileURL ||
-                    artifact().downloadURL)
+                  safeBrowserURL(
+                    artifact().previewURL ||
+                      artifact().fileURL ||
+                      artifact().downloadURL
+                  )
                 }
                 fallback={
                   props.mode === "media" ? (

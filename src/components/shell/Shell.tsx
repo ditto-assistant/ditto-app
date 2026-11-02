@@ -1440,6 +1440,8 @@ function ShellHeader(props: {
           aria-controls="v2-context-right-pane"
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })
+            // A file preview hides the overview the search lives in.
+            if (directory.previewTarget()) directory.showList()
             requestChatSearch()
             if (!rightSidebarOpen()) toggleContextPane(directory.showList)
           }}

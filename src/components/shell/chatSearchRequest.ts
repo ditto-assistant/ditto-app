@@ -2,7 +2,7 @@ import { createSignal } from "solid-js"
 
 export type ChatSearchMediaTab = "messages" | "media" | "files"
 
-const [requestedTab, setRequestedTab] = createSignal<ChatSearchMediaTab>()
+let requestedTab: ChatSearchMediaTab = "messages"
 const [focusRequest, setFocusRequest] = createSignal(0)
 // One focus per header press: a panel mounted later (Chat details opened
 // from its own button) must not take focus for an old request.
@@ -14,16 +14,22 @@ let focusPending = false
  * apart from the panel so the header does not load it.
  */
 export function requestChatSearch(tab: ChatSearchMediaTab = "messages"): void {
-  setRequestedTab(tab)
+  requestedTab = tab
   focusPending = true
   setFocusRequest((count) => count + 1)
 }
 
-/** True once per header press, for the panel that answers it. */
-export function takeChatSearchFocus(): boolean {
-  const pending = focusPending
+/**
+ * The tab a header press asked for, once, for the panel that answers it;
+ * undefined when there is no unanswered press. Consuming it clears both the
+ * focus and the tab, so a later mount opens on its own default.
+ */
+export function takeChatSearchRequest(): ChatSearchMediaTab | undefined {
+  if (!focusPending) return undefined
   focusPending = false
-  return pending
+  const tab = requestedTab
+  requestedTab = "messages"
+  return tab
 }
 
-export { focusRequest, requestedTab, setRequestedTab }
+export { focusRequest }

@@ -153,6 +153,38 @@ describe("ChatSearchMedia", () => {
     expect(document.activeElement).not.toBe(screen.getByRole("searchbox"))
   })
 
+  it("opens a requested tab once, then later panels open on Messages", () => {
+    requestChatSearch("media")
+    const first = render(() => <ChatSearchMedia threadId="thread-1" />)
+    flush()
+    expect(screen.getByRole("button", { name: "Media" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    first.unmount()
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    flush()
+    expect(screen.getByRole("button", { name: "Messages" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("does not load a media thumbnail from an unsafe URL", () => {
+    mocks.artifacts = [
+      {
+        ...artifact("bad", "bad.png", "image/png", "png"),
+        previewURL: "javascript:alert(1)",
+      },
+    ]
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    fireEvent.click(screen.getByRole("button", { name: "Media" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open bad.png" }).querySelector("img")
+    ).toBeNull()
+  })
+
   it("lists this chat's images and files from the chat's own artifacts", () => {
     mocks.artifacts = [
       artifact("img", "seal.png", "image/png", "png"),

@@ -85,4 +85,32 @@ describe("searchChatMessages", () => {
       )
     ).toEqual([])
   })
+
+  it("keeps the match in place when lowercasing grows the text", () => {
+    const [hit] = searchChatMessages(
+      [pair("tr", "2026-11-02T10:00:00Z", "", "Brief: İstanbul seal order")],
+      "seal"
+    )
+    expect(hit.match).toBe("seal")
+    expect(`${hit.before}${hit.match}${hit.after}`).toBe(
+      "Brief: İstanbul seal order"
+    )
+  })
+
+  it("drops single emphasis and strikethrough marks, not snake_case", () => {
+    const [hit] = searchChatMessages(
+      [
+        pair(
+          "em",
+          "2026-11-02T10:00:00Z",
+          "",
+          "A *harbor* seal, ~~old~~ _new_ snake_case_name"
+        ),
+      ],
+      "harbor"
+    )
+    expect(`${hit.before}${hit.match}${hit.after}`).toBe(
+      "A harbor seal, old new snake_case_name"
+    )
+  })
 })

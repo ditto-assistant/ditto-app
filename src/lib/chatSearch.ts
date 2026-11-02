@@ -25,10 +25,33 @@ const normalize = (text: string): string => text.toLocaleLowerCase()
  * source would match URLs and show `[text](ditto://…)` in results.
  */
 export function readableText(markdown: string): string {
-  return markdown
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}|>)\s+/gm, "")
-    .replace(/(\*\*|__|`+)/g, "")
+  return (
+    markdown
+      .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+      .replace(/^\s{0,3}(?:#{1,6}|>)\s+/gm, "")
+      .replace(/(\*\*|__|~~|`+)/g, "")
+      // Single-mark emphasis around a word, not underscores inside one.
+      .replace(/(^|[^\w*])[*_](\S(?:[^*_\n]*\S)?)[*_](?![\w*])/g, "$1$2")
+  )
+}
+
+/**
+ * Lowercases for matching while keeping a map back to the original text:
+ * some characters grow when lowercased (`İ` becomes two code units), which
+ * would otherwise shift every later match.
+ */
+function foldWithOffsets(text: string): { folded: string; offsets: number[] } {
+  let folded = ""
+  const offsets: number[] = []
+  for (let index = 0; index < text.length; ) {
+    const char = String.fromCodePoint(text.codePointAt(index)!)
+    const lower = normalize(char)
+    for (let k = 0; k < lower.length; k += 1) offsets.push(index)
+    folded += lower
+    index += char.length
+  }
+  offsets.push(text.length)
+  return { folded, offsets }
 }
 
 function snippet(
@@ -58,7 +81,7 @@ export function searchChatMessages(
   messages: readonly Memory[],
   query: string
 ): ChatSearchHit[] {
-  const needle = normalize(query.trim())
+  const needle = foldWithOffsets(query.trim()).folded
   if (needle.length < MIN_CHAT_SEARCH_LENGTH) return []
   const hits: ChatSearchHit[] = []
   const newestFirst = [...messages].sort(
@@ -71,13 +94,16 @@ export function searchChatMessages(
       ["user", prompt],
     ] as const) {
       const text = readableText(source)
-      const index = normalize(text).indexOf(needle)
-      if (index < 0) continue
+      const { folded, offsets } = foldWithOffsets(text)
+      const foldedIndex = folded.indexOf(needle)
+      if (foldedIndex < 0) continue
+      const index = offsets[foldedIndex]
+      const matchLength = offsets[foldedIndex + needle.length] - index
       hits.push({
         messageId: message.id,
         role,
         timestamp: new Date(message.timestamp),
-        ...snippet(text, index, needle.length),
+        ...snippet(text, index, matchLength),
       })
     }
   }
