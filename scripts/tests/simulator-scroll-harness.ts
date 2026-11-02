@@ -11176,6 +11176,9 @@ async function main() {
         // its error state instead of silently recovering.
         prepare: async () => {
           await page.addInitScript(() => {
+            // The init script reruns on every navigation. Once the scenario
+            // has healed the endpoint, a reload must not reinstall the 500.
+            if (sessionStorage.getItem("ditto-cold-load-healed")) return
             localStorage.setItem(
               "ditto-simulator-endpoint-overrides",
               JSON.stringify([
@@ -11232,6 +11235,7 @@ async function main() {
             // Heal the endpoint so the retry succeeds.
             window.__dittoSimulator!.clearEndpointOverrides()
             localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
 
             return {
               hasProbe: !!probe,
