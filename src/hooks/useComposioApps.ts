@@ -179,7 +179,15 @@ export function useConnectComposioApp(
         // An existing ACTIVE ledger entry is not proof that reauthorization
         // finished. Reconnect is checked after the hosted window returns.
         if (connectionId && verifyReconnect) {
-          trackCompletion(slug, result.connectedAccountId, name, true)
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              true,
+              replyTarget
+            )
+          else trackCompletion(slug, result.connectedAccountId, name, true)
         } else if (!connectionId) {
           if (replyTarget)
             trackCompletion(

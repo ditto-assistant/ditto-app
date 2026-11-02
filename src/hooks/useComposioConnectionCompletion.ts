@@ -97,6 +97,12 @@ function read(uid: string): Pending[] {
             typeof r.slug === "string" &&
             typeof r.id === "string" &&
             typeof r.started === "number" &&
+            (r.replyTarget === undefined ||
+              (r.replyTarget !== null &&
+                typeof r.replyTarget === "object" &&
+                typeof r.replyTarget.threadId === "string" &&
+                r.replyTarget.threadId.trim().length > 0 &&
+                typeof r.replyTarget.kgID === "string")) &&
             Date.now() - r.started < lifetime
         )
         .map((row) => ({

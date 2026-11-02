@@ -43,6 +43,22 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it.each([null, {}, { threadId: "romanee" }, { threadId: "", kgID: "" }])(
+  "rejects a corrupt persisted destination without redirecting to Main: %j",
+  async (replyTarget) => {
+    localStorage.setItem(
+      key,
+      JSON.stringify([
+        { slug: "notion", id: "ca-corrupt", started: Date.now(), replyTarget },
+      ])
+    )
+    mount()
+    window.dispatchEvent(new Event("focus"))
+    await Promise.resolve()
+    expect(mocks.complete).not.toHaveBeenCalled()
+  }
+)
+
 it("reserves requests across isolated tab modules until pending state is written", async () => {
   const held = new Set<string>()
   vi.stubGlobal("navigator", {
