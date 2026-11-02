@@ -224,22 +224,26 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
             {ready()
               ? status()?.configured
                 ? t(msg("Billed by provider"))
-                : t(msg("Add key in Usage"))
+                : t(msg("Add your key"))
               : "—"}
           </span>
         </button>
       </div>
-      <Show when={loading() || busy()}>
-        <p
-          role="status"
-          class={cn(
-            "text-xs text-muted-foreground",
-            props.compact && "basis-full"
-          )}
-        >
-          {busy() ? t(msg("Updating billing…")) : t(msg("Loading billing…"))}
-        </p>
-      </Show>
+      {/* The status line keeps its height while idle, so a key or balance
+          refetch does not push the provider keys below it (DITTO-2127). */}
+      <p
+        role="status"
+        class={cn(
+          "min-h-4 text-xs text-muted-foreground",
+          props.compact && "basis-full"
+        )}
+      >
+        {busy()
+          ? t(msg("Updating billing…"))
+          : loading()
+            ? t(msg("Loading billing…"))
+            : ""}
+      </p>
       <Show when={currentError() || loadError()}>
         <div
           class={cn(

@@ -106,7 +106,7 @@ describe("ModelBillingSource", () => {
     expect(dittoButton()).toHaveTextContent("$60.00")
     expect(dittoButton()).toHaveAttribute("aria-pressed", "true")
     expect(keyButton()).toBeEnabled()
-    expect(keyButton()).toHaveTextContent("Add key in Usage")
+    expect(keyButton()).toHaveTextContent("Add your key")
     expect(keyButton()).not.toHaveAttribute("aria-pressed")
     fireEvent.click(dittoButton())
     flush()
