@@ -1726,6 +1726,7 @@ beforeEach(() => {
     status: "main",
     label: "Main memory",
     canWrite: true,
+    canAdminister: undefined,
     ready: true,
   })
   mockAuthUser[1]({ uid: "test-user-123" })
@@ -7795,6 +7796,54 @@ describe("SendMessage", () => {
           input: [{ type: "text", content: "agent direct send" }],
         })
       )
+    })
+
+    describe("a teammate's queued turn in a shared chat (DITTO-944)", () => {
+      const companySpace = (canAdminister: boolean) =>
+        Object.assign(mockActiveGraph.state, {
+          alias: "company-space",
+          kgID: "app_company_owner",
+          status: "resolved",
+          label: "Company Space",
+          canWrite: true,
+          canAdminister,
+          ready: true,
+        })
+      const rows = () => [
+        queueRow({ authorUID: "test-user-123", content: "mine" }),
+        queueRow({
+          id: "row-2",
+          messageID: "row-2",
+          clientMessageID: "cm-2",
+          sequence: 2,
+          authorUID: "teammate-uid",
+          content: "theirs",
+        }),
+      ]
+
+      it("offers a member no controls on a teammate's row, and all on their own", () => {
+        companySpace(false)
+        mockChatQueueState = { agentID: "main", items: rows() }
+        renderSendMessage()
+
+        expect(screen.getAllByLabelText("Edit queued message")).toHaveLength(1)
+        expect(screen.getAllByLabelText("Cancel queued message")).toHaveLength(
+          1
+        )
+        expect(screen.getAllByLabelText("Run this message now")).toHaveLength(1)
+      })
+
+      it("lets a graph admin move or cancel a teammate's row but never edit it", () => {
+        companySpace(true)
+        mockChatQueueState = { agentID: "main", items: rows() }
+        renderSendMessage()
+
+        expect(screen.getAllByLabelText("Edit queued message")).toHaveLength(1)
+        expect(screen.getAllByLabelText("Cancel queued message")).toHaveLength(
+          2
+        )
+        expect(screen.getAllByLabelText("Run this message now")).toHaveLength(2)
+      })
     })
 
     it("keeps a queued message's memory reference when the row is run", async () => {

@@ -140,6 +140,10 @@ vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
+// Customize opens on Instructions (DITTO-2122); its editor has its own tests.
+vi.mock("@/components/modals/Settings/InstructionExtensionsSection", () => ({
+  default: () => <div>Instructions settings content</div>,
+}))
 vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
   default: () => <div>About settings content</div>,
 }))
@@ -385,7 +389,7 @@ describe("SettingsSurfaceContent", () => {
       </Loading>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("button", { name: "Connections section" })
+    const selector = screen.getByRole("button", { name: "Customize section" })
     selector.focus()
     await press(selector)
     await press(
@@ -403,7 +407,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("button", { name: "Connections section" })).toBe(
+    expect(screen.getByRole("button", { name: "Customize section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -795,10 +799,10 @@ describe("Studio settings navigation", () => {
       "studio-settings-tab-models"
     )
     await fireEvent.keyDown(navigation, { key: "Home" })
-    expect(activeTab()).toBe("agents")
+    expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Agent integrations" })
+        within(navigation).getByRole("tab", { name: "Instructions" })
       ).toHaveFocus()
     )
   })

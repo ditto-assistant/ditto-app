@@ -178,7 +178,7 @@ const AgentTransfersInbox: Component = () => {
       title: t(msg("Accept agent transfer")),
       content: t(
         msg(
-          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main Memory. Its endpoint and MCP keys keep working and become yours to manage.`
+          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main Memory. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own.`
         ),
         {
           name: transfer.agentName || transfer.agentId,

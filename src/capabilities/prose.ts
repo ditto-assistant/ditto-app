@@ -72,7 +72,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "preferences",
     category: "account",
     summary:
-      "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Agents & AI.",
+      "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Customize.",
     exampleQueries: [
       "how do I turn on dark mode",
       "change my app language",
@@ -84,7 +84,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Appearance",
       "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
       "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
-      "Open Settings → Voice & audio or Agents & AI → Models for those preferences",
+      "Open Settings → Voice & audio or Customize → Models for those preferences",
     ],
   },
   {
@@ -98,7 +98,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "give one agent a writing style",
     ],
     howTo: [
-      "Open Agents & AI → Instructions",
+      "Open Customize → Instructions",
       "Choose your account or an agent",
       "Edit instructions and save; optionally configure Instruction keeper",
     ],
@@ -165,7 +165,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "manage my Space keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Agents & AI → Memory settings", "Create or manage Spaces"],
+    howTo: ["Open Customize → Memory settings", "Create or manage Spaces"],
   },
   {
     tab: "feedback",
@@ -244,7 +244,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "how do I connect a chat app",
     ],
     howTo: [
-      "Open Connections → Connectors",
+      "Open Customize → Connectors",
       "Search or filter the catalog and pick the app you want; its status says whether it is connected",
       "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
       "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
@@ -288,7 +288,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "create an API key for an agent",
     ],
     howTo: [
-      "Open Agents & AI → Agent integrations",
+      "Open Customize → Agent integrations",
       "Pick an integration and follow setup",
     ],
     keywords: ["claude code", "openclaw", "hermes", "mcp", "api key"],
@@ -312,10 +312,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change the coding model",
       "set custom instructions for code tasks",
     ],
-    howTo: [
-      "Open Connections → Ditto Code",
-      "Pick a model and add instructions",
-    ],
+    howTo: ["Open Customize → Ditto Code", "Pick a model and add instructions"],
   },
   {
     tab: "workflows",
@@ -331,7 +328,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why didn't my workflow run",
     ],
     howTo: [
-      "Open Customize → Agents & AI → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+      "Open Customize → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
       "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
       "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
       "Press Try it to run it once without posting or sending anything, then Create workflow",
@@ -351,7 +348,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change my image model",
       "what models can I use",
     ],
-    howTo: ["Open Agents & AI → Models", "Pick models per role"],
+    howTo: ["Open Customize → Models", "Pick models per role"],
     keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
   },
   {
@@ -383,7 +380,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "store my files privately",
     ],
     howTo: [
-      "Open Connections → Private storage",
+      "Open Customize → Private storage",
       "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
       "Enter the access key ID, secret access key, bucket, endpoint, and region",
       "Test the connection, then save and enable it for new files",
@@ -410,7 +407,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     howTo: [
       "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-      "Open Connections → Teleport to see the capsule, its generations and mirrors",
+      "Open Customize → Teleport to see the capsule, its generations and mirrors",
       "Click Open in Ditto Code to resume the session in the cloud",
       "Run npx -y @heyditto/cli offload once every mirror shows verified",
     ],
@@ -428,7 +425,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "how do I set up MCP",
     ],
     howTo: [
-      "Open Connections → MCP servers & tools",
+      "Open Customize → MCP servers & tools",
       "Create an MCP API key (or pick an existing one)",
       "Choose which tools that key is allowed to use",
       "To add your own server, enter its name and URL/command under MCP Servers",
@@ -458,7 +455,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "stop Ditto from using my key",
     ],
     howTo: [
-      "Open Connections → Secrets",
+      "Open Customize → Secrets",
       "Set a passphrase the first time, and save the recovery code it shows you once",
       "Add a secret with its name and value, then choose where Ditto may use it",
       "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -1154,7 +1151,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     deepLink: "/connections/apps",
     exampleQueries: ["send an email", "can you email someone for me"],
     howTo: [
-      "Open Connections → Connectors and toggle Gmail on",
+      "Open Customize → Connectors and toggle Gmail on",
       "Approve access in the Google sign-in popup",
       "In chat, ask Ditto to draft or send an email — it'll show you before sending",
     ],
@@ -1175,7 +1172,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "schedule a meeting",
     ],
     howTo: [
-      "Open Connections → Connectors and toggle Google Calendar on",
+      "Open Customize → Connectors and toggle Google Calendar on",
       "Approve access in the Google sign-in popup",
       "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'",
     ],
@@ -1191,7 +1188,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     kind: "integration",
     deepLink: "/connections/apps",
     exampleQueries: ["create a Google Doc", "summarize my doc"],
-    howTo: ["Connect Docs in Connections → Connectors"],
+    howTo: ["Connect Docs in Customize → Connectors"],
     keywords: ["documents", "google"],
     requires: ["docs-connected"],
   },
@@ -1204,7 +1201,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     kind: "integration",
     deepLink: "/connections/apps",
     exampleQueries: ["make a spreadsheet", "update my sheet"],
-    howTo: ["Connect Sheets in Connections → Connectors"],
+    howTo: ["Connect Sheets in Customize → Connectors"],
     keywords: ["spreadsheets", "google"],
     requires: ["sheets-connected"],
   },
@@ -1218,7 +1215,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     deepLink: "/connections/apps",
     exampleQueries: ["connect my GitHub", "let Ditto work on my repo"],
     howTo: [
-      "Open Connections → Connectors and connect GitHub",
+      "Open Customize → Connectors and connect GitHub",
       "Authorize Ditto for the repos you want it to work on",
       "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
       "Review and approve the task card to let it run",
@@ -1282,7 +1279,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "use a different AI",
       "change to Claude",
     ],
-    howTo: ["Use the model switcher in the chat, or Agents & AI → Models"],
+    howTo: ["Use the model switcher in the chat, or Customize → Models"],
     keywords: ["model", "llm", "claude", "gpt", "gemini"],
   },
   {
@@ -1511,7 +1508,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "mention a github repo",
     ],
     howTo: [
-      "Connect an app, MCP server, or GitHub account in Connections first",
+      "Connect an app, MCP server, or GitHub account in Customize first",
       "Type @ in the message box and pick the source you want Ditto to prioritize",
     ],
     keywords: [
@@ -1840,7 +1837,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Ditto connects to many third-party models and picks per task: chat, coding, images, voice",
-      "You can override the choice per role in Agents & AI → Models, or per chat in the model picker",
+      "You can override the choice per role in Customize → Models, or per chat in the model picker",
       "Different models trade off speed, quality, and price — Ditto shows the options",
       "Each supported provider-backed operation checks its matching enabled key; your provider's rates, quotas, and charges apply when BYOK is used",
       "Ditto adds no markup or credit charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",

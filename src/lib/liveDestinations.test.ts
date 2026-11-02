@@ -113,7 +113,7 @@ describe("live destination registry", () => {
     // Container destinations open their first page, which has its own key.
     const landsOn: Record<string, string> = {
       settings: "settings.general",
-      ai: "ai.agents",
+      ai: "ai.instructions",
       connections: "connections.apps",
     }
     for (const entry of liveDestinations()) {

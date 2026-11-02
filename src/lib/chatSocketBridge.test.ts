@@ -2477,7 +2477,7 @@ describe("provider authentication recovery", () => {
       })
     )
     expect(text).toContain("OpenRouter rejected the API key")
-    expect(text).toContain("Agents & AI → Models")
+    expect(text).toContain("Customize → Models")
     expect(text).not.toContain("secret-example-token")
   })
 })

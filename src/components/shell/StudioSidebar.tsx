@@ -1,6 +1,6 @@
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
-import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
+import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -21,6 +21,7 @@ import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
@@ -162,8 +163,7 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
-  const customizeActive = () =>
-    destination() === "ai" || destination() === "connections"
+  const customizeActive = () => destination() === "ai"
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
@@ -400,7 +400,7 @@ function ConnectAppsCard(props: { onNavigate?: () => void }) {
   )
 }
 
-/** Customize's panel lists both halves (Agents & AI, Connections) as one menu. */
+/** Customize's panel lists both its groups (Ditto, Connections) as one menu. */
 function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -465,6 +465,11 @@ function StudioAccount(props: {
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
   const { signOut } = useAuth()
+  const startFeedbackReport = useStartFeedbackReport()
+  // Closing the menu returns focus to its trigger, which would pull it back
+  // out of the composer the report starts in. Only skipped when the report
+  // started: a leave guard's prompt, or a cancel, still gets the trigger.
+  let focusingComposer = false
   const dark = () => appearance.effectiveTheme() === "dark"
   const go = (action: () => void) => {
     action()
@@ -488,14 +493,25 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </span>
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope studio-account-menu">
+      <DropdownMenuContent
+        class="floating-menu portal-scope studio-account-menu"
+        onCloseAutoFocus={(event: Event) => {
+          if (!focusingComposer) return
+          focusingComposer = false
+          event.preventDefault()
+        }}
+      >
         <div class="studio-account-menu-identity">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -520,6 +536,17 @@ function StudioAccount(props: {
           <Show when={dark()} fallback={<T>Dark mode</T>}>
             <T>Light mode</T>
           </Show>
+        </DropdownMenuItem>
+        {/* Always reachable feedback (DITTO-1994): the same chat-drafted
+            report as Settings ▸ Feedback, reviewed before it is sent. */}
+        <DropdownMenuItem
+          onSelect={() => {
+            focusingComposer = startFeedbackReport()
+            props.onNavigate?.()
+          }}
+        >
+          <Megaphone size={16} aria-hidden="true" />
+          <T>Send feedback</T>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>

@@ -90,6 +90,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openSettings: vi.fn(),
+  startFeedbackReport: vi.fn(),
   openNewChat: vi.fn(),
   mainDraftWritesMain: (() => false) as () => boolean,
   openChatDirectory: vi.fn(),
@@ -145,6 +146,9 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "sidebar-user" }) }),
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => mocks.startFeedbackReport,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: (key: string) => () => mocks.featureFlags[key] === true,
@@ -354,6 +358,27 @@ describe("Studio sidebar: the agents pane", () => {
     )
     await choose(await screen.findByRole("menuitem", { name: "Account" }))
     expect(mocks.openSettings).toHaveBeenLastCalledWith("general")
+  })
+  it("offers Send feedback in the account menu, starting the chat-drafted report", async () => {
+    render(() => <StudioSidebar />)
+    const foot = document.querySelector(".studio-pane-foot") as HTMLElement
+    await openMenu(
+      within(foot).getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    expect(mocks.startFeedbackReport).not.toHaveBeenCalled()
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it("offers Send feedback from the phone drawer's account menu and closes the drawer", async () => {
+    const onNavigate = vi.fn()
+    render(() => <StudioSidebar mobile onNavigate={onNavigate} />)
+    await openMenu(
+      screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+    )
+    await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
+    expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
   it("says what Connect apps has connected", () => {
     mocks.counts = () => ({

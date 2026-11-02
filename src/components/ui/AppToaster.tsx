@@ -21,6 +21,7 @@ import {
   isNotificationActionPending,
   isNotificationPending,
   notificationPeek,
+  notificationPreviewText,
   notificationsPopoverOpen,
   runNotificationAction,
   setNotificationPeekPaused,
@@ -127,7 +128,7 @@ export function AppToaster(_props: {
                   ? updateApplyError()
                   : undefined) ??
                 getNotificationContent(current.id)?.description ??
-                current.body
+                notificationPreviewText(current)
               )
             }
             const hasDescription = () => {

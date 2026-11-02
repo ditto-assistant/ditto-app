@@ -5272,9 +5272,19 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // In a shared thread the backend answers turn_not_owned when a member
+  // touches a turn a teammate sent (DITTO-944): its text belongs to the sender
+  // alone, and moving or cancelling it to the sender or a graph admin. Rows
+  // with no authorUID predate attribution and are the viewer's own.
+  const isOwnQueueRow = (row: ChatSocketEvent) =>
+    !row.authorUID || row.authorUID === authUser()?.uid
+  const canManageQueueRow = (row: ChatSocketEvent) =>
+    isOwnQueueRow(row) || activeGraph().canAdminister === true
+
   // Inline steer only helps while a turn is running here; otherwise the
   // message just runs next and "Run now" already covers it.
   const canSteerQueuedRow = (row: ChatSocketEvent) =>
+    canManageQueueRow(row) &&
     row.status === "queued" &&
     supportsInlineSteer() &&
     isActiveAgentStreamingForQueueing()
@@ -9048,7 +9058,8 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Show
                                     when={
                                       queueReorderSupported() &&
-                                      activeQueuedCount() > 1
+                                      activeQueuedCount() > 1 &&
+                                      canManageQueueRow(row)
                                     }
                                   >
                                     <Button
@@ -9141,7 +9152,8 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Show
                                     when={
                                       row.status === "queued" &&
-                                      isPhoneComposer()
+                                      isPhoneComposer() &&
+                                      canManageQueueRow(row)
                                     }
                                   >
                                     <DropdownMenu>
@@ -9192,15 +9204,17 @@ export default function SendMessage(props: SendMessageProps) {
                                             <T>Move to next</T>
                                           </Show>
                                         </DropdownMenuItem>
-                                        <DropdownMenuItem
-                                          class="gap-2"
-                                          onClick={() =>
-                                            startEditQueuedMessage(row)
-                                          }
-                                        >
-                                          <Pencil class="h-4 w-4" />
-                                          <T>Edit</T>
-                                        </DropdownMenuItem>
+                                        <Show when={isOwnQueueRow(row)}>
+                                          <DropdownMenuItem
+                                            class="gap-2"
+                                            onClick={() =>
+                                              startEditQueuedMessage(row)
+                                            }
+                                          >
+                                            <Pencil class="h-4 w-4" />
+                                            <T>Edit</T>
+                                          </DropdownMenuItem>
+                                        </Show>
                                         <DropdownMenuItem
                                           class="gap-2 text-destructive focus:text-destructive"
                                           onClick={() =>
@@ -9216,7 +9230,8 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Show
                                     when={
                                       row.status === "queued" &&
-                                      !isPhoneComposer()
+                                      !isPhoneComposer() &&
+                                      canManageQueueRow(row)
                                     }
                                   >
                                     <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
@@ -9280,24 +9295,26 @@ export default function SendMessage(props: SendMessageProps) {
                                       >
                                         <CornerDownRight class="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        class="h-7 w-7"
-                                        disabled={
-                                          row.status !== "queued" ||
-                                          queueReorderInteractionActive()
-                                        }
-                                        onClick={() =>
-                                          startEditQueuedMessage(row)
-                                        }
-                                        aria-label={t(
-                                          msg("Edit queued message")
-                                        )}
-                                      >
-                                        <Pencil class="h-3.5 w-3.5" />
-                                      </Button>
+                                      <Show when={isOwnQueueRow(row)}>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon"
+                                          class="h-7 w-7"
+                                          disabled={
+                                            row.status !== "queued" ||
+                                            queueReorderInteractionActive()
+                                          }
+                                          onClick={() =>
+                                            startEditQueuedMessage(row)
+                                          }
+                                          aria-label={t(
+                                            msg("Edit queued message")
+                                          )}
+                                        >
+                                          <Pencil class="h-3.5 w-3.5" />
+                                        </Button>
+                                      </Show>
                                       <Button
                                         type="button"
                                         variant="ghost"
