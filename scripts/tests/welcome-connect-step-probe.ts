@@ -25,11 +25,15 @@ import { mkdir } from "node:fs/promises"
 import { type Browser, chromium, type Page } from "playwright"
 
 const PREVIEW = process.env.PREVIEW_URL?.trim().replace(/\/$/, "")
-const BASE = PREVIEW ?? (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(/\/$/, "")
+const BASE =
+  PREVIEW ??
+  (process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001").replace(/\/$/, "")
 const OUT = process.env.PROBE_ARTIFACTS ?? "artifacts/welcome-connect-probe"
 const FEEDBACK_MS = Number(process.env.PROBE_FEEDBACK_MS ?? 4_000)
 // A hung request may only be reported after the app's own deadline.
-const NETWORK_FEEDBACK_MS = Number(process.env.PROBE_NETWORK_FEEDBACK_MS ?? 30_000)
+const NETWORK_FEEDBACK_MS = Number(
+  process.env.PROBE_NETWORK_FEEDBACK_MS ?? 30_000
+)
 await mkdir(OUT, { recursive: true })
 
 const VIEWPORTS = {
@@ -59,7 +63,8 @@ const CASES: Case[] = [
 ]
 
 // The two writes the welcome modal makes when a person agrees.
-const CONSENT_REQUESTS = /\/api\/v2\/terms-of-service\/accept|\/api\/v5\/user-acknowledgements/
+const CONSENT_REQUESTS =
+  /\/api\/v2\/terms-of-service\/accept|\/api\/v5\/user-acknowledgements/
 
 type Result = {
   viewport: ViewportName
@@ -71,7 +76,10 @@ type Result = {
   hosts: string[]
 }
 const results: Result[] = []
-const handles = (process.env.QA_HANDLES ?? "").split(",").map((h) => h.trim()).filter(Boolean)
+const handles = (process.env.QA_HANDLES ?? "")
+  .split(",")
+  .map((h) => h.trim())
+  .filter(Boolean)
 let handleIndex = 0
 
 /** Only agreeing to the terms uses an account up; an unticked press does not. */
@@ -81,9 +89,13 @@ async function signIn(page: Page, consumes: boolean) {
   if (!handle) throw new Error("QA_HANDLES ran out of fresh accounts")
   const scope = process.env.QA_SCOPE
   const password = process.env.QA_PASSWORD
-  if (!scope || !password) throw new Error("QA_SCOPE and QA_PASSWORD are required")
+  if (!scope || !password)
+    throw new Error("QA_SCOPE and QA_PASSWORD are required")
   await page.goto(`${BASE}/login`, { waitUntil: "domcontentloaded" })
-  await page.fill('input[type="email"]', `${scope}-${handle}@preview-test.heyditto.ai`)
+  await page.fill(
+    'input[type="email"]',
+    `${scope}-${handle}@preview-test.heyditto.ai`
+  )
   await page.fill('input[type="password"]', password)
   await page.click('button:has-text("Sign In")')
   return handle
@@ -94,7 +106,9 @@ const modal = (page: Page) => page.getByTestId("welcome-modal")
 // Connect apps + Start chatting; it then stands in for both.
 const buttonFor = (page: Page, which: Case["button"]) =>
   modal(page)
-    .getByTestId(which === "connect" ? "welcome-connect-apps" : "welcome-start-chatting")
+    .getByTestId(
+      which === "connect" ? "welcome-connect-apps" : "welcome-start-chatting"
+    )
     .or(modal(page).getByTestId("welcome-continue"))
     .first()
 
@@ -107,8 +121,14 @@ async function visibleFeedback(page: Page): Promise<string | null> {
     const onScreen = (element: Element) => {
       const rect = element.getBoundingClientRect()
       if (rect.width === 0 || rect.height === 0) return false
-      const x = Math.min(window.innerWidth - 1, Math.max(0, rect.left + rect.width / 2))
-      const y = Math.min(window.innerHeight - 1, Math.max(0, rect.top + rect.height / 2))
+      const x = Math.min(
+        window.innerWidth - 1,
+        Math.max(0, rect.left + rect.width / 2)
+      )
+      const y = Math.min(
+        window.innerHeight - 1,
+        Math.max(0, rect.top + rect.height / 2)
+      )
       const hit = document.elementFromPoint(x, y)
       return !!hit && (element === hit || element.contains(hit))
     }
@@ -118,11 +138,17 @@ async function visibleFeedback(page: Page): Promise<string | null> {
     }
     // Toasts land in the notification peek; count one only if it is really on
     // top (a modal backdrop can cover it).
-    for (const peek of Array.from(document.querySelectorAll(".top-drawer-peek, [data-notification-peek]"))) {
+    for (const peek of Array.from(
+      document.querySelectorAll(".top-drawer-peek, [data-notification-peek]")
+    )) {
       const text = (peek as HTMLElement).innerText.trim()
       if (text && onScreen(peek)) return `toast: ${text.slice(0, 120)}`
     }
-    if (consent && document.activeElement === consent && onScreen(consent.closest("label") ?? consent))
+    if (
+      consent &&
+      document.activeElement === consent &&
+      onScreen(consent.closest("label") ?? consent)
+    )
       return "consent box scrolled into view and focused"
     return null
   })
@@ -164,7 +190,10 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
   const record = (outcome: string, ok: boolean) => {
     results.push({
       viewport: name,
-      button: testCase.button === "connect" ? "Connect apps" : "Start chatting / Continue",
+      button:
+        testCase.button === "connect"
+          ? "Connect apps"
+          : "Start chatting / Continue",
       consent: testCase.consent ? "ticked" : "unticked",
       network: testCase.network,
       outcome,
@@ -175,7 +204,10 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
   try {
     let account = "simulator ?scenario=empty"
     if (PREVIEW) account = await signIn(page, testCase.consent)
-    else await page.goto(`${BASE}/?scenario=empty`, { waitUntil: "domcontentloaded" })
+    else
+      await page.goto(`${BASE}/?scenario=empty`, {
+        waitUntil: "domcontentloaded",
+      })
     await modal(page).waitFor({ state: "visible", timeout: 45_000 })
     const target = buttonFor(page, testCase.button)
     await target.waitFor({ state: "visible", timeout: 15_000 })
@@ -184,15 +216,20 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
       const box = page.locator("#welcome-consent")
       await box.scrollIntoViewIfNeeded()
       await page.waitForFunction(
-        () => !document.querySelector<HTMLInputElement>("#welcome-consent")?.disabled,
+        () =>
+          !document.querySelector<HTMLInputElement>("#welcome-consent")
+            ?.disabled,
         undefined,
         { timeout: 30_000 }
       )
       await box.check()
     }
     if (testCase.network === "abort")
-      await page.route(CONSENT_REQUESTS, (route) => route.abort("connectionrefused"))
-    if (testCase.network === "hang") await page.route(CONSENT_REQUESTS, () => {})
+      await page.route(CONSENT_REQUESTS, (route) =>
+        route.abort("connectionrefused")
+      )
+    if (testCase.network === "hang")
+      await page.route(CONSENT_REQUESTS, () => {})
     if (testCase.network === "offline") await context.setOffline(true)
     await page.screenshot({ path: `${OUT}/${label}-before.png` })
 
@@ -205,10 +242,16 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     if (options.isMobile) await page.touchscreen.tap(x, y)
     else await page.mouse.click(x, y)
 
-    const deadline = Date.now() + (testCase.network === "ok" ? FEEDBACK_MS : NETWORK_FEEDBACK_MS)
+    const deadline =
+      Date.now() +
+      (testCase.network === "ok" ? FEEDBACK_MS : NETWORK_FEEDBACK_MS)
     let outcome: string | null = null
     while (Date.now() < deadline) {
-      if (!(await modal(page).isVisible().catch(() => false))) {
+      if (
+        !(await modal(page)
+          .isVisible()
+          .catch(() => false))
+      ) {
         outcome = `modal closed → ${new URL(page.url()).pathname}`
         break
       }
@@ -216,12 +259,19 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
       if (outcome) break
       await page.waitForTimeout(250)
     }
+    // Let scrolling and transitions settle so the screenshot shows the result.
+    await page.waitForTimeout(600)
     await page.screenshot({ path: `${OUT}/${label}-after.png` })
-    const disabled = await target.evaluate((element) =>
-      (element as HTMLButtonElement).disabled ? "disabled" : "enabled"
-    ).catch(() => "gone")
+    const disabled = await target
+      .evaluate((element) =>
+        (element as HTMLButtonElement).disabled ? "disabled" : "enabled"
+      )
+      .catch(() => "gone")
     // A failure must also leave a way forward: the button can be pressed again.
-    const retryable = testCase.network === "ok" || outcome?.startsWith("modal closed") || disabled === "enabled"
+    const retryable =
+      testCase.network === "ok" ||
+      outcome?.startsWith("modal closed") ||
+      disabled === "enabled"
     record(
       outcome
         ? `${outcome}${retryable ? "" : " (but nothing can be pressed again)"}`
@@ -245,11 +295,15 @@ console.log(`target: ${PREVIEW ? "preview " + BASE : "simulator " + BASE}`)
 console.log("| viewport | button | consent | network | result | outcome |")
 console.log("| --- | --- | --- | --- | --- | --- |")
 for (const r of results)
-  console.log(`| ${r.viewport} | ${r.button} | ${r.consent} | ${r.network} | ${r.ok ? "PASS" : "FAIL"} | ${r.outcome} |`)
+  console.log(
+    `| ${r.viewport} | ${r.button} | ${r.consent} | ${r.network} | ${r.ok ? "PASS" : "FAIL"} | ${r.outcome} |`
+  )
 if (PREVIEW) {
   const allHosts = [...new Set(results.flatMap((r) => r.hosts))].sort()
   console.log(`request hosts: ${allHosts.join(", ")}`)
 }
 const failed = results.filter((r) => !r.ok).length
-console.log(`cases=${results.length} passed=${results.length - failed} failed=${failed}`)
+console.log(
+  `cases=${results.length} passed=${results.length - failed} failed=${failed}`
+)
 process.exit(failed ? 1 : 0)
