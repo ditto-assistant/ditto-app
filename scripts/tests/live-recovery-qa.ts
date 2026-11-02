@@ -27,6 +27,7 @@
  * HTTPS_PROXY=http://127.0.0.1:18901, then pass
  * LIVE_QA_FAULT_CTRL=http://127.0.0.1:18902. Without it only the healthy part
  * of `rotation` runs, which is what a hosted preview supports.
+ * LIVE_QA_BACKEND_LOG=<local backend log> also asserts the rotation happened.
  *
  * Usage:
  *   PLAYWRIGHT_BASE_URL=<app origin> VITE_TEST_EMAIL=<minted account> \
@@ -53,6 +54,13 @@ const ctrlURL = process.env.LIVE_QA_FAULT_CTRL
 const out = process.env.LIVE_QA_OUT ?? ".tmp/live-recovery-qa"
 const turnsWanted = Number(process.env.LIVE_QA_TURNS ?? "8")
 const maxMs = Number(process.env.LIVE_QA_MAX_MS ?? String(12 * 60_000))
+// A local backend's log, to confirm the rotation the browser must not see.
+const backendLog = process.env.LIVE_QA_BACKEND_LOG
+const rotationsAtStart = backendLog
+  ? readFileSync(backendLog, "utf8").split(
+      "live context replaced at quiet turn boundary"
+    ).length - 1
+  : 0
 
 if (!baseURL || !email || !password) {
   console.error(
@@ -83,7 +91,7 @@ const QUESTIONS = [
 function makeSpeechLoop(): string {
   const rate = 16000
   const chunks: Buffer[] = []
-  const silence = Buffer.alloc(rate * 2 * 9) // 9 s: room for each reply
+  const silence = Buffer.alloc(rate * 2 * 14) // 14 s: room for each reply
   for (const [index, text] of QUESTIONS.entries()) {
     const file = join(out, `q${index + 1}.wav`)
     const said = spawnSync("say", [
@@ -266,8 +274,48 @@ async function waitState(states: string[], timeoutS: number, steadyS = 0) {
 }
 const rx = (type: string) =>
   frames.filter((f) => f.dir === "rx" && f.type === type)
-const replies = () =>
-  rx("transcript").filter((f) => f.role === "assistant").length
+/**
+ * Assistant transcripts arrive as many chunks per answer, so count answers:
+ * an assistant chunk after user input (activity_start or a user transcript).
+ */
+const replies = () => {
+  let count = 0
+  let awaitingAnswer = true
+  for (const f of frames) {
+    if (
+      (f.dir === "tx" && f.type === "activity_start") ||
+      (f.dir === "rx" && f.type === "transcript" && f.role === "user")
+    )
+      awaitingAnswer = true
+    else if (
+      f.dir === "rx" &&
+      f.type === "transcript" &&
+      f.role === "assistant" &&
+      awaitingAnswer
+    ) {
+      count++
+      awaitingAnswer = false
+    }
+  }
+  return count
+}
+const ROTATION_LOG = "live context replaced at quiet turn boundary"
+const rotations = () =>
+  backendLog
+    ? readFileSync(backendLog, "utf8").split(ROTATION_LOG).length -
+      1 -
+      rotationsAtStart
+    : undefined
+
+/** Audio can precede the transcript chunk that makes an answer countable. */
+async function waitForReply(before: number, timeoutS: number) {
+  const end = Date.now() + timeoutS * 1000
+  while (Date.now() < end) {
+    if (replies() > before) return true
+    await page.waitForTimeout(250)
+  }
+  return false
+}
 
 /** Abort the provider tunnel while it streams an answer; return the recovery id. */
 async function abortMidAnswer(): Promise<string | undefined> {
@@ -303,22 +351,8 @@ try {
   await mark("connected")
 
   if (scenario === "rotation") {
-    let blipped = false
-    while (replies() < turnsWanted && Date.now() - t0 < maxMs - 120_000) {
-      if (
-        !blipped &&
-        replies() >= 3 &&
-        (await waitState(["listening"], 20, 3))
-      ) {
-        // A browser network blip must reconnect quietly as well.
-        await context.setOffline(true)
-        await page.waitForTimeout(4000)
-        await context.setOffline(false)
-        blipped = true
-        await mark("after-browser-blip")
-      }
+    while (replies() < turnsWanted && Date.now() - t0 < maxMs - 120_000)
       await page.waitForTimeout(1000)
-    }
     await mark("healthy-turns-done", { replies: replies() })
     check(
       replies() >= turnsWanted,
@@ -333,6 +367,39 @@ try {
       "healthy call: no context_fallback frame"
     )
     check(!sawRecoveryCaption, "healthy call: no recovery caption")
+    const rotated = rotations()
+    if (rotated !== undefined)
+      check(rotated >= 1, `backend rotated the context (${rotated})`)
+
+    // A browser network blip must reconnect quietly too. It runs after the
+    // rotation because the backend counts rotation turns per handler, and a
+    // browser reconnect starts a new one.
+    if (await waitState(["listening"], 30, 3)) {
+      await context.setOffline(true)
+      await page.waitForTimeout(4000)
+      await context.setOffline(false)
+      check(
+        await waitState(["listening", "speaking"], 60),
+        "reconnected after browser blip"
+      )
+      await page.waitForTimeout(3000)
+      await mark("after-browser-blip")
+      check(
+        rx("provider_recovery").length === 0 && !sawRecoveryCaption,
+        "browser blip: no recovery notice"
+      )
+      check(
+        rx("resume_unavailable").length === 0 &&
+          rx("session_started").some((f) => f.resumed === true),
+        "browser blip: the call resumed (no resume_unavailable)"
+      )
+      // Speech the loop played while offline is genuinely lost, so a
+      // transcript-uncertainty notice here is honest; record it, do not fail.
+      ev({
+        kind: "info",
+        contextFallbackAfterBlip: rx("context_fallback").length,
+      })
+    }
 
     if (ctrlURL) {
       const before = replies()
@@ -341,14 +408,14 @@ try {
         const ids = new Set(rx("provider_recovery").map((f) => f.id))
         check(
           ids.size === 1,
-          `exactly one recovery after rotation (${ids.size})`
+          `exactly one recovery after rotation and blip (${ids.size})`
         )
         await page.waitForTimeout(1000)
         await mark("recovered")
         check(sawRecoveryCaption, "orb shows the recovery caption")
-        const replied = await waitState(["speaking"], 120, 1)
+        const replied = await waitForReply(before, 120)
         await mark("next-reply", { replied })
-        check(replied && replies() > before, "next question got a fresh reply")
+        check(replied, "next question got a fresh reply")
       }
     }
   } else {
@@ -386,21 +453,23 @@ try {
         after[0]?.type === "recovery_input_ready" && after[0]?.id === id,
         `first frame after Unmute is recovery_input_ready for ${id} (got ${after[0]?.type})`
       )
-      const before = replies()
-      const replied = await waitState(["speaking"], 120, 1)
+      const replied = await waitForReply(replies(), 120)
       await mark("next-reply", { replied })
-      check(replied && replies() > before, "next question got a fresh reply")
+      check(replied, "next question got a fresh reply")
     }
   }
 
   await waitState(["listening"], 40, 2)
   await page.getByRole("button", { name: "End live mode" }).first().click()
-  await page.waitForTimeout(8000)
+  // The stop acknowledgement can trail the summary the backend writes first.
+  const endBy = Date.now() + 30_000
+  while (rx("session_ended").length === 0 && Date.now() < endBy)
+    await page.waitForTimeout(500)
   await mark("after-end")
   check(
-    rx("session_ended").length > 0 ||
-      frames.some((f) => f.type === "stop_session"),
-    "End stopped the session"
+    frames.some((f) => f.dir === "tx" && f.type === "stop_session") &&
+      rx("session_ended").length > 0,
+    "End sent stop_session and the backend acknowledged session_ended"
   )
 } catch (error) {
   failures.push(`harness error: ${String(error).slice(0, 300)}`)
@@ -415,6 +484,7 @@ try {
     ok: failures.length === 0,
     failures,
     replies: replies(),
+    rotations: rotations(),
     counts,
     durationS: now(),
   }
