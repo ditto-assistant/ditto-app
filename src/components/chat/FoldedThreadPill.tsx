@@ -44,9 +44,7 @@ export const FoldedThreadPill: Component<FoldedThreadPillProps> = (props) => {
         <span class="truncate">
           {props.thread.title || t(msg("Untitled chat"))}
         </span>
-        <span class="shrink-0 text-xs text-muted-foreground">
-          {day()}
-        </span>
+        <span class="shrink-0 text-xs text-muted-foreground">{day()}</span>
       </button>
     </div>
   )

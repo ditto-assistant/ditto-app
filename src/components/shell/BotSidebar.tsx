@@ -485,7 +485,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     onShowHistory={
                       threadsFolded()
                         ? undefined
-                        : () => setSidebarDrill({ kind: "agent", agent: main() })
+                        : () =>
+                            setSidebarDrill({ kind: "agent", agent: main() })
                     }
                   />
                 </div>

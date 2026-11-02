@@ -1257,7 +1257,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   }
   const foldedThreadOrigin = createMemo(() => {
     const origin = openedFromPill()
-    return foldThreadsEnabled() && origin && origin.threadId === activeThreadId()
+    return foldThreadsEnabled() &&
+      origin &&
+      origin.threadId === activeThreadId()
       ? origin
       : null
   })

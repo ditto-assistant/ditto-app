@@ -1,8 +1,4 @@
-import {
-  isInferenceSession,
-  isMCPSession,
-  type Session,
-} from "@/api/sessions"
+import { isInferenceSession, isMCPSession, type Session } from "@/api/sessions"
 
 /**
  * One of an agent's other chats, drawn as a pill in its main chat at the time

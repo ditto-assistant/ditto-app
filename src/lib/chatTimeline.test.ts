@@ -569,7 +569,10 @@ describe("buildChatTimeline folded threads", () => {
       [memory("a", "2026-10-01T12:00:00Z")],
       [],
       [],
-      { dayDividers: true, foldedThreads: [pill("next", "2026-10-05T12:00:00Z")] }
+      {
+        dayDividers: true,
+        foldedThreads: [pill("next", "2026-10-05T12:00:00Z")],
+      }
     )
     expect(timeline.map((entry) => entry.kind)).toEqual([
       "day",

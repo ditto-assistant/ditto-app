@@ -70,6 +70,17 @@ afterEach(() => {
 })
 
 describe("AgentRowMenu", () => {
+  it("offers no New Thread once threads are folded into the main chat", async () => {
+    render(() => (
+      <AgentRowMenu agentId="research" agentName="Research" newThread={false} />
+    ))
+    fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Ditto actions for Research" }),
+      { button: 0, pointerType: "mouse" }
+    )
+    await screen.findByRole("menuitem", { name: "Edit agent" })
+    expect(screen.queryByRole("menuitem", { name: "New Thread" })).toBeNull()
+  })
   it("does not offer unassigning when moving is unavailable", async () => {
     render(() => (
       <AgentRowMenu agentId="research" agentName="Research" sectionId="work" />
