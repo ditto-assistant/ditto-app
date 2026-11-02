@@ -555,10 +555,13 @@ export function NewThreadModal() {
 
           {/* The model and space this agent runs in (DITTO-2130). A new
               agent starts on the account's defaults, so this shows once it
-              exists. */}
+              exists, and only once the space is known: an unresolved space
+              must not read or write Main's agent. */}
           <Show
             when={
-              isEditing() && !isEditingChat() ? editingSession() : undefined
+              isEditing() && !isEditingChat() && activeKgID() !== undefined
+                ? editingSession()
+                : undefined
             }
           >
             {(session) => (

@@ -67,19 +67,23 @@ export const AgentModelField: Component<{
     id
 
   const save = useMutation(() => ({
-    mutationFn: (model: string) => {
+    mutationFn: async (model: string) => {
       const user = auth.user()
       const current = view()
       if (!user || !current) throw new Error("Agent model has not loaded")
-      return saveAgentModel(
+      // A Main with no stored agent yet has agentId ""; the backend resolves
+      // its thread id ("main" / "main:<kg>") and creates the agent.
+      const next = await saveAgentModel(
         current.agentId || props.threadId,
         props.kgId,
         model,
         user
       )
+      return { next, key: [...queryKey(), user.uid] }
     },
-    onSuccess: (next: AgentModel) => {
-      queryClient.setQueryData([...queryKey(), auth.user()?.uid], next)
+    onSuccess: ({ next, key }: { next: AgentModel; key: unknown[] }) => {
+      // Cached under the account that saved it, not whoever is signed in now.
+      queryClient.setQueryData(key, next)
       void queryClient.invalidateQueries({ queryKey: [AGENT_MODEL_QUERY_KEY] })
       void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       setPicking(false)
@@ -279,7 +283,13 @@ export const AgentModelField: Component<{
                   agent={agent()}
                   currentKgID={current().kgId}
                   open
-                  onOpenChange={(open) => setMoving(open)}
+                  onOpenChange={(open) => {
+                    setMoving(open)
+                    if (!open)
+                      void queryClient.invalidateQueries({
+                        queryKey: [AGENT_MODEL_QUERY_KEY],
+                      })
+                  }}
                 />
               )}
             </Show>

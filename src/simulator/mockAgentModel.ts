@@ -33,21 +33,23 @@ export function handleMockAgentModel(
   } catch {
     return { handled: true, status: 400, body: { message: "Invalid id" } }
   }
-  const kg = url.searchParams.get("kg") ?? ""
-  const thread = simulatorSessionsForGraph(kg).find((s) => s.id === requested)
-  const agentId = threadMatch
-    ? thread
-      ? simulatorSessionAgentId(thread)
-      : requested
-    : requested
-  const key = `${kg}:${agentId}`
+  const rawKg = url.searchParams.get("kg") ?? ""
+  const kg = rawKg === "user_memories_simulator" ? "" : rawKg
   const method = options.method ?? "GET"
+  const thread = simulatorSessionsForGraph(rawKg).find(
+    (s) => s.id === requested
+  )
+  if (threadMatch && !thread)
+    return { handled: true, status: 404, body: { message: "Thread not found" } }
+  const agentId = thread ? simulatorSessionAgentId(thread) : requested
+  const key = `${kg}:${agentId}`
   if (agentMatch && method === "PUT") {
     const model = String(
       (options.body as { model?: unknown } | undefined)?.model ?? ""
     ).trim()
-    if (model) agentModels.set(key, model)
-    else agentModels.delete(key)
+    if (!model)
+      return { handled: true, status: 400, body: { message: "Invalid model" } }
+    agentModels.set(key, model)
   } else if (agentMatch && method === "DELETE") {
     agentModels.delete(key)
   } else if (method !== "GET" || !threadMatch) {

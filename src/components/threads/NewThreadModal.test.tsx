@@ -542,10 +542,16 @@ describe("NewThreadModal", () => {
     created.unmount()
 
     mockEditingSession = editableAgent()
-    render(() => <NewThreadModal />)
+    const edited = render(() => <NewThreadModal />)
     expect(screen.getByTestId("agent-model-field")).toHaveTextContent(
       "research-main|app_1_owner"
     )
+    edited.unmount()
+
+    // An unresolved space must not fall back to Main's agent.
+    mockKgID = undefined
+    render(() => <NewThreadModal />)
+    expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
   })
 
   it("loads agent details and existing context without rewriting unchanged items", async () => {
