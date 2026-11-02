@@ -1705,7 +1705,9 @@ async function runSettingsUsageQueryStability(page: Page) {
   if ((await options.getAttribute("aria-expanded")) !== "true")
     await options.click()
   const keys = page.locator("#provider-keys")
-  await keys.locator(":scope > summary").click()
+  // A pending reveal may already have opened it; a click would close it.
+  if (!(await keys.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await keys.locator(":scope > summary").click()
   await keys.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,

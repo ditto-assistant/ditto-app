@@ -102,3 +102,22 @@ it("ignores a coding task's setup that belongs to another account or graph", () 
   ).not.toHaveAttribute("open")
   expect(screen.queryByRole("status")).toBeNull()
 })
+
+it("drops a reveal request the Models page never showed", () => {
+  vi.useFakeTimers()
+  try {
+    openProviderKeys()
+    flush()
+    expect(providerKeysRevealPending()).toBe(true)
+    vi.advanceTimersByTime(10_000)
+    flush()
+    expect(providerKeysRevealPending()).toBe(false)
+    // A later visit does not open the keys for that old request.
+    render(() => <ProviderKeysSection />)
+    expect(
+      screen.getByText("Your provider keys").closest("details")
+    ).not.toHaveAttribute("open")
+  } finally {
+    vi.useRealTimers()
+  }
+})
