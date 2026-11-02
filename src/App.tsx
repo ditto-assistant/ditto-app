@@ -22,6 +22,7 @@ import {
 import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { installIOSViewportPanGuard } from "@/lib/iosViewportPanGuard"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
   evaluateIOSKeyboardState,
@@ -108,6 +109,7 @@ function App() {
     // it moved the whole shell on every scroll with Gboard open (Pixel capture,
     // 2026-11-01). iOS ignores the meta; its keyboard handler below still runs.
     let timeoutId: ReturnType<typeof setTimeout> | null = null
+    let removeIOSPanGuard: (() => void) | null = null
     const updateHeight = () => {
       const vh = window.innerHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
@@ -244,6 +246,7 @@ function App() {
         handleKeyboardDismissed
       )
       handleKeyboard()
+      if (!isNativePlatform()) removeIOSPanGuard = installIOSViewportPanGuard()
     }
 
     return () => {
@@ -262,6 +265,7 @@ function App() {
       }
 
       if (isIOS) {
+        removeIOSPanGuard?.()
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
         window.visualViewport?.removeEventListener("scroll", handleKeyboard)
         window.removeEventListener("focusin", handleKeyboard)
