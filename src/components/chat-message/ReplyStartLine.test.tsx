@@ -3,6 +3,7 @@ import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AutoDecision } from "@/lib/autoDecision"
 import ReplyStartLine from "./ReplyStartLine"
+import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 
 const decision: AutoDecision = {
   model: "openai/gpt-6-luna",
@@ -36,13 +37,24 @@ describe("ReplyStartLine", () => {
     vi.useRealTimers()
   })
 
-  it("starts with typing dots alone, before Auto's notice", () => {
+  it("starts with typing dots and who is thinking, before Auto's notice", () => {
     setReducedMotion(false)
     render(() => <ReplyStartLine started={false} />)
     expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
     expect(row()).not.toHaveTextContent("Tuning")
-    // The dots are decorative; a status tells assistive tech a reply is coming.
-    expect(screen.getByRole("status")).toHaveTextContent("Ditto is typing...")
+    // Outside a chat feed nothing names the agent, so Ditto is thinking.
+    expect(screen.getByRole("status")).toHaveTextContent("Ditto is thinking…")
+    expect(screen.getByRole("status")).not.toHaveClass("sr-only")
+  })
+
+  it("names the chat's agent while it thinks (DITTO-1996)", () => {
+    setReducedMotion(false)
+    render(() => (
+      <ThinkingAgentNameContext value={() => "Research Bot"}>
+        <ReplyStartLine started={false} />
+      </ThinkingAgentNameContext>
+    ))
+    expect(row()).toHaveTextContent("Research Bot is thinking…")
   })
 
   it("tunes, then the dots sit beside the rung, model and meter", () => {

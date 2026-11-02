@@ -29,6 +29,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
@@ -502,7 +503,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
-                        aria-label={t(msg("Replying"))}
+                        aria-label={t(msg("{{name}} is thinking…"), {
+                          name: thinkingNameForAgent(main()),
+                        })}
                       />
                     </Show>
                   </button>
@@ -697,7 +700,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               >
                                 <span
                                   class="bot-row__live"
-                                  aria-label={t(msg("Replying"))}
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: thinkingNameForAgent(agent()),
+                                  })}
                                 />
                               </Show>
                             </button>
