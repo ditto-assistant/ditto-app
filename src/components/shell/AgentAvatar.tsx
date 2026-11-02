@@ -16,7 +16,12 @@ export function agentHue(id: string): number {
  * the Ditto mark, an external client keeps its brand logo, and every other bot
  * is a Paper family character that stays the same everywhere it appears.
  */
-export default function AgentAvatar(props: { agent: ChatAgent; size: number }) {
+export default function AgentAvatar(props: {
+  agent: ChatAgent
+  size: number
+  /** A reply is in flight: the face shows its working motion. */
+  working?: boolean
+}) {
   const logoKey = () => {
     const value = props.agent.metadata.logoKey
     return typeof value === "string" ? value : ""
@@ -34,6 +39,7 @@ export default function AgentAvatar(props: { agent: ChatAgent; size: number }) {
       }}
       data-kind={props.agent.kind}
       data-paper={paper() ? "" : undefined}
+      data-working={props.working ? "" : undefined}
     >
       <Switch
         fallback={
@@ -41,6 +47,7 @@ export default function AgentAvatar(props: { agent: ChatAgent; size: number }) {
             id={props.agent.id}
             size={props.size}
             look={storedPaperLook(props.agent.metadata.avatar)}
+            working={props.working}
           />
         }
       >

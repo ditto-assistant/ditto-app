@@ -43,6 +43,7 @@ import {
   sidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
+  workingAgentIds,
 } from "./agentPane"
 import "./BotSidebar.css"
 
@@ -109,9 +110,14 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
-  const { isThreadStreaming } = useThreadStreaming()
+  const { isThreadStreaming, streamingThreadIds } = useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
+  // Every agent with a reply in flight animates, not just the open one.
+  const working = createMemo(() =>
+    workingAgentIds(streamingThreadIds(), threads.sessions(), agents())
+  )
+  const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
   const confirm = useConfirmationDialog()
@@ -438,6 +444,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               onBack={() => setSidebarDrill(null)}
               onNavigate={props.onNavigate}
               isStreaming={isThreadStreaming}
+              isWorking={isWorking}
             />
           )}
         </Match>
@@ -453,7 +460,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     data-unread={unreadOf(main()) > 0 ? "" : undefined}
                     onClick={() => openBot(main())}
                   >
-                    <AgentAvatar agent={main()} size={40} />
+                    <AgentAvatar
+                      agent={main()}
+                      size={40}
+                      working={isWorking(main())}
+                    />
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
                         <T>Ditto</T>
@@ -639,7 +650,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               }
                               onClick={() => openBot(agent())}
                             >
-                              <AgentAvatar agent={agent()} size={36} />
+                              <AgentAvatar
+                                agent={agent()}
+                                size={36}
+                                working={isWorking(agent())}
+                              />
                               <span class="bot-row__copy">
                                 <span class="bot-row__name">
                                   {agent().name}
@@ -775,6 +790,7 @@ function BotThreads(props: {
   onBack: () => void
   onNavigate?: () => void
   isStreaming: (threadId: string) => boolean
+  isWorking: (agent: ChatAgent) => boolean
 }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
@@ -888,7 +904,13 @@ function BotThreads(props: {
             </span>
           }
         >
-          {(current) => <AgentAvatar agent={current()} size={32} />}
+          {(current) => (
+            <AgentAvatar
+              agent={current()}
+              size={32}
+              working={props.isWorking(current())}
+            />
+          )}
         </Show>
         <h3>{title()}</h3>
       </div>

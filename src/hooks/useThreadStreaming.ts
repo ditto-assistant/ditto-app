@@ -11,12 +11,17 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
  * chat lights up the moment you hit send and stays lit until the reply lands.
  */
 export function useThreadStreaming() {
-  const { isSessionStreaming } = useConversationHistory()
-  const { isThreadWaiting } = useComposeContext()
+  const { isSessionStreaming, streamingSessionIds } = useConversationHistory()
+  const { isThreadWaiting, waitingThreadIds } = useComposeContext()
 
   /** Reactive: `id` is a session id ("main" for Main Ditto). */
   const isThreadStreaming = (id: string): boolean =>
     isSessionStreaming(id) || isThreadWaiting(id)
 
-  return { isThreadStreaming }
+  /** Reactive: every thread id that reads as streaming right now. */
+  const streamingThreadIds = (): string[] => [
+    ...new Set([...streamingSessionIds(), ...waitingThreadIds()]),
+  ]
+
+  return { isThreadStreaming, streamingThreadIds }
 }

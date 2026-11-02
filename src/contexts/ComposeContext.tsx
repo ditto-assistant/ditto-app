@@ -97,6 +97,8 @@ interface ComposeContextType {
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
   isAnyThreadWaiting: () => boolean
+  /** Every thread id currently waiting on a reply. Reactive. */
+  waitingThreadIds: () => string[]
   registerSubmitCallback: (callback: SubmitCallback) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -133,6 +135,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   const isAnyThreadWaiting = () =>
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
+  const waitingThreadIds = () =>
+    Object.keys(waitingByAgentId).filter((id) => waitingByAgentId[id] === true)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   // Track if user has typed - prevents draft API response from overwriting user input
@@ -445,6 +449,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setThreadWaiting,
         isThreadWaiting,
         isAnyThreadWaiting,
+        waitingThreadIds,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),
