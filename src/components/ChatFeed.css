@@ -266,8 +266,7 @@
     .has-inline-connector
     .composer-frame.composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent !important;
     border-top-left-radius: 0;

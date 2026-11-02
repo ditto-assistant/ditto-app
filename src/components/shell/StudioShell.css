@@ -2096,8 +2096,7 @@ html[data-interface-input="keyboard"]
     .studio-shell.product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }

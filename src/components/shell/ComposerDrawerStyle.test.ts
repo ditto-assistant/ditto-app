@@ -34,10 +34,10 @@ describe("V2 mobile composer drawer styles", () => {
     // Only a row that is there regardless of focus is in flow (a code task's
     // workspace chip); the composer's height follows the flow, not the layout.
     expect(styles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-flow="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+      /\.composer-form-body:is\(\s*\[data-v2-composer-flow="context"\]\s*\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
     )
     expect(styles).not.toMatch(
-      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="context"\],\s*\[data-v2-composer-layout="scroll"\]\s*\) \{\s*min-height: 108px/
+      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="context"\][^)]*\) \{\s*min-height: 108px/
     )
   })
 

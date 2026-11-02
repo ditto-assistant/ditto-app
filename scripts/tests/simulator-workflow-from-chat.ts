@@ -369,23 +369,25 @@ const stepCard = (page: Page, n: number) =>
 
 /** "Jump to latest" is not offered: nothing below the newest turn. */
 async function assertNoJumpToLatest(page: Page, where: string) {
-  // The streaming buffer collapses ~1.4s after the turn ends.
   await page.waitForTimeout(1_800)
+  // Jump to latest is an overlay on the feed (DITTO-2108). The old check read
+  // a composer deck panel that no longer exists, so it could not fail.
   const state = await page.evaluate(() => {
-    const panel = document.querySelector(".composer-scroll-panel")
+    const jump = document.querySelector<HTMLElement>(
+      '.messages-container [data-testid="chat-jump-to-latest"]'
+    )
     const scroller = document.querySelector<HTMLElement>(
       ".messages-scroll-view"
     )
     return {
-      active: panel?.getAttribute("data-active") ?? null,
-      below: scroller
-        ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight
-        : null,
+      shown: !!jump && jump.getClientRects().length > 0,
+      // Column-reverse: native scrollTop is 0 at the latest message.
+      below: scroller ? Math.max(0, -scroller.scrollTop) : null,
     }
   })
-  assert.notEqual(
-    state.active,
-    "true",
+  assert.equal(
+    state.shown,
+    false,
     `${where}: "Jump to latest" shows with the newest turn in view (${JSON.stringify(state)})`
   )
 }

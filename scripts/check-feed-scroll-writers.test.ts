@@ -91,3 +91,33 @@ test("the controller itself is the owner and needs no entry", () => {
   )
   assert.equal(checkSites(sites, []).violations.length, 0)
 })
+
+test("focus() in a feed-row file must pass preventScroll", () => {
+  const file = "src/components/chat-message/Row.tsx"
+  const sites = findWriteSites(
+    file,
+    [
+      "status.focus()",
+      "field?.focus({ preventScroll: false })",
+      "other.focus({ preventScroll: true })",
+      "both.focus({ focusVisible: true, preventScroll: true })",
+    ].join("\n")
+  )
+  assert.deepEqual(
+    sites.map((site) => [site.kind, site.receiver]),
+    [
+      ["focus", "status"],
+      ["focus", "field"],
+    ]
+  )
+  const result = checkSites(sites, [
+    { file, kind: "focus", receiver: "status", reason: "fixture" },
+  ])
+  assert.equal(result.violations.length, 2)
+  assert.match(result.violations[0].rule, /preventScroll/)
+})
+
+test("focus() outside the feed is not a feed write", () => {
+  const sites = findWriteSites("src/components/Example.tsx", "status.focus()")
+  assert.equal(sites.length, 0)
+})

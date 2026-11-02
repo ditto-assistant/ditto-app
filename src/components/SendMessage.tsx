@@ -8077,26 +8077,13 @@ export default function SendMessage(props: SendMessageProps) {
   const shouldUseMobileAutofocus = () =>
     (isMobile || isTablet) && !isIOS && (isPWA || isNativeApp)
 
-  const scrollTextareaIntoView = () => {
-    if (!textAreaRef) return
-    if (!textAreaRef.isConnected) return
-    if (isIOS) return
-    if (typeof textAreaRef.scrollIntoView !== "function") return
-    const rect = textAreaRef.getBoundingClientRect()
-    const viewport = window.visualViewport
-    const visibleTop = viewport?.offsetTop ?? 0
-    const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight)
-    // The composer is sticky and normally already visible. Avoid issuing a
-    // redundant scrollIntoView on every focus event, which otherwise competes
-    // with the feed's streaming scroll. Still adjust when a virtual keyboard or
-    // viewport resize genuinely leaves the textarea outside the viewport.
-    if (rect.top >= visibleTop && rect.bottom <= visibleBottom) return
-    textAreaRef.scrollIntoView({
-      block: "nearest",
-      inline: "nearest",
-      behavior: "auto",
-    })
-  }
+  // There is no "scroll the composer into view" nudge. The platform keeps the
+  // focused field visible: Android Chrome shrinks the layout viewport for the
+  // keyboard (interactive-widget=resizes-content) and the shell follows it,
+  // and on iOS the ViewportModel moves the shell with the visual viewport.
+  // The old nudge chased every visual-viewport resize and scroll with a
+  // scrollIntoView on the textarea, a second writer competing with both
+  // (DITTO-2108).
 
   const isEditableElement = (
     element: Element | null
@@ -8173,9 +8160,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     textarea.focus({ preventScroll: true })
-    if (!isIOS) {
-      requestAnimationFrame(scrollTextareaIntoView)
-    }
   }
 
   const focusNativeComposerOnPointerDown = (
@@ -8265,9 +8249,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       textarea.focus({ preventScroll: true })
-      if (!isIOS) {
-        requestAnimationFrame(scrollTextareaIntoView)
-      }
     },
     { ignoreInputs: true }
   )
@@ -8295,7 +8276,6 @@ export default function SendMessage(props: SendMessageProps) {
           if (!canFocusTextareaNode(textarea)) return
           if (document.activeElement === textarea) return
           textarea.focus({ preventScroll: true })
-          if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
         }, delay)
         pendingFocusTimeouts.add(timeoutId)
       }
@@ -8419,7 +8399,6 @@ export default function SendMessage(props: SendMessageProps) {
           if (active !== textarea) {
             // DOM selection does not guarantee an iOS software keyboard.
             textarea.focus({ preventScroll: true })
-            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
           }
           if (nativeIOSLaunch || !launchDraft) {
             finish()
@@ -8533,25 +8512,6 @@ export default function SendMessage(props: SendMessageProps) {
       scheduleMobileTextareaFocusAfterSurfaceReturn()
     }
   )
-
-  onSettled(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-
-    const handleViewportChange = () => {
-      if (isTextareaFocused()) {
-        requestAnimationFrame(scrollTextareaIntoView)
-      }
-    }
-
-    viewport.addEventListener("resize", handleViewportChange)
-    viewport.addEventListener("scroll", handleViewportChange)
-
-    return () => {
-      viewport.removeEventListener("resize", handleViewportChange)
-      viewport.removeEventListener("scroll", handleViewportChange)
-    }
-  })
 
   onCleanup(() => {
     clearPendingFocusTimeouts()
@@ -9537,7 +9497,6 @@ export default function SendMessage(props: SendMessageProps) {
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     updatePromptSelection(event.currentTarget)
-                    requestAnimationFrame(scrollTextareaIntoView)
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)

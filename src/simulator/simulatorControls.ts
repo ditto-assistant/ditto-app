@@ -152,8 +152,6 @@ declare global {
       openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
-      /** Hold the real scroll-preservation window while exercising Tab reveal. */
-      holdScrollPreservationForTabReveal: (durationMs?: number) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
@@ -554,9 +552,6 @@ export function installSimulatorControls(
       setSettingsSurfaceTab(tab)
       requestSettings()
     },
-    // Foundation B: the column-reverse feed keeps its position through a tab
-    // reveal by itself; kept as a no-op so existing harness calls still run.
-    holdScrollPreservationForTabReveal: (_durationMs = 800) => {},
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),

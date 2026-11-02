@@ -13257,20 +13257,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* Context and Jump to latest occupy mutually exclusive drawer states.
-   Hide the outgoing panel immediately so they never crossfade over each other. */
-.composer-context-deck[data-layout="scroll"] .composer-context-panel,
-.composer-context-deck[data-layout="context"] .composer-scroll-panel,
-.composer-context-deck[data-layout="model"] .composer-scroll-panel,
-.composer-context-deck[data-layout="picker"] .composer-scroll-panel,
-/* Idle means no control is on offer. The scroll panel was only hidden for the
-   two competing layouts, so in idle it still painted a dimmed, unclickable
-   "Jump to latest" — most visibly floating over the Cards drawer, which has no
-   conversation to jump within. */
-.composer-context-deck[data-layout="idle"] .composer-scroll-panel {
-  display: none;
-}
-
 .composer-model-picker-panel {
   display: none;
 }
@@ -13376,10 +13362,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   text-overflow: ellipsis;
 }
 
-.composer-scroll-panel {
-  justify-content: center;
-}
-
 .product-shell .chat-history-pill {
   display: inline-flex;
   min-height: var(--app-target-min);
@@ -13415,16 +13397,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   opacity: 0.5;
 }
 
-.product-shell .composer-scroll-chip {
-  width: 100%;
-  max-width: none;
-  gap: 6px;
-  padding-inline: 8px;
-}
-
 @media (min-width: 1024px) {
-  /* Desktop reveals context and Jump to latest in the upper half of the
-     same composer card. */
+  /* Desktop reveals context in the upper half of the same composer card.
+     Jump to latest is an overlay on the feed (ChatFeed.css), not a deck. */
   .composer-context-deck {
     right: -1px;
     bottom: calc(100% - 6px);
@@ -13444,19 +13419,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
-  }
-
-  /* A history action needs only its tap target and the joined card edge. */
-  .product-shell .composer-context-deck[data-layout="scroll"] {
-    bottom: calc(100% - 1px);
-    height: 45px;
-    min-height: 45px;
-    padding: 0 7px;
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
@@ -14137,10 +14103,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
      whose workspace chip is always there. */
   .product-shell
     .mobile-command-region
-    .composer-form-body:is(
-      [data-v2-composer-flow="context"],
-      [data-v2-composer-layout="scroll"]
-    ) {
+    .composer-form-body:is([data-v2-composer-flow="context"]) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
     row-gap: 8px;
@@ -14177,14 +14140,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     );
   }
 
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="scroll"] {
-    min-height: 92px !important;
-    grid-template-rows: 44px auto;
-    row-gap: 0;
-  }
-
   .product-shell .mobile-command-region .composer-context-deck {
     position: static;
     z-index: 2;
@@ -14219,8 +14174,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     .composer-context-deck:is(
       [data-layout="context"],
       [data-layout="model"],
-      [data-layout="picker"],
-      [data-layout="scroll"]
+      [data-layout="picker"]
     ) {
     visibility: visible;
     pointer-events: auto;
@@ -17627,15 +17581,13 @@ html.dark
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ),
   html:not(.dark)
     .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -17664,8 +17616,7 @@ html.dark
   .product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }

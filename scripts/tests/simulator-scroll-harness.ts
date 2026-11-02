@@ -869,15 +869,6 @@ async function readPromptTop(page: Page): Promise<number> {
   return top
 }
 
-async function readGestureBufferPx(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const list = document.querySelector<HTMLElement>(".messages-list")
-    return (
-      parseFloat(list?.style.getPropertyValue("--gesture-buffer") ?? "0") || 0
-    )
-  })
-}
-
 const PROMPT_TOP_INSET_PX = 12
 
 function assertPromptLifted(label: string, promptTop: number) {
@@ -5129,413 +5120,84 @@ async function main() {
         },
       },
       {
-        id: "v2-scroll-control-replaces-model-context-shelf",
+        // Jump to latest used to be a composer deck panel that replaced the
+        // model/context shelf while the reader was away from the latest
+        // message (the scenario that stood here measured that shelf). It is an
+        // overlay on the feed now (DITTO-2108): showing or using it must never
+        // change the composer's or the feed's geometry, it must be reachable,
+        // and it must land on the latest message.
+        id: "v2-jump-to-latest-is-an-overlay",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only composer shelf" }
+            return { skipped: "V2-only feed overlay" }
           }
-
-          const textarea = page.getByTestId("chat-composer-textarea")
-          const deck = page.locator(".composer-context-deck")
-          const settleDrawer = () =>
-            page.waitForFunction(
-              () => {
-                const form = document.querySelector(".composer-form-body")
-                return (
-                  !!form &&
-                  !form
-                    .getAnimations({ subtree: true })
-                    .some(
-                      (animation) =>
-                        animation.playState === "running" &&
-                        Number.isFinite(
-                          Number(animation.effect?.getComputedTiming().endTime)
-                        )
-                    )
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
-          await textarea.focus()
-          await page
-            .locator('.composer-context-deck[data-layout="context"]')
-            .waitFor({ state: "attached", timeout: 15_000 })
-          await page
-            .locator(
-              '.composer-context-panel[data-active="true"] .composer-model-chip'
-            )
-            .waitFor({ state: "visible", timeout: 15_000 })
-
-          await settleDrawer()
-          const modelShelfBox = await deck.boundingBox()
-          if (!modelShelfBox) throw new Error("model context shelf is missing")
-
-          await textarea.blur()
+          const geometry = () =>
+            page.evaluate(() => {
+              const feed = document.querySelector<HTMLElement>(
+                ".messages-scroll-view"
+              )
+              const form = document.querySelector(".composer-form-body")
+              if (!feed || !form) throw new Error("feed or composer missing")
+              const box = form.getBoundingClientRect()
+              return {
+                feedHeight: feed.clientHeight,
+                composerTop: Math.round(box.top),
+                composerHeight: Math.round(box.height),
+                deckLayout:
+                  document
+                    .querySelector(".composer-context-deck")
+                    ?.getAttribute("data-layout") ?? null,
+              }
+            })
+          const before = await geometry()
           await page
             .locator(".messages-scroll-view")
             .dispatchEvent("wheel", { deltaY: -120 })
           await setScrollFraction(page, 0.35)
-
-          const jumpControl = page.getByTestId("composer-scroll-to-bottom")
-          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
-
-          await page
-            .locator(".messages-scroll-view")
-            .dispatchEvent("wheel", { deltaY: 120 })
-          await setScrollFraction(page, 0.4)
-          await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
+          const jump = page.locator(
+            '.messages-container [data-testid="chat-jump-to-latest"]'
+          )
+          await jump.waitFor({ state: "visible", timeout: 15_000 })
+          const shown = await geometry()
+          const reachable = await jump.evaluate((button) => {
+            const box = button.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2
+            )
+            return !!hit && button.contains(hit)
+          })
+          if (!reachable) throw new Error("Jump to latest is covered")
+          for (const key of [
+            "feedHeight",
+            "composerTop",
+            "composerHeight",
+            "deckLayout",
+          ] as const) {
+            if (shown[key] !== before[key])
+              throw new Error(
+                `showing Jump to latest changed ${key}: ${JSON.stringify({ before, shown })}`
+              )
+          }
+          await jump.click()
           await page.waitForFunction(
             () => {
-              const jump = document.querySelector(
-                '[data-testid="composer-scroll-to-bottom"]'
-              )
-              return !!jump && jump.getBoundingClientRect().height >= 43.9
+              const reading = window.__dittoReadChatScroll?.()
+              return !!reading && !("error" in reading) && reading.wasAtBottom
             },
             undefined,
             { timeout: 15_000 }
           )
-
-          await settleDrawer()
-          const metrics = await page.evaluate(() => {
-            const shelf = document.querySelector(
-              '.composer-context-deck[data-layout="scroll"]'
-            )
-            const jump = document.querySelector(
-              '[data-testid="composer-scroll-to-bottom"]'
-            )
-            const message = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            )
-            const form = document.querySelector(".composer-form-body")
-            const header = document.querySelector(".shell-header")
-            const commandRegion = document.querySelector(
-              ".mobile-command-region"
-            )
-            const contextPanel = document.querySelector(
-              ".composer-context-panel"
-            )
-            if (
-              !shelf ||
-              !jump ||
-              !message ||
-              !form ||
-              !header ||
-              !commandRegion ||
-              !contextPanel
-            ) {
-              throw new Error("composer scroll shelf is incomplete")
-            }
-
-            const shelfBox = shelf.getBoundingClientRect()
-            const jumpBox = jump.getBoundingClientRect()
-            const messageBox = message.getBoundingClientRect()
-            const formBox = form.getBoundingClientRect()
-            const model = contextPanel.querySelector(".composer-model-chip")
-            const shelfStyle = getComputedStyle(shelf)
-            const formStyle = getComputedStyle(form)
-            const contextStyle = getComputedStyle(contextPanel)
-            const jumpStyle = getComputedStyle(jump)
-            const headerStyle = getComputedStyle(header)
-            const outerEdges = (element: Element, sides: string[]) => {
-              const style = getComputedStyle(element)
-              return sides.map((side) => ({
-                side,
-                width: Number.parseFloat(
-                  style.getPropertyValue(`border-${side}-width`)
-                ),
-                style: style.getPropertyValue(`border-${side}-style`),
-                color: style.getPropertyValue(`border-${side}-color`),
-              }))
-            }
-            const desktop = innerWidth >= 1024
-            const perimeterElements = desktop
-              ? [header, form, shelf]
-              : [header, commandRegion]
-            const colorAlpha = (color: string) => {
-              const legacyAlpha = color.match(
-                /^rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)$/
-              )?.[1]
-              if (legacyAlpha !== undefined) return Number(legacyAlpha)
-
-              const modernAlpha = color.match(/\/\s*([\d.]+)\s*\)$/)?.[1]
-              return modernAlpha === undefined ? 1 : Number(modernAlpha)
-            }
-
-            return {
-              studio: Boolean(header.closest(".studio-shell")),
-              headerRadius: headerStyle.borderRadius,
-              headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
-              headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
-              commandBottomBorder: Number.parseFloat(
-                getComputedStyle(commandRegion).borderBottomWidth
-              ),
-              perimeterWithinViewport: perimeterElements.every((element) => {
-                const box = element.getBoundingClientRect()
-                return (
-                  box.left >= -0.5 &&
-                  box.top >= -0.5 &&
-                  box.right <= innerWidth + 0.5 &&
-                  box.bottom <= innerHeight + 0.5
-                )
-              }),
-              outerEdges: [
-                ...outerEdges(
-                  header,
-                  desktop ? ["right", "bottom"] : ["right", "bottom", "left"]
-                ),
-                ...(desktop
-                  ? [
-                      ...outerEdges(form, ["right", "bottom", "left"]),
-                      ...outerEdges(shelf, ["top", "right", "left"]),
-                    ]
-                  : outerEdges(commandRegion, ["top", "right", "left"])),
-              ],
-              commandShadow: getComputedStyle(commandRegion).boxShadow,
-              shelf: {
-                left: shelfBox.left,
-                top: shelfBox.top,
-                width: shelfBox.width,
-                height: shelfBox.height,
-              },
-              shelfBottom: shelfBox.bottom,
-              formTop: formBox.top,
-              formLeft: formBox.left,
-              formBottom: formBox.bottom,
-              formHeight: formBox.height,
-              formWidth: formBox.width,
-              formFirstRowHeight: Number.parseFloat(formStyle.gridTemplateRows),
-              formRowGap: Number.parseFloat(formStyle.rowGap),
-              shelfPosition: shelfStyle.position,
-              shelfContentWidth:
-                shelfBox.width -
-                Number.parseFloat(shelfStyle.paddingLeft) -
-                Number.parseFloat(shelfStyle.paddingRight) -
-                Number.parseFloat(shelfStyle.borderLeftWidth) -
-                Number.parseFloat(shelfStyle.borderRightWidth),
-              viewportWidth: innerWidth,
-              viewportHeight: innerHeight,
-              shelfBottomBorder: Number.parseFloat(
-                shelfStyle.borderBottomWidth
-              ),
-              shelfTopBorder: Number.parseFloat(shelfStyle.borderTopWidth),
-              shelfTopRadius: shelfStyle.borderTopLeftRadius,
-              formTopRadius: formStyle.borderTopLeftRadius,
-              formBottomRadius: formStyle.borderBottomLeftRadius,
-              formTopBorderColor: formStyle.borderTopColor,
-              formTopBorderAlpha: colorAlpha(formStyle.borderTopColor),
-              shelfBackground: shelfStyle.backgroundColor,
-              shelfBackgroundAlpha: colorAlpha(shelfStyle.backgroundColor),
-              shelfComputedHeight: shelfStyle.height,
-              shelfPaddingTop: shelfStyle.paddingTop,
-              shelfPaddingBottom: shelfStyle.paddingBottom,
-              shelfBoxSizing: shelfStyle.boxSizing,
-              formBackground: formStyle.backgroundColor,
-              jumpBottom: jumpBox.bottom,
-              jump: {
-                left: jumpBox.left,
-                top: jumpBox.top,
-                width: jumpBox.width,
-                height: jumpBox.height,
-                minHeight: Number.parseFloat(jumpStyle.minHeight),
-                borderRadius: Number.parseFloat(jumpStyle.borderRadius),
-                paddingInlineStart: Number.parseFloat(
-                  jumpStyle.paddingInlineStart
-                ),
-                paddingInlineEnd: Number.parseFloat(jumpStyle.paddingInlineEnd),
-                backgroundColor: jumpStyle.backgroundColor,
-                color: jumpStyle.color,
-              },
-              messageTop: messageBox.top,
-              contextActive:
-                contextPanel.getAttribute("data-active") === "true",
-              modelVisible:
-                !!model &&
-                contextStyle.display !== "none" &&
-                contextStyle.visibility !== "hidden" &&
-                Number(contextStyle.opacity) > 0,
-              floatingJumpCount:
-                document.querySelectorAll(".follow-button").length,
-              jumpOwnedByShelf: shelf.contains(jump),
-              shelfOwnedByComposer: form.contains(shelf),
-              hasFloatingPillClass:
-                jump.classList.contains("chat-history-pill"),
-            }
-          })
-
-          if (metrics.studio) {
-            const expectedHeaderRadius =
-              viewport.id === "desktop" ? "0px 0px 16px" : "0px 0px 20px 20px"
-            const borderColor = metrics.outerEdges[0].color
-            if (
-              metrics.headerRadius !== expectedHeaderRadius ||
-              metrics.headerTopBorder !== 0 ||
-              (viewport.id === "desktop" && metrics.headerLeftBorder !== 0) ||
-              (viewport.id !== "desktop" &&
-                metrics.commandBottomBorder !== 0) ||
-              !metrics.perimeterWithinViewport ||
-              metrics.outerEdges.some(
-                (edge) =>
-                  edge.width !== 1 ||
-                  edge.style !== "solid" ||
-                  edge.color !== borderColor ||
-                  edge.color === "rgba(0, 0, 0, 0)"
-              ) ||
-              (viewport.id !== "desktop" && metrics.commandShadow !== "none")
-            ) {
-              throw new Error(
-                `bar perimeter is uneven or clipped: ${JSON.stringify({ headerRadius: metrics.headerRadius, withinViewport: metrics.perimeterWithinViewport, edges: metrics.outerEdges, commandShadow: metrics.commandShadow })}`
-              )
-            }
-          }
-          if (metrics.contextActive || metrics.modelVisible) {
-            throw new Error(
-              "model context remained visible with jump to latest"
-            )
-          }
-          if (metrics.floatingJumpCount !== 0) {
-            throw new Error(
-              `rendered ${metrics.floatingJumpCount} legacy floating jump controls`
-            )
-          }
-          if (!metrics.jumpOwnedByShelf) {
-            throw new Error("jump to latest is not owned by the composer shelf")
-          }
-          if (!metrics.shelfOwnedByComposer || metrics.hasFloatingPillClass) {
-            throw new Error("Jump to latest did not join the composer drawer")
-          }
+          await jump.waitFor({ state: "hidden", timeout: 15_000 })
+          const after = await geometry()
           if (
-            Math.abs(metrics.shelf.width - modelShelfBox.width) > 1 ||
-            Math.abs(metrics.shelf.width - metrics.formWidth) > 2
-          ) {
+            after.feedHeight !== before.feedHeight ||
+            after.composerTop !== before.composerTop
+          )
             throw new Error(
-              `jump drawer does not retain the composer width: ${JSON.stringify({ shelf: metrics.shelf, modelShelf: modelShelfBox, formWidth: metrics.formWidth })}`
+              `using Jump to latest changed the layout: ${JSON.stringify({ before, after })}`
             )
-          }
-          if (Math.abs(metrics.jump.width - metrics.shelfContentWidth) > 1) {
-            throw new Error(
-              `jump target does not fill the drawer: ${JSON.stringify({ jump: metrics.jump, contentWidth: metrics.shelfContentWidth })}`
-            )
-          }
-          const jumpCenter = metrics.jump.left + metrics.jump.width / 2
-          const shelfCenter = metrics.shelf.left + metrics.shelf.width / 2
-          if (Math.abs(jumpCenter - shelfCenter) > 1) {
-            throw new Error(
-              `jump action is not centered in the composer drawer: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
-            )
-          }
-          if (metrics.jump.minHeight < 44 || metrics.jump.height < 43.5) {
-            throw new Error(
-              `jump target is ${metrics.jump.height.toFixed(1)}px high with ${metrics.jump.minHeight}px CSS min-height`
-            )
-          }
-          if (
-            metrics.jumpBottom > metrics.messageTop + 1 ||
-            metrics.jump.top < metrics.shelf.top - 1 ||
-            metrics.jumpBottom > metrics.shelfBottom + 1
-          ) {
-            throw new Error(
-              `jump action escapes its drawer or overlaps the composer: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (
-            metrics.shelf.left < -1 ||
-            metrics.shelf.left + metrics.shelf.width >
-              metrics.viewportWidth + 1 ||
-            metrics.shelf.top < -1 ||
-            metrics.formBottom > metrics.viewportHeight + 1
-          ) {
-            throw new Error(
-              `composer drawer escapes the viewport: ${JSON.stringify(metrics)}`
-            )
-          }
-          if (viewport.id === "desktop") {
-            if (
-              Math.abs(metrics.shelfBottom - metrics.formTop - 1) > 1 ||
-              metrics.shelf.height > 45.5 ||
-              metrics.shelfBottomBorder !== 0 ||
-              metrics.shelfTopBorder !== 1 ||
-              metrics.shelfTopRadius !== "28px" ||
-              metrics.formTopRadius !== "0px" ||
-              metrics.formBottomRadius !== "28px" ||
-              metrics.formTopBorderAlpha > 0.01 ||
-              metrics.shelfBackground !== metrics.formBackground
-            ) {
-              throw new Error(
-                `jump drawer is not attached to the desktop composer edge: ${JSON.stringify(metrics)}`
-              )
-            }
-          } else if (
-            metrics.shelfPosition !== "static" ||
-            metrics.shelf.top < metrics.formTop - 1 ||
-            Math.abs(
-              metrics.shelfBottom - metrics.formTop - metrics.formFirstRowHeight
-            ) > 1 ||
-            metrics.formFirstRowHeight < metrics.shelf.height ||
-            metrics.formFirstRowHeight > 44.5 ||
-            metrics.formRowGap !== 0 ||
-            Math.abs(
-              metrics.messageTop - metrics.shelfBottom - metrics.formRowGap
-            ) > 1 ||
-            metrics.formHeight < 91.5
-          ) {
-            throw new Error(
-              `mobile jump drawer does not reserve its inline controls row: ${JSON.stringify(metrics)}`
-            )
-          }
-
-          await jumpControl.click()
-          try {
-            await page.waitForFunction(
-              () => {
-                const reading = window.__dittoReadChatScroll?.()
-                const shelf = document.querySelector(".composer-context-deck")
-                const jumpPanel = document.querySelector(
-                  ".composer-scroll-panel"
-                )
-                return (
-                  !!reading &&
-                  !("error" in reading) &&
-                  reading.wasAtBottom &&
-                  shelf?.getAttribute("data-layout") !== "scroll" &&
-                  !!jumpPanel &&
-                  getComputedStyle(jumpPanel).visibility === "hidden"
-                )
-              },
-              undefined,
-              { timeout: 15_000 }
-            )
-          } catch (error) {
-            const afterClick = await page.evaluate(() => ({
-              scroll: window.__dittoReadChatScroll?.(),
-              jumpCount: document.querySelectorAll(
-                '[data-testid="composer-scroll-to-bottom"]'
-              ).length,
-              layout: document
-                .querySelector(".composer-context-deck")
-                ?.getAttribute("data-layout"),
-            }))
-            throw new Error(
-              `jump to latest did not settle: ${error instanceof Error ? error.message : String(error)}; state=${JSON.stringify(afterClick)}`
-            )
-          }
-
-          await settleDrawer()
-          const afterJump = await readScroll(page)
-          if (!afterJump.wasAtBottom)
-            throw new Error(
-              "jump lost the latest message when the drawer settled"
-            )
-          return {
-            shelf: `${metrics.shelf.width}×${metrics.shelf.height}`,
-            jumpTarget: `${metrics.jump.width}×${metrics.jump.height}`,
-            attached: true,
-            headerRadius: metrics.headerRadius,
-            outerStroke: metrics.outerEdges[0].color,
-            centered: Math.abs(jumpCenter - shelfCenter) <= 1,
-            mutuallyExclusive: !metrics.contextActive && !metrics.modelVisible,
-            atBottomAfterDrawerSettled: afterJump.wasAtBottom,
-          }
+          return { before, shown, after, reachable }
         },
       },
       {
@@ -7186,9 +6848,8 @@ async function main() {
                   "Tab origin was not visible before preservation"
                 )
               const top = scroll.scrollTop
-              // Exercise the actual browser module against real transcript
-              // controls, without adding a product-only testing hook.
-              simulator.holdScrollPreservationForTabReveal(800)
+              // No preservation window to hold any more: the browser's own
+              // focus reveal is what moves the transcript here.
               return { top, backwards }
             }, backwards)
             await page.keyboard.press(backwards ? "Shift+Tab" : "Tab")
@@ -7934,8 +7595,10 @@ async function main() {
         // A reply that finalizes within the first frames (and a late usage
         // delta that re-finalizes the pair) used to cancel the slide-up
         // mid-animation, and the stream-end collapse then dragged the short
-        // exchange down to the composer. It must stay parked at the top with
-        // the leftover buffer retained.
+        // exchange down to the composer. It must stay parked at the top. The
+        // --gesture-buffer that used to supply the room is gone: the latest
+        // turn's reservation is CSS (100cqh) and the controller holds it
+        // Lifted, so the buffer assertion went with it.
         id: "short-reply-stays-lifted",
         run: async () => {
           await sendMessage(page, "usage footer race")
@@ -7946,13 +7609,7 @@ async function main() {
           await page.waitForTimeout(2600)
           const settled = await readPromptTop(page)
           assertPromptLifted("after buffer collapse", settled)
-          const retainedBuffer = await readGestureBufferPx(page)
-          if (retainedBuffer <= 0) {
-            throw new Error(
-              "gesture buffer collapsed to 0 under a short exchange; the leftover space should be retained"
-            )
-          }
-          return { lifted, settled, retainedBuffer }
+          return { lifted, settled }
         },
       },
       {
@@ -7987,10 +7644,12 @@ async function main() {
           if (!(await emit("stream.start", "Remote reply"))) {
             throw new Error("simulator chat socket did not accept stream.start")
           }
-          await page.getByTestId("composer-scroll-to-bottom").waitFor({
-            state: "visible",
-            timeout: 5_000,
-          })
+          await page
+            .locator('.messages-container [data-testid="chat-jump-to-latest"]')
+            .waitFor({
+              state: "visible",
+              timeout: 5_000,
+            })
           await page.evaluate(() => {
             const scrollView = document.querySelector<HTMLElement>(
               ".messages-scroll-view"
@@ -9327,7 +8986,11 @@ async function main() {
           await page
             .locator(".messages-scroll-view")
             .dispatchEvent("wheel", { deltaY: 120 })
-          await page.getByTestId("composer-scroll-to-bottom").click()
+          // Jump to latest is an overlay on the feed (DITTO-2108), not a
+          // composer deck panel.
+          await page
+            .locator('.messages-container [data-testid="chat-jump-to-latest"]')
+            .click()
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Drawer regression")
           await page
@@ -9370,10 +9033,7 @@ async function main() {
             const deck = form?.querySelector(".composer-context-deck")
             const drawer = deck?.querySelector(".composer-model-drawer-panel")
             const context = deck?.querySelector(".composer-context-panel")
-            const jump = deck?.querySelector<HTMLButtonElement>(
-              '[data-testid="composer-scroll-to-bottom"]'
-            )
-            if (!form || !deck || !drawer || !context || !jump) {
+            if (!form || !deck || !drawer || !context) {
               throw new Error("composer model drawer is incomplete")
             }
             const formBox = form.getBoundingClientRect()
@@ -9393,8 +9053,10 @@ async function main() {
               drawerOwnedByComposer: form.contains(drawer),
               contextStillActive:
                 context.getAttribute("data-active") === "true",
-              jumpDisabled: jump.disabled,
-              jumpTabIndex: jump.tabIndex,
+              // The deck no longer holds a Jump to latest to exclude.
+              deckJumps: deck.querySelectorAll(
+                '[data-testid="chat-jump-to-latest"]'
+              ).length,
               portaledModelMenus: document.querySelectorAll(
                 ".composer-context-menu"
               ).length,
@@ -9421,11 +9083,10 @@ async function main() {
             !composerMetrics.drawerOwnedByComposer ||
             !composerMetrics.contextStillActive ||
             composerMetrics.portaledModelMenus !== 0 ||
-            !composerMetrics.jumpDisabled ||
-            composerMetrics.jumpTabIndex !== -1
+            composerMetrics.deckJumps !== 0
           ) {
             throw new Error(
-              "Model drawer ownership or Jump to latest exclusion is wrong"
+              "Model drawer ownership is wrong, or Jump to latest is in the deck"
             )
           }
 

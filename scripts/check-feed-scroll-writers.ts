@@ -11,7 +11,11 @@
  *   - a listed writer that no longer exists (keep the inventory honest);
  *   - any `scrollIntoView` in a file that renders feed rows, because scrolling
  *     a row into view scrolls the feed itself;
- *   - any write naming the feed's selector outside the controller.
+ *   - any write naming the feed's selector outside the controller;
+ *   - any `focus()` in a file that renders feed rows without
+ *     `{ preventScroll: true }`: focusing a node scrolls every scroller
+ *     around it into view, the feed included. Move focus with preventScroll
+ *     and ask the controller (revealElement) when the node must be seen.
  *
  * A scroll write is `x.scrollTop = / += / -=`, or a call to `x.scrollTo(`,
  * `x.scrollBy(`, `x.scroll(`, `x.scrollIntoView(` or
@@ -32,6 +36,7 @@ type Kind =
   | "scroll"
   | "scrollIntoView"
   | "scrollIntoViewIfNeeded"
+  | "focus"
 
 export type WriteSite = {
   file: string
@@ -94,13 +99,6 @@ export const ALLOWED: Allowed[] = [
     kind: "scrollTop=",
     receiver: "summaryBody",
     reason: "the compaction summary's own body",
-  },
-  // The composer sits outside the feed.
-  {
-    file: "src/components/SendMessage.tsx",
-    kind: "scrollIntoView",
-    receiver: "textAreaRef",
-    reason: "the composer textarea, outside the feed; skipped on iOS",
   },
   {
     file: "src/components/modals/ModelSwitchModal.tsx",
@@ -406,6 +404,18 @@ const isScrollTopTarget = (node: ts.Expression): ts.Expression | undefined => {
   return undefined
 }
 
+/** `{ preventScroll: true }` (also with other options), and nothing else. */
+const preventsScroll = (argument: ts.Expression | undefined): boolean =>
+  !!argument &&
+  ts.isObjectLiteralExpression(argument) &&
+  argument.properties.some(
+    (property) =>
+      ts.isPropertyAssignment(property) &&
+      ts.isIdentifier(property.name) &&
+      property.name.text === "preventScroll" &&
+      property.initializer.kind === ts.SyntaxKind.TrueKeyword
+  )
+
 export function findWriteSites(file: string, text: string): WriteSite[] {
   const source = ts.createSourceFile(
     file,
@@ -432,6 +442,20 @@ export function findWriteSites(file: string, text: string): WriteSite[] {
           kind: "scrollTop=",
           receiver: receiverText(target, source),
         })
+    }
+    if (
+      FEED_ROW_FILES.test(file) &&
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "focus" &&
+      !preventsScroll(node.arguments[0])
+    ) {
+      sites.push({
+        file,
+        line: lineOf(node),
+        kind: "focus",
+        receiver: receiverText(node.expression.expression, source),
+      })
     }
     if (
       ts.isCallExpression(node) &&
@@ -461,6 +485,13 @@ export function checkSites(
   const violations: Violation[] = []
   for (const site of sites) {
     if (site.file === OWNER) continue
+    if (site.kind === "focus") {
+      violations.push({
+        site,
+        rule: "focus() inside the feed without { preventScroll: true } scrolls the feed; pass preventScroll, and ask scrollController (revealElement) if it must be seen",
+      })
+      continue
+    }
     if (
       FEED_ROW_FILES.test(site.file) &&
       (site.kind === "scrollIntoView" || site.kind === "scrollIntoViewIfNeeded")
@@ -512,6 +543,7 @@ function main(): number {
   }
   const { violations, stale } = checkSites(sites)
   const owned = sites.filter((site) => site.file === OWNER).length
+  const focusSites = sites.filter((site) => site.kind === "focus").length
   for (const { site, rule } of violations)
     console.error(
       `${site.file}:${site.line}: ${site.kind} on ${site.receiver}: ${rule}`
@@ -521,7 +553,7 @@ function main(): number {
       `stale ALLOWED entry: ${entry.file} ${entry.kind} on ${entry.receiver} matches no write; remove it`
     )
   console.log(
-    `feed scroll writers: sites=${sites.length} owner=${owned} allowed=${sites.length - owned - violations.length} violations=${violations.length} stale=${stale.length}`
+    `feed scroll writers: sites=${sites.length} owner=${owned} allowed=${sites.length - owned - violations.length} allowlist=${ALLOWED.length} feed-focus-without-preventScroll=${focusSites} violations=${violations.length} stale=${stale.length}`
   )
   return violations.length || stale.length ? 1 : 0
 }
