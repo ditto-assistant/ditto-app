@@ -23,6 +23,7 @@
     "lint:fix": "oxlint --fix",
     "lint:copy": "faircopy lint",
     "check:notification-surfaces": "bun scripts/check-notification-surfaces.ts",
+    "check:feed-scroll-writers": "bun scripts/check-feed-scroll-writers.ts",
     "check:simulator-coverage": "bun scripts/check-simulator-coverage.ts",
     "check": "oxlint && oxfmt --check",
     "check:fix": "oxlint --fix && oxfmt",

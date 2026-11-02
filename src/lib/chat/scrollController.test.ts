@@ -6,6 +6,7 @@ import {
   planPendingMessageSlide,
   readChatScroll,
   rememberChatSurfaceDeparture,
+  revealElement,
   setActiveChatFeedKey,
   takeChatSurfaceReturn,
 } from "./scrollController"
@@ -186,5 +187,41 @@ describe("planPendingMessageSlide", () => {
         composerFocused: true,
       })
     ).toEqual({ isRemote: true, slide: false })
+  })
+})
+
+describe("reveal (DITTO-2108)", () => {
+  it("moves the feed through the controller to bring a row's field into view", () => {
+    const { el, content, addRow } = feed()
+    const controller = createChatScrollController(el, content)
+    // A row 900px above the viewport bottom, so its top is above the view.
+    const row = addRow("card", () => 900)
+    revealElement(row)
+    // The row's top was at 600 - 900 - 100 = -400: scroll up by 400.
+    expect(el.scrollTop).toBe(-400)
+    expect(window.__dittoChatScrollWrites?.reveal).toBe(1)
+    controller.dispose()
+  })
+
+  it("clamps to the oldest loaded row", () => {
+    const { el, content, addRow } = feed({ height: 800 })
+    const controller = createChatScrollController(el, content)
+    const row = addRow("card", () => 900)
+    controller.reveal(row)
+    expect(el.scrollTop).toBe(-200)
+    controller.dispose()
+  })
+
+  it("falls back to scrollIntoView outside the feed", () => {
+    const outside = document.createElement("div")
+    document.body.appendChild(outside)
+    const scrollIntoView = vi.fn()
+    outside.scrollIntoView = scrollIntoView
+    revealElement(outside, { block: "center", smooth: true })
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      block: "center",
+      behavior: "smooth",
+    })
+    expect(window.__dittoChatScrollWrites?.reveal).toBeUndefined()
   })
 })

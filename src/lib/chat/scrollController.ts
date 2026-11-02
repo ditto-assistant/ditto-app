@@ -48,6 +48,7 @@ export type ChatScrollWriteReason =
   | "restore"
   | "offset"
   | "anchor-fallback"
+  | "reveal"
 
 declare global {
   interface Window {
@@ -166,6 +167,8 @@ export interface ChatScrollController {
   }) => void
   /** Move to a native scrollTop target (<= 0), e.g. a day heading. */
   toOffset: (nativeTop: number, options?: { smooth?: boolean }) => void
+  /** Bring an element inside the feed into view (a field in a card, say). */
+  reveal: (target: HTMLElement, options?: RevealOptions) => void
   capture: () => ChatScrollPosition
   /** Resume a saved position; resolves to whether it landed. */
   restore: (position: ChatScrollPosition) => Promise<boolean>
@@ -174,6 +177,12 @@ export interface ChatScrollController {
 
 interface ControllerOptions {
   reducedMotion?: () => boolean
+}
+
+export interface RevealOptions {
+  /** "nearest" moves only as far as needed; "center" centres the target. */
+  block?: "nearest" | "center"
+  smooth?: boolean
 }
 
 const supportsNativeAnchoring = () =>
@@ -194,7 +203,11 @@ export function createChatScrollController(
   let restoreRun = 0
   const reduced = () => options.reducedMotion?.() === true
 
-  const write = (top: number, reason: ChatScrollWriteReason, smooth = false) => {
+  const write = (
+    top: number,
+    reason: ChatScrollWriteReason,
+    smooth = false
+  ) => {
     countWrite(reason)
     if (smooth && typeof element.scrollTo === "function") {
       element.scrollTo({ top, behavior: "smooth" })
@@ -220,7 +233,9 @@ export function createChatScrollController(
       return
     }
     const row = bottomAnchorRow(element)
-    fallbackAnchor = row ? { row, fromBottom: rowFromBottom(element, row) } : null
+    fallbackAnchor = row
+      ? { row, fromBottom: rowFromBottom(element, row) }
+      : null
   }
   const onScroll = () => rememberFallbackAnchor()
   if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
@@ -263,6 +278,25 @@ export function createChatScrollController(
       write(target, "offset", shouldSmooth(target, smooth))
       rememberFallbackAnchor()
     },
+    reveal: (target, { block = "nearest", smooth } = {}) => {
+      if (!element.contains(target)) return
+      restoreRun += 1
+      const box = element.getBoundingClientRect()
+      const rect = target.getBoundingClientRect()
+      // Positive moves the content up, in column-reverse as in normal flow.
+      let delta = 0
+      if (block === "center")
+        delta = rect.top + rect.height / 2 - (box.top + box.height / 2)
+      else if (rect.top < box.top) delta = rect.top - box.top
+      else if (rect.bottom > box.bottom)
+        delta = Math.min(rect.bottom - box.bottom, rect.top - box.top)
+      if (Math.abs(delta) < 1) return
+      const max = Math.max(0, element.scrollHeight - element.clientHeight)
+      const top = Math.min(0, Math.max(-max, element.scrollTop + delta))
+      if (top === element.scrollTop) return
+      write(top, "reveal", shouldSmooth(top, smooth))
+      rememberFallbackAnchor()
+    },
     capture: () => captureChatScrollPosition(element),
     restore: (position) => {
       const run = ++restoreRun
@@ -281,8 +315,10 @@ export function createChatScrollController(
           if (row && position.anchor) {
             // Scrolling up (more negative) moves rows down toward the
             // bottom edge, so close the gap by the target minus the current.
-            const drift = position.anchor.fromBottom - rowFromBottom(element, row)
-            if (Math.abs(drift) > 0.5) write(element.scrollTop + drift, "restore")
+            const drift =
+              position.anchor.fromBottom - rowFromBottom(element, row)
+            if (Math.abs(drift) > 0.5)
+              write(element.scrollTop + drift, "restore")
             rememberFallbackAnchor()
             return resolve(true)
           }
@@ -309,6 +345,26 @@ export function createChatScrollController(
 
   activeController = controller
   return controller
+}
+
+/**
+ * Bring `target` into view. Inside the mounted feed this asks its controller,
+ * so the feed keeps one writer; anywhere else it is a plain scrollIntoView.
+ * Components that can render inside the feed use this, never scrollIntoView.
+ */
+export const revealElement = (
+  target: HTMLElement,
+  options: RevealOptions = {}
+): void => {
+  const controller = activeController
+  if (controller?.element.contains(target)) {
+    controller.reveal(target, options)
+    return
+  }
+  target.scrollIntoView?.({
+    block: options.block ?? "nearest",
+    behavior: options.smooth ? "smooth" : "auto",
+  })
 }
 
 /* ------------------------------------------------------------------------ *

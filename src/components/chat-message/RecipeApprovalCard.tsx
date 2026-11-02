@@ -95,6 +95,7 @@ import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
 import { msg, Plural, T, useT } from "@/i18n"
@@ -576,7 +577,8 @@ export const RecipeApprovalCard: Component<{
     const target = el.querySelector<HTMLElement>(
       "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
     )
-    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    // Cards render inside the feed: its controller is the only scroll writer.
+    revealElement(el, { block: "center", smooth: true })
     target?.focus({ preventScroll: true })
   }
   const setupNeeds = createMemo<SetupNeed[]>(() => {
