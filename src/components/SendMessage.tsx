@@ -1174,12 +1174,8 @@ export default function SendMessage(props: SendMessageProps) {
   const [composerFieldElement, setComposerFieldElement] = createSignal<
     HTMLTextAreaElement | undefined
   >(undefined)
-  createEffect(
-    () => [composerFieldElement(), composerText()] as const,
-    ([element, text]) => {
-      if (element) composerField.write(text)
-    }
-  )
+  // (The effect that writes the draft into the field runs after
+  // useComposeContext below: its compute reads `message` immediately.)
   const liveMode = useLiveMode()
   const modelBilling = useResourceBilling(() => activeGraph().companyID)
   const savedKeys = useSavedKeys()
@@ -1559,6 +1555,15 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaiting,
     setDepartingPrompt,
   } = useComposeContext()
+  // Declared after `message` exists: a Solid 2 effect's compute runs at
+  // creation, and reading `composerText()` before this point threw
+  // "Cannot access 'message' before initialization" on every mount.
+  createEffect(
+    () => [composerFieldElement(), composerText()] as const,
+    ([element, text]) => {
+      if (element) composerField.write(text)
+    }
+  )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
