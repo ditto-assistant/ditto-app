@@ -835,16 +835,12 @@ export default function ChatContactsSidebar(props: {
     const agentId = contact.resourceAgentId
     if (!agentId) return
     // One chat per agent under fold_threads (DITTO-2110): open the agent's
-    // chat if it has one (null would mean personal Main); otherwise this is
-    // its first chat, which the backend makes its main thread.
-    if (threadsFolded()) {
-      const threadId =
-        contact.mainThreadId ??
-        contact.conversations.find((conversation) => conversation.id)?.id
-      if (threadId) {
-        openConversation(threadId, contact)
-        return
-      }
+    // main chat when it is known. Otherwise send through the scoped draft,
+    // which the backend answers with that agent's main thread. Not a listed
+    // conversation: an app contact's are its external DMs.
+    if (threadsFolded() && contact.mainThreadId) {
+      openConversation(contact.mainThreadId, contact)
+      return
     }
     surfaces.openNewChat({ agentId, agentName: contact.name })
     props.onNavigate?.()
