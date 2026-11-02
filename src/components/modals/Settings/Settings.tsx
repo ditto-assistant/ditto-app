@@ -364,7 +364,7 @@ export function SettingsSurfaceContent(props: {
   const visibleNavItems = createMemo(() =>
     visibleNavigationSpaceItems(space(), featureOn)
   )
-  // Agents & AI and Connections share the sidebar's Customize entry, so the
+  // Customize's Ditto and Connections groups share one entry, so the
   // compact mobile picker offers both halves (grouped by their section).
   const customizePickerItems = createMemo(() =>
     space() === "settings"

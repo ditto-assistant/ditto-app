@@ -42,7 +42,9 @@ import type { JSX } from "@solidjs/web"
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
-  "Agents & AI",
+  // Customize's two groups (DITTO-2122): what Ditto says and does, then what
+  // it can reach. Headings inside one destination, not destinations.
+  "Ditto",
   "Connections",
   "Data & Privacy",
   "Advanced",
@@ -105,7 +107,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Instructions"),
     pageTitle: msg("Instructions"),
     icon: <BrainCircuit size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: [
       "custom instructions",
       "response preferences",
@@ -156,7 +158,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "groups",
     label: msg("Memory settings"),
     icon: <BrainCircuit size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: [
       "spaces",
       "dittos",
@@ -249,14 +251,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: msg("Agent integrations"),
     icon: <AgentsSettings size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: ["agents", "bots", "assistants", "integrations"],
   },
   {
     id: "workflows",
     label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
     aliases: [
@@ -294,7 +296,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "models",
     label: msg("Models"),
     icon: <Models size={16} />,
-    section: "Agents & AI",
+    section: "Ditto",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
@@ -509,8 +511,8 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
       return msg("Account")
     case "Preferences":
       return msg("Preferences")
-    case "Agents & AI":
-      return msg("Agents & AI")
+    case "Ditto":
+      return msg("Ditto")
     case "Connections":
       return msg("Connections")
     case "Data & Privacy":

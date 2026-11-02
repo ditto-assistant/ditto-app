@@ -20,7 +20,7 @@ export const NAVIGATION_SPACE_TABS = {
     "feedback",
     "about",
   ],
-  ai: ["agents", "groups", "workflows", "models", "instructions"],
+  ai: ["instructions", "groups", "models", "workflows", "agents"],
   connections: ["apps", "mcp", "ditto-code", "teleport", "storage", "secrets"],
 } as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
 
@@ -49,12 +49,14 @@ export function getNavigationSpaceDefaultTab(
   return NAVIGATION_SPACE_TABS[space][0]
 }
 
+/**
+ * `ai` and `connections` are the two halves of Customize (its Ditto and
+ * Connections groups), so both are titled Customize (DITTO-2122). Callers
+ * translate the source string with `t()`; this module stays free of i18n so
+ * the capability manifest build can import it.
+ */
 export function navigationSpaceTitle(space: NavigationSpace): string {
-  return space === "ai"
-    ? "Agents & AI"
-    : space === "connections"
-      ? "Connections"
-      : "Settings"
+  return space === "settings" ? "Settings" : "Customize"
 }
 
 /** Canonical links shared by navigation and the generated capability catalog. */

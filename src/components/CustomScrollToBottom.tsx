@@ -365,8 +365,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     for (const type of events)
       el.addEventListener(type, markReaderScroll, { passive: true })
     return () => {
-      for (const type of events)
-        el.removeEventListener(type, markReaderScroll)
+      for (const type of events) el.removeEventListener(type, markReaderScroll)
     }
   })
 

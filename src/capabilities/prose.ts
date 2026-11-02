@@ -72,7 +72,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "preferences",
     category: "account",
     summary:
-      "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Agents & AI.",
+      "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Customize.",
     exampleQueries: [
       "how do I turn on dark mode",
       "change my app language",
@@ -84,7 +84,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Appearance",
       "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
       "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
-      "Open Settings → Voice & audio or Agents & AI → Models for those preferences",
+      "Open Settings → Voice & audio or Customize → Models for those preferences",
     ],
   },
   {
@@ -98,7 +98,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "give one agent a writing style",
     ],
     howTo: [
-      "Open Agents & AI → Instructions",
+      "Open Customize → Instructions",
       "Choose your account or an agent",
       "Edit instructions and save; optionally configure Instruction keeper",
     ],
@@ -165,7 +165,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "manage my Space keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Agents & AI → Memory settings", "Create or manage Spaces"],
+    howTo: ["Open Customize → Memory settings", "Create or manage Spaces"],
   },
   {
     tab: "feedback",
@@ -288,7 +288,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "create an API key for an agent",
     ],
     howTo: [
-      "Open Agents & AI → Agent integrations",
+      "Open Customize → Agent integrations",
       "Pick an integration and follow setup",
     ],
     keywords: ["claude code", "openclaw", "hermes", "mcp", "api key"],
@@ -331,7 +331,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why didn't my workflow run",
     ],
     howTo: [
-      "Open Customize → Agents & AI → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
+      "Open Customize → Workflows, or just ask in chat: Ditto builds the workflow and you choose whether to save it",
       "Press New workflow, describe the job and when it should run, then Draft it — or pick a ready-made workflow below the box",
       "Read the draft as an outline of plain sentences; tap an underlined part or describe a change to adjust it",
       "Press Try it to run it once without posting or sending anything, then Create workflow",
@@ -351,7 +351,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change my image model",
       "what models can I use",
     ],
-    howTo: ["Open Agents & AI → Models", "Pick models per role"],
+    howTo: ["Open Customize → Models", "Pick models per role"],
     keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
   },
   {
@@ -1282,7 +1282,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "use a different AI",
       "change to Claude",
     ],
-    howTo: ["Use the model switcher in the chat, or Agents & AI → Models"],
+    howTo: ["Use the model switcher in the chat, or Customize → Models"],
     keywords: ["model", "llm", "claude", "gpt", "gemini"],
   },
   {
@@ -1840,7 +1840,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Ditto connects to many third-party models and picks per task: chat, coding, images, voice",
-      "You can override the choice per role in Agents & AI → Models, or per chat in the model picker",
+      "You can override the choice per role in Customize → Models, or per chat in the model picker",
       "Different models trade off speed, quality, and price — Ditto shows the options",
       "Each supported provider-backed operation checks its matching enabled key; your provider's rates, quotas, and charges apply when BYOK is used",
       "Ditto adds no markup or credit charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",

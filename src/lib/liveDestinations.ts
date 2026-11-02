@@ -302,16 +302,25 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
   },
   {
     key: "ai",
-    label: "Agents and AI",
-    description: "Agents, memory spaces, workflows, models and instructions.",
-    aliases: ["agents", "my agents", "agent list", "ai settings"],
+    label: "Customize",
+    description:
+      "How Ditto behaves: instructions, memory spaces, models, workflows and agent integrations.",
+    aliases: [
+      "customize",
+      "agents and ai",
+      "agents",
+      "my agents",
+      "agent list",
+      "ai settings",
+    ],
     target: view("/ai"),
   },
   {
+    // Customize's Connections group, not a destination of its own (DITTO-2122).
     key: "connections",
-    label: "Connections",
+    label: "Customize: Connections",
     description: "Connected apps, MCP tools, devices and storage.",
-    aliases: ["connected apps", "integrations"],
+    aliases: ["connections", "connected apps", "integrations"],
     target: view("/connections"),
   },
 ]

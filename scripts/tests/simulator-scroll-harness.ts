@@ -839,7 +839,7 @@ async function clickStudioDestination(
         await selectMobileSettingsSection(
           page,
           "Connectors",
-          "Agents & AI section"
+          "Customize section"
         )
     }
     return
@@ -1910,7 +1910,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     {
       space: "ai",
       label: "Agents & AI",
-      sectionLabel: "Agents & AI section",
+      sectionLabel: "Customize section",
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
@@ -1921,7 +1921,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     {
       space: "connections",
       label: "Connections",
-      sectionLabel: "Connections section",
+      sectionLabel: "Customize section",
       tabs: [
         ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],

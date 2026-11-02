@@ -162,8 +162,7 @@ function StudioDesktopSidebar(props: {
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
-  const customizeActive = () =>
-    destination() === "ai" || destination() === "connections"
+  const customizeActive = () => destination() === "ai"
   const filesActive = () => destination() === "files"
   const studioActive = () => destination() === "studio"
   const codeActive = () => destination() === "code"
@@ -400,7 +399,7 @@ function ConnectAppsCard(props: { onNavigate?: () => void }) {
   )
 }
 
-/** Customize's panel lists both halves (Agents & AI, Connections) as one menu. */
+/** Customize's panel lists both its groups (Ditto, Connections) as one menu. */
 function StudioSidebarCustomize(props: { onNavigate?: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
