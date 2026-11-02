@@ -14144,30 +14144,56 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="model"] {
-    --app-mobile-model-drawer-height: min(292px, 52dvh);
-    min-height: calc(var(--app-mobile-model-drawer-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-model-drawer-height) auto;
-    row-gap: 8px;
-    transition-delay: 0ms;
+  /* The model drawer, the full model picker and the conversation summary are
+     overlays above the composer, not rows inside it (DITTO-2108). Opening one
+     keeps the composer's in-flow shape, the layout it opened from, which
+     data-v2-composer-flow names, so the transcript's height never changes.
+     Each overlay's height keeps the top edge the old in-flow drawer had:
+     the old row height minus what the composer itself now keeps. */
+  .product-shell .mobile-command-region .composer-form-body {
+    --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
+    --app-mobile-picker-height: min(
+      588px,
+      calc(
+        var(--app-picker-viewport-height, 100dvh) - 202px -
+          env(safe-area-inset-top, 0px)
+      )
+    );
+    --app-mobile-summary-height: max(
+      44px,
+      min(
+        316px,
+        calc(
+          var(--app-picker-viewport-height, 100dvh) - 224px -
+            env(safe-area-inset-top, 0px)
+        ),
+        calc(
+          var(--native-keyboard-height, 100dvh) - 224px -
+            env(safe-area-inset-top, 0px)
+        )
+      )
+    );
   }
 
   .product-shell
     .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="picker"] {
-    --app-mobile-picker-height: min(
-      640px,
-      calc(
-        var(--app-picker-viewport-height, 100dvh) - 150px -
-          env(safe-area-inset-top, 0px)
-      )
-    );
-    min-height: calc(var(--app-mobile-picker-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-picker-height) auto;
+    .composer-form-body:is(
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="picker"],
+      [data-v2-composer-layout="summary"]
+    ) {
+    min-height: 108px !important;
+    grid-template-rows: 52px auto;
     row-gap: 8px;
     transition-delay: 0ms;
+  }
+
+  /* A summary opened from the resting summary chip keeps that shorter row. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-v2-composer-layout="summary"][data-v2-composer-flow="summary-preview"] {
+    min-height: 100px !important;
+    grid-template-rows: 44px auto;
   }
 
   .product-shell
@@ -14222,36 +14248,14 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
-  /* Conversation compaction stays in this attached bottom drawer. Opening
-     history grows the footer; the message list never acquires a status row. */
+  /* Conversation compaction is reached from the composer: a resting summary
+     chip here, the summary itself in the overlay above. The message list never
+     acquires a status row. */
   .product-shell
     .mobile-command-region
     .composer-form-body[data-v2-composer-layout="summary-preview"] {
     min-height: 100px !important;
     grid-template-rows: 44px auto;
-    row-gap: 8px;
-    transition-delay: 0ms;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="summary"] {
-    --app-mobile-summary-height: max(
-      44px,
-      min(
-        360px,
-        calc(
-          var(--app-picker-viewport-height, 100dvh) - 180px -
-            env(safe-area-inset-top, 0px)
-        ),
-        calc(
-          var(--native-keyboard-height, 100dvh) - 180px -
-            env(safe-area-inset-top, 0px)
-        )
-      )
-    );
-    min-height: calc(var(--app-mobile-summary-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-summary-height) auto;
     row-gap: 8px;
     transition-delay: 0ms;
   }
@@ -14278,11 +14282,36 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  /* While an overlay is open the deck keeps its one-row height and stays the
+     overlay's handle; the overlay itself is positioned above it. */
   .product-shell
     .mobile-command-region
-    .composer-context-deck[data-layout="summary"] {
-    height: 100%;
-    min-height: 0;
+    .composer-context-deck:is(
+      [data-layout="model"],
+      [data-layout="picker"],
+      [data-layout="summary"]
+    ) {
+    position: relative;
+    overflow: visible;
+  }
+
+  .product-shell
+    .mobile-command-region
+    :is(
+      .composer-model-drawer-panel,
+      .composer-model-picker-panel,
+      .composer-summary-panel
+    ) {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    bottom: calc(100% + 8px);
+    left: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--app-line);
+    border-radius: 20px;
+    background: var(--app-surface);
+    box-shadow: 0 -8px 28px rgb(0 0 0 / 0.14);
   }
 
   .composer-summary-preview,
@@ -14297,7 +14326,8 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .composer-summary-panel[data-active="true"] {
     display: grid;
     min-height: 0;
-    height: 100%;
+    height: var(--app-mobile-summary-height);
+    padding: 4px 10px;
     align-items: stretch;
   }
 
@@ -14347,31 +14377,16 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     padding: 0;
   }
 
-  /* Model options grow inside the same footer. The context row remains the
-     handle and the choices scroll within the space above it on short screens. */
-  .product-shell
-    .mobile-command-region
-    .composer-context-deck:is([data-layout="model"], [data-layout="picker"]) {
-    height: 100%;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr) 44px;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-context-deck:is([data-layout="model"], [data-layout="picker"])
-    .composer-context-panel {
-    grid-area: 2 / 1;
-  }
-
+  /* Model options open above the composer. The context row remains the handle
+     and the choices scroll inside the overlay on short screens. */
   .product-shell .mobile-command-region .composer-model-drawer-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     min-height: 0;
-    height: 100%;
+    height: var(--app-mobile-model-drawer-height);
     gap: 8px;
-    padding: 0 0 8px;
+    padding: 8px;
     overscroll-behavior: contain;
     touch-action: pan-y;
   }
@@ -14414,7 +14429,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   .product-shell .mobile-command-region .composer-model-picker-panel {
     display: block;
-    height: 100%;
+    height: var(--app-mobile-picker-height);
     min-height: 0;
     overflow: hidden;
     outline: none;

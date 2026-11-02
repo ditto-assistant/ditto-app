@@ -4171,6 +4171,12 @@ async function main() {
           const draftBefore = await textarea.inputValue()
           const deck = page.locator(".composer-context-deck")
           const contextBox = await deck.boundingBox()
+          // DITTO-2108: the drawer is an overlay, so the feed keeps its height.
+          const feedHeightBefore = await page.evaluate(
+            () =>
+              document.querySelector(".messages-scroll-view")?.clientHeight ??
+              -1
+          )
           const modelBox = await modelContext.boundingBox()
           if (!modelBox) throw new Error("Model context has no touch target")
 
@@ -4267,15 +4273,28 @@ async function main() {
               portalCount: document.querySelectorAll(
                 ".composer-context-menu, .composer-context-submenu"
               ).length,
+              drawerPosition: getComputedStyle(drawer).position,
+              feedHeight:
+                document.querySelector(".messages-scroll-view")?.clientHeight ??
+                -1,
               viewportWidth: innerWidth,
               viewportHeight: innerHeight,
             }
           })
           if (
+            feedHeightBefore < 0 ||
+            drawerMetrics.feedHeight !== feedHeightBefore
+          ) {
+            throw new Error(
+              `opening the model drawer resized the feed: ${feedHeightBefore} -> ${drawerMetrics.feedHeight}`
+            )
+          }
+          if (
             !drawerMetrics.owned ||
             drawerMetrics.layout !== "model" ||
             drawerMetrics.portalCount !== 0 ||
-            drawerMetrics.position !== "static" ||
+            drawerMetrics.position !== "relative" ||
+            drawerMetrics.drawerPosition !== "absolute" ||
             drawerMetrics.borderWidth !== "0px" ||
             !contextBox ||
             Math.abs(drawerMetrics.deck.width - contextBox.width) > 1
@@ -4298,7 +4317,8 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            drawerMetrics.drawer.top < drawerMetrics.deck.top - 1 ||
+            // The drawer opens above its handle row, outside the composer.
+            drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
             Math.abs(drawerMetrics.context.bottom - drawerMetrics.deck.bottom) >
               1 ||

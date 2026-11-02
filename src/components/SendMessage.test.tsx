@@ -1651,10 +1651,7 @@ function renderSendMessage() {
 
   flush()
   const result = render(() => (
-    <SendMessage
-      onCameraOpen={onCameraOpen}
-      onImageCapture={onImageCapture}
-    />
+    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
   ))
 
   flush()
@@ -4724,6 +4721,11 @@ describe("SendMessage", () => {
       fireEvent.blur(textarea)
 
       expect(deck).toHaveAttribute("data-layout", "picker")
+      // The picker is an overlay: the composer keeps its context-row shape.
+      expect(deck?.closest(".composer-form-body")).toHaveAttribute(
+        "data-v2-composer-flow",
+        "context"
+      )
       expect(
         within(deck as HTMLElement).getByRole("button", {
           name: "Memory recall on",
@@ -4835,6 +4837,11 @@ describe("SendMessage", () => {
           fireEvent.click(trigger, { detail: 1 })
 
           expect(deck).toHaveAttribute("data-layout", "model")
+          // The drawer is an overlay: the composer keeps its context-row shape.
+          expect(deck.closest(".composer-form-body")).toHaveAttribute(
+            "data-v2-composer-flow",
+            "context"
+          )
           expect(trigger).toHaveAttribute("aria-expanded", "true")
           expect(textarea).toHaveFocus()
           const drawer = within(deck).getByRole("menu", {
@@ -5002,6 +5009,12 @@ describe("SendMessage", () => {
         fireEvent.click(trigger, { detail: 1 })
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
+        // The summary is an overlay above the context row it opened from.
+        expect(frame).toHaveAttribute("data-v2-composer-flow", "context")
+        expect(trigger.closest(".composer-context-panel")).toHaveAttribute(
+          "data-active",
+          "true"
+        )
         expect(
           frame.style.getPropertyValue("--app-picker-viewport-height")
         ).toBe("444px")

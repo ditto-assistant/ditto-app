@@ -36,6 +36,27 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
+  it("opens the model drawer, picker and summary above the composer, not inside it", () => {
+    // DITTO-2108: these layouts keep the composer's in-flow rows, so opening
+    // one never changes the transcript's height.
+    expect(styles).toMatch(
+      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="model"\],\s*\[data-v2-composer-layout="picker"\],\s*\[data-v2-composer-layout="summary"\]\s*\) \{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
+    )
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-v2-composer-layout="summary"\]\[data-v2-composer-flow="summary-preview"\] \{\s*min-height: 100px !important;\s*grid-template-rows: 44px auto;/
+    )
+    expect(styles).toMatch(
+      /:is\(\s*\.composer-model-drawer-panel,\s*\.composer-model-picker-panel,\s*\.composer-summary-panel\s*\) \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);/
+    )
+    // No layout grows the composer by an overlay's height any more.
+    expect(styles).not.toMatch(
+      /grid-template-rows: var\(--app-mobile-(?:model-drawer|picker|summary)-height\)/
+    )
+    expect(styles).not.toMatch(
+      /min-height: calc\(var\(--app-mobile-(?:model-drawer|picker|summary)-height\)/
+    )
+  })
+
   it("does not force an empty connected composer drawer to stay expanded", () => {
     expect(feedStyles).toMatch(
       /:not\([\s\S]*?min-height:\s*0;[\s\S]*?padding-bottom:\s*env\(safe-area-inset-bottom\)/

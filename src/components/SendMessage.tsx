@@ -918,8 +918,9 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
-  // The column-reverse feed keeps its bottom (or a reader's anchor) through
-  // the drawer's height change by itself: no scroll preservation here.
+  // The drawer, picker and summary are overlays above the composer, so opening
+  // one never resizes the feed and nothing here touches its scroll position.
+  // The flush lands the panel's DOM before any focus move that follows.
   const updateModelDrawerLayout = (action: () => void): void => {
     action()
     flush()
@@ -2719,7 +2720,7 @@ export default function SendMessage(props: SendMessageProps) {
         enabled={
           layout === "context"
             ? isContextPanelVisible()
-            : composerLayout() === layout
+            : isSummaryPreviewVisible()
         }
         active={openCompactionKey() !== null}
         onOpen={toggleSummaryDrawer}
@@ -2946,19 +2947,14 @@ export default function SendMessage(props: SendMessageProps) {
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
-  const composerLayout = createMemo<
-    | "idle"
-    | "context"
-    | "model"
-    | "picker"
-    | "summary-preview"
-    | "summary"
-    | "blocked"
+  // The composer's in-flow shape: what its first row holds. Only this decides
+  // the composer's height. The model drawer, the model picker and the summary
+  // drawer are overlays above the composer (DITTO-2108), so opening one keeps
+  // this value and never changes the transcript's height.
+  const composerFlowLayout = createMemo<
+    "idle" | "context" | "summary-preview" | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
-    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
-    if (isMobileModelPickerOpen()) return "picker"
-    if (isContextMenuOpen()) return "model"
     // Where a code task works is part of the task, not an option behind a
     // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
@@ -2973,10 +2969,28 @@ export default function SendMessage(props: SendMessageProps) {
         ? "summary-preview"
         : "idle"
   })
-  const isContextPanelVisible = () =>
-    composerLayout() === "context" ||
-    composerLayout() === "model" ||
-    composerLayout() === "picker"
+  // The flow shape plus the overlay that is open, if any. The device capture
+  // and the stylesheet read these values from data-v2-composer-layout.
+  const composerLayout = createMemo<
+    | "idle"
+    | "context"
+    | "model"
+    | "picker"
+    | "summary-preview"
+    | "summary"
+    | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
+    if (isMobileModelPickerOpen()) return "picker"
+    if (isContextMenuOpen()) return "model"
+    return composerFlowLayout()
+  })
+  // The context chips are the handle of every overlay opened from them, so
+  // they stay on the deck while the drawer, picker or summary is open.
+  const isContextPanelVisible = () => composerFlowLayout() === "context"
+  const isSummaryPreviewVisible = () =>
+    composerFlowLayout() === "summary-preview"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -8434,6 +8448,7 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
+          data-v2-composer-flow={composerFlowLayout()}
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--app-picker-viewport-height": composerDrawerViewportHeight()
@@ -9559,17 +9574,11 @@ export default function SendMessage(props: SendMessageProps) {
 
                     <div
                       class="composer-deck-panel composer-summary-preview"
-                      data-active={
-                        composerLayout() === "summary-preview"
-                          ? "true"
-                          : "false"
-                      }
+                      data-active={isSummaryPreviewVisible() ? "true" : "false"}
                       aria-hidden={
-                        composerLayout() !== "summary-preview"
-                          ? "true"
-                          : "false"
+                        !isSummaryPreviewVisible() ? "true" : "false"
                       }
-                      inert={composerLayout() !== "summary-preview"}
+                      inert={!isSummaryPreviewVisible()}
                     >
                       {summaryEntry(false, "summary-preview")}
                     </div>
