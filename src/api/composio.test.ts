@@ -5,6 +5,7 @@ import {
   ComposioDisconnectResponseSchema,
   ComposioUpdateConnectionResponseSchema,
   connectComposioApp,
+  completeComposioConnection,
   disconnectComposioApp,
   listComposioApps,
   updateComposioConnectionAlias,
@@ -16,6 +17,18 @@ vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI }))
 vi.mock("@/lib/apiBase", () => ({
   getAPIBaseURL: () => "https://staging-api-5.heyditto.ai",
 }))
+
+it("pins app completion to the initiating chat and explicit personal graph", async () => {
+  await completeComposioConnection("u1", "googledocs", "ca-origin", {
+    threadId: "romanee/child",
+    kgID: "",
+  })
+  expect(fetchDittoAPI).toHaveBeenCalledWith(
+    "/api/v2/users/u1/composio/apps/googledocs/connections/ca-origin/complete?replyThreadId=romanee%2Fchild&replyKG=",
+    expect.anything(),
+    { method: "POST" }
+  )
+})
 
 const catalogResponse = {
   apps: [
