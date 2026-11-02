@@ -1685,6 +1685,39 @@ describe("ConnectorChatSurface thread attachments", () => {
     flush()
   }
 
+  it("consumes delivered files when the caption changed before timeout and the receipt arrives late", async () => {
+    const active = session()
+    const [messages, setMessages] = createSignal([platformMessage])
+    mocks.messagesSource = messages
+    render(() => <ConnectorChatSurface session={active} />)
+    const file = png("late-upload.png")
+    pasteFiles([file])
+    type("Original caption")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    type("Keep the newer caption")
+    mocks.threadOnSendError?.("Original caption", active.id, actionId, [file])
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    setMessages([
+      ...messages(),
+      {
+        ...platformMessage,
+        id: "late-upload-row",
+        messageId: "late-upload-message",
+        clientActionId: actionId,
+        isFromSelf: true,
+      },
+    ])
+    flush()
+    await Promise.resolve()
+    flush()
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    expect(field()).toHaveValue("Keep the newer caption")
+    expect(mocks.threadSend).toHaveBeenCalledOnce()
+  })
+
   it("does not dispatch a provider send when private mode takes ownership during attachment hashing", async () => {
     let finishHash!: (value: ArrayBuffer) => void
     const digest = vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(

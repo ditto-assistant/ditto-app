@@ -2987,17 +2987,18 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       return
     }
     let retained = false
-    if (
+    const currentOwner =
       (!captured ||
         captured.scope.accountVersion === accountScopedStateVersion()) &&
-      forSessionID === props.session.id &&
-      draft().trim() === text.trim() &&
-      sendIntent()
-    ) {
+      forSessionID === props.session.id
+    // Even an edited draft can have a late receipt for the captured send.
+    // Observe it so delivered files come out of the tray; the payload check
+    // still limits the recovery banner to the unchanged intent.
+    if (currentOwner) setFailedSendActionId(actionId)
+    if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
       persistDraft(draft())
-      setFailedSendActionId(actionId)
       retained = true
       flush()
     }
