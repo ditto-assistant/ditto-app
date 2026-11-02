@@ -15,6 +15,7 @@ import { runPersonalSettingsLayout } from "./simulator-personal-settings-layout"
 import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
 import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
+import { runComposerOverlayFeedHeight } from "./simulator-composer-overlay-feed-height"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
@@ -74,8 +75,17 @@ const parseCsvSet = (value: string | undefined): Set<string> | null => {
   return items.length > 0 ? new Set(items) : null
 }
 
+// SCROLL_HARNESS_MOBILE_SIZE=412x915 runs the phone viewport at another size
+// (412x915 is the Pixel 8 Pro the DITTO-2108 capture came from).
+const MOBILE_SIZE = /^(\d+)x(\d+)$/.exec(
+  process.env.SCROLL_HARNESS_MOBILE_SIZE ?? ""
+)
 const ALL_VIEWPORTS = [
-  { id: "mobile", width: 390, height: 844 },
+  {
+    id: "mobile",
+    width: MOBILE_SIZE ? Number(MOBILE_SIZE[1]) : 390,
+    height: MOBILE_SIZE ? Number(MOBILE_SIZE[2]) : 844,
+  },
   { id: "tablet", width: 768, height: 1024 },
   { id: "desktop", width: 1600, height: 900 },
 ] as const
@@ -2250,6 +2260,12 @@ async function main() {
         android: true,
         pwa: true,
         run: () => runMobileCompactionDrawer(page, viewport.id),
+      },
+      {
+        id: "v2-mobile-composer-overlays-keep-feed-height",
+        android: true,
+        pwa: true,
+        run: () => runComposerOverlayFeedHeight(page, viewport.id),
       },
       {
         id: "v2-android-keyboard-scroll-keeps-composer-docked",
