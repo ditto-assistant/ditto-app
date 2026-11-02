@@ -13,6 +13,28 @@ import { track } from "@/lib/analytics"
 import { getErrorMessage } from "@/types/errors"
 
 /**
+ * How long saving consent may take before the person is told it failed. The
+ * requests have no timeout of their own, so behind a VPN or a firewall that
+ * drops them a press would otherwise spin forever with every button disabled
+ * (DITTO-2140). A late success still lands; pressing again simply re-records.
+ */
+export const ACCEPT_TERMS_DEADLINE_MS = 20_000
+
+class ConsentDeadlineError extends Error {
+  constructor() {
+    super("Saving consent took longer than the deadline")
+  }
+}
+
+function withDeadline<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new ConsentDeadlineError()), ms)
+  })
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer))
+}
+
+/**
  * Accepting (or declining) the Terms of Service together with the AI
  * processing notice. Shared by the welcome modal a new account meets and the
  * terms-only step an established account re-accepts a new version on, so both
@@ -31,10 +53,11 @@ export function useAcceptTerms(options: {
   const [saving, setSaving] = createSignal(false)
   const [saveError, setSaveError] = createSignal<string | null>(null)
 
-  const loading = () =>
-    tosService.tosLoading ||
-    tosService.statusLoading ||
-    aiDataConsent.isLoading()
+  // Only the Terms themselves gate the controls. The AI-consent status is not
+  // needed to record consent (accept() records it whenever it is not known to
+  // be accepted), and a request for it that hangs must not disable the
+  // checkbox and both buttons for good (DITTO-2140).
+  const loading = () => tosService.tosLoading || tosService.statusLoading
 
   const decline = () => {
     track("tos_declined", {
@@ -64,27 +87,42 @@ export function useAcceptTerms(options: {
   ): Promise<boolean> => {
     const tos = tosService.tos
     if (!user()?.uid || !tos?.id) {
-      toast.error(t(msg("Unable to save consent. Please try again.")))
+      const message = t(msg("Unable to save consent. Please try again."))
+      setSaveError(message)
+      toast.error(message)
       return false
     }
     setSaving(true)
     setSaveError(null)
     try {
-      const ok = await tosService.acceptTOS(
-        tos.id,
-        true,
-        options.updateOnly() ? undefined : emailChoices
+      await withDeadline(
+        (async () => {
+          const ok = await tosService.acceptTOS(
+            tos.id,
+            true,
+            options.updateOnly() ? undefined : emailChoices
+          )
+          if (!ok) throw new Error("Failed to record terms acceptance")
+          track("tos_accepted", {
+            new_account: options.updateOnly() ? "false" : "true",
+          })
+          if (!aiDataConsent.hasAccepted()) {
+            await aiDataConsent.acceptAIDataConsent("post_tos", {
+              passive: true,
+            })
+          }
+        })(),
+        ACCEPT_TERMS_DEADLINE_MS
       )
-      if (!ok) throw new Error("Failed to record terms acceptance")
-      track("tos_accepted", {
-        new_account: options.updateOnly() ? "false" : "true",
-      })
-      if (!aiDataConsent.hasAccepted()) {
-        await aiDataConsent.acceptAIDataConsent("post_tos", { passive: true })
-      }
       return true
     } catch (error) {
-      const message = getErrorMessage(error)
+      // The cause stays in the console; the person gets what to do about it.
+      console.error("Saving consent failed:", getErrorMessage(error))
+      const message = t(
+        msg(
+          "We couldn't save your agreement. Check your connection (a VPN or firewall can block Ditto) and try again."
+        )
+      )
       setSaveError(message)
       toast.error(message)
       return false
