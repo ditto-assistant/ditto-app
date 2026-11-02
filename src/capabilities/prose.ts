@@ -312,10 +312,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change the coding model",
       "set custom instructions for code tasks",
     ],
-    howTo: [
-      "Open Customize → Ditto Code",
-      "Pick a model and add instructions",
-    ],
+    howTo: ["Open Customize → Ditto Code", "Pick a model and add instructions"],
   },
   {
     tab: "workflows",
