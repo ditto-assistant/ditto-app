@@ -20,6 +20,7 @@ import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
@@ -265,12 +266,15 @@ export function useChatApps(
     // allowed to resurrect a flow the user explicitly abandoned.
     if (signal?.aborted) return { kind: "error" }
     if (result.err) {
-      toast.error(
-        t(msg("Couldn't connect {{provider}}: {{error}}"), {
-          provider,
-          error: result.err.message,
-        })
-      )
+      track("connectors", { action: "connect_failed", provider })
+      // The toast says what to do ("check the country code", "try again in 12
+      // minutes") from the error's code, and carries its reference. The raw
+      // error ("HTTP 422: ...") never reaches it (DITTO-1965).
+      const name = apps().find((app) => app.id === provider)?.name ?? provider
+      notifyError(result.err, t, {
+        operation: t(msg("Couldn't connect {{provider}}"), { provider: name }),
+        where: "Apps › Connect",
+      })
       return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
