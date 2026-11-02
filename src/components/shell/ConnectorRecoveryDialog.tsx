@@ -67,7 +67,7 @@ function RecoveryStatus(
 }
 
 function RecoveryContent(props: RecoveryProps) {
-  const chat = useChatApps()
+  const chat = useChatApps({ where: "Reconnect app" })
   const app = () =>
     chat.apps().find((entry) => entry.id === props.provider) ?? null
   return (
