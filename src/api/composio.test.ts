@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  completeComposioConnection,
   ComposioAppsResponseSchema,
   ComposioConnectResponseSchema,
   ComposioDisconnectResponseSchema,
   ComposioUpdateConnectionResponseSchema,
   connectComposioApp,
-  completeComposioConnection,
   disconnectComposioApp,
   listComposioApps,
   updateComposioConnectionAlias,
