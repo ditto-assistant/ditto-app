@@ -410,6 +410,20 @@ function classify(
       reportable: true,
     }
   }
+  // A teammate's queued message in a shared chat: only its sender may change
+  // it, and only the sender or a workspace admin may move or cancel it.
+  if (code === "turn_not_owned") {
+    return {
+      title: t(msg("That message isn't yours to change")),
+      message: t(
+        msg(
+          "A teammate sent it. Only they can edit it; they or a workspace admin can move or cancel it."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   // Moving a conversation to a new chat. Each refusal says why and, where
   // there is one, what makes it possible.
   if (code === "move_busy") {
