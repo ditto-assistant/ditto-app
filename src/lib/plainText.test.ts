@@ -85,4 +85,11 @@ describe("plainText", () => {
     expect(plainText("see \\[note\\] here")).toBe("see \\[note\\] here")
     expect(plainText("\\[x = 1\\]")).toBe("x = 1")
   })
+  it("leaves text holding every private-use character unchanged rather than guessing a marker", () => {
+    let every = ""
+    for (let code = 0xe000; code <= 0xf8ff; code++)
+      every += String.fromCharCode(code)
+    const input = `${every} \u00000\u0000 $x$`
+    expect(plainText(input, 100_000)).toBe(input)
+  })
 })

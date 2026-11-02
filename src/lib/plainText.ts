@@ -11,13 +11,16 @@ import { MATH_SPAN, texToText } from "@/lib/mathText"
 /** `\[` and `\(` are also Markdown escapes: `\[note\]` is a literal bracket. */
 const LOOKS_LIKE_TEX = /[\\^_=<>+]|\d/
 
-/** A private-use character the text does not contain, to mark set-aside spans. */
-function unusedMark(text: string): string {
+/**
+ * A private-use character the text does not contain, to mark set-aside spans,
+ * or null when it contains every one of them (then nothing is set aside).
+ */
+function unusedMark(text: string): string | null {
   for (let code = 0xe000; code <= 0xf8ff; code++) {
     const mark = String.fromCharCode(code)
     if (!text.includes(mark)) return mark
   }
-  return "\u0000"
+  return null
 }
 
 export function plainText(markdown: string, max = 140): string {
@@ -31,15 +34,19 @@ export function plainText(markdown: string, max = 140): string {
     kept.push(text)
     return `${mark}${kept.length - 1}${mark}`
   }
-  const plain = markdown
-    .replace(/```[\s\S]*?(?:```|$)/g, " ")
-    .replace(/`([^`\n]+)`/g, (_, code: string) => keep(code))
-    .replace(MATH_SPAN, (span, display, bracket, paren, inline) => {
-      const tex: string = display ?? bracket ?? paren ?? inline ?? ""
-      if ((bracket ?? paren) !== undefined && !LOOKS_LIKE_TEX.test(tex))
-        return span
-      return keep(texToText(tex))
-    })
+  const withoutFences = markdown.replace(/```[\s\S]*?(?:```|$)/g, " ")
+  const plain = (
+    mark === null
+      ? withoutFences
+      : withoutFences
+          .replace(/`([^`\n]+)`/g, (_, code: string) => keep(code))
+          .replace(MATH_SPAN, (span, display, bracket, paren, inline) => {
+            const tex: string = display ?? bracket ?? paren ?? inline ?? ""
+            if ((bracket ?? paren) !== undefined && !LOOKS_LIKE_TEX.test(tex))
+              return span
+            return keep(texToText(tex))
+          })
+  )
     // A link's destination may hold one pair of parentheses (a wiki URL).
     .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
     .replace(/^[ \t]*(?:>[ \t]*)+/gm, "")
@@ -57,7 +64,7 @@ export function plainText(markdown: string, max = 140): string {
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
     .replace(
-      new RegExp(`${mark}(\\d+)${mark}`, "g"),
+      mark === null ? /(?!)/g : new RegExp(`${mark}(\\d+)${mark}`, "g"),
       (_, i: string) => kept[Number(i)] ?? ""
     )
     .replace(/\s+/g, " ")
