@@ -8,17 +8,24 @@ const terms = vi.hoisted(() => ({
   /** Set by the mock on render: drive the hook's reactive state. */
   setSaving: (_saving: boolean) => {},
   setSaveError: (_error: string | null) => {},
+  status: null as { has_accepted: boolean; ever_accepted?: boolean } | null,
+  updateOnly: (() => false) as () => boolean,
 }))
 vi.mock("@/components/onboarding/useAcceptTerms", async () => {
   const { createSignal } = await import("solid-js")
   return {
-    useAcceptTerms: () => {
+    useAcceptTerms: (options: { updateOnly: () => boolean }) => {
+      terms.updateOnly = options.updateOnly
       const [saving, setSaving] = createSignal(false)
       const [saveError, setSaveError] = createSignal<string | null>(null)
       terms.setSaving = setSaving
       terms.setSaveError = setSaveError
       return {
-        tos: { tos: { id: 1, content: "Full terms" }, error: null },
+        tos: {
+          tos: { id: 1, content: "Full terms" },
+          status: terms.status,
+          error: null,
+        },
         loading: () => false,
         saving,
         saveError,
@@ -39,6 +46,7 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 describe("WelcomeModal", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    terms.status = null
   })
 
   it("is one screen: what Ditto is, then Connect apps or Start chatting", async () => {
@@ -178,6 +186,26 @@ describe("WelcomeModal", () => {
       "Saving your agreement"
     )
     expect(screen.getByTestId("welcome-connect-apps")).toBeDisabled()
+  })
+
+  // The backend answers 400 to signup email choices from an account that
+  // accepted an earlier Terms version; the modal must send it as a re-accept.
+  it("re-accepts without signup choices for an account that accepted before", () => {
+    terms.status = { has_accepted: false, ever_accepted: true }
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+    expect(terms.updateOnly()).toBe(true)
+    expect(
+      screen.queryByRole("button", { name: "Emails from Ditto" })
+    ).toBeNull()
+  })
+
+  it("signs up with email choices for an account that never accepted", () => {
+    terms.status = { has_accepted: false, ever_accepted: false }
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+    expect(terms.updateOnly()).toBe(false)
+    expect(
+      screen.getByRole("button", { name: "Emails from Ditto" })
+    ).toBeInTheDocument()
   })
 
   it("offers to decline and sign out instead", async () => {

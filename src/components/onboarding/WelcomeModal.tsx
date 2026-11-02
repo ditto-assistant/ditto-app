@@ -85,7 +85,12 @@ export default function WelcomeModal(props: {
   onDone: (choice: WelcomeChoice) => void
 }) {
   const t = useT()
-  const terms = useAcceptTerms({ updateOnly: () => false })
+  // An account that accepted an earlier version is re-accepting, not signing
+  // up: the backend refuses signup email choices from it with a 400, which
+  // left such an account on this screen with nothing happening (DITTO-2140).
+  // Same rule as the /onboarding Terms step.
+  const updateOnly = () => terms.tos.status?.ever_accepted === true
+  const terms = useAcceptTerms({ updateOnly })
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
     initialSignupEmailChoices()
@@ -307,20 +312,22 @@ export default function WelcomeModal(props: {
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
               </Disclosure>
-              <Disclosure
-                id="welcome-email-choices"
-                label={<T>Emails from Ditto</T>}
-                open={openPanel() === "email"}
-                onToggle={() => toggle("email")}
-              >
-                <div class="px-4 pb-4">
-                  <SignupEmailChoices
-                    value={emailChoices()}
-                    onChange={setEmailChoices}
-                    disabled={terms.loading() || terms.saving()}
-                  />
-                </div>
-              </Disclosure>
+              <Show when={!updateOnly()}>
+                <Disclosure
+                  id="welcome-email-choices"
+                  label={<T>Emails from Ditto</T>}
+                  open={openPanel() === "email"}
+                  onToggle={() => toggle("email")}
+                >
+                  <div class="px-4 pb-4">
+                    <SignupEmailChoices
+                      value={emailChoices()}
+                      onChange={setEmailChoices}
+                      disabled={terms.loading() || terms.saving()}
+                    />
+                  </div>
+                </Disclosure>
+              </Show>
             </div>
           </Show>
         </div>
