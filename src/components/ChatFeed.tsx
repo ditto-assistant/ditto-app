@@ -1285,10 +1285,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     })
     surfaceCoordinator.openThread(threadId)
   }
-  // Leaving the opened chat any other way forgets where it was opened from.
+  // Opening another chat forgets where this one was opened from. A null id
+  // is not that: a sessions refresh resets it for a moment. The origin is
+  // only ever shown on its own chat, and its Back leads to that chat's agent.
   createEffect(activeThreadId, (current, previous) => {
     const origin = openedFromPill()
-    if (origin && previous !== undefined && current !== origin.threadId)
+    if (
+      origin &&
+      previous !== undefined &&
+      current !== null &&
+      current !== origin.threadId
+    )
       setOpenedFromPill(null)
   })
   // The empty state waits for the pills lookup, or it flashes before them.

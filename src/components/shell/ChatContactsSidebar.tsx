@@ -834,11 +834,17 @@ export default function ChatContactsSidebar(props: {
     shellNavigation.setContactContext?.(null)
     const agentId = contact.resourceAgentId
     if (!agentId) return
-    // One chat per agent under fold_threads (DITTO-2110): open it instead.
+    // One chat per agent under fold_threads (DITTO-2110): open the agent's
+    // chat if it has one (null would mean personal Main); otherwise this is
+    // its first chat, which the backend makes its main thread.
     if (threadsFolded()) {
-      openConversation(null, contact)
-      props.onNavigate?.()
-      return
+      const threadId =
+        contact.mainThreadId ??
+        contact.conversations.find((conversation) => conversation.id)?.id
+      if (threadId) {
+        openConversation(threadId, contact)
+        return
+      }
     }
     surfaces.openNewChat({ agentId, agentName: contact.name })
     props.onNavigate?.()

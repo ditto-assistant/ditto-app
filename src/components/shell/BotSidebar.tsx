@@ -920,14 +920,17 @@ function BotThreads(props: {
         </Show>
         <h3>{title()}</h3>
       </div>
-      <input
-        class="bot-threads__search"
-        type="search"
-        value={search()}
-        placeholder={t(msg("Search chats"))}
-        aria-label={t(msg("Search {{name}} chats"), { name: title() })}
-        onInput={(event) => setSearch(event.currentTarget.value)}
-      />
+      {/* An agent drill lists no chats while folded: nothing to search. */}
+      <Show when={!threadsFolded() || !agent()}>
+        <input
+          class="bot-threads__search"
+          type="search"
+          value={search()}
+          placeholder={t(msg("Search chats"))}
+          aria-label={t(msg("Search {{name}} chats"), { name: title() })}
+          onInput={(event) => setSearch(event.currentTarget.value)}
+        />
+      </Show>
       <Show when={harness()}>
         <RemoteSessions
           harness={harness()}
