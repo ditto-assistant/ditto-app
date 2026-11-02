@@ -13,6 +13,7 @@ import { toast } from "@/lib/toast"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { notifyError } from "@/lib/errors"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { closeConnectionWindow } from "@/lib/connectionWindow"
 
 export const NATIVE_APPS_QUERY_KEY = "native-apps"
 
@@ -359,5 +360,7 @@ export function completeNativeAppCallback() {
   url.searchParams.delete("native_connection")
   url.searchParams.delete("native_app")
   window.history.replaceState(null, "", url)
-  if (window.opener) window.close()
+  // Not `if (window.opener)`: the provider's sign-in page usually severs the
+  // opener (see closeConnectionWindow), which left this window open.
+  closeConnectionWindow()
 }
