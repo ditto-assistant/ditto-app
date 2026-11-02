@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   uid: (): string => "u",
   version: (): number => 1,
   stamp: (): number => 1,
+  openMemories: vi.fn(),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openMemories: mocks.openMemories }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -309,4 +313,109 @@ it("numbers instructions added with the default title", async () => {
     "Enable Custom instruction 3",
   ])
   expect(screen.getByRole("textbox", { name: "Style" })).toBeInTheDocument()
+})
+
+// DITTO-2123: response style sits beside custom instructions, per scope.
+it("saves response style choices as explicit preferences for this scope", async () => {
+  mount()
+  expect(screen.getByRole("group", { name: "Response style" })).toBeVisible()
+  press(await screen.findByRole("button", { name: "Response length" }))
+  press(await screen.findByRole("menuitemradio", { name: "Concise" }))
+  press(await screen.findByRole("button", { name: "Emoji" }))
+  press(await screen.findByRole("menuitemradio", { name: "No emoji" }))
+  // Style entries are controls, not free-form instructions.
+  expect(
+    screen.queryByLabelText("Response length", { selector: "textarea" })
+  ).toBeNull()
+  expect(screen.getAllByLabelText("Extension name")).toHaveLength(1)
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  const [url, settings] = mocks.save.mock.calls[0]
+  expect(url).toBe("/api/v5/instruction-extensions")
+  expect(settings.extensions).toEqual([
+    expect.objectContaining({ key: "custom.test", text: "Keep it clear" }),
+    expect.objectContaining({
+      key: "writing.length",
+      title: "Response length",
+      text: "Prefer concise answers.",
+      enabled: true,
+      origin: "user",
+    }),
+    expect.objectContaining({
+      key: "writing.emoji",
+      text: "Do not use emoji.",
+      enabled: true,
+    }),
+  ])
+})
+
+it("resets a style choice to Default by removing it from the scope", async () => {
+  const withTone = initial()
+  withTone.settings.extensions.push({
+    key: "writing.tone",
+    title: "Tone",
+    text: "Prefer a formal tone.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withTone)
+  mocks.data = data
+  mount()
+  const tone = await screen.findByRole("button", { name: "Tone" })
+  expect(tone).toHaveTextContent("Formal")
+  press(tone)
+  press(await screen.findByRole("menuitemradio", { name: "Default" }))
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  expect(
+    mocks.save.mock.calls[0][1].extensions.map((e: { key: string }) => e.key)
+  ).toEqual(["custom.test"])
+})
+
+it("links to what Ditto knows about you instead of duplicating it", () => {
+  mount()
+  fireEvent.click(
+    screen.getByRole("button", { name: "What Ditto knows about you" })
+  )
+  expect(mocks.openMemories).toHaveBeenCalledWith("facts")
+})
+
+it("lets one agent override a style choice and saves it to that agent", async () => {
+  const account = initial()
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Main Agent" }))
+  const tone = await screen.findByRole("button", { name: "Tone" })
+  await waitFor(() => expect(tone).toHaveTextContent("Default (account)"))
+  expect(
+    screen.getByText(/Default uses your account's choice/)
+  ).toBeInTheDocument()
+  press(tone)
+  press(await screen.findByRole("menuitemradio", { name: "Warm" }))
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...agent, revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  const [url, settings] = mocks.save.mock.calls[0]
+  expect(url).toContain("/api/v5/chat-agents/main/instruction-extensions")
+  expect(settings.extensions).toContainEqual(
+    expect.objectContaining({
+      key: "writing.tone",
+      text: "Prefer a warm, friendly tone.",
+    })
+  )
 })

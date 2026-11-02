@@ -20,11 +20,19 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  isResponseStyleKey,
+  RESPONSE_STYLE_CONTROLS,
+  responseStyleValue,
+  withResponseStyle,
+} from "@/lib/responseStyle"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export default function InstructionExtensionsSection() {
   const auth = useAuth()
   const agents = useChatAgents()
+  const surfaces = useSurfaceCoordinator()
   const [agentId, setAgentId] = createSignal("")
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
@@ -214,11 +222,21 @@ export default function InstructionExtensionsSection() {
       data-testid="instruction-extensions"
     >
       <div>
-        <h2 class="sr-only">Custom instructions</h2>
+        <h2 class="sr-only">Instructions and style</h2>
         <p class="mt-1 text-sm text-muted-foreground">
           Tell Ditto how you want it to respond. Changes apply to your next
           message.
         </p>
+        {/* What Ditto knows about you lives in Memories; link it rather than
+            keeping a second copy here (DITTO-2123). */}
+        <Button
+          type="button"
+          variant="link"
+          class="h-auto p-0 text-sm"
+          onClick={() => surfaces.openMemories("facts")}
+        >
+          What Ditto knows about you
+        </Button>
       </div>
       <div class="instructions-scope space-y-1">
         <label
@@ -284,171 +302,252 @@ export default function InstructionExtensionsSection() {
               />
               Use custom instructions
             </label>
-            <Show when={view().settings.extensions.length === 0}>
+            <fieldset
+              class="instructions-style space-y-3 border-t pt-4"
+              aria-describedby="instruction-style-help"
+            >
+              <legend class="text-sm font-medium">Response style</legend>
+              <p
+                id="instruction-style-help"
+                class="text-xs text-muted-foreground"
+              >
+                {agentId()
+                  ? "Default uses your account's choice. A choice here applies to this agent only."
+                  : "Default leaves it to Ditto. Agents can override each choice."}
+              </p>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <For each={RESPONSE_STYLE_CONTROLS}>
+                  {(control) => {
+                    const id = `instruction-style-${control.key.replace(".", "-")}`
+                    const value = () =>
+                      responseStyleValue(view().settings.extensions, control)
+                    const atLimit = () =>
+                      value() === "" && view().settings.extensions.length >= 16
+                    return (
+                      <div class="space-y-1">
+                        <label id={`${id}-label`} for={id} class="text-sm">
+                          {control.title}
+                        </label>
+                        <ThemedSelect
+                          id={id}
+                          aria-labelledby={`${id}-label`}
+                          class="min-h-11"
+                          value={value()}
+                          disabled={save.isPending || atLimit()}
+                          options={[
+                            {
+                              value: "",
+                              label: agentId()
+                                ? "Default (account)"
+                                : "Default",
+                            },
+                            ...control.options.map((option) => ({
+                              value: option.value,
+                              label: option.label,
+                            })),
+                            ...(value() === "custom"
+                              ? [{ value: "custom", label: "Custom text" }]
+                              : []),
+                          ]}
+                          onChange={(next) => {
+                            if (next === value() || next === "custom") return
+                            setDraft((state) => {
+                              state.view!.settings.extensions =
+                                withResponseStyle(
+                                  JSON.parse(
+                                    JSON.stringify(
+                                      state.view!.settings.extensions
+                                    )
+                                  ),
+                                  control,
+                                  next
+                                )
+                            })
+                            changed()
+                          }}
+                        />
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </fieldset>
+            <Show
+              when={
+                !view().settings.extensions.some(
+                  (extension) => !isResponseStyleKey(extension.key)
+                )
+              }
+            >
               <p class="text-sm">Add preferences for how Ditto responds.</p>
             </Show>
             <For each={view().settings.extensions}>
               {(extension, index) => (
-                <div class="space-y-2 border-t pt-4">
-                  <div class="flex items-center justify-between gap-3">
-                    <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
-                      <SettingsSwitch
-                        aria-label={`Enable ${controlName(index())}`}
-                        checked={extension.enabled}
-                        onChange={(checked) => {
+                <Show when={!isResponseStyleKey(extension.key)}>
+                  <div class="space-y-2 border-t pt-4">
+                    <div class="flex items-center justify-between gap-3">
+                      <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
+                        <SettingsSwitch
+                          aria-label={`Enable ${controlName(index())}`}
+                          checked={extension.enabled}
+                          onChange={(checked) => {
+                            setDraft((state) => {
+                              state.view!.settings.extensions[index()].enabled =
+                                checked
+                            })
+                            changed()
+                          }}
+                        />
+                        {extension.title || "Custom instruction"}
+                      </label>
+                      <span class="text-xs text-muted-foreground">
+                        {extension.origin === "user"
+                          ? "Your instruction"
+                          : extension.origin === "personality"
+                            ? "Personality assessment"
+                            : "Learned from memories"}
+                      </span>
+                    </div>
+                    <label class="block text-sm">
+                      Extension name
+                      <input
+                        class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                        maxlength={80}
+                        value={extension.title}
+                        onInput={(e) => {
                           setDraft((state) => {
-                            state.view!.settings.extensions[index()].enabled =
-                              checked
+                            state.view!.settings.extensions[index()].title =
+                              e.currentTarget.value
                           })
                           changed()
                         }}
                       />
-                      {extension.title || "Custom instruction"}
                     </label>
-                    <span class="text-xs text-muted-foreground">
-                      {extension.origin === "user"
-                        ? "Your instruction"
-                        : extension.origin === "personality"
-                          ? "Personality assessment"
-                          : "Learned from memories"}
-                    </span>
-                  </div>
-                  <label class="block text-sm">
-                    Extension name
-                    <input
-                      class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                      maxlength={80}
-                      value={extension.title}
+                    <textarea
+                      class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
+                      placeholder="For example: Keep answers concise and explain unfamiliar terms."
+                      aria-label={controlName(index())}
+                      maxlength={1200}
+                      value={extension.text}
                       onInput={(e) => {
                         setDraft((state) => {
-                          state.view!.settings.extensions[index()].title =
+                          state.view!.settings.extensions[index()].text =
                             e.currentTarget.value
                         })
                         changed()
                       }}
                     />
-                  </label>
-                  <textarea
-                    class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
-                    placeholder="For example: Keep answers concise and explain unfamiliar terms."
-                    aria-label={controlName(index())}
-                    maxlength={1200}
-                    value={extension.text}
-                    onInput={(e) => {
-                      setDraft((state) => {
-                        state.view!.settings.extensions[index()].text =
-                          e.currentTarget.value
-                      })
-                      changed()
-                    }}
-                  />
-                  <details class="text-sm">
-                    <summary class="min-h-11 cursor-pointer font-medium">
-                      Topic maintenance and sources
-                    </summary>
-                    <div class="space-y-3 pt-2">
-                      <label class="block text-sm">
-                        Keep a topic in sync (optional)
-                        <input
-                          class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
-                          maxlength={240}
-                          placeholder="For example: close family and their projects"
-                          value={extension.syncQuery ?? ""}
-                          onInput={(e) => {
-                            setDraft((state) => {
-                              state.view!.settings.extensions[
-                                index()
-                              ].syncQuery = e.currentTarget.value
-                            })
-                            changed()
-                          }}
-                        />
-                      </label>
-                      <Show when={extension.syncQuery}>
+                    <details class="text-sm">
+                      <summary class="min-h-11 cursor-pointer font-medium">
+                        Topic maintenance and sources
+                      </summary>
+                      <div class="space-y-3 pt-2">
                         <label class="block text-sm">
-                          <span id={`instruction-${index()}-sync-kind-label`}>
-                            Maintain as
-                          </span>
-                          <span
-                            id={`instruction-${index()}-sync-kind-name`}
-                            class="sr-only"
-                          >
-                            {`(${controlName(index())})`}
-                          </span>
-                          <ThemedSelect
-                            aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
-                            class="mt-1 min-h-11"
-                            value={extension.syncKind || "context"}
-                            options={[
-                              { value: "context", label: "Background context" },
-                              {
-                                value: "preference",
-                                label: "Response preferences",
-                              },
-                            ]}
-                            onChange={(value) => {
+                          Keep a topic in sync (optional)
+                          <input
+                            class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                            maxlength={240}
+                            placeholder="For example: close family and their projects"
+                            value={extension.syncQuery ?? ""}
+                            onInput={(e) => {
                               setDraft((state) => {
                                 state.view!.settings.extensions[
                                   index()
-                                ].syncKind = value
+                                ].syncQuery = e.currentTarget.value
                               })
                               changed()
                             }}
                           />
                         </label>
-                        <p class="text-xs text-muted-foreground">
-                          Maintenance:{" "}
-                          {extension.syncStatus || "Awaiting next check"}. Ditto
-                          keeps dated source statements, leaves uncertain or
-                          conflicting facts blank, and preserves your
-                          instruction text. Up to three topics per layer.
-                        </p>
-                      </Show>
-                      <For each={extension.context ?? []}>
-                        {(excerpt) => (
-                          <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
-                            {excerpt.text}
-                            <footer class="mt-1 text-xs">
-                              Memory {excerpt.memoryId} ·{" "}
-                              {new Date(
-                                excerpt.observedAt
-                              ).toLocaleDateString()}
-                            </footer>
-                          </blockquote>
-                        )}
-                      </For>
-                    </div>
-                  </details>
-                  <Button
-                    variant="ghost"
-                    onClick={() => {
-                      setDraft((state) => {
-                        state.view!.settings.extensions = ((items) =>
-                          items.filter((item) => item.key !== extension.key))(
-                          state.view!.settings.extensions
-                        )
-                      })
-                      changed()
-                    }}
-                  >
-                    Remove instruction
-                  </Button>
-                  <Show when={extension.evidence?.length}>
-                    <details class="text-sm">
-                      <summary class="cursor-pointer">
-                        Evidence ({extension.evidence?.length})
-                      </summary>
-                      <For each={extension.evidence ?? []}>
-                        {(source) => (
-                          <p class="mt-2 break-all text-muted-foreground">
-                            Memory {source.memoryId} ·{" "}
-                            {new Date(source.observedAt).toLocaleDateString()}
+                        <Show when={extension.syncQuery}>
+                          <label class="block text-sm">
+                            <span id={`instruction-${index()}-sync-kind-label`}>
+                              Maintain as
+                            </span>
+                            <span
+                              id={`instruction-${index()}-sync-kind-name`}
+                              class="sr-only"
+                            >
+                              {`(${controlName(index())})`}
+                            </span>
+                            <ThemedSelect
+                              aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
+                              class="mt-1 min-h-11"
+                              value={extension.syncKind || "context"}
+                              options={[
+                                {
+                                  value: "context",
+                                  label: "Background context",
+                                },
+                                {
+                                  value: "preference",
+                                  label: "Response preferences",
+                                },
+                              ]}
+                              onChange={(value) => {
+                                setDraft((state) => {
+                                  state.view!.settings.extensions[
+                                    index()
+                                  ].syncKind = value
+                                })
+                                changed()
+                              }}
+                            />
+                          </label>
+                          <p class="text-xs text-muted-foreground">
+                            Maintenance:{" "}
+                            {extension.syncStatus || "Awaiting next check"}.
+                            Ditto keeps dated source statements, leaves
+                            uncertain or conflicting facts blank, and preserves
+                            your instruction text. Up to three topics per layer.
                           </p>
-                        )}
-                      </For>
+                        </Show>
+                        <For each={extension.context ?? []}>
+                          {(excerpt) => (
+                            <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
+                              {excerpt.text}
+                              <footer class="mt-1 text-xs">
+                                Memory {excerpt.memoryId} ·{" "}
+                                {new Date(
+                                  excerpt.observedAt
+                                ).toLocaleDateString()}
+                              </footer>
+                            </blockquote>
+                          )}
+                        </For>
+                      </div>
                     </details>
-                  </Show>
-                </div>
+                    <Button
+                      variant="ghost"
+                      onClick={() => {
+                        setDraft((state) => {
+                          state.view!.settings.extensions = ((items) =>
+                            items.filter((item) => item.key !== extension.key))(
+                            state.view!.settings.extensions
+                          )
+                        })
+                        changed()
+                      }}
+                    >
+                      Remove instruction
+                    </Button>
+                    <Show when={extension.evidence?.length}>
+                      <details class="text-sm">
+                        <summary class="cursor-pointer">
+                          Evidence ({extension.evidence?.length})
+                        </summary>
+                        <For each={extension.evidence ?? []}>
+                          {(source) => (
+                            <p class="mt-2 break-all text-muted-foreground">
+                              Memory {source.memoryId} ·{" "}
+                              {new Date(source.observedAt).toLocaleDateString()}
+                            </p>
+                          )}
+                        </For>
+                      </details>
+                    </Show>
+                  </div>
+                </Show>
               )}
             </For>
             <div class="instructions-save-bar flex flex-wrap items-center gap-3">

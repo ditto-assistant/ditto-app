@@ -2905,8 +2905,8 @@
     },
     {
       "id": "settings.instructions",
-      "title": "Instructions",
-      "summary": "Write scoped instructions for your account or a Ditto agent. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
+      "title": "Instructions & style",
+      "summary": "Write scoped instructions for your account or a Ditto agent, and pick a response style (tone, length, headers and lists, emoji) with a Default for each. Save response preferences, retain local drafts, and manage evidence-based Instruction keeper updates.",
       "availability": "shipped",
       "constraints": [],
       "category": "chat",
@@ -2915,20 +2915,30 @@
       "exampleQueries": [
         "change how Ditto responds",
         "edit my custom instructions",
-        "give one agent a writing style"
+        "give one agent a writing style",
+        "make Ditto more concise",
+        "stop using emoji"
       ],
       "howTo": [
-        "Open Customize → Instructions",
+        "Open Customize → Instructions & style",
         "Choose your account or an agent",
+        "Pick a tone, length, headers and lists, and emoji, or leave each on Default",
         "Edit instructions and save; optionally configure Instruction keeper"
       ],
       "keywords": [
+        "instructions & style",
         "instructions",
         "custom instructions",
         "response preferences",
         "instruction keeper",
         "personality",
-        "writing style"
+        "writing style",
+        "style",
+        "tone",
+        "response length",
+        "headers",
+        "lists",
+        "emoji"
       ],
       "requires": [],
       "requiresAny": [],

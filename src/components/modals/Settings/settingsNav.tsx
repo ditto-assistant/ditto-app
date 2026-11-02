@@ -104,8 +104,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "instructions",
-    label: msg("Instructions"),
-    pageTitle: msg("Instructions"),
+    label: msg("Instructions & style"),
+    pageTitle: msg("Instructions & style"),
     icon: <BrainCircuit size={16} />,
     section: "Ditto",
     aliases: [
@@ -114,6 +114,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "instruction keeper",
       "personality",
       "writing style",
+      "instructions",
+      "style",
+      "tone",
+      "response length",
+      "headers",
+      "lists",
+      "emoji",
     ],
   },
   {

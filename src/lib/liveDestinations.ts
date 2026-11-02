@@ -150,9 +150,15 @@ const TAB_DESTINATIONS: Record<
     aliases: ["model", "ai model", "llm", "choose model"],
   },
   instructions: {
-    label: "Custom instructions",
-    description: "Custom instructions for how Ditto should respond.",
-    aliases: ["instructions", "custom instructions", "system prompt"],
+    label: "Instructions and style",
+    description:
+      "Custom instructions and response style (tone, length, formatting, emoji) for how Ditto should respond.",
+    aliases: [
+      "instructions",
+      "custom instructions",
+      "system prompt",
+      "response style",
+    ],
   },
   apps: {
     label: "Apps and services",
