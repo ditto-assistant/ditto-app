@@ -1,6 +1,7 @@
 import { Bot, Brain, Loader2, Plug } from "lucide-solid"
 import { createSignal, flush, For, Match, Show, Switch } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
+import { CHAT_ONBOARDING_STEP } from "@/api/onboardingProfile"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -33,6 +34,8 @@ type Point = {
   icon: (props: { class?: string }) => JSX.Element
   title: ReturnType<typeof msg>
   body: ReturnType<typeof msg>
+  /** The one-line body chat-first onboarding shows, so it fits a phone. */
+  short?: ReturnType<typeof msg>
 }
 
 const POINTS: Point[] = [
@@ -43,6 +46,7 @@ const POINTS: Point[] = [
     body: msg(
       "Talk to it about anything. It remembers what matters, so you never repeat yourself."
     ),
+    short: msg("Talk about anything. It remembers what matters."),
   },
   {
     id: "agents",
@@ -59,10 +63,13 @@ const POINTS: Point[] = [
     body: msg(
       "Slack, Gmail, Calendar, Google Messages and more, so Ditto can find things and act where you already work."
     ),
+    short: msg("Gmail, Slack, Calendar and more. You'll pick one next."),
   },
 ]
 
 const APP_LOGOS = ["slack", "googlemessages", "telegram", "google"]
+
+const TERMS_OF_SERVICE_URL = "https://heyditto.ai/terms"
 
 /**
  * The one screen a new account sees after signing in: what Ditto is, and two
@@ -73,6 +80,12 @@ const APP_LOGOS = ["slack", "googlemessages", "telegram", "google"]
  * signup email choices are all still here, one tap away — and neither action
  * works until it is given. Without pending consent, closing it any way
  * (Escape, the ×, either button) counts as seen.
+ *
+ * Chat-first onboarding keeps a short overview but takes the consent as one
+ * clickwrap line on the button itself ("Agree and continue"), so nothing is
+ * below the fold and there is no box to tick (DITTO-2144). The AI processing
+ * notice stays one tap away; email choices keep their defaults and live in
+ * Settings.
  */
 export default function WelcomeModal(props: {
   open: boolean
@@ -121,7 +134,9 @@ export default function WelcomeModal(props: {
   const busy = () =>
     pendingChoice() !== null ||
     (props.needsTerms && (terms.loading() || terms.saving()))
-  const needsAgreement = () => props.needsTerms && !agreed()
+  // Chat-first consent is the button itself: pressing it is the agreement.
+  const clickwrap = () => !!props.chat && props.needsTerms
+  const needsAgreement = () => props.needsTerms && !clickwrap() && !agreed()
 
   const showConsent = () => {
     setNudged(true)
@@ -132,7 +147,7 @@ export default function WelcomeModal(props: {
   const choose = async (choice: WelcomeChoice) => {
     if (busy()) return
     if (props.needsTerms) {
-      if (!agreed()) {
+      if (needsAgreement()) {
         showConsent()
         return
       }
@@ -175,7 +190,10 @@ export default function WelcomeModal(props: {
         }}
       >
         <div
-          class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-7 pb-4 sm:px-8 sm:pt-9"
+          class={cn(
+            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8",
+            props.chat ? "pt-6 pb-2" : "pt-7 pb-4 sm:pt-9"
+          )}
           style={{ "-webkit-overflow-scrolling": "touch" }}
         >
           <DialogHeader class="items-center text-center sm:text-center">
@@ -199,53 +217,70 @@ export default function WelcomeModal(props: {
               >
                 <T>
                   One assistant that remembers you and works in the apps you
-                  use. Agree below and Ditto will help you connect them.
+                  use.
                 </T>
               </Show>
             </DialogDescription>
           </DialogHeader>
 
-          <Show when={!props.chat}>
-            <ul class="mt-7 space-y-5" role="list">
-              <For each={POINTS}>
-                {(point) => (
-                  <li class="flex gap-4">
-                    <span
-                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
-                      aria-hidden="true"
-                    >
-                      <point.icon class="h-5 w-5 text-foreground" />
+          <ul
+            class={props.chat ? "mt-6 space-y-4" : "mt-7 space-y-5"}
+            role="list"
+          >
+            <For
+              each={
+                // First run is about Ditto and the apps; agents come later.
+                props.chat
+                  ? POINTS.filter((point) => point.id !== "agents")
+                  : POINTS
+              }
+            >
+              {(point) => (
+                <li class="flex gap-4">
+                  <span
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
+                    aria-hidden="true"
+                  >
+                    <point.icon class="h-5 w-5 text-foreground" />
+                  </span>
+                  <span class="min-w-0">
+                    <span class="block text-sm font-semibold">
+                      {t(point.title)}
                     </span>
-                    <span class="min-w-0">
-                      <span class="block text-sm font-semibold">
-                        {t(point.title)}
-                      </span>
-                      <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
-                        {t(point.body)}
-                      </span>
-                      <Show when={point.id === "apps"}>
-                        <span class="mt-2 flex gap-1.5" aria-hidden="true">
-                          <For each={APP_LOGOS}>
-                            {(provider) => (
-                              <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
-                                <ConnectorLogo
-                                  provider={provider}
-                                  size={14}
-                                  decorative
-                                />
-                              </span>
-                            )}
-                          </For>
-                        </span>
-                      </Show>
+                    <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
+                      {t((props.chat && point.short) || point.body)}
                     </span>
-                  </li>
-                )}
-              </For>
-            </ul>
+                    <Show when={point.id === "apps" && !props.chat}>
+                      <span class="mt-2 flex gap-1.5" aria-hidden="true">
+                        <For each={APP_LOGOS}>
+                          {(provider) => (
+                            <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
+                              <ConnectorLogo
+                                provider={provider}
+                                size={14}
+                                decorative
+                              />
+                            </span>
+                          )}
+                        </For>
+                      </span>
+                    </Show>
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+
+          <Show when={clickwrap() && openPanel() === "ai"}>
+            <div
+              id="welcome-ai-details"
+              class="mt-6 rounded-xl border border-border p-4"
+            >
+              <AIDataConsentDetails error={terms.saveError()} />
+            </div>
           </Show>
 
-          <Show when={props.needsTerms}>
+          <Show when={props.needsTerms && !clickwrap()}>
             <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
               <label
                 ref={(element: HTMLLabelElement) => (consentLabel = element)}
@@ -360,9 +395,60 @@ export default function WelcomeModal(props: {
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          <Show when={props.needsTerms}>
+          {/* Clickwrap: the agreement sits on the button it applies to, so
+              it is always on screen and never behind a scroll. */}
+          <Show when={clickwrap()}>
+            <p
+              class="text-center text-xs leading-5 text-muted-foreground"
+              data-testid="welcome-modal-clickwrap"
+            >
+              <T>
+                By continuing, you agree to the{" "}
+                <a
+                  href={TERMS_OF_SERVICE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-medium text-foreground underline underline-offset-4"
+                >
+                  Terms of Service
+                </a>{" "}
+                and{" "}
+                <a
+                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="font-medium text-foreground underline underline-offset-4"
+                >
+                  Privacy Policy
+                </a>
+                , confirm you're 18 or older, and consent to Ditto sending your
+                messages, uploads, voice data and relevant app context to
+                selected AI providers to provide the service.
+              </T>{" "}
+              <button
+                type="button"
+                class="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-expanded={openPanel() === "ai" ? "true" : "false"}
+                aria-controls="welcome-ai-details"
+                onClick={() => toggle("ai")}
+              >
+                <T>What gets sent to AI providers</T>
+              </button>
+            </p>
+          </Show>
+          {/* With clickwrap there is no box to point at: the status line only
+              appears for a save in progress or one that failed. */}
+          <Show
+            when={
+              props.needsTerms &&
+              (!clickwrap() ||
+                terms.loading() ||
+                terms.saving() ||
+                !!terms.saveError())
+            }
+          >
             <ConsentStatus
-              agreed={agreed()}
+              agreed={agreed() || clickwrap()}
               nudged={nudged()}
               loading={terms.loading()}
               saving={terms.saving()}
@@ -393,7 +479,9 @@ export default function WelcomeModal(props: {
                     aria-hidden="true"
                   />
                 </Show>
-                <T>Continue</T>
+                <Show when={clickwrap()} fallback={<T>Continue</T>}>
+                  <T>Agree and continue</T>
+                </Show>
               </Button>
             }
           >
@@ -552,6 +640,9 @@ export function WelcomeGateModal(props: {
       completed: true,
       steps: {
         ...(props.needsTerms ? { terms: "completed" as const } : {}),
+        // Marks the account as chat-onboarded, so the card-on-file step only
+        // ever asks people who came through this flow.
+        ...(props.chat ? { [CHAT_ONBOARDING_STEP]: "completed" as const } : {}),
         done: "completed",
       },
     })

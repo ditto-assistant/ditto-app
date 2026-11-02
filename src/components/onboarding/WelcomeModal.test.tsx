@@ -66,24 +66,49 @@ describe("WelcomeModal", () => {
     expect(terms.accept).not.toHaveBeenCalled()
   })
 
-  it("is only the consent and one Continue under chat-first onboarding", async () => {
+  it("is the overview and one Agree and continue under chat-first onboarding", async () => {
     const onDone = vi.fn()
     render(() => <WelcomeModal open needsTerms chat onDone={onDone} />)
 
     expect(
       screen.getByRole("heading", { name: "Meet Ditto" })
     ).toBeInTheDocument()
-    // The overview and Connect apps live in Ditto's chat now.
-    expect(screen.queryByText("Ditto is your main agent")).toBeNull()
+    expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
+    expect(screen.getByText("Connect your apps")).toBeInTheDocument()
+    expect(screen.queryByText("Add agents for the rest")).toBeNull()
+    // Connect apps lives in Ditto's chat; consent is the button (clickwrap),
+    // with no checkbox, full-Terms panel or email choices in the way.
     expect(screen.queryByTestId("welcome-connect-apps")).toBeNull()
-    expect(screen.getByTestId("welcome-modal-consent")).toBeInTheDocument()
+    expect(screen.queryByTestId("welcome-modal-consent")).toBeNull()
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByText("Emails from Ditto")).toBeNull()
+    expect(screen.queryByText("Agree to the Terms to continue")).toBeNull()
+    expect(screen.getByTestId("welcome-modal-clickwrap")).toHaveTextContent(
+      "By continuing, you agree to the Terms of Service and Privacy Policy"
+    )
+    expect(
+      screen.getByRole("link", { name: "Terms of Service" })
+    ).toHaveAttribute("href", "https://heyditto.ai/terms")
+    expect(
+      screen.getByRole("button", { name: "What gets sent to AI providers" })
+    ).toBeInTheDocument()
 
     const next = screen.getByTestId("welcome-continue")
-    expect(next).toHaveAttribute("aria-disabled", "true")
-    await fireEvent.click(screen.getByRole("checkbox"))
+    expect(next).toHaveTextContent("Agree and continue")
+    expect(next).not.toHaveAttribute("aria-disabled")
     await fireEvent.click(next)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
     expect(terms.accept).toHaveBeenCalledTimes(1)
+  })
+
+  it("is the overview and a plain Continue when nothing is owed", () => {
+    render(() => <WelcomeModal open needsTerms={false} chat onDone={vi.fn()} />)
+
+    expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
+    expect(screen.queryByTestId("welcome-modal-clickwrap")).toBeNull()
+    expect(screen.getByTestId("welcome-continue")).toHaveTextContent(
+      /^Continue$/
+    )
   })
 
   it("carries the Terms consent when it is still owed, and records it first", async () => {

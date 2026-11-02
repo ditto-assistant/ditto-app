@@ -59,6 +59,7 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  addSimulatorAppConnectedReply,
   appendSimulatorConnectorMessage,
   createSimulatorSession,
   deleteSimulatorConnectorMessage,
@@ -73,6 +74,7 @@ import {
   recordSimulatorTypingPing,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
+  simulatorNewUserConversationCount,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -523,13 +525,17 @@ let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = !isEmptyAccountScenario()
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
-/** Google Workspace services the empty account's onboarding bundle offers. */
+/**
+ * Google Workspace services the empty account's onboarding bundle offers, plus
+ * Slack, which chat-first onboarding's connect tiles offer beside them.
+ */
 const SIMULATOR_EMPTY_GOOGLE_APPS = [
   ["gmail", "Gmail", "Read, draft, and send email from Ditto."],
   ["googlecalendar", "Google Calendar", "See and schedule events."],
   ["googledrive", "Google Drive", "Find and read files in Drive."],
   ["googledocs", "Google Docs", "Read and write documents."],
   ["googlesheets", "Google Sheets", "Read and update spreadsheets."],
+  ["slack", "Slack", "Read channels and send messages."],
 ].map(([slug, name, description]) => ({
   slug,
   name,
@@ -808,6 +814,33 @@ const resolvedSimulatorFeatures = () => ({
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   ...simulatorFlagOverrides(),
 })
+
+/**
+ * Chat-first onboarding (backend core.ReplyToAppConnection): with
+ * `chat_onboarding` on, Ditto answers in Main a moment after an app is first
+ * connected, as the queued backend turn would.
+ */
+const SIMULATOR_APP_CONNECTED_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledrive: "Google Drive",
+  slack: "Slack",
+}
+const simulatorAppConnectedReplies = new Set<string>()
+const scheduleSimulatorAppConnectedReply = (slug: string) => {
+  if (!isNewUserScenario()) return
+  const features: Record<string, boolean> = resolvedSimulatorFeatures()
+  if (features.chat_onboarding !== true) return
+  if (simulatorAppConnectedReplies.has(slug)) return
+  simulatorAppConnectedReplies.add(slug)
+  const name =
+    SIMULATOR_APP_CONNECTED_NAMES[slug] ??
+    slug.charAt(0).toUpperCase() + slug.slice(1)
+  globalThis.setTimeout(() => {
+    addSimulatorAppConnectedReply(slug, name)
+    void globalThis.window?.__dittoSimulator?.invalidateConversations?.()
+  }, 2500)
+}
 
 const cloneSimulatorFeatureFlags = () =>
   simulatorFeatureFlags.map((flag) => ({
@@ -5474,7 +5507,11 @@ const handleSimulatorRequest = (
     return {
       handled: true,
       status: 200,
-      body: { count: 0 },
+      // A fresh account counts the turns it has actually had, so first-run
+      // flows that wait on Ditto's first reply can see it land.
+      body: {
+        count: isNewUserScenario() ? simulatorNewUserConversationCount() : 0,
+      },
     }
   }
 
@@ -5678,10 +5715,9 @@ const handleSimulatorRequest = (
   if (method === "POST" && composioConnectMatch) {
     // The hosted flow cannot run here; treat the sign-in as approved so a
     // refetch shows the app connected and the onboarding meter moves.
-    recordSimulatorConnection(
-      "composio",
-      decodeURIComponent(composioConnectMatch[1])
-    )
+    const slug = decodeURIComponent(composioConnectMatch[1])
+    recordSimulatorConnection("composio", slug)
+    scheduleSimulatorAppConnectedReply(slug)
     return {
       handled: true,
       status: 200,

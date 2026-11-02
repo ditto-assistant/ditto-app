@@ -1861,6 +1861,45 @@ export const addSimulatorConversation = (
   return memory
 }
 
+/** Pairs a fresh account has, for `GET …/conversation-count`. */
+export const simulatorNewUserConversationCount = () => {
+  let count = 0
+  for (const list of newUserConversations.values()) count += list.length
+  return count
+}
+
+/** First looks Ditto takes with a newly connected app, by toolkit slug. */
+const APP_CONNECTED_FIRST_LOOKS: Record<string, string> = {
+  gmail:
+    "Gmail is connected. I took a quick read-only look: **3 emails need a reply** — Priya's contract redline (due Friday), a dentist reschedule, and a Stripe invoice question. Nothing urgent beyond those.\n\nWant me to draft replies to the three, or send you a short inbox summary every morning?",
+  googlecalendar:
+    "Google Calendar is connected. Your week: **4 meetings tomorrow**, back to back from 10 to 1, and Thursday afternoon is open.\n\nWant me to prep a brief for tomorrow's meetings, or hold Thursday afternoon for focus time?",
+  slack:
+    "Slack is connected. I skimmed it read-only: **2 threads mention you** and are waiting on an answer, one in #launch and one DM from Sam.\n\nWant a summary of each so you can reply, or a daily digest of mentions?",
+}
+
+/**
+ * Ditto's reply in Main when an app is connected (backend
+ * core.ReplyToAppConnection): its prompt is the "Connected <name>" event,
+ * which the feed draws as a marker, not a bubble.
+ */
+export const addSimulatorAppConnectedReply = (slug: string, name: string) => {
+  const reply =
+    APP_CONNECTED_FIRST_LOOKS[slug] ??
+    `${name} is connected. I took a quick read-only look and it's working.\n\nWant me to summarize what's new there, or set up a daily check-in?`
+  const memory = addSimulatorConversation(
+    "main",
+    [
+      makeText(
+        `Connected ${name}\n\n(App event from Ditto, not a message the person typed: they just connected ${name}.)`
+      ),
+    ],
+    reply
+  )
+  memory.messageOrigin = "app_connected"
+  return memory
+}
+
 // ---------------------------------------------------------------------------
 // Connector-thread per-message rows (native 1:1 connector chat view)
 // ---------------------------------------------------------------------------

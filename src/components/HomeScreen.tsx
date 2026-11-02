@@ -17,6 +17,7 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
+import OnboardingBillingCard from "@/components/onboarding/OnboardingBillingCard"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/shell/AppIcons"
@@ -29,6 +30,7 @@ import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
 import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   normalizeSettingsSurfaceTab,
   requestSettings,
@@ -40,6 +42,7 @@ import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
 import { remoteSessionId } from "@/lib/remoteSessions"
 
 export default function HomeScreen() {
@@ -64,6 +67,16 @@ export default function HomeScreen() {
   const activeSession = createMemo(() =>
     sessions().find((s) => s.id === activeThreadId())
   )
+  // Main's own chat, in any Space: where chat-first onboarding's card ask
+  // follows Ditto's reply to the first connected app. No active thread is
+  // Main (a fresh account's has no id yet), unless a draft for another agent
+  // is open.
+  const onMainThread = createMemo(() => {
+    const id = activeThreadId()
+    if (id) return isMainAgentID(activeSession()?.agentId ?? id)
+    const pending = pendingAgentThread()
+    return !pending || isMainAgentID(pending.agentId)
+  })
   // `control()` is a query-cache projection: this component sits under the
   // app-root Suspense, so it must never read the placement resource directly.
   const controlId = createMemo(() => remoteSessionId(activeSession()))
@@ -315,6 +328,7 @@ export default function HomeScreen() {
                               display: isCameraOpen() ? "none" : "block",
                             }}
                           >
+                            <OnboardingBillingCard active={onMainThread()} />
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
                               scrollToBottomControl={scrollToBottomControl()}
