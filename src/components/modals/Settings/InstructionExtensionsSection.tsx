@@ -22,7 +22,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
-  isResponseStyleKey,
+  isControlledResponseStyle,
   RESPONSE_STYLE_CONTROLS,
   responseStyleValue,
   withResponseStyle,
@@ -213,7 +213,7 @@ export default function InstructionExtensionsSection() {
   const controlName = (index: number) => {
     const extensions = draft.view?.settings.extensions ?? []
     const rows = extensions.flatMap((extension, i) =>
-      isResponseStyleKey(extension.key) ? [] : [i]
+      isControlledResponseStyle(extension) ? [] : [i]
     )
     const title = (i: number) => extensions[i]?.title || "Custom instruction"
     const name = title(index)
@@ -325,8 +325,12 @@ export default function InstructionExtensionsSection() {
                     const id = `instruction-style-${control.key.replace(".", "-")}`
                     const value = () =>
                       responseStyleValue(view().settings.extensions, control)
+                    // Replacing this control's entry (even an opt-out) never
+                    // grows the list, so only a new entry meets the cap.
                     const atLimit = () =>
-                      value() === "" && view().settings.extensions.length >= 16
+                      !view().settings.extensions.some(
+                        (extension) => extension.key === control.key
+                      ) && view().settings.extensions.length >= 16
                     return (
                       <div class="space-y-1">
                         <label id={`${id}-label`} for={id} class="text-sm">
@@ -379,7 +383,7 @@ export default function InstructionExtensionsSection() {
             <Show
               when={
                 !view().settings.extensions.some(
-                  (extension) => !isResponseStyleKey(extension.key)
+                  (extension) => !isControlledResponseStyle(extension)
                 )
               }
             >
@@ -387,7 +391,7 @@ export default function InstructionExtensionsSection() {
             </Show>
             <For each={view().settings.extensions}>
               {(extension, index) => (
-                <Show when={!isResponseStyleKey(extension.key)}>
+                <Show when={!isControlledResponseStyle(extension)}>
                   <div class="space-y-2 border-t pt-4">
                     <div class="flex items-center justify-between gap-3">
                       <label class="flex min-h-11 items-center gap-2 text-sm font-medium">

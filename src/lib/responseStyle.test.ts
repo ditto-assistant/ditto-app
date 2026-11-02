@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import {
+  isControlledResponseStyle,
   isResponseStyleKey,
   RESPONSE_STYLE_CONTROLS,
   responseStyleValue,
@@ -116,5 +117,38 @@ describe("response style (DITTO-2123)", () => {
       evidence: [],
     })
     expect(withResponseStyle(chosen, emoji, "")).toEqual([other])
+  })
+
+  it("drops a learned entry's upkeep when it becomes an explicit choice", () => {
+    const learned = [
+      entry("writing.length", "Prefer detailed explanations when useful.", {
+        origin: "inferred",
+        syncQuery: "how I like answers",
+        syncKind: "preference",
+        syncStatus: "ok",
+        context: [{ memoryId: "m", text: "t", observedAt: "2026-11-01" }],
+      }),
+    ]
+    const [choice] = withResponseStyle(learned, control("writing.length"), "concise")
+    expect(choice).toMatchObject({ origin: "user", evidence: [] })
+    expect(choice.syncQuery).toBeUndefined()
+    expect(choice.syncKind).toBeUndefined()
+    expect(choice.syncStatus).toBeUndefined()
+    expect(choice.context).toBeUndefined()
+  })
+
+  it("leaves custom text under a style key as an editable instruction", () => {
+    expect(
+      isControlledResponseStyle(entry("writing.tone", "Prefer a formal tone."))
+    ).toBe(true)
+    expect(
+      isControlledResponseStyle(
+        entry("writing.tone", "Prefer a formal tone.", { enabled: false })
+      )
+    ).toBe(true)
+    expect(
+      isControlledResponseStyle(entry("writing.tone", "Talk like a pirate."))
+    ).toBe(false)
+    expect(isControlledResponseStyle(entry("custom.x", "Hi"))).toBe(false)
   })
 })

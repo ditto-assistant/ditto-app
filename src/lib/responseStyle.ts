@@ -93,6 +93,18 @@ export function isResponseStyleKey(key: string): boolean {
 }
 
 /**
+ * Whether a style control fully represents this entry, so it can be left out
+ * of the free-form list: one of the control's choices, or a disabled opt-out.
+ * Custom text under a style key stays a visible, editable instruction.
+ */
+export function isControlledResponseStyle(extension: Extension): boolean {
+  const control = RESPONSE_STYLE_CONTROLS.find(
+    (candidate) => candidate.key === extension.key
+  )
+  return !!control && responseStyleValue([extension], control) !== "custom"
+}
+
+/**
  * The choice this scope makes for a control: an option value, "" for Default
  * (no entry, or a disabled tombstone), or "custom" for enabled text that is
  * not one of the options (written by hand or by an older catalog).
@@ -129,8 +141,12 @@ export function withResponseStyle(
       text: option.text,
       enabled: true,
       origin: "user",
-      // An explicit choice carries no learned provenance.
+      // An explicit choice carries no learned provenance or upkeep.
       evidence: [],
+      syncQuery: undefined,
+      syncKind: undefined,
+      syncStatus: undefined,
+      context: undefined,
       updatedAt: now.toISOString(),
     },
   ]

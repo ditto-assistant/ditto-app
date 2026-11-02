@@ -448,3 +448,47 @@ it("numbers same-titled instructions by visible rows, not style entries", async 
     "Enable Custom instruction 3",
   ])
 })
+
+it("shows custom text under a style key as an editable instruction", async () => {
+  const withCustom = initial()
+  withCustom.settings.extensions.push({
+    key: "writing.tone",
+    title: "Tone",
+    text: "Talk like a pirate.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  const [data] = createStore(withCustom)
+  mocks.data = data
+  mount()
+  expect(await screen.findByRole("button", { name: "Tone" })).toHaveTextContent(
+    "Custom text"
+  )
+  expect(screen.getByDisplayValue("Talk like a pirate.")).toBeInTheDocument()
+})
+
+it("lets a style already at the 16-entry cap change", async () => {
+  const full = initial()
+  for (let i = 1; i < 15; i += 1)
+    full.settings.extensions.push({
+      ...full.settings.extensions[0],
+      key: `custom.${i}`,
+    })
+  full.settings.extensions.push({
+    key: "writing.emoji",
+    title: "Emoji",
+    text: "Do not use emoji.",
+    enabled: true,
+    origin: "user",
+    updatedAt: new Date().toISOString(),
+    evidence: [],
+  })
+  expect(full.settings.extensions).toHaveLength(16)
+  const [data] = createStore(full)
+  mocks.data = data
+  mount()
+  expect(await screen.findByRole("button", { name: "Emoji" })).toBeEnabled()
+  expect(screen.getByRole("button", { name: "Tone" })).toBeDisabled()
+})
