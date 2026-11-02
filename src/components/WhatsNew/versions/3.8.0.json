@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reconnect an app from a workflow run",
+          "description": "When a workflow pauses because an app needs to be reconnected, you can open that app’s connection settings from the run. Turning on a Google service now also starts the consent step needed to grant access."
+        }
+      ]
+    }
+  ]
+}

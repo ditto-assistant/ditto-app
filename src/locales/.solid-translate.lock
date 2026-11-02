@@ -41105,6 +41105,222 @@
     "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": {
       "hash": "329706e5feb81f17",
       "source": "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map."
+    },
+    "After Send now, handle permission prompts and questions in the device’s terminal. Stop stays available.": {
+      "hash": "d67ef77e72e4a22f",
+      "source": "After Send now, handle permission prompts and questions in the device’s terminal. Stop stays available."
+    },
+    "Agents created from the New Ditto modal now start with a welcome message, too.": {
+      "hash": "90b7c3698a658e30",
+      "source": "Agents created from the New Ditto modal now start with a welcome message, too."
+    },
+    "Check storage again": {
+      "hash": "74b4c3c4295e7f16",
+      "source": "Check storage again"
+    },
+    "Check the code Telegram sent and enter it again.": {
+      "hash": "7b14067a57e0bcc5",
+      "source": "Check the code Telegram sent and enter it again."
+    },
+    "Check the details you entered and try again.": {
+      "hash": "65420ad0db422903",
+      "source": "Check the details you entered and try again."
+    },
+    "Check the phone number": {
+      "hash": "d1c906ca95780130",
+      "source": "Check the phone number"
+    },
+    "Check your Telegram two-step verification password and try again.": {
+      "hash": "9b35161a4c783722",
+      "source": "Check your Telegram two-step verification password and try again."
+    },
+    "Choose how to send a message": {
+      "hash": "af2635cc87e0387e",
+      "source": "Choose how to send a message"
+    },
+    "Claude sessions": {
+      "hash": "45d8dde95eda96ef",
+      "source": "Claude sessions"
+    },
+    "Clearer connection help": {
+      "hash": "769fdf60c1ff5ec4",
+      "source": "Clearer connection help"
+    },
+    "Contact Telegram support about this number, or connect a different one.": {
+      "hash": "acfc842f0356ff03",
+      "source": "Contact Telegram support about this number, or connect a different one."
+    },
+    "Could not save your retry choice. Your draft is kept.": {
+      "hash": "4af971782af598b6",
+      "source": "Could not save your retry choice. Your draft is kept."
+    },
+    "Couldn't connect {{provider}}": {
+      "hash": "3da976c98df48296",
+      "source": "Couldn't connect {{provider}}"
+    },
+    "Create an account in the Telegram app, then connect it here.": {
+      "hash": "4bcee56acff9b80c",
+      "source": "Create an account in the Telegram app, then connect it here."
+    },
+    "Credits are in use": {
+      "hash": "3d6a67380a1dcd3e",
+      "source": "Credits are in use"
+    },
+    "I checked the terminal—allow retry": {
+      "hash": "35686e52bc52a3b5",
+      "source": "I checked the terminal—allow retry"
+    },
+    "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error.": {
+      "hash": "42666e4aca6c8d38",
+      "source": "If Telegram can’t connect, Ditto explains what happened and when to try again instead of showing a technical error."
+    },
+    "If work in progress is using your available credits, wait for it to finish before trying to connect again. If your balance is empty, add credits to connect.": {
+      "hash": "19e88ffa40b5b557",
+      "source": "If work in progress is using your available credits, wait for it to finish before trying to connect again. If your balance is empty, add credits to connect."
+    },
+    "Know when to retry or add credits": {
+      "hash": "b9f17e4b0976aeea",
+      "source": "Know when to retry or add credits"
+    },
+    "New agents": {
+      "hash": "d489c2d2ee193c9d",
+      "source": "New agents"
+    },
+    "New agents can now start with a welcome message, so you can begin chatting right away.": {
+      "hash": "e1f0a2a32e265aa4",
+      "source": "New agents can now start with a welcome message, so you can begin chatting right away."
+    },
+    "New agents greet you from every creation flow": {
+      "hash": "48d2fae2ccd2d353",
+      "source": "New agents greet you from every creation flow"
+    },
+    "No Telegram account for this number": {
+      "hash": "d857938084a404cf",
+      "source": "No Telegram account for this number"
+    },
+    "Pick up where you left off": {
+      "hash": "47173482314ec146",
+      "source": "Pick up where you left off"
+    },
+    "Queued for delivery to Claude.": {
+      "hash": "bf4e720f2646430e",
+      "source": "Queued for delivery to Claude."
+    },
+    "Reconnect an app from a workflow run": {
+      "hash": "aff106d158aa5597",
+      "source": "Reconnect an app from a workflow run"
+    },
+    "Saved send confirmations couldn't be read. Your draft is kept. Check browser storage before sending.": {
+      "hash": "823b05d65aad9349",
+      "source": "Saved send confirmations couldn't be read. Your draft is kept. Check browser storage before sending."
+    },
+    "Selecting an agent now opens its Main conversation where you left it. Start a new thread or browse all of an agent’s chats from its menu.": {
+      "hash": "b6eab8946f514ee7",
+      "source": "Selecting an agent now opens its Main conversation where you left it. Start a new thread or browse all of an agent’s chats from its menu."
+    },
+    "Send now": {
+      "hash": "588032878324b5e6",
+      "source": "Send now"
+    },
+    "Send now (Ctrl+Enter)": {
+      "hash": "e240e640b2e92566",
+      "source": "Send now (Ctrl+Enter)"
+    },
+    "Send now couldn't be prepared safely. Your draft and attachments are kept. Check browser storage before trying again.": {
+      "hash": "b4495385133bc484",
+      "source": "Send now couldn't be prepared safely. Your draft and attachments are kept. Check browser storage before trying again."
+    },
+    "Send now isn't supported for this session. Use its normal Send action.": {
+      "hash": "760c6b86755354bb",
+      "source": "Send now isn't supported for this session. Use its normal Send action."
+    },
+    "Send now was not confirmed. Check the terminal before trying again.": {
+      "hash": "cc2046589c27f3a1",
+      "source": "Send now was not confirmed. Check the terminal before trying again."
+    },
+    "Send to Claude": {
+      "hash": "f788417ce7a238dc",
+      "source": "Send to Claude"
+    },
+    "Some of your credits are held for work that's still finishing. Try again in a moment.": {
+      "hash": "2e873d2f283189ea",
+      "source": "Some of your credits are held for work that's still finishing. Try again in a moment."
+    },
+    "Start connecting again to get a new code.": {
+      "hash": "39fe2eac6b391881",
+      "source": "Start connecting again to get a new code."
+    },
+    "Start connecting again.": {
+      "hash": "48aa2eb11afee9fd",
+      "source": "Start connecting again."
+    },
+    "Telegram didn't accept that number. Check it, including the country code.": {
+      "hash": "c6fd6ac908768276",
+      "source": "Telegram didn't accept that number. Check it, including the country code."
+    },
+    "Telegram is limiting login attempts": {
+      "hash": "7adbe7267dab72d4",
+      "source": "Telegram is limiting login attempts"
+    },
+    "Telegram won't sign in this number": {
+      "hash": "82df87cd39aabc32",
+      "source": "Telegram won't sign in this number"
+    },
+    "That code didn't work": {
+      "hash": "d0168cb9bdb1b4d7",
+      "source": "That code didn't work"
+    },
+    "That code expired": {
+      "hash": "b4f154f67339e891",
+      "source": "That code expired"
+    },
+    "That password didn't work": {
+      "hash": "67e456d1f2fb9996",
+      "source": "That password didn't work"
+    },
+    "The terminal may already have this message. Check it before sending again; retrying could duplicate input.": {
+      "hash": "9c86272822d58ca6",
+      "source": "The terminal may already have this message. Check it before sending again; retrying could duplicate input."
+    },
+    "This connection needs a change": {
+      "hash": "4e6aa2bcda454ddb",
+      "source": "This connection needs a change"
+    },
+    "This session can no longer accept that delivery mode. Your draft is kept.": {
+      "hash": "1511033dc277ab66",
+      "source": "This session can no longer accept that delivery mode. Your draft is kept."
+    },
+    "This sign-in expired": {
+      "hash": "f72d3ee3c927cea9",
+      "source": "This sign-in expired"
+    },
+    "Try again in {{minutes}} minutes.": {
+      "hash": "7733a1451d194790",
+      "source": "Try again in {{minutes}} minutes."
+    },
+    "Try again in 1 minute.": {
+      "hash": "b5ead953238f39a2",
+      "source": "Try again in 1 minute."
+    },
+    "Wait a while, then try again.": {
+      "hash": "2c75cedd66ceeeee",
+      "source": "Wait a while, then try again."
+    },
+    "When a workflow pauses because an app needs to be reconnected, you can open that app’s connection settings from the run. Turning on a Google service now also starts the consent step needed to grant access.": {
+      "hash": "c30624da8810f638",
+      "source": "When a workflow pauses because an app needs to be reconnected, you can open that app’s connection settings from the run. Turning on a Google service now also starts the consent step needed to grant access."
+    },
+    "When controlling a supported Claude session, you can queue a message for later, send it immediately, or stop the session independently. Ditto tracks whether your queued message reaches the session, so you can retry when needed.": {
+      "hash": "0f4cf416837db2da",
+      "source": "When controlling a supported Claude session, you can queue a message for later, send it immediately, or stop the session independently. Ditto tracks whether your queued message reaches the session, so you can retry when needed."
+    },
+    "You no longer have access to send to this session. Your draft is kept.": {
+      "hash": "678fd22ce01a2f4b",
+      "source": "You no longer have access to send to this session. Your draft is kept."
+    },
+    "Your new agent can greet you": {
+      "hash": "cdc83a91544f1eea",
+      "source": "Your new agent can greet you"
     }
   }
 }

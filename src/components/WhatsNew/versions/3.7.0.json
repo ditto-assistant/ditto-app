@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Claude sessions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose how to send a message",
+          "description": "When controlling a supported Claude session, you can queue a message for later, send it immediately, or stop the session independently. Ditto tracks whether your queued message reaches the session, so you can retry when needed."
+        }
+      ]
+    }
+  ]
+}
