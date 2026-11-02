@@ -102,6 +102,7 @@ import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
 import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
 import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
 import { retainedQueryData } from "./retainedQueryData"
+import { RunUnavailable } from "./RunUnavailable"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
@@ -877,11 +878,31 @@ const WorkflowsSurface: Component = () => {
     if (!id) return null
     return automationsData()?.automations.find((x) => x.id === id) ?? null
   })
-  const selectedRecipe = createMemo(() => {
+  const listedRecipe = createMemo(() => {
     const id = selectedRecipeId()
     if (!id) return null
     return recipesData()?.recipes.find((x) => x.id === id) ?? null
   })
+  // A workflow opened by id (a chat card's "Open workflow") that this list
+  // doesn't hold: another space's, or deleted. It used to fall through to the
+  // list, so the button looked like it did nothing (DITTO-1227). Fetch it:
+  // the backend decides whether this account may open it.
+  const unlistedRecipeId = () => {
+    const id = selectedRecipeId()
+    if (!id || selectedRunId() || recipesData() === undefined) return undefined
+    return listedRecipe() ? undefined : id
+  }
+  const unlistedRecipeQ = useRecipe(unlistedRecipeId)
+  const unlistedRecipe = () => {
+    const id = unlistedRecipeId()
+    const r = id ? queryData(unlistedRecipeQ) : undefined
+    return r && r.id === id ? r : null
+  }
+  const unlistedRecipePending = () =>
+    !!unlistedRecipeId() && unlistedRecipeQ.isPending
+  const recipeUnavailable = () =>
+    !!unlistedRecipeId() && unlistedRecipeQ.isError && !unlistedRecipe()
+  const selectedRecipe = createMemo(() => listedRecipe() ?? unlistedRecipe())
 
   // --- facet chips ---
   const scheduleLabel = (a: Automation) =>
@@ -968,6 +989,7 @@ const WorkflowsSurface: Component = () => {
                       when={
                         !selectedAutomation() &&
                         !selectedRecipe() &&
+                        !unlistedRecipePending() &&
                         !(
                           openingCreated() &&
                           (selectedAutomationId() || selectedRecipeId())
@@ -1009,6 +1031,20 @@ const WorkflowsSurface: Component = () => {
                       }
                     >
                       <div class={viewStack}>
+                        <Show when={recipeUnavailable()}>
+                          <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+                            <RunUnavailable
+                              error={unlistedRecipeQ.error}
+                              subject="workflow"
+                              where="Workflows › open workflow"
+                              onRetry={() => void unlistedRecipeQ.refetch()}
+                            >
+                              <SecondaryAction onClick={() => openRecipe(null)}>
+                                <T>Dismiss</T>
+                              </SecondaryAction>
+                            </RunUnavailable>
+                          </div>
+                        </Show>
                         <div class="flex items-start justify-between gap-3">
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">

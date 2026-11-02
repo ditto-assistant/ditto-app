@@ -60,6 +60,11 @@ const STARTED_PROPOSAL_STATUSES = new Set([
 
 export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
+  // The tool call that produced this card. Run now sends it so the backend
+  // writes the run into the stored card: after a reload the card follows and
+  // opens this exact run, and pressing Run now again returns it instead of
+  // starting a second one (DITTO-1227).
+  toolCallId?: string
 }> = (props) => {
   const t = useT()
   // Quiet: this card confirms the start itself, with a link to the run. The
@@ -71,9 +76,10 @@ export const RecipeRunProposalCard: Component<{
     STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
   )
   const [errorMsg, setErrorMsg] = createSignal("")
-  // The run this card started, so "Open run" can land on its live view. A card
-  // restored from history started a run in an earlier session and has no id;
-  // it opens the workflow's page, where that run is listed.
+  // The run this card started, so "Open run" can land on its live view. Run
+  // now writes it into the stored card, so a reload keeps it; only a card
+  // started before that existed comes back without one, and opens the
+  // workflow's page, where that run is listed.
   const [runId, setRunId] = createSignal(props.proposal.runId ?? "")
   // Started by picking it in the composer: the card is the run, so it leads
   // with the run and leaves out the steps and the "started" line.
@@ -97,6 +103,7 @@ export const RecipeRunProposalCard: Component<{
         id: props.proposal.recipeId,
         kgId: props.proposal.kgId,
         inputs: props.proposal.context,
+        toolCallId: props.toolCallId,
       })
       setRunId(run.id)
       setState("started")

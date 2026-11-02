@@ -198,7 +198,12 @@ const CARD_ADAPTERS = [
   defineCardAdapter(
     "recipe_run_proposal",
     RecipeRunProposalSchema,
-    (proposal) => <RecipeRunProposalCard proposal={proposal} />
+    (proposal, context) => (
+      <RecipeRunProposalCard
+        proposal={proposal}
+        toolCallId={context.toolCallId}
+      />
+    )
   ),
   // run_workflow on a guide: a marker that the guide has started.
   defineCardAdapter("workflow_guide", WorkflowGuideSchema, (guide) => (

@@ -719,12 +719,22 @@ export function runRecipeNow(
   userId: string,
   id: string,
   kgId: string,
-  inputs?: unknown
+  inputs?: unknown,
+  // The in-chat run card pressing Run now: the backend writes the run into
+  // that stored card, so it opens this run after a reload, and hands back the
+  // same run if the card already started one.
+  toolCallId?: string
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
     `${base(userId)}/${encodeURIComponent(id)}/run-now?kg=${encodeURIComponent(kgId)}`,
     RecipeRunSchema,
-    { method: "POST", body: inputs ? { inputs } : {} }
+    {
+      method: "POST",
+      body: {
+        ...(inputs ? { inputs } : {}),
+        ...(toolCallId ? { toolCallId } : {}),
+      },
+    }
   )
 }
 

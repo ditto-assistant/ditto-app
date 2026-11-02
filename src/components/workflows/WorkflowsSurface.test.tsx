@@ -17,6 +17,7 @@ import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import WorkflowsSurface from "./WorkflowsSurface"
 import { toast } from "@/lib/toast"
 import { openWorkflowTarget } from "./workflowNavigation"
+import { DittoHTTPError } from "@/types/errors"
 import type { ComponentProps, JSX } from "@solidjs/web"
 
 type Deferred<T> = {
@@ -260,7 +261,9 @@ vi.mock("@/components/automations/cronFormat", () => ({
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
-  RecipeDetail: () => null,
+  RecipeDetail: (props: { recipe: { name: string } }) => (
+    <p data-testid="recipe-page">{props.recipe.name}</p>
+  ),
 }))
 vi.mock("@/components/recipes/RecipeRunDetail", () => ({
   RecipeRunDetail: (props: {
@@ -1416,6 +1419,48 @@ describe("a run's page", () => {
 
     flush()
     expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+  })
+})
+
+// DITTO-1227: a chat card's "Open workflow" names a workflow by id. One this
+// list doesn't hold (another space's, or deleted) fell through to the list, so
+// the button looked like it did nothing.
+describe("opening a workflow the list doesn't hold", () => {
+  const client = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+  it("opens it when the account can read it", async () => {
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(await screen.findByTestId("recipe-page")).toHaveTextContent(
+      "Research workflow"
+    )
+  })
+
+  it("says it is gone, with its reference, when it can't be opened", async () => {
+    state.recipeDetail.mockRejectedValue(
+      new DittoHTTPError(404, "Workflow not found", {
+        referenceId: "dbcg9j7rfp5mkh68b6u0",
+      })
+    )
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This workflow was deleted, or it isn't in this account."
+    )
+    expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    flush()
+    expect(state.setParams).toHaveBeenLastCalledWith(
+      { r: undefined, a: undefined, run: undefined },
+      { replace: true }
+    )
   })
 })
 

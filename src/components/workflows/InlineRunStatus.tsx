@@ -28,6 +28,7 @@ import {
   useRecipeRuns,
 } from "@/hooks/useRecipes"
 import { ReconnectAppAction } from "./ReconnectAppAction"
+import { RunUnavailable } from "./RunUnavailable"
 import { RunQuestionForm } from "./RunQuestionForm"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
@@ -112,142 +113,168 @@ export const InlineRunStatus: Component<{
     return f && reconnectTarget(f)
   }
 
+  // A run this account can't read (deleted, another account's, or failing to
+  // load) has no status: without this it read as "Running…" for good, with an
+  // Open run that opened nothing. Say which, with the reference, and offer the
+  // workflow's page instead.
+  const unavailable = () => run.isError && !data()
+  const openWorkflow = () => openWorkflowTarget({ recipeId: props.recipeId })
+
   return (
     <div class={cn("mt-3", insetBox)} aria-live="polite">
-      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <span
-          class={[
-            "flex min-w-0 gap-1.5 text-sm",
-            {
-              "items-center": !failureLine(),
-              // A failure's sentence wraps; its icon stays on the first line.
-              "items-start": !!failureLine(),
-            },
-          ]}
-        >
-          <Show
-            when={active()}
-            fallback={
-              <Show
-                when={status() === "completed"}
-                fallback={
-                  <>
-                    <AlertTriangle
-                      size={14}
-                      class={cn(
-                        "shrink-0 text-destructive",
-                        !!failureLine() && "mt-[3px]"
-                      )}
-                    />
-                    <span class="min-w-0 break-words" data-run-outcome="failed">
-                      {failureLine() || <T>The run didn't finish</T>}
-                    </span>
-                  </>
-                }
-              >
+      <Show
+        when={!unavailable()}
+        fallback={
+          <RunUnavailable
+            error={run.error}
+            subject="run"
+            where="Chat › workflow run card"
+            onRetry={() => void run.refetch()}
+          >
+            <SecondaryAction onClick={openWorkflow}>
+              <T>Open workflow</T>
+            </SecondaryAction>
+          </RunUnavailable>
+        }
+      >
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <span
+            class={[
+              "flex min-w-0 gap-1.5 text-sm",
+              {
+                "items-center": !failureLine(),
+                // A failure's sentence wraps; its icon stays on the first line.
+                "items-start": !!failureLine(),
+              },
+            ]}
+          >
+            <Show
+              when={active()}
+              fallback={
                 <Show
-                  when={empty()}
+                  when={status() === "completed"}
                   fallback={
                     <>
-                      <Check size={14} class="shrink-0 text-primary" />
-                      <T>Done</T>
+                      <AlertTriangle
+                        size={14}
+                        class={cn(
+                          "shrink-0 text-destructive",
+                          !!failureLine() && "mt-[3px]"
+                        )}
+                      />
+                      <span
+                        class="min-w-0 break-words"
+                        data-run-outcome="failed"
+                      >
+                        {failureLine() || <T>The run didn't finish</T>}
+                      </span>
                     </>
                   }
                 >
                   <Show
-                    when={!quietEmpty()}
+                    when={empty()}
                     fallback={
                       <>
-                        <Check
-                          size={14}
-                          class="shrink-0 text-muted-foreground"
-                        />
-                        <span class="truncate" data-run-outcome="empty">
-                          <T>Finished. Nothing new this time.</T>
-                        </span>
+                        <Check size={14} class="shrink-0 text-primary" />
+                        <T>Done</T>
                       </>
                     }
                   >
-                    <AlertTriangle
-                      size={14}
-                      class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
-                    />
-                    <span class="truncate" data-run-outcome="empty">
-                      <T>Finished, but found nothing</T>
-                    </span>
+                    <Show
+                      when={!quietEmpty()}
+                      fallback={
+                        <>
+                          <Check
+                            size={14}
+                            class="shrink-0 text-muted-foreground"
+                          />
+                          <span class="truncate" data-run-outcome="empty">
+                            <T>Finished. Nothing new this time.</T>
+                          </span>
+                        </>
+                      }
+                    >
+                      <AlertTriangle
+                        size={14}
+                        class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
+                      />
+                      <span class="truncate" data-run-outcome="empty">
+                        <T>Finished, but found nothing</T>
+                      </span>
+                    </Show>
                   </Show>
-                </Show>
-              </Show>
-            }
-          >
-            <Loader2 size={14} class="shrink-0 animate-spin" />
-            <Show
-              when={status() === "awaiting_input"}
-              fallback={
-                <Show
-                  when={status() === "awaiting_approval"}
-                  fallback={
-                    <span class="truncate">
-                      <Show when={current()} fallback={<T>Running…</T>}>
-                        {(s) => s().name}
-                      </Show>
-                    </span>
-                  }
-                >
-                  <T>Waiting for your approval</T>
                 </Show>
               }
             >
-              <T>Waiting for your answer</T>
+              <Loader2 size={14} class="shrink-0 animate-spin" />
+              <Show
+                when={status() === "awaiting_input"}
+                fallback={
+                  <Show
+                    when={status() === "awaiting_approval"}
+                    fallback={
+                      <span class="truncate">
+                        <Show when={current()} fallback={<T>Running…</T>}>
+                          {(s) => s().name}
+                        </Show>
+                      </span>
+                    }
+                  >
+                    <T>Waiting for your approval</T>
+                  </Show>
+                }
+              >
+                <T>Waiting for your answer</T>
+              </Show>
             </Show>
-          </Show>
-        </span>
-        <span class="flex shrink-0 items-center gap-2">
-          <Show when={reconnect()}>
-            {(target) => <ReconnectAppAction target={target()} />}
-          </Show>
-          <Show when={empty() && !quietEmpty()}>
-            <SecondaryAction onClick={fix}>
-              <T>Fix it</T>
+          </span>
+          <span class="flex shrink-0 items-center gap-2">
+            <Show when={reconnect()}>
+              {(target) => <ReconnectAppAction target={target()} />}
+            </Show>
+            <Show when={empty() && !quietEmpty()}>
+              <SecondaryAction onClick={fix}>
+                <T>Fix it</T>
+              </SecondaryAction>
+            </Show>
+            <SecondaryAction onClick={open}>
+              <Show
+                when={status() === "awaiting_approval"}
+                fallback={<T>Open run</T>}
+              >
+                <T>Review</T>
+              </Show>
             </SecondaryAction>
-          </Show>
-          <SecondaryAction onClick={open}>
-            <Show
-              when={status() === "awaiting_approval"}
-              fallback={<T>Open run</T>}
-            >
-              <T>Review</T>
-            </Show>
-          </SecondaryAction>
-        </span>
-      </div>
-      <Show when={question()?.stepRun.id} keyed>
-        {(_stepRunId) => (
-          <RunQuestionForm
-            embedded
-            form={untrack(() => question()!.form)}
-            pending={answer.isPending}
-            onAnswer={(answers) =>
-              answer.mutate({
-                runId: props.runId,
-                recipeId: props.recipeId,
-                answers,
-              })
-            }
-          />
-        )}
-      </Show>
-      {/* Only a run that finished has a result: an earlier step's output
-          under a failure would read as what the run produced. */}
-      <Show when={status() === "completed" && !empty() && result()}>
-        <div class="mt-2 max-h-72 overflow-y-auto text-sm">
-          <MarkdownRenderer>{result()}</MarkdownRenderer>
+          </span>
         </div>
+        <Show when={question()?.stepRun.id} keyed>
+          {(_stepRunId) => (
+            <RunQuestionForm
+              embedded
+              form={untrack(() => question()!.form)}
+              pending={answer.isPending}
+              onAnswer={(answers) =>
+                answer.mutate({
+                  runId: props.runId,
+                  recipeId: props.recipeId,
+                  answers,
+                })
+              }
+            />
+          )}
+        </Show>
+        {/* Only a run that finished has a result: an earlier step's output
+          under a failure would read as what the run produced. */}
+        <Show when={status() === "completed" && !empty() && result()}>
+          <div class="mt-2 max-h-72 overflow-y-auto text-sm">
+            <MarkdownRenderer>{result()}</MarkdownRenderer>
+          </div>
+        </Show>
+        <Show when={saved().length > 0}>
+          <SavedFileButtons files={saved()} />
+        </Show>
+        <NextStepsList steps={nextSteps()} inChat />
       </Show>
-      <Show when={saved().length > 0}>
-        <SavedFileButtons files={saved()} />
-      </Show>
-      <NextStepsList steps={nextSteps()} inChat />
     </div>
   )
 }

@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
   run: undefined as Record<string, unknown> | undefined,
+  runError: undefined as unknown,
+  refetch: vi.fn(),
   history: [] as Record<string, unknown>[],
   historyFor: [] as (string | undefined)[],
   open: vi.fn(),
@@ -27,9 +29,16 @@ vi.mock("@/hooks/useRecipes", () => ({
     get isSuccess() {
       return !!mocks.run
     },
+    get isError() {
+      return !!mocks.runError
+    },
+    get error() {
+      return mocks.runError
+    },
     get data() {
       return mocks.run
     },
+    refetch: mocks.refetch,
   }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -48,6 +57,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { InlineRunStatus } from "./InlineRunStatus"
+import { DittoHTTPError } from "@/types/errors"
 import type { JSX } from "@solidjs/web"
 
 const step = (output: unknown, status = "completed") => ({
@@ -71,7 +81,9 @@ const step = (output: unknown, status = "completed") => ({
 
 beforeEach(() => {
   mocks.open.mockReset()
+  mocks.refetch.mockReset()
   mocks.run = undefined
+  mocks.runError = undefined
   mocks.history = []
   mocks.historyFor = []
 })
@@ -314,5 +326,38 @@ describe("InlineRunStatus", () => {
       answers: { keep: true },
     })
     expect(mocks.open).not.toHaveBeenCalled()
+  })
+})
+
+// DITTO-1227: a run the card can't read had no status, so it read "Running…"
+// for good with an Open run that went nowhere.
+describe("InlineRunStatus for a run that can't be opened", () => {
+  it("says the run is gone, with its reference, and offers the workflow", async () => {
+    mocks.runError = new DittoHTTPError(404, "Workflow not found", {
+      referenceId: "dbcg9j7rfp5mkh68b6u0",
+    })
+    render(() => <InlineRunStatus recipeId="recipe-1" runId="run-gone" />)
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "This run was deleted, or it isn't in this account."
+    )
+    expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
+    expect(screen.queryByText("Running…")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open workflow" }))
+    expect(mocks.open).toHaveBeenCalledWith({ recipeId: "recipe-1" })
+  })
+
+  it("offers Retry when loading failed for another reason", async () => {
+    mocks.runError = new DittoHTTPError(503, "unavailable", {
+      referenceId: "ref-503",
+    })
+    render(() => <InlineRunStatus recipeId="recipe-1" runId="run-1" />)
+
+    expect(screen.getByText(/ref-503/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mocks.refetch).toHaveBeenCalled()
   })
 })

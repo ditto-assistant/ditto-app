@@ -38,7 +38,7 @@ interface QueryOptionsPassthrough<TData> {
     TData,
     readonly unknown[]
   >["refetchInterval"]
-  retry?: boolean | number
+  retry?: boolean | number | ((failureCount: number, error: Error) => boolean)
   retryDelay?: number | ((attemptIndex: number) => number)
 }
 

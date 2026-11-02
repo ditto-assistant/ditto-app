@@ -112,6 +112,24 @@ describe("RecipeRunProposalCard after starting", () => {
     })
   })
 
+  // DITTO-1227: the card's run was never written into the stored card, so
+  // after a reload "Open run" could not open it. The card sends its tool call
+  // so the backend records the run against it.
+  it("sends its tool call with Run now, so the stored card learns the run", async () => {
+    mocks.mutate.mockResolvedValue({ id: "run-8" })
+    render(() => (
+      <RecipeRunProposalCard
+        proposal={{ ...proposal, kgId: "" }}
+        toolCallId="toolu_card_1"
+      />
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    expect(mocks.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "recipe-1", toolCallId: "toolu_card_1" })
+    )
+  })
+
   it("never shows the raw error text", async () => {
     mocks.mutate.mockRejectedValue(new Error("pgx: connection refused"))
     render(() => <RecipeRunProposalCard proposal={{ ...proposal, kgId: "" }} />)

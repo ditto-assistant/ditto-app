@@ -30,6 +30,7 @@ import { AutomationToolsResponseSchema } from "@/api/automations"
 import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useAuth } from "@/hooks/useAuth"
+import { DittoHTTPError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -100,12 +101,27 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
 }
 
 /** A single recipe with its steps + edges + input schema (the detail view). */
+/**
+ * Retry a failed lookup, but not one the backend answered "not found" or "not
+ * yours": asking again cannot change that, and each retry is another 404 in
+ * the logs before the person is told (DITTO-1227).
+ */
+export function retryUnlessGone(failureCount: number, error: Error): boolean {
+  if (
+    error instanceof DittoHTTPError &&
+    (error.status === 401 || error.status === 403 || error.status === 404)
+  )
+    return false
+  return failureCount < 3
+}
+
 export function useRecipe(recipeId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["recipe", recipeId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}`,
     schema: RecipeSchema,
     enabled: () => !!recipeId(),
+    retry: retryUnlessGone,
     staleTime: 15_000,
     refetchOnWindowFocus: false,
   })
@@ -159,6 +175,7 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
     schema: RecipeRunSchema,
     enabled: () => !!runId(),
+    retry: retryUnlessGone,
     refetchInterval: (q) => {
       const status = q.state.data?.status
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
@@ -368,10 +385,10 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
   return useMutation<
     RecipeRun,
     Error,
-    { id: string; kgId: string; inputs?: unknown }
+    { id: string; kgId: string; inputs?: unknown; toolCallId?: string }
   >(() => ({
-    mutationFn: async ({ id, kgId, inputs }) =>
-      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs)),
+    mutationFn: async ({ id, kgId, inputs, toolCallId }) =>
+      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs, toolCallId)),
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })

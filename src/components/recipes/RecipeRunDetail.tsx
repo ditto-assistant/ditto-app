@@ -78,6 +78,7 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
+import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
   fmtCost,
   fmtDateTime,
@@ -368,13 +369,19 @@ export const RecipeRunDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-              <span>
-                <T>Couldn't load this run.</T>
-              </span>
-              <SecondaryAction onClick={() => detail.refetch()}>
-                <T>Retry</T>
-              </SecondaryAction>
+            <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
+              <RunUnavailable
+                error={detail.error}
+                subject="run"
+                where="Workflows › run"
+                onRetry={() => void detail.refetch()}
+              >
+                <Show when={props.onBack}>
+                  <SecondaryAction onClick={() => props.onBack?.()}>
+                    <T>Back to workflow</T>
+                  </SecondaryAction>
+                </Show>
+              </RunUnavailable>
             </div>
           </Show>
         }
