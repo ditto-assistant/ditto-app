@@ -41,6 +41,12 @@ export interface ActiveGraphState {
   label: string
   /** False for unresolved aliases and resolved read-only workspaces. */
   canWrite: boolean
+  /**
+   * The viewer may moderate the graph (owner or admin): the backend lets them
+   * cancel, promote, steer and reorder a teammate's queued turn, but never
+   * edit it. Personal Main is the viewer's own graph.
+   */
+  canAdminister?: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
   companyID?: string
@@ -134,6 +140,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         status: "main",
         label: "Main Memory",
         canWrite: true,
+        canAdminister: true,
         ready: true,
       }
     }
@@ -182,6 +189,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       status: "resolved",
       label: match.name?.trim() || match.alias,
       canWrite: match.canWrite,
+      canAdminister: match.role === "owner" || match.role === "admin",
       ready: true,
       companyID: match.companyID,
       companySlug: match.companySlug,

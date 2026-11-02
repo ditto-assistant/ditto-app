@@ -191,6 +191,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     get isError() {
       return mocks.readAccessor().isError
     },
+    get error() {
+      const query = mocks.readAccessor() as { error?: unknown }
+      return query.error ?? null
+    },
     refetch: mocks.refetch,
   }),
   useAgentArtifactShare: () => ({
@@ -1164,6 +1168,34 @@ describe("FilePreview", () => {
     const source = screen.getByRole("textbox", { name: "Read Project brief" })
     expect(source).toHaveAttribute("readonly")
     await fireEvent.keyDown(source, { key: "s", metaKey: true })
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("shows a known file whose body is missing as unavailable, never as an empty editable document (DITTO-955)", async () => {
+    const feedback = vi.fn()
+    window.addEventListener("ditto:error-feedback", feedback)
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(404, "HTTP 404: artifact content not found"),
+    } as typeof mocks.read
+    renderPreview()
+
+    expect(
+      screen.getByText("This file's content isn't available")
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("textbox", { name: "Document content" })
+    ).toBeNull()
+    expect(screen.queryByText("This file could not be opened.")).toBeNull()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Send feedback" }))
+    expect(feedback).toHaveBeenCalledTimes(1)
+    const event = feedback.mock.calls[0][0] as CustomEvent<{ prompt: string }>
+    expect(event.detail.prompt).toContain("file_feedback_for_team")
+    window.removeEventListener("ditto:error-feedback", feedback)
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
