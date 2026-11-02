@@ -166,7 +166,10 @@ describe("configuration navigation spaces", () => {
     ["/ai/apps", "connections", "apps"],
     ["/connections", "connections", "apps"],
     ["/connections/mcp", "connections", "mcp"],
-    ["/connections/storage", "connections", "storage"],
+    // Secrets and Private storage moved to Settings (DITTO-2126).
+    ["/connections/storage", "settings", "storage"],
+    ["/connections/secrets", "settings", "secrets"],
+    ["/settings/private-storage", "settings", "storage"],
     ["/connections/unknown", "connections", "apps"],
     ["/connections/models", "ai", "models"],
     ["/settings/models", "ai", "models"],
@@ -193,7 +196,8 @@ describe("configuration navigation spaces", () => {
     ["connections", "mcp", "/connections/mcp"],
     ["connections", "models", "/ai/models"],
     ["settings", "models", "/ai/models"],
-    ["settings", "storage", "/connections/storage"],
+    ["settings", "storage", "/settings/storage"],
+    ["connections", "secrets", "/settings/secrets"],
     ["settings", "preferences", "/settings/preferences"],
   ] as const)("round trips %s with tab %s", (surface, settingsTab, path) => {
     expect(

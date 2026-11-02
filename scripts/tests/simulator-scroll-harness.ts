@@ -1927,8 +1927,14 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         ["mcp", "MCP servers & tools"],
         ["ditto-code", "Ditto Code"],
         ["teleport", "Teleport"],
-        ["storage", "Private storage"],
       ],
+    },
+    {
+      // Where your data lives moved to Settings (DITTO-2126).
+      space: "settings",
+      label: "Settings",
+      sectionLabel: "Settings section",
+      tabs: [["storage", "Private storage"]],
     },
   ] as const) {
     await openPrimary(group.label)

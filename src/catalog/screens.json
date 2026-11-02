@@ -415,8 +415,8 @@
   {
     "id": "connections-storage",
     "label": "Private storage",
-    "group": "Connections",
-    "route": "/connections/storage",
+    "group": "Settings",
+    "route": "/settings/storage",
     "source": "src/components/modals/Settings/StorageTabContent.tsx",
     "kind": "screen",
     "capture": "route"
@@ -424,8 +424,8 @@
   {
     "id": "connections-secrets",
     "label": "Secrets",
-    "group": "Connections",
-    "route": "/connections/secrets",
+    "group": "Settings",
+    "route": "/settings/secrets",
     "source": "src/components/modals/Settings/SecretsTabContent.tsx",
     "kind": "screen",
     "capture": "route"
@@ -1347,7 +1347,7 @@
     "id": "secret-form",
     "label": "Secret editor",
     "group": "Connections",
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/SecretFormDialog.tsx",
     "kind": "overlay",
     "capture": "fixture",
@@ -1363,7 +1363,7 @@
     "id": "secrets-unlock",
     "label": "Unlock secrets",
     "group": "Connections",
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/PassphraseDialog.tsx",
     "kind": "overlay",
     "capture": "fixture",
@@ -1373,7 +1373,7 @@
     "id": "secrets-rotate",
     "label": "Change passphrase",
     "group": "Connections",
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/RotatePassphraseDialog.tsx",
     "kind": "overlay",
     "capture": "fixture",

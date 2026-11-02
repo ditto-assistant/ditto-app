@@ -5572,7 +5572,7 @@
     "line": 39,
     "endLine": 300,
     "screenId": "connections-secrets",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-settings-settings-surface-content",
@@ -5681,7 +5681,7 @@
     "line": 103,
     "endLine": 135,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-storage-tab-content-bucket-connection-row",
@@ -5701,7 +5701,7 @@
     "line": 137,
     "endLine": 305,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-storage-tab-content-storage-tab-content",
@@ -5723,7 +5723,7 @@
     "line": 307,
     "endLine": 1354,
     "screenId": "connections-storage",
-    "route": "/connections/storage"
+    "route": "/settings/storage"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-mirror-badge",
@@ -5823,7 +5823,7 @@
     "selector": ".settings-composed-body",
     "line": 28,
     "endLine": 101,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5846,7 +5846,7 @@
     "selector": ".settings-composed-body",
     "line": 36,
     "endLine": 280,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5861,7 +5861,7 @@
     "selector": ".settings-composed-body",
     "line": 22,
     "endLine": 126,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5876,7 +5876,7 @@
     "line": 41,
     "endLine": 115,
     "screenId": "secrets-unlock",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-rotate-passphrase-dialog-rotate-passphrase-dialog",
@@ -5899,7 +5899,7 @@
     "line": 37,
     "endLine": 230,
     "screenId": "secrets-rotate",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-secret-form-dialog-secret-form-dialog",
@@ -5922,7 +5922,7 @@
     "line": 87,
     "endLine": 456,
     "screenId": "secret-form",
-    "route": "/connections/secrets"
+    "route": "/settings/secrets"
   },
   {
     "id": "element-modals-settings-secrets-secrets-list-secrets-list",
@@ -5934,7 +5934,7 @@
     "selector": ".settings-composed-body",
     "line": 31,
     "endLine": 176,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },
@@ -5956,7 +5956,7 @@
     ],
     "line": 25,
     "endLine": 187,
-    "route": "/connections/secrets",
+    "route": "/settings/secrets",
     "screenId": "connections-secrets",
     "contextDepth": 1
   },

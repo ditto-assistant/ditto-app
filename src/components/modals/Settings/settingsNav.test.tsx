@@ -143,15 +143,15 @@ describe("settingsNavItems", () => {
       Account: ["general", "friends", "usage", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
       Ditto: ["instructions", "groups", "agents", "workflows", "models"],
-      Connections: [
-        "apps",
-        "ditto-code",
+      Connections: ["apps", "ditto-code", "teleport", "mcp"],
+      "Data & Privacy": [
+        "archived",
         "storage",
-        "teleport",
-        "mcp",
         "secrets",
+        "import",
+        "passport",
+        "danger",
       ],
-      "Data & Privacy": ["archived", "import", "passport", "danger"],
       Advanced: ["consoles", "dev"],
       Support: ["feedback", "about"],
     }
@@ -208,11 +208,11 @@ describe("settingsNavItems", () => {
     )
   })
 
-  it("registers the secrets tab under Connections", () => {
+  it("registers the secrets tab under Data & Privacy", () => {
     const item = settingsNavItems().find((entry) => entry.id === "secrets")
     expect(item).toBeDefined()
     expect(item?.label).toBe("Secrets")
-    expect(item?.section).toBe("Connections")
+    expect(item?.section).toBe("Data & Privacy")
   })
 
   it("makes the secrets tab findable by what users actually call it", () => {
@@ -505,6 +505,6 @@ describe("primary space navigation", () => {
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id
       )
-    ).toEqual(["mcp", "ditto-code", "teleport", "storage", "secrets"])
+    ).toEqual(["mcp", "ditto-code", "teleport"])
   })
 })

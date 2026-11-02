@@ -312,7 +312,10 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "change the coding model",
       "set custom instructions for code tasks",
     ],
-    howTo: ["Open Customize → Ditto Code", "Pick a model and add instructions"],
+    howTo: [
+      "Open Customize → Ditto Code",
+      "Pick a model and add instructions",
+    ],
   },
   {
     tab: "workflows",
@@ -380,7 +383,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "store my files privately",
     ],
     howTo: [
-      "Open Customize → Private storage",
+      "Open Settings → Data & Privacy → Private storage",
       "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
       "Enter the access key ID, secret access key, bucket, endpoint, and region",
       "Test the connection, then save and enable it for new files",
@@ -455,7 +458,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "stop Ditto from using my key",
     ],
     howTo: [
-      "Open Customize → Secrets",
+      "Open Settings → Data & Privacy → Secrets",
       "Set a passphrase the first time, and save the recovery code it shows you once",
       "Add a secret with its name and value, then choose where Ditto may use it",
       "Restrict it to certain destinations so it can never be sent anywhere else",

@@ -2041,7 +2041,7 @@
         "schedule a meeting"
       ],
       "howTo": [
-        "Open Customize → Connectors and toggle Google Calendar on",
+        "Open Connections → Connectors and toggle Google Calendar on",
         "Approve access in the Google sign-in popup",
         "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'"
       ],
@@ -2076,7 +2076,7 @@
         "summarize my doc"
       ],
       "howTo": [
-        "Connect Docs in Customize → Connectors"
+        "Connect Docs in Connections → Connectors"
       ],
       "keywords": [
         "documents",
@@ -2107,7 +2107,7 @@
         "let Ditto work on my repo"
       ],
       "howTo": [
-        "Open Customize → Connectors and connect GitHub",
+        "Open Connections → Connectors and connect GitHub",
         "Authorize Ditto for the repos you want it to work on",
         "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
         "Review and approve the task card to let it run"
@@ -2143,7 +2143,7 @@
         "can you email someone for me"
       ],
       "howTo": [
-        "Open Customize → Connectors and toggle Gmail on",
+        "Open Connections → Connectors and toggle Gmail on",
         "Approve access in the Google sign-in popup",
         "In chat, ask Ditto to draft or send an email — it'll show you before sending"
       ],
@@ -2177,7 +2177,7 @@
         "update my sheet"
       ],
       "howTo": [
-        "Connect Sheets in Customize → Connectors"
+        "Connect Sheets in Connections → Connectors"
       ],
       "keywords": [
         "spreadsheets",
@@ -2472,7 +2472,7 @@
         "how do I connect a chat app"
       ],
       "howTo": [
-        "Open Customize → Connectors",
+        "Open Connections → Connectors",
         "Search or filter the catalog and pick the app you want; its status says whether it is connected",
         "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
         "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
@@ -2699,7 +2699,7 @@
         "set custom instructions for code tasks"
       ],
       "howTo": [
-        "Open Customize → Ditto Code",
+        "Open Connections → Ditto Code",
         "Pick a model and add instructions"
       ],
       "keywords": [
@@ -2997,7 +2997,7 @@
         "how do I set up MCP"
       ],
       "howTo": [
-        "Open Customize → MCP servers & tools",
+        "Open Connections → MCP servers & tools",
         "Create an MCP API key (or pick an existing one)",
         "Choose which tools that key is allowed to use",
         "To add your own server, enter its name and URL/command under MCP Servers",
@@ -3249,7 +3249,7 @@
       "constraints": [],
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/connections/secrets",
+      "deepLink": "/settings/secrets",
       "exampleQueries": [
         "add an API key",
         "where do I put my Stripe key",
@@ -3259,7 +3259,7 @@
         "stop Ditto from using my key"
       ],
       "howTo": [
-        "Open Customize → Secrets",
+        "Open Settings → Data & Privacy → Secrets",
         "Set a passphrase the first time, and save the recovery code it shows you once",
         "Add a secret with its name and value, then choose where Ditto may use it",
         "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -3303,7 +3303,7 @@
       "constraints": [],
       "category": "files",
       "kind": "settings-tab",
-      "deepLink": "/connections/storage",
+      "deepLink": "/settings/storage",
       "exampleQueries": [
         "set up private storage",
         "connect my Hippius bucket",
@@ -3311,7 +3311,7 @@
         "store my files privately"
       ],
       "howTo": [
-        "Open Customize → Private storage",
+        "Open Settings → Data & Privacy → Private storage",
         "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
         "Enter the access key ID, secret access key, bucket, endpoint, and region",
         "Test the connection, then save and enable it for new files"
@@ -3354,7 +3354,7 @@
       ],
       "howTo": [
         "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-        "Open Customize → Teleport to see the capsule, its generations and mirrors",
+        "Open Connections → Teleport to see the capsule, its generations and mirrors",
         "Click Open in Ditto Code to resume the session in the cloud",
         "Run npx -y @heyditto/cli offload once every mirror shows verified"
       ],

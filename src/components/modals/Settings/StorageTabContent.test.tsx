@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  teleportAvailable: false,
+  requestSettings: vi.fn(),
 }))
 
 const bucket = (overrides: Record<string, unknown> = {}) => ({
@@ -104,13 +106,23 @@ vi.mock("@/components/ui/switch", () => ({
   ),
 }))
 
-// An API without the teleport routes: the mirror switch stays hidden.
+// By default an API without the teleport routes: the mirror switch stays
+// hidden. `mocks.teleportAvailable` serves them.
 vi.mock("@/hooks/useTeleport", () => ({
   useTeleportTargets: () => ({
-    isSuccess: false,
+    get isSuccess() {
+      return mocks.teleportAvailable
+    },
     isPending: false,
-    isError: true,
+    get isError() {
+      return !mocks.teleportAvailable
+    },
   }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
+  requestSettings: mocks.requestSettings,
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
@@ -147,6 +159,7 @@ describe("StorageTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.status = status()
+    mocks.teleportAvailable = false
     mocks.refetch.mockResolvedValue({ data: status([]) })
     mocks.saveMutateAsync.mockResolvedValue(status())
     mocks.toggleMutateAsync.mockResolvedValue(status())
@@ -155,6 +168,19 @@ describe("StorageTabContent", () => {
     mocks.showConfirmationDialog.mockImplementation(({ onConfirm }) => {
       void onConfirm()
     })
+  })
+
+  // Storage moved to Settings while Teleport stays with Ditto Code in Customize
+  // (DITTO-2126): the per-bucket mirror links to where capsules are managed.
+  it("links the Teleport mirror to the Teleport page", () => {
+    mocks.teleportAvailable = true
+    render(() => <StorageTabContent />)
+
+    expect(
+      screen.getByLabelText("Teleport mirror for first-test-bucket")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Manage Teleport" }))
+    expect(mocks.requestSettings).toHaveBeenCalledWith("teleport")
   })
 
   it("can disable the only configured bucket from the bucket list", async () => {
