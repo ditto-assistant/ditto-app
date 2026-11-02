@@ -188,6 +188,7 @@ export default function DesktopSignInHandoff() {
       sendToDesktop(request, credential)
     } catch (error) {
       const code = errorCode(error)
+      console.info("[desktop-sign-in] sign-in did not finish", code ?? error)
       if (
         code === "auth/popup-closed-by-user" ||
         code === "auth/cancelled-popup-request"
