@@ -1,4 +1,5 @@
 import { renderHook } from "@solidjs/testing-library"
+import { createMemo, createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activeGraphTargetMatches,
@@ -9,6 +10,8 @@ import {
 
 const mocks = vi.hoisted(() => ({
   alias: "main",
+  // Replaces `query` for tests that need a getter-backed query result.
+  queryOverride: undefined as unknown,
   setAlias: vi.fn(),
   query: {
     isSuccess: true,
@@ -33,7 +36,7 @@ vi.mock("@/hooks/activeGraphParam", () => ({
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => mocks.query,
+  useAccessibleKnowledgeGraphs: () => mocks.queryOverride ?? mocks.query,
   findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
     list.find(
       (graph) =>
@@ -45,6 +48,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 describe("useActiveGraphState", () => {
   beforeEach(() => {
     mocks.alias = "main"
+    mocks.queryOverride = undefined
     mocks.query.isLoading = false
     mocks.query.isPending = false
     mocks.query.data = { knowledgeGraphs: [] }
@@ -288,5 +292,60 @@ describe("useActiveGraphState", () => {
         ready: true,
       })
     ).toBe(false)
+  })
+
+  // DITTO-2142. In solid-query v6 a tracked `.data` read joins Solid's async
+  // graph, and a space switch mounts readers that refetch a stale access list.
+  // Read tracked, this memo went pending under the switch's navigation and the
+  // app stayed on the old space until a reload. The oracle: reading `data`
+  // touches a signal, and the state must not subscribe to it, while a new
+  // answer (a `dataUpdatedAt` change) still recomputes it.
+  it("follows a refetched access list without subscribing to its data", () => {
+    mocks.alias = "team-space"
+    const [dataReads, setDataReads] = createSignal(0, { ownedWrite: true })
+    const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1, {
+      ownedWrite: true,
+    })
+    let canWrite = true
+    mocks.queryOverride = {
+      isPending: false,
+      isSuccess: true,
+      isRefetchError: false,
+      status: "success",
+      fetchStatus: "fetching",
+      get dataUpdatedAt() {
+        return dataUpdatedAt()
+      },
+      get data() {
+        dataReads()
+        return {
+          knowledgeGraphs: [
+            { alias: "team-space", kgID: "app_team_owner", canWrite },
+          ],
+        }
+      },
+    }
+    let runs = 0
+    const { result } = renderHook(() => {
+      const state = useActiveGraphState()
+      // Each recompute of the state yields a new object, so this re-runs
+      // exactly when the state does.
+      return createMemo(() => {
+        runs += 1
+        return state()
+      })
+    })
+    expect(result()).toMatchObject({ status: "resolved", canWrite: true })
+    expect(runs).toBe(1)
+
+    setDataReads(1)
+    flush()
+    expect(result()).toMatchObject({ status: "resolved", canWrite: true })
+    expect(runs).toBe(1)
+
+    canWrite = false
+    setDataUpdatedAt(2)
+    flush()
+    expect(result()).toMatchObject({ status: "resolved", canWrite: false })
   })
 })
