@@ -63,24 +63,6 @@
   color: var(--app-muted);
 }
 
-/* Older threads live in the agent's history, one quiet link away. */
-.bot-history {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 8px 4px 60px;
-  border-radius: 10px;
-  color: var(--app-muted);
-  font-size: 12px;
-  text-align: left;
-}
-
-.bot-history:hover {
-  background: var(--app-control-hover);
-  color: var(--app-ink);
-}
-
 .bot-row__threads:hover,
 .bot-threads__back:hover,
 .bot-threads__new:hover {
@@ -497,7 +479,6 @@
     width: 44px;
     height: 44px;
   }
-  .bot-history,
   .bot-heading__action,
   .bot-recent .bot-thread__open {
     min-height: 44px;
@@ -508,7 +489,7 @@
   height: 44px;
 }
 .studio-sidebar.is-mobile
-  :is(.bot-history, .bot-heading__action, .bot-recent .bot-thread__open) {
+  :is(.bot-heading__action, .bot-recent .bot-thread__open) {
   min-height: 44px;
 }
 
@@ -575,10 +556,4 @@
   width: 44px;
   height: 44px;
   flex-basis: 44px;
-}
-
-/* Phone drawer: the + is also the first item of the ··· menu, so the row
-   drops it and gives the agent's name the room. */
-.studio-sidebar.is-mobile .bot-row__line .bot-row__threads:not(.bot-row__menu) {
-  display: none;
 }

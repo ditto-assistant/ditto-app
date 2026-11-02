@@ -411,14 +411,14 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
-  it("opens Ditto on its empty Home screen without starting a thread", () => {
+  it("opens Ditto on its conversation's latest messages", () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
-    // Main's one conversation, on the new-chat screen: not a New Thread draft
-    // (openNewChat with an agent), not the old history view.
-    expect(mocks.openMainChat).toHaveBeenCalledOnce()
+    // Main's conversation itself: not the empty new-chat screen, not a New
+    // Thread draft.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openMainChat).not.toHaveBeenCalled()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
-    expect(mocks.openMainAgent).not.toHaveBeenCalled()
   })
 
   it("shows only pinned threads and threads active today under their agent", () => {
@@ -454,15 +454,14 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
   })
 
-  it("starts a thread with another agent only from that agent's +", () => {
+  it("gives agent names the row: no + beside them, no All Ditto chats link", () => {
     render(() => <BotSidebar />)
-    fireEvent.click(
-      screen.getByRole("button", { name: "New thread with Ops agent" })
-    )
-    expect(mocks.openNewChat).toHaveBeenCalledWith({
-      agentId: "ops",
-      agentName: "Ops agent",
-    })
+    // Opening an agent already opens its chat; New Thread and the full
+    // history live in the agent's ··· menu.
+    expect(
+      screen.queryByRole("button", { name: /^New thread with/ })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
   })
 
   it("opens a thread from an agent's history and returns to the agents", async () => {
