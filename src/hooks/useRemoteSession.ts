@@ -350,9 +350,20 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     await queryClient.cancelQueries({ queryKey: key, exact: true })
     if (!isCurrent(captured)) return undefined
     const observedDenial = denialRevision
+    const observedUpdates = queryClient.getQueryState(key)?.dataUpdateCount ?? 0
     const fresh = await getRemoteSessionControl(captured, captured.user)
     await queryClient.cancelQueries({ queryKey: key, exact: true })
     if (!isCurrent(captured)) return undefined
+    if (
+      (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) !== observedUpdates
+    ) {
+      // A later-started poll already settled. Return its answer too, so the
+      // composer's offline marker agrees with the cache we retain.
+      return queryClient.getQueryData<{
+        generation: number
+        control: RemoteSessionControl
+      }>(key)?.control
+    }
     if (observedDenial === denialRevision) setDeniedScope(null)
     queryClient.setQueryData(key, {
       generation: captured.generation,

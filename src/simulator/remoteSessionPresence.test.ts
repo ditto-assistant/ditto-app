@@ -8,6 +8,26 @@ import {
 import { fetchDittoAPIOrThrow } from "./mockFetchDittoAPI"
 
 describe("simulator remote session presence", () => {
+  it("does not include query parameters in directory or launch IDs", async () => {
+    const directory = await fetchDittoAPIOrThrow(
+      "/api/v5/sessions/active?graphKgId=",
+      z.object({
+        sessions: z.array(
+          z.object({ sessionId: z.string(), online: z.boolean() })
+        ),
+      })
+    )
+    expect(directory.sessions).toContainEqual({
+      sessionId: "deadbeef-8886-4f4e-9462-ca5a0978cc5b",
+      online: false,
+    })
+    const offline = await fetchDittoAPIOrThrow(
+      "/api/v5/sessions/deadbeef-8886-4f4e-9462-ca5a0978cc5b?graphKgId=&controlId=deadbeef-8886-4f4e-9462-ca5a0978cc5b",
+      SessionControlSchema
+    )
+    expect(offline.online).toBe(false)
+    expect(offline.host?.online).toBe(true)
+  })
   it("routes the active-named session command catalog independently of the directory", async () => {
     const commands = await fetchDittoAPIOrThrow(
       "/api/v5/sessions/active/commands",

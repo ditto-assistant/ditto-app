@@ -402,12 +402,13 @@ export default function RemoteControlComposer(
   const markOffline = (key: string, offline: boolean) =>
     setOfflineScopes((keys) => {
       const kept = keys.filter((entry) => entry !== key)
-      return offline ? [...kept.slice(-127), key] : kept
+      return offline ? [...kept, key] : kept
     })
   const connectionOnline = () =>
     isLocal() ? (control().online ?? control().host?.online === true) : true
   const online = () =>
-    connectionOnline() && !offlineScopes().includes(connectionKey())
+    !isLocal() ||
+    (connectionOnline() && !offlineScopes().includes(connectionKey()))
   let previousConnection: { key: string; online: boolean } | undefined
   createEffect(
     () => ({ key: connectionKey(), online: connectionOnline() }),
@@ -422,7 +423,7 @@ export default function RemoteControlComposer(
       previousConnection = next
     }
   )
-  const queuedForReconnect = () => {
+  const hasAcceptedQueue = () => {
     const receipt = submissionReceipt()
     const last = control().lastTurn
     if (
@@ -506,6 +507,8 @@ export default function RemoteControlComposer(
   }
   const canSend = (mode: PromptDeliveryMode = "queue") =>
     canPrompt() &&
+    // Queue advertises a connected host's FIFO, not offline admission.
+    // Known-offline sends are refused; a disconnect race returns a receipt.
     online() &&
     !unchangedAdmission() &&
     matchingSubmissions().length === 0 &&
@@ -1343,7 +1346,7 @@ export default function RemoteControlComposer(
               <T>This session is disconnected. The device is online.</T>
             </Show>{" "}
             <Show
-              when={queuedForReconnect()}
+              when={hasAcceptedQueue()}
               fallback={
                 <Show
                   when={text().trim() || files.count() > 0}
@@ -1353,7 +1356,7 @@ export default function RemoteControlComposer(
                 </Show>
               }
             >
-              <T>Your message is queued for this session to reconnect.</T>
+              <T>Your message is queued for this session.</T>
             </Show>
           </span>
           <button
@@ -1383,7 +1386,7 @@ export default function RemoteControlComposer(
                 continuing() ||
                 files.count() > 0 ||
                 unchangedAdmission() ||
-                queuedForReconnect()
+                hasAcceptedQueue()
               }
               onClick={() => void continueInCloud()}
               data-testid="remote-control-continue-cloud"

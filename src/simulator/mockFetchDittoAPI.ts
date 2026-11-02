@@ -4777,13 +4777,14 @@ const handleSimulatorRequest = (
   // legacy one has no live placement (plain chat composer).
   {
     const sessionMatch = path.match(
-      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+      /^\/api\/v5\/sessions\/([^/?]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/?]+\/answer)?(\?.*)?$/
     )
     if (sessionMatch) {
       const launchId = decodeURIComponent(sessionMatch[1])
-      const fixture = listSimulatorSessions(
+      const allSessions = listSimulatorSessions(
         new URLSearchParams({ limit: "10000" })
-      ).items.find(
+      )
+      const fixture = allSessions.items.find(
         (session) =>
           session.id === launchId ||
           session.metadata?.inference?.session === launchId
@@ -4795,10 +4796,8 @@ const handleSimulatorRequest = (
           handled: true,
           status: 200,
           body: {
-            sessions: listSimulatorSessions(
-              new URLSearchParams({ limit: "10000" })
-            )
-              .items.filter((session) =>
+            sessions: allSessions.items
+              .filter((session) =>
                 [
                   "external:inference-sim-named",
                   "external:inference-sim-offline",

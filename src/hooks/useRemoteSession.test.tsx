@@ -174,6 +174,21 @@ it("does not publish an explicit check after its account changes", async () => {
   expect(h.remote.control()?.online).not.toBe(false)
 })
 
+it("keeps a later poll that completed during a connection check and returns its answer", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const checked = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(checked.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  mocks.getControl.mockResolvedValueOnce({ ...control(), online: false })
+  await h.remote.refetch()
+  await waitFor(() => expect(h.remote.control()?.online).toBe(false))
+  checked.resolve({ ...control(), online: true })
+  expect((await checking)?.online).toBe(false)
+  expect(h.remote.control()?.online).toBe(false)
+})
+
 it("does not publish an old graph response after A → B → A", async () => {
   const first = deferred<RemoteSessionControl>(),
     other = deferred<RemoteSessionControl>(),
