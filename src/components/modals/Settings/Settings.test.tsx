@@ -140,6 +140,10 @@ vi.mock("@/components/shell/AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
+// Customize opens on Instructions (DITTO-2122); its editor has its own tests.
+vi.mock("@/components/modals/Settings/InstructionExtensionsSection", () => ({
+  default: () => <div>Instructions settings content</div>,
+}))
 vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
   default: () => <div>About settings content</div>,
 }))
