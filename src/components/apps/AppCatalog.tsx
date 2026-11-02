@@ -89,6 +89,7 @@ import {
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
+import { closeConnectionWindow } from "@/lib/connectionWindow"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
@@ -1283,9 +1284,9 @@ export const AppCatalog: Component<{
       navigate: (url) => {
         window.location.href = url
       },
-      close: () => window.close(),
+      close: () => closeConnectionWindow(),
     }).then((run) => {
-      if (!run) window.close()
+      if (!run) closeConnectionWindow()
       refreshCatalogs()
     })
     return cleanup

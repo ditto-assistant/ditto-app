@@ -47,6 +47,7 @@ import {
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -711,10 +712,13 @@ const MCPServersTabContent: Component = () => {
         setEditingServer(null)
     }
   )
-  const oauthPopups = new Map<
-    Window,
-    ReturnType<typeof setInterval> | undefined
-  >()
+  const oauthPopups = new Set<Window>()
+  // One completion watch per server whose sign-in window is open.
+  const oauthWatches = new Map<string, () => void>()
+  const stopOAuthWatches = () => {
+    for (const stop of oauthWatches.values()) stop()
+    oauthWatches.clear()
+  }
 
   const refetchServers = () => {
     queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
@@ -729,9 +733,9 @@ const MCPServersTabContent: Component = () => {
       const popup = event.source as Window | null
       if (!popup || !oauthPopups.has(popup)) return
       if (event.data?.type !== "ditto-mcp-oauth") return
-      const timer = oauthPopups.get(popup)
-      if (timer) clearInterval(timer)
       oauthPopups.delete(popup)
+      // This hint already announces the result; the watch would repeat it.
+      stopOAuthWatches()
       refetchServers()
       if (event.data.success) {
         toast.success("MCP server connected")
@@ -740,12 +744,34 @@ const MCPServersTabContent: Component = () => {
     window.addEventListener("message", handler)
     return () => {
       window.removeEventListener("message", handler)
-      for (const timer of oauthPopups.values()) {
-        if (timer) clearInterval(timer)
-      }
+      stopOAuthWatches()
       oauthPopups.clear()
     }
   })
+
+  // The postMessage hint above only arrives while the popup still has its
+  // opener, and most authorization servers sever it (Cross-Origin-Opener-
+  // Policy), which also makes popup.closed read true at once. Ask the server
+  // instead, until it reports this server connected.
+  const watchOAuthServer = (serverId: string) => {
+    oauthWatches.get(serverId)?.()
+    const status = () =>
+      servers().find((server) => server.id === serverId)?.oauth_status
+    // A reconnect starts connected, so only a refresh can be offered there.
+    const wasConnected = status() === "connected"
+    const stop = watchOAuthCompletion({
+      refresh: refetchServers,
+      isComplete: () => !wasConnected && status() === "connected",
+      onComplete: () => {
+        oauthWatches.delete(serverId)
+        toast.success("MCP server connected")
+      },
+    })
+    oauthWatches.set(serverId, () => {
+      stop()
+      oauthWatches.delete(serverId)
+    })
+  }
 
   // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
   // popup when the triggering user gesture already happened (popup blockers
@@ -754,7 +780,7 @@ const MCPServersTabContent: Component = () => {
     const popup =
       existingPopup ??
       window.open("about:blank", "_blank", "width=600,height=720")
-    if (popup) oauthPopups.set(popup, undefined)
+    if (popup) oauthPopups.add(popup)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
@@ -763,18 +789,7 @@ const MCPServersTabContent: Component = () => {
       } else {
         window.location.assign(result.authorization_url)
       }
-      if (popup) {
-        // Fallback for browsers/flows where the postMessage hint never
-        // arrives: refetch once the popup closes.
-        const timer = setInterval(() => {
-          if (popup.closed) {
-            clearInterval(timer)
-            oauthPopups.delete(popup)
-            refetchServers()
-          }
-        }, 1000)
-        oauthPopups.set(popup, timer)
-      }
+      if (popup) watchOAuthServer(serverId)
     } catch {
       // Error handled by mutation hook
       popup?.close()

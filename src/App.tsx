@@ -5,6 +5,7 @@ import { Portal } from "@solidjs/web"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
+import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
@@ -21,6 +22,7 @@ import {
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
@@ -32,6 +34,9 @@ import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
 bootstrapUpdateService()
+// A hosted app sign-in that returned to this page finishes before anything
+// renders: the window it ran in should close, not load the whole app.
+finishComposioCallbackEarly()
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
@@ -322,6 +327,7 @@ function App() {
                 <PinchTextScale />
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
+                <ConnectionWindowNotice />
               </ConfirmationDialogProvider>
             </FontSizeProvider>
           </ThemeProvider>
