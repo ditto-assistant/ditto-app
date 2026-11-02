@@ -979,6 +979,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         shownViewCallIDs.has(part.toolCallResponse?.id ?? "")
     )
 
+    // Keyed by kind and place among parts of that kind, not by raw index: a
+    // saved reply can carry its recalled memories or usage differently from
+    // the stream that drew it (the conversation API returns seed memories as
+    // a field, not a part), and an index key rebuilt every part after the
+    // difference, including the whole rendered answer, as the reply finished.
+    const partKeys: string[] = []
+    const kindCounts: Record<string, number> = {}
+    nonImageParts().forEach((part, index) => {
+      const ordinal = kindCounts[part.type] ?? 0
+      kindCounts[part.type] = ordinal + 1
+      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+    })
+
     nonImageParts().forEach((part, index) => {
       // A disabled experimental result must not leak raw generated JSON into
       // the generic tool log when an old conversation is reopened.
@@ -1015,7 +1028,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         flushActivity()
         items.push({
           type: "part",
-          key: `${props.keyPrefix}-part-${index}`,
+          key: partKeys[index]!,
           part,
           index,
         })
@@ -1029,7 +1042,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       flushActivity()
       items.push({
         type: "part",
-        key: `${props.keyPrefix}-part-${index}`,
+        key: partKeys[index]!,
         part,
         index,
       })
@@ -1090,7 +1103,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
           primary.push({
             type: "part",
-            key: `${props.keyPrefix}-part-${detail.index}`,
+            key: partKeys[detail.index]!,
             part,
             index: detail.index,
           })
@@ -1447,6 +1460,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
+  const textPartSource = (part: ContentV2) =>
+    props.isMessageStreaming
+      ? part.content
+      : removeInlineGeneratedImageArtifactLinks(part.content)
+
   const renderPart = (
     part: ContentV2,
     index: number,
@@ -1475,9 +1493,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "text":
         return (
           <MarkdownRenderer math streaming={props.isMessageStreaming}>
-            {props.isMessageStreaming
-              ? part.content
-              : removeInlineGeneratedImageArtifactLinks(part.content)}
+            {textPartSource(part)}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -3495,8 +3511,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <RenderedPart part={value.part} index={value.index} />
                 ) : null
               }
+              // A text part is the answer: it keeps ONE MarkdownRenderer for
+              // as long as its slot holds text, reading the latest part's
+              // content. Re-creating it whenever the item object changes (a
+              // finished reply swaps the stream's parts for the saved ones)
+              // rebuilt every rendered block of the reply.
+              const textItem = createMemo(() => {
+                const value = item()
+                return value.type === "part" && value.part.type === "text"
+              })
+              const textSource = () => {
+                const value = item()
+                return value.type === "part" ? textPartSource(value.part) : ""
+              }
               return (
-                <Show when={activity()} fallback={standalonePart()}>
+                <Show
+                  when={activity()}
+                  fallback={
+                    <Show when={textItem()} fallback={standalonePart()}>
+                      <MarkdownRenderer
+                        math
+                        streaming={props.isMessageStreaming}
+                      >
+                        {textSource()}
+                      </MarkdownRenderer>
+                    </Show>
+                  }
+                >
                   {(group) => (
                     <ActivityGroup
                       groupKey={group().key}
