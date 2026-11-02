@@ -43,7 +43,11 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * merged state, and the Apps tab renders them in different places.
  */
 export function useChatApps(
-  options: { openBillingOnPaidPlanRequired?: boolean } = {}
+  options: {
+    openBillingOnPaidPlanRequired?: boolean
+    /** Where a connect failure happened, for the error drawer and its report. */
+    where?: string
+  } = {}
 ) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -273,7 +277,7 @@ export function useChatApps(
       const name = apps().find((app) => app.id === provider)?.name ?? provider
       notifyError(result.err, t, {
         operation: t(msg("Couldn't connect {{provider}}"), { provider: name }),
-        where: "Apps › Connect",
+        where: options.where ?? "Apps › Connect",
       })
       return { kind: "error", error: result.err }
     }

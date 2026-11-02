@@ -76,7 +76,7 @@ export default function AppsStep(props: {
   const githubOAuth = useGitHubOAuth()
 
   // --- Chat apps (connector catalog + bot installs) -------------------------
-  const chat = useChatApps()
+  const chat = useChatApps({ where: "Onboarding › Apps" })
   const [openChatAppId, setOpenChatAppId] = createSignal<string | null>(null)
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openChatAppId()) ?? null

@@ -576,4 +576,22 @@ describe("useChatApps connect failures", () => {
       expect(String(call[0])).not.toMatch(/HTTP 422/)
     }
   })
+
+  it("files the failure under the entry point that started the connect", async () => {
+    mocks.connectProvider.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 422,
+        code: "connector_failed",
+        message: "x",
+      }),
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps({ where: "Onboarding › Apps" })
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", { phone: "+15145550147" })
+    expect(mocks.notifyError.mock.calls[0][2].where).toBe("Onboarding › Apps")
+  })
 })
