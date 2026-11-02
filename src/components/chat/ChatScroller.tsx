@@ -207,6 +207,10 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
           )}
           data-testid="chat-jump-to-latest"
           aria-label={jumpLabel()}
+          // Keep focus (and the keyboard) in the composer: on iOS a press
+          // that blurs it closes the keyboard, the pill moves before the
+          // finger lifts, and Safari drops the click.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={(event) => {
             event.preventDefault()
             jumpToLatest()

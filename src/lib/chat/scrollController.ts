@@ -20,8 +20,9 @@
  *
  * A reader who has scrolled up while the bottom grows is held by the
  * browser's own scroll anchoring (`overflow-anchor: auto`, Chromium). Engines
- * without it (WebKit/Safari as of 17-18) get one fallback here: a bottom-edge
- * anchor corrected from a ResizeObserver, before paint.
+ * without it (WebKit/Safari as of 17-18) get one fallback here: the block being
+ * read, held at its distance from the bottom edge by a ResizeObserver, before
+ * paint.
  *
  * Everything that still has to move the feed on purpose goes through this
  * module and nowhere else: jump to latest, a send, opening a thread, a jump
@@ -156,6 +157,44 @@ const bottomAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
 
 const rowFromBottom = (el: HTMLElement, row: HTMLElement) =>
   el.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom
+
+/** How far into a row the WebKit fallback looks for the block being read. */
+const FALLBACK_ANCHOR_MAX_DEPTH = 12
+
+/**
+ * The block a reader is looking at inside `row`: from the row, step into the
+ * last child that starts above the viewport's bottom edge (and is in view)
+ * until there is none. A turn that is still streaming keeps its bottom edge on
+ * the origin, so the row itself never appears to move; the block above the
+ * growth does.
+ */
+const fallbackAnchorNode = (el: HTMLElement, row: HTMLElement) => {
+  const box = el.getBoundingClientRect()
+  let node = row
+  for (let depth = 0; depth < FALLBACK_ANCHOR_MAX_DEPTH; depth += 1) {
+    let next: HTMLElement | undefined
+    for (
+      let child = node.lastElementChild;
+      child;
+      child = child.previousElementSibling
+    ) {
+      if (!(child instanceof HTMLElement)) continue
+      const rect = child.getBoundingClientRect()
+      if (rect.height === 0) continue
+      if (rect.top < box.bottom - 1) {
+        if (rect.bottom > box.top + 1) next = child
+        break
+      }
+    }
+    if (!next) break
+    node = next
+  }
+  return node
+}
+
+/** px between an element's top edge and the bottom of the viewport. */
+const topFromBottom = (el: HTMLElement, node: HTMLElement) =>
+  el.getBoundingClientRect().bottom - node.getBoundingClientRect().top
 
 export const captureChatScrollPosition = (
   el: HTMLElement
@@ -310,9 +349,17 @@ export function createChatScrollController(
   }
 
   /* WebKit fallback: no native scroll anchoring, so a reader above the
-     origin would see the bottom's growth push their rows up. Keep the row
-     nearest the viewport's bottom edge at the same distance from it. */
-  let fallbackAnchor: { row: HTMLElement; fromBottom: number } | null = null
+     origin would see the bottom's growth push their rows up. Keep the block
+     being read (inside the row nearest the viewport's bottom edge) at the same
+     distance from that edge. The block, not the row: when the reader is inside
+     the turn that is streaming, that row's bottom never moves. If the block is
+     re-rendered away, the row's top edge stands in for it. */
+  let fallbackAnchor: {
+    row: HTMLElement
+    rowTop: number
+    node: HTMLElement
+    nodeTop: number
+  } | null = null
   let fallbackObserver: ResizeObserver | undefined
   const rememberFallbackAnchor = () => {
     if (readChatScroll(element).atLatest) {
@@ -320,9 +367,17 @@ export function createChatScrollController(
       return
     }
     const row = bottomAnchorRow(element)
-    fallbackAnchor = row
-      ? { row, fromBottom: rowFromBottom(element, row) }
-      : null
+    if (!row) {
+      fallbackAnchor = null
+      return
+    }
+    const node = fallbackAnchorNode(element, row)
+    fallbackAnchor = {
+      row,
+      rowTop: topFromBottom(element, row),
+      node,
+      nodeTop: topFromBottom(element, node),
+    }
   }
   const onScroll = () => rememberFallbackAnchor()
   if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
@@ -339,10 +394,12 @@ export function createChatScrollController(
         fallbackAnchor = null
         return
       }
-      // Rows moved up on screen when the bottom grew (their distance from the
+      // Content moved up on screen when the bottom grew (its distance from the
       // bottom edge increased): scroll up by the same amount, i.e. make
       // scrollTop more negative by (current - remembered).
-      const drift = anchor.fromBottom - rowFromBottom(element, anchor.row)
+      const drift = anchor.node.isConnected
+        ? anchor.nodeTop - topFromBottom(element, anchor.node)
+        : anchor.rowTop - topFromBottom(element, anchor.row)
       if (Math.abs(drift) > 0.5) {
         write(element.scrollTop + drift, "anchor-fallback")
       }
