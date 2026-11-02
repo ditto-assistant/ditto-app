@@ -59,7 +59,11 @@ import {
   publishConnectorProjectionUpdated,
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { simulatorConversationsBySession } from "./mockChatState"
+import {
+  createSimulatorSession,
+  simulatorConversationsBySession,
+} from "./mockChatState"
+import type { Memory } from "@/types/memory"
 import { getDittoScenarioSim } from "./scenarioSim"
 import { persistSocketNotification } from "./scenarios/notifications"
 import {
@@ -409,6 +413,15 @@ declare global {
        * client is connected yet.
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
+      /**
+       * Create a chat whose history is exactly `items`, served as the
+       * conversations endpoint's raw JSON (so the app's own schema parses
+       * it, malformed rows included). Returns the new thread id; open it with
+       * `openThread`. Used by the feed render-coverage fixtures.
+       */
+      seedFeedFixture: (title: string, items: unknown[]) => string
+      /** Put raw `items` at the newest end of a seeded thread's history. */
+      appendFeedFixture: (threadId: string, items: unknown[]) => void
       /**
        * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
        * `routerTurn` to stream a Ditto Router turn on a code task's thread.
@@ -1536,6 +1549,22 @@ export function installSimulatorControls(
       await Promise.all([
         queryClient.resetQueries({ queryKey: ["agent-jobs"] }),
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
+      ])
+    },
+    seedFeedFixture: (title, items) => {
+      const session = createSimulatorSession({ title })
+      // Raw on purpose: the fixture may be malformed, and the endpoint hands
+      // the app exactly what a backend would.
+      simulatorConversationsBySession.set(
+        session.id,
+        structuredClone(items) as Memory[]
+      )
+      return session.id
+    },
+    appendFeedFixture: (threadId, items) => {
+      simulatorConversationsBySession.set(threadId, [
+        ...(structuredClone(items) as Memory[]),
+        ...(simulatorConversationsBySession.get(threadId) ?? []),
       ])
     },
     emitChatFrame: (frame) => {

@@ -211,19 +211,22 @@ function agentChatStreams(timing: Timing) {
               const streamID = String(r.streamID ?? "")
               const lastSeq = Number(r.lastSeq ?? 0)
               let replayed = 0
+              let known = false
               for (const topic of socket.subscriptions.keys()) {
                 const { events } = ctx.streams.topics.replay(topic, "0")
                 for (const e of events) {
-                  if (
-                    e.data.streamID !== streamID ||
-                    Number(e.data.seq ?? 0) <= lastSeq
-                  )
-                    continue
+                  if (e.data.streamID !== streamID) continue
+                  known = true
+                  if (Number(e.data.seq ?? 0) <= lastSeq) continue
                   socket.send({ ...e.data, topic, eventID: e.eventID })
                   replayed++
                 }
               }
-              if (replayed === 0) {
+              // As the backend's broker.ReplayStream: a stream it holds that
+              // has nothing after lastSeq is caught up, not missed. Only an
+              // unknown stream is a resume.miss (the client then drops the
+              // live row and rehydrates over REST).
+              if (!known) {
                 socket.send({
                   type: "resume.miss",
                   streamID,
@@ -1220,6 +1223,16 @@ const actions: ScenarioDefinition["actions"] = {
       chunkMs:
         typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
     }),
+  /**
+   * Publish one raw frame on a topic, through the server's event log (so it
+   * has an eventID and replays on resume): `{ topic, frame }`. For fault
+   * fixtures — out-of-order, duplicated or truncated stream frames.
+   */
+  publishFrame: ({ streams, args }) =>
+    streams.publish(
+      String(args.topic ?? ""),
+      (args.frame as Record<string, unknown> | undefined) ?? {}
+    ),
   /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
   dropSocket: ({ streams }) => ({
     dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),
