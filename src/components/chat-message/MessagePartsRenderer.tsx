@@ -1291,6 +1291,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
     if (isGenerativeToolResult(part)) return false
+    // Approval cards outside the generative registry (tool approval,
+    // browser action, feedback follow-up) are answered here: absorbed, they
+    // rendered as a JSON "Result" under the call and could not be approved.
+    if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
+      return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
