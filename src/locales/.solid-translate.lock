@@ -41089,6 +41089,22 @@
     "Workspaces": {
       "hash": "1377264ba3b0a717",
       "source": "Workspaces"
+    },
+    "Find subjects outside the topics": {
+      "hash": "dd54a24543bc65b4",
+      "source": "Find subjects outside the topics"
+    },
+    "Memory map": {
+      "hash": "4a7438f6c9090fda",
+      "source": "Memory map"
+    },
+    "Other subjects": {
+      "hash": "32f42fa4f8757d33",
+      "source": "Other subjects"
+    },
+    "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": {
+      "hash": "329706e5feb81f17",
+      "source": "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map."
     }
   }
 }
