@@ -1,4 +1,5 @@
 import {
+  FAILURE_APP_RECONNECT,
   FAILURE_OUTPUT_FORMAT,
   type Recipe,
   type RecipeProposedAction,
@@ -828,6 +829,52 @@ export function runFailure(
  */
 export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
   failure.code === FAILURE_OUTPUT_FORMAT
+
+// The backend stores a reconnect failure as
+// "app_reconnect_required[<connection>:<app>:<need>]: <message> (reference <ref>)",
+// where the connection is the native Google account or a Composio app.
+const RECONNECT_TARGET =
+  /app_reconnect_required\[(google|composio):([a-z]+):[a-z]*\]/
+
+const RECONNECT_APP_NAMES: Record<string, string> = {
+  gmail: "Gmail",
+  googlecalendar: "Google Calendar",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googledrive: "Google Drive",
+}
+
+/** Where a run that needs an app reconnected sends the person. */
+export interface ReconnectTarget {
+  /** The app's connection panel in Apps & services. */
+  href: string
+  /** The app to name on the button ("Gmail"), or "" when it isn't known. */
+  app: string
+}
+
+/**
+ * The connection to reconnect, when the run failed because a connected app
+ * refused a call for a missing permission; undefined for any other failure.
+ * A Composio app opens its own panel; the native Google connection opens the
+ * Google Workspace account panel, since one grant covers all its services.
+ */
+export function reconnectTarget(
+  failure: Pick<RunFailure, "code" | "detail">
+): ReconnectTarget | undefined {
+  if (failure.code !== FAILURE_APP_RECONNECT) return undefined
+  const m = RECONNECT_TARGET.exec(failure.detail)
+  if (!m) return { href: "/connections/apps", app: "" }
+  const [, source, app] = m
+  if (source === "google")
+    return {
+      href: "/connections/apps?connect=google&connectSource=ditto",
+      app: "Google",
+    }
+  return {
+    href: `/connections/apps?connect=${encodeURIComponent(app)}&connectSource=composio`,
+    app: RECONNECT_APP_NAMES[app] ?? "",
+  }
+}
 
 /** "Stopped at step 2: Write the digest.", or "" when no step can be named. */
 export function stoppedAtLine(

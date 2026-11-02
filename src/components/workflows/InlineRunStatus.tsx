@@ -8,6 +8,7 @@ import {
   findSavedFiles,
   isFirstCompletedRun,
   outputToMarkdown,
+  reconnectTarget,
   runFailure,
   type SavedFile,
   selectResultStep,
@@ -26,6 +27,7 @@ import {
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
+import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunQuestionForm } from "./RunQuestionForm"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
@@ -94,11 +96,20 @@ export const InlineRunStatus: Component<{
   const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
   // A run that didn't finish says why in the backend's plain sentence, else
   // where it stopped. The raw error is on the run page, under its details.
-  const failureLine = () => {
+  const failure = () => {
     const r = data()
-    if (!r || active() || status() === "completed") return ""
-    const failure = runFailure(r, steps())
-    return failure.reason || stoppedAtLine(failure, t)
+    if (!r || active() || status() === "completed") return undefined
+    return runFailure(r, steps())
+  }
+  const failureLine = () => {
+    const f = failure()
+    return f ? f.reason || stoppedAtLine(f, t) : ""
+  }
+  // A connected app that refused for a missing permission is fixed in its
+  // connection, not in the workflow: offer that here too.
+  const reconnect = () => {
+    const f = failure()
+    return f && reconnectTarget(f)
   }
 
   return (
@@ -192,6 +203,9 @@ export const InlineRunStatus: Component<{
           </Show>
         </span>
         <span class="flex shrink-0 items-center gap-2">
+          <Show when={reconnect()}>
+            {(target) => <ReconnectAppAction target={target()} />}
+          </Show>
           <Show when={empty() && !quietEmpty()}>
             <SecondaryAction onClick={fix}>
               <T>Fix it</T>
