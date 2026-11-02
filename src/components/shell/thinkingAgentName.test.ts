@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { thinkingAgentName } from "./thinkingAgentName"
+import { thinkingAgentName, thinkingNameForAgent } from "./thinkingAgentName"
 
 const agent = (fields: Partial<ChatAgent>): ChatAgent =>
   ({ kind: "chat", ...fields }) as ChatAgent
@@ -56,5 +56,20 @@ describe("thinkingAgentName", () => {
         undefined
       )
     ).toBe("Ditto")
+  })
+
+  it("names an agent row the same way (Ditto Review, PR 3719)", () => {
+    expect(thinkingNameForAgent({ kind: "main", name: "Main Ditto" })).toBe(
+      "Ditto"
+    )
+    expect(thinkingNameForAgent({ kind: "main", name: "Jarvis" })).toBe(
+      "Jarvis"
+    )
+    expect(thinkingNameForAgent({ kind: "connector", name: "Telegram" })).toBe(
+      "Ditto"
+    )
+    expect(thinkingNameForAgent({ kind: "chat", name: " Research Bot " })).toBe(
+      "Research Bot"
+    )
   })
 })
