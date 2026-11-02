@@ -29,8 +29,9 @@ vi.mock("firebase/auth", () => {
   const fromResult = (id: string) => () => mocks.credential(id)
   return {
     getAuth: vi.fn(() => ({ signOut: vi.fn(async () => undefined) })),
+    initializeAuth: vi.fn(() => ({ signOut: vi.fn(async () => undefined) })),
+    browserPopupRedirectResolver: {},
     inMemoryPersistence: {},
-    setPersistence: vi.fn(async () => undefined),
     signInWithPopup: mocks.signInWithPopup,
     GoogleAuthProvider: Object.assign(
       class extends Base {
@@ -103,6 +104,8 @@ describe("DesktopSignInHandoff", () => {
     expect(mocks.signInWithPopup).not.toHaveBeenCalled()
 
     fireEvent.click(view.getByRole("button"))
+    // Called inside the click itself, so Safari keeps the user gesture.
+    expect(mocks.signInWithPopup).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(submit).toHaveBeenCalled())
     expect(mocks.providerIds).toEqual(["github.com"])
     const { action, data } = sentForm()

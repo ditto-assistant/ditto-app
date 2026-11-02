@@ -3,13 +3,14 @@ import { createSignal, Match, Show, Switch } from "solid-js"
 import { getApps, initializeApp } from "firebase/app"
 import {
   type AuthProvider,
+  browserPopupRedirectResolver,
   getAuth,
   GithubAuthProvider,
   GoogleAuthProvider,
+  initializeAuth,
   inMemoryPersistence,
   type OAuthCredential,
   OAuthProvider,
-  setPersistence,
   signInWithPopup,
   TwitterAuthProvider,
   type UserCredential,
@@ -140,11 +141,15 @@ function sendToDesktop(
 async function popupCredential(
   provider: DesktopSignInProvider
 ): Promise<OAuthCredential> {
-  const app =
-    getApps().find((candidate) => candidate.name === POPUP_APP_NAME) ??
-    initializeApp(firebaseConfig, POPUP_APP_NAME)
-  const auth = getAuth(app)
-  await setPersistence(auth, inMemoryPersistence)
+  // Everything before signInWithPopup stays synchronous: Safari only lets a
+  // click open a popup if nothing was awaited first.
+  const existing = getApps().find((app) => app.name === POPUP_APP_NAME)
+  const auth = existing
+    ? getAuth(existing)
+    : initializeAuth(initializeApp(firebaseConfig, POPUP_APP_NAME), {
+        persistence: inMemoryPersistence,
+        popupRedirectResolver: browserPopupRedirectResolver,
+      })
   const setup = PROVIDERS[provider]
   try {
     const result = await signInWithPopup(auth, setup.create())
