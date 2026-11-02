@@ -15,6 +15,21 @@ export interface FoldedThreadMarker {
 const PILL_STATUSES = new Set(["active", "archived", "folded"])
 
 /**
+ * Whether a thread is one of the plain chats a person had with an agent, the
+ * kind that is a pill in the agent's main chat under `fold_threads` and so
+ * leaves the sidebar. MCP and coding-client sessions are not: they get no
+ * pill, so they stay listed where they were.
+ */
+export function isFoldedChat(thread: Session): boolean {
+  return (
+    thread.threadKind === "normal" &&
+    thread.type === "chat" &&
+    !isMCPSession(thread) &&
+    !isInferenceSession(thread)
+  )
+}
+
+/**
  * The pills for an agent's main chat, oldest first, from that agent's thread
  * list. Only plain chats people had with the agent get one: not the main
  * thread itself, not MCP or coding-harness sessions, not connector threads,
@@ -25,10 +40,8 @@ export function foldedThreadMarkers(
 ): FoldedThreadMarker[] {
   const markers: FoldedThreadMarker[] = []
   for (const thread of threads) {
-    if (thread.threadKind !== "normal") continue
-    if (thread.type !== "chat") continue
+    if (!isFoldedChat(thread)) continue
     if (!PILL_STATUSES.has(thread.status)) continue
-    if (isMCPSession(thread) || isInferenceSession(thread)) continue
     const folded = thread.metadata?.folded
     if (folded?.pairs === 0) continue
     const at = new Date(folded?.firstAt ?? thread.createdAt)
