@@ -3059,6 +3059,55 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
+  // DITTO-1912: a held wallet is told to wait, never to buy credits, makes
+  // one admission attempt, and recovers through the drawer's Try again.
+  it("files held-funds copy without redialing and retries only from the drawer", async () => {
+    const { notifyError: realNotifyError } = await vi.importActual<
+      typeof import("@/lib/errors/notifyError")
+    >("@/lib/errors/notifyError")
+    const {
+      notificationList,
+      resetNotificationsForTest,
+      runNotificationAction,
+    } = await import("@/components/notifications/notificationList")
+    resetNotificationsForTest()
+    vi.mocked(notifyError).mockImplementation(realNotifyError)
+    vi.useFakeTimers()
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      receiveMessage(webSockets[0], {
+        type: "error",
+        code: "wallet_funds_reserved",
+        status: 409,
+        action: "wait",
+        retryable: true,
+        retryAfterMs: 30000,
+        ref: "live-held-funds",
+        message: "PRIVATE SQLSTATE DQ001 reserved or exhausted",
+      })
+      flush()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(webSockets).toHaveLength(1)
+      const [entry] = notificationList()
+      expect(entry.body).toContain("Try again in a moment")
+      expect(entry.body).not.toMatch(/PRIVATE|SQLSTATE|out of credits/i)
+      expect(entry.feedback?.actions).toContainEqual(
+        expect.objectContaining({ id: "primary", label: "Try again" })
+      )
+      await runNotificationAction(entry.id, "primary")
+      await vi.advanceTimersByTimeAsync(0)
+      flush()
+      expect(webSockets).toHaveLength(2)
+      openSocket(1)
+      expect(live().state()).toBe("listening")
+    } finally {
+      resetNotificationsForTest()
+      flush()
+      vi.useRealTimers()
+    }
+  })
+
   it("does not restart from a failure notification in a different thread or after disposal", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
