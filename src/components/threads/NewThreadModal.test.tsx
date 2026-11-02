@@ -140,6 +140,14 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mockKgID,
 }))
 
+vi.mock("@/components/threads/AgentModelField", () => ({
+  AgentModelField: (props: { threadId: string; kgId: string }) => (
+    <div data-testid="agent-model-field">
+      {props.threadId}|{props.kgId}
+    </div>
+  ),
+}))
+
 vi.mock("@/hooks/useAgentTools", () => ({
   useRequestCompanyMCPConnectionAccess: () => ({
     isPending: false,
@@ -443,6 +451,7 @@ describe("NewThreadModal", () => {
         screen.queryByPlaceholderText("Search subjects or memories...")
       ).not.toBeInTheDocument()
       expect(screen.queryByText("Notes")).not.toBeInTheDocument()
+      expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
       fireEvent.input(input, { target: { value: "Investigate latency" } })
       flush()
       fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
@@ -523,6 +532,20 @@ describe("NewThreadModal", () => {
     metadata,
     createdAt: "2026-09-16T12:00:00Z",
     updatedAt: "2026-09-16T12:00:00Z",
+  })
+
+  it("shows the agent's model and space only when editing an existing agent", () => {
+    mockOpeningContext = "agent"
+    mockKgID = "app_1_owner"
+    const created = render(() => <NewThreadModal />)
+    expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
+    created.unmount()
+
+    mockEditingSession = editableAgent()
+    render(() => <NewThreadModal />)
+    expect(screen.getByTestId("agent-model-field")).toHaveTextContent(
+      "research-main|app_1_owner"
+    )
   })
 
   it("loads agent details and existing context without rewriting unchanged items", async () => {
