@@ -2117,8 +2117,16 @@ button.connector-attachment-state {
 /* Private Ditto mode hides this surface's own dock and uses the main
    composer, which floats over the bottom of the transcript like the main
    feed's: the Jump-to-latest overlay clears the same reserve. */
+/* While the private composer is focused its dock overlaps the bottom of this
+   transcript by --connector-dock-overlap (ChatFeed.css), and a long draft
+   makes that overlap tall; the reserve (context chips included, app.css)
+   sits above the dock's top. Jump to latest clears both, or the composer
+   covers it. */
 .connector-jump-latest {
-  bottom: calc(var(--chat-feed-bottom-reserve, 72px) + 12px);
+  bottom: calc(
+    var(--connector-dock-overlap, 0px) + var(--chat-feed-bottom-reserve, 72px) +
+      12px
+  );
 }
 
 @media (max-width: 1023px) {

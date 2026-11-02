@@ -14321,6 +14321,18 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     --chat-feed-bottom-reserve: calc(18px + 48px);
   }
 
+  /* A connected chat's private composer shows the same overlay over its
+     transcript; Jump to latest clears it the same way. */
+  .product-shell:has(
+      .mobile-command-region
+        .composer-form-body[data-v2-composer-flow="idle"]:not(
+          [data-v2-composer-layout="idle"]
+        )
+    )
+    .connector-jump-latest {
+    --chat-feed-bottom-reserve: calc(18px + 48px);
+  }
+
   .product-shell
     .mobile-command-region
     :is(
