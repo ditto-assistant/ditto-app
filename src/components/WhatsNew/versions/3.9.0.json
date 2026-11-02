@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Desktop sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More sign-in options in your browser",
+          "description": "Desktop sign-in now opens Apple, GitHub, and X in your default browser, alongside Google, so you can use an existing browser session to connect your account."
+        }
+      ]
+    },
+    {
+      "title": "Agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which agents are working",
+          "description": "Every agent currently responding now shows an animated working avatar in the sidebar."
+        }
+      ]
+    }
+  ]
+}
