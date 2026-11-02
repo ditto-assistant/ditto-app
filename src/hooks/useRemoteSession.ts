@@ -48,7 +48,6 @@ export function remoteSessionScopeKey(kind: string, scope: RemoteSessionScope) {
 }
 
 type OwnerAction =
-  | { kind: "interrupt" }
   | { kind: "answer"; promptId: string; value: string }
   | { kind: "grant" | "revoke"; granteeUid: string }
 
@@ -233,13 +232,17 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
   // session's scope and permissions would stay committed on screen until the
   // old send settled. Every write instead owns the scope it began in, and the
   // current scope switches immediately.
-  type Flight = { scope: RemoteSessionScope }
+  type Flight = {
+    scope: RemoteSessionScope
+    kind: "submit" | "interrupt" | "answer" | "access"
+  }
   const [flights, setFlights] = createSignal<readonly Flight[]>([])
   const runWrite = async <T>(
     captured: RemoteSessionScope,
+    kind: Flight["kind"],
     write: () => Promise<T>
   ): Promise<T> => {
-    const flight: Flight = { scope: captured }
+    const flight: Flight = { scope: captured, kind }
     setFlights((list) => [...list, flight])
     try {
       return await write()
@@ -255,12 +258,26 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     }
   }
   const submitTurn = (captured: RemoteSessionScope, params: SubmitTurnParams) =>
-    runWrite(captured, async () => {
-      const capability = control()?.capabilities
+    runWrite(captured, "submit", async () => {
+      const current = control()
+      const capability = current?.capabilities
       if (!isCurrent(captured) || !capability?.canPrompt)
         throw new Error("You do not have permission to prompt this session")
       if (!capability.canRunCommands && params.kind === "command")
         throw new Error("Commands are available only to the session owner")
+      const mode = params.deliveryMode
+      if (mode && params.kind === "command")
+        throw new Error("Delivery modes are available only for prompts")
+      if (mode === "queue" && !capability.promptDelivery?.queue)
+        throw new Error("Queue is unavailable for this session")
+      if (
+        mode === "steer" &&
+        (current?.permissionReason !== "owner" ||
+          current.harness !== "claude-code" ||
+          current.mode !== "tui" ||
+          !capability.promptDelivery?.steer)
+      )
+        throw new Error("Send now is unavailable for this session")
       const delegated = control()?.permissionReason === "granted"
       if (delegated && !validTrustedSessionText(params.text))
         throw new Error("This session does not support that terminal input")
@@ -273,39 +290,54 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
       )
     })
   const ownerAction = (captured: RemoteSessionScope, action: OwnerAction) =>
-    runWrite(captured, async (): Promise<void> => {
-      const c = control()?.capabilities
-      const allowed =
-        action.kind === "interrupt"
-          ? c?.canInterrupt
-          : action.kind === "answer"
-            ? c?.canAnswerPrompts
-            : c?.canManageAccess
-      if (!isCurrent(captured) || !allowed)
-        throw new Error("You do not have permission for this session action")
-      switch (action.kind) {
-        case "interrupt":
-          return interruptRemoteSessionTurn(captured, captured.user)
-        case "answer":
-          return answerRemoteSessionPrompt(
-            captured,
-            action.promptId,
-            action.value,
-            captured.user
-          )
-        case "grant":
-          return grantRemoteSessionControl(
-            captured,
-            action.granteeUid,
-            captured.user
-          )
-        case "revoke":
-          return revokeRemoteSessionControl(
-            captured,
-            action.granteeUid,
-            captured.user
-          )
+    runWrite(
+      captured,
+      action.kind === "answer" ? "answer" : "access",
+      async (): Promise<void> => {
+        const c = control()?.capabilities
+        const allowed =
+          action.kind === "answer" ? c?.canAnswerPrompts : c?.canManageAccess
+        if (!isCurrent(captured) || !allowed)
+          throw new Error("You do not have permission for this session action")
+        switch (action.kind) {
+          case "answer":
+            return answerRemoteSessionPrompt(
+              captured,
+              action.promptId,
+              action.value,
+              captured.user
+            )
+          case "grant":
+            return grantRemoteSessionControl(
+              captured,
+              action.granteeUid,
+              captured.user
+            )
+          case "revoke":
+            return revokeRemoteSessionControl(
+              captured,
+              action.granteeUid,
+              captured.user
+            )
+        }
       }
+    )
+  const pendingKind = (kind: Flight["kind"]) => {
+    const generation = scope()?.generation
+    return flights().some(
+      (entry) => entry.scope.generation === generation && entry.kind === kind
+    )
+  }
+  const interruptTurn = (captured: RemoteSessionScope) =>
+    runWrite(captured, "interrupt", async () => {
+      const capability = control()?.capabilities
+      if (
+        !isCurrent(captured) ||
+        !capability?.canInterrupt ||
+        capability.promptDelivery?.interrupt === false
+      )
+        throw new Error("You do not have permission for this session action")
+      return interruptRemoteSessionTurn(captured, captured.user)
     })
   return {
     scope,
@@ -317,12 +349,15 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     grants,
     accessOpen,
     setAccessOpen,
+    submitting: () => pendingKind("submit"),
+    interrupting: () => pendingKind("interrupt"),
+    answering: () => pendingKind("answer"),
     pending: () => {
       const generation = scope()?.generation
       return flights().some((entry) => entry.scope.generation === generation)
     },
     submit: (params: SubmitTurnParams) => submitTurn(requireScope(), params),
-    interrupt: () => ownerAction(requireScope(), { kind: "interrupt" }),
+    interrupt: () => interruptTurn(requireScope()),
     answer: (promptId: string, value: string) =>
       ownerAction(requireScope(), { kind: "answer", promptId, value }),
     grant: (granteeUid: string) =>
