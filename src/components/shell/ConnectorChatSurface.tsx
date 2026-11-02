@@ -3140,16 +3140,44 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         )
           return
         const ownsIntent = sendIntent()?.actionId === actionId
-        composerDraft.discardSent(scope, actionId)
         if (ownsIntent) resetComposerForSession(false)
         else {
           if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
           if (failedSendActionId() === actionId)
             setFailedSendActionId(undefined)
-          setRestoredAttachments([])
+          // A newer unsent file may also have lost its bytes on remount.
+          // Retire only refs proven to belong to the confirmed payload.
+          let sentAttachments: unknown
+          try {
+            sentAttachments = JSON.parse(intent.payload)?.[3]
+          } catch {
+            /* Opaque legacy identity cannot prove which refs were consumed. */
+          }
+          if (Array.isArray(sentAttachments)) {
+            const sent = sentAttachments
+            setRestoredAttachments((refs) =>
+              refs.filter(
+                (ref) =>
+                  !ref.sha256 ||
+                  !sent.some(
+                    (file) =>
+                      Array.isArray(file) &&
+                      file.length === 4 &&
+                      file[0] === ref.name &&
+                      file[1] === ref.type &&
+                      file[2] === ref.size &&
+                      file[3] === ref.sha256
+                  )
+              )
+            )
+          }
         }
         flush()
         persistDraft(draft())
+        // Mirror the current composer before recording the receipt. Otherwise
+        // discardSent's cache update can hydrate consumed attachment refs back
+        // into the missing-file note before this save reads its metadata.
+        composerDraft.discardSent(scope, actionId)
       })
     }
   )
