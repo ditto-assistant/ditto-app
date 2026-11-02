@@ -51,4 +51,18 @@ describe("PaperAvatar", () => {
     expect(svg).toHaveAttribute("data-tint", "carbon")
     expect(svg).toHaveAttribute("aria-hidden", "true")
   })
+
+  it("draws the working state only while working", () => {
+    const { container, unmount } = render(() => (
+      <PaperAvatar id="ops" size={36} working />
+    ))
+    const working = container.querySelector(".paper-avatar--working")
+    expect(working).not.toBeNull()
+    expect(working?.querySelectorAll(".paper-avatar__tap")).toHaveLength(2)
+    expect(working?.getAttribute("data-motion")).toBe("running")
+    unmount()
+    const idle = render(() => <PaperAvatar id="ops" size={36} />).container
+    expect(idle.querySelector(".paper-avatar--working")).toBeNull()
+    expect(idle.querySelector("svg.paper-avatar")).not.toBeNull()
+  })
 })

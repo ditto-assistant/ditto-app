@@ -471,8 +471,9 @@ describe("ComposeProvider graph-scoped drafts", () => {
     compose().setAudios([new File(["a"], "a-private.wav")])
     flush()
 
-    compose().setThreadWaiting("main", true)
+    compose().setThreadWaiting("main", true, "agent-of-a")
     flush()
+    expect(compose().threadAgentId("main")).toBe("agent-of-a")
 
     compose().setIsWaitingForResponse(true)
     flush()
@@ -508,6 +509,7 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
     flush()
     expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().threadAgentId("main")).toBeUndefined()
 
     compose().setMessage("B private draft")
     flush()

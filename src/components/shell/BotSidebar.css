@@ -346,6 +346,80 @@
   --pa-ink: oklch(18% 0.008 60);
 }
 
+/* Working: mockup #3482's "Compact action" computer scene. The face rocks
+   toward a keyboard while two hands type. Paused off screen (data-motion). */
+.paper-avatar--working {
+  position: relative;
+  line-height: 0;
+}
+.paper-avatar__body {
+  position: absolute;
+  left: 11%;
+  top: 0;
+  width: 78%;
+  height: 78%;
+  transform-origin: 50% 85%;
+  perspective: 100px;
+  animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.paper-avatar__tools {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.paper-avatar__tap {
+  animation: paper-work-tap 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.paper-avatar__tap--other {
+  animation-direction: reverse;
+}
+.paper-avatar--working[data-motion="paused"] * {
+  animation-play-state: paused;
+}
+/* Main Ditto and branded clients have no paper body: their mark rocks. */
+.agent-avatar[data-working]:not([data-paper]) {
+  perspective: 100px;
+}
+.agent-avatar[data-working]:not([data-paper]) > * {
+  transform-origin: 50% 85%;
+  animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+/* As specific as the rule above, and later, so the pause wins. */
+.agent-avatar[data-working][data-motion="paused"]:not([data-paper]) > * {
+  animation-play-state: paused;
+}
+@keyframes paper-work-body {
+  0%,
+  100% {
+    transform: translateY(0) rotateY(12deg) rotateZ(-3deg);
+  }
+  50% {
+    transform: translateY(0.05em) rotateX(22deg) rotateY(25deg) rotateZ(5deg);
+  }
+}
+@keyframes paper-work-tap {
+  0%,
+  50%,
+  100% {
+    transform: translateY(-1px);
+  }
+  25%,
+  75% {
+    transform: translateY(1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .paper-avatar--working *,
+  .agent-avatar[data-working]:not([data-paper]) > * {
+    animation: none;
+  }
+  .paper-avatar__body {
+    transform: translateY(0.04em) rotateX(15deg);
+  }
+}
+
 .agent-avatar[data-kind="main"] {
   background: var(--app-ink);
   color: var(--app-canvas);
