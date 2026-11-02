@@ -72,6 +72,26 @@ export function useAutomationsList() {
 }
 
 /**
+ * The personal main scope's automations, whatever workspace is active. Recipes
+ * are actor-global, so a recipe's linked schedule lives here; the workspace
+ * list above would miss it inside a company graph.
+ */
+export function useMainAutomationsList() {
+  const { user } = useAuth()
+  return useQuery(() => {
+    const userId = user()?.uid
+    return {
+      queryKey: ["automations", "main", userId],
+      queryFn: async () => unwrap(await listAutomations(userId as string)),
+      enabled: !!userId,
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
+/**
  * The full catalog of tools this user's automations can use — built-ins plus
  * their connected settings / Google / MCP tools — so the form can present every
  * tool as a checkbox instead of free-text. Cached aggressively (the catalog

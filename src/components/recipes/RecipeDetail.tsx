@@ -10,6 +10,7 @@ import {
   For,
   Show,
   snapshot,
+  untrack,
 } from "solid-js"
 import { emptyRunTone, isFirstCompletedRun } from "./runPresentation"
 import {
@@ -213,7 +214,11 @@ export const RecipeDetail: Component<{
       fallback={
         <Show when={editSnapshot()}>
           {(snapshot) => {
-            const seed = workflowEditSeed(snapshot(), editSchedule())
+            // A one-time seed: the editor is built from the values at Edit-click
+            // time, so the reads must not subscribe this callback to later changes.
+            const seed = untrack(() =>
+              workflowEditSeed(snapshot(), editSchedule())
+            )
             return (
               <WorkflowEditor
                 seedName={seed.name}

@@ -34,6 +34,7 @@ import {
   useAutomationsList,
   useAutomationTools,
   useDeleteAutomation,
+  useMainAutomationsList,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
@@ -124,6 +125,9 @@ import "./workflows-surface.css"
 const WorkflowsSurface: Component = () => {
   const t = useT()
   const automationsQ = useAutomationsList()
+  // A recipe's linked schedule is in the personal main scope, not necessarily
+  // the active workspace's list (see useMainAutomationsList).
+  const mainAutomationsQ = useMainAutomationsList()
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a
   // scheduled workflow can suspend for approval at any time, with nobody
@@ -161,6 +165,7 @@ const WorkflowsSurface: Component = () => {
   const retained = <D,>(query: Parameters<typeof retainedQueryData<D>>[1]) =>
     retainedQueryData(() => authUser()?.uid, query)
   const automationsData = retained(automationsQ)
+  const mainAutomationsData = retained(mainAutomationsQ)
   const recipesData = retained(recipesQ)
   const approvalsData = retained(approvalsInbox.query)
   const toolsData = retained(tools)
@@ -1000,14 +1005,14 @@ const WorkflowsSurface: Component = () => {
                           >
                             <RecipeDetail
                               recipe={selectedRecipe() as Recipe}
-                              schedules={automationsData()?.automations.filter(
+                              schedules={mainAutomationsData()?.automations.filter(
                                 (a) =>
                                   a.executionMode === "recipe" &&
                                   a.recipeId === selectedRecipeId()
                               )}
-                              schedulesError={automationsQ.isError}
+                              schedulesError={mainAutomationsQ.isError}
                               onRetrySchedules={() =>
-                                void automationsQ.refetch()
+                                void mainAutomationsQ.refetch()
                               }
                               onBack={() => openRecipe(null)}
                               onSelectRun={openRun}
