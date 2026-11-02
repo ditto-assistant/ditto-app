@@ -12,6 +12,8 @@
  * - during: exactly the five named agents run animations, sampled in the
  *   same frame, and each one's transform changes over time; every other
  *   avatar has no running animation;
+ * - a working avatar marked off screen (`data-motion="paused"`), and every
+ *   working avatar under reduced motion, runs no animation;
  * - after `working: false`: nothing moves again.
  *
  * A probe that measures nothing fails: no rows, or fewer than two idle rows
@@ -156,6 +158,50 @@ try {
       failures.push(`during: idle ${row.name} animates`)
   const together = busy.filter(animates).length
   console.log(`\nanimating together: ${together}/${NAMES.length}`)
+
+  // Off screen: a paused working avatar (paper face or Ditto's mark) must
+  // stop, not just be marked paused. Forced here; IntersectionObserver
+  // sets the same attribute when a row scrolls away.
+  const paused = await page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".agent-avatar[data-working]")]
+      .slice(0, 2)
+      .map((el) => {
+        const target = el.querySelector(".paper-avatar--working") ?? el
+        target.setAttribute("data-motion", "paused")
+        return el
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.playState === "running").length
+      })
+  )
+  console.log(`running while paused: ${JSON.stringify(paused)}`)
+  if (paused.length < 2 || paused.some((count) => count > 0))
+    failures.push(`paused: avatars still running ${JSON.stringify(paused)}`)
+  await page.evaluate(() =>
+    document
+      .querySelectorAll<HTMLElement>(".agent-avatar[data-working]")
+      .forEach((el) =>
+        (el.querySelector(".paper-avatar--working") ?? el).setAttribute(
+          "data-motion",
+          "running"
+        )
+      )
+  )
+
+  // Reduced motion: every working avatar is marked but nothing runs.
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.waitForTimeout(300)
+  const reduced = await page.evaluate(() =>
+    [...document.querySelectorAll(".agent-avatar[data-working]")].map(
+      (el) =>
+        el
+          .getAnimations({ subtree: true })
+          .filter((animation) => animation.playState === "running").length
+    )
+  )
+  console.log(`running under reduced motion: ${JSON.stringify(reduced)}`)
+  if (reduced.length !== NAMES.length || reduced.some((count) => count > 0))
+    failures.push(`reduced motion: still running ${JSON.stringify(reduced)}`)
+  await page.emulateMedia({ reducedMotion: "no-preference" })
 
   await page.evaluate(
     (agents) =>

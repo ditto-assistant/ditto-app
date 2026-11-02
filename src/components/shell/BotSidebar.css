@@ -386,7 +386,8 @@
   transform-origin: 50% 85%;
   animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
-.agent-avatar[data-motion="paused"] > * {
+/* As specific as the rule above, and later, so the pause wins. */
+.agent-avatar[data-working][data-motion="paused"]:not([data-paper]) > * {
   animation-play-state: paused;
 }
 @keyframes paper-work-body {
@@ -411,7 +412,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .paper-avatar--working *,
-  .agent-avatar[data-working] > * {
+  .agent-avatar[data-working]:not([data-paper]) > * {
     animation: none;
   }
   .paper-avatar__body {
