@@ -107,6 +107,45 @@ describe("WelcomeModal", () => {
     expect(onDone).not.toHaveBeenCalled()
   })
 
+  it("shows the pressed button as busy while consent saves, and takes no second press", async () => {
+    let finish: (ok: boolean) => void = () => {}
+    terms.accept.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => (finish = resolve))
+    )
+    const onDone = vi.fn()
+    render(() => <WelcomeModal open needsTerms onDone={onDone} />)
+    await fireEvent.click(screen.getByRole("checkbox"))
+
+    const start = screen.getByTestId("welcome-start-chatting")
+    expect(start).toHaveAttribute("aria-busy", "false")
+    await fireEvent.click(start)
+    await waitFor(() => expect(start).toHaveAttribute("aria-busy", "true"))
+    expect(start).toBeDisabled()
+    expect(screen.getByTestId("welcome-connect-apps")).toBeDisabled()
+    expect(screen.getByTestId("welcome-connect-apps")).toHaveAttribute(
+      "aria-busy",
+      "false"
+    )
+
+    await fireEvent.click(start)
+    expect(terms.accept).toHaveBeenCalledTimes(1)
+
+    finish(true)
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the busy state when consent fails so the user can retry", async () => {
+    terms.accept.mockResolvedValueOnce(false)
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+    await fireEvent.click(screen.getByRole("checkbox"))
+    const start = screen.getByTestId("welcome-start-chatting")
+    await fireEvent.click(start)
+    await waitFor(() => expect(terms.accept).toHaveBeenCalled())
+    await waitFor(() => expect(start).toHaveAttribute("aria-busy", "false"))
+    expect(start).toBeEnabled()
+  })
+
   it("offers to decline and sign out instead", async () => {
     render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
     await fireEvent.click(
