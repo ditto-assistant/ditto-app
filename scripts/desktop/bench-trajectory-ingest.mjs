@@ -29,7 +29,11 @@ function message(role, text) {
   return JSON.stringify({
     timestamp: "2026-10-25T10:00:00.000Z",
     type: "response_item",
-    payload: { type: "message", role, content: [{ type: role === "user" ? "input_text" : "output_text", text }] },
+    payload: {
+      type: "message",
+      role,
+      content: [{ type: role === "user" ? "input_text" : "output_text", text }],
+    },
   })
 }
 
@@ -38,7 +42,11 @@ function toolOutput(seed, bytes) {
   return JSON.stringify({
     timestamp: "2026-10-25T10:00:00.000Z",
     type: "response_item",
-    payload: { type: "function_call_output", call_id: `call_${seed}`, output: word.repeat(Math.ceil(bytes / word.length)) },
+    payload: {
+      type: "function_call_output",
+      call_id: `call_${seed}`,
+      output: word.repeat(Math.ceil(bytes / word.length)),
+    },
   })
 }
 
@@ -50,10 +58,16 @@ function writeRollout(file, seed, bytes) {
   try {
     while (written < bytes) {
       const lines = [
-        message("user", `Rollout ${seed} question ${turn}: fix flaky test number ${turn} in module m${seed % 97}`),
+        message(
+          "user",
+          `Rollout ${seed} question ${turn}: fix flaky test number ${turn} in module m${seed % 97}`
+        ),
         toolOutput(seed * 1000 + turn, 24 * 1024),
         toolOutput(seed * 1000 + turn + 500, 16 * 1024),
-        message("assistant", `Rollout ${seed} answer ${turn}: patched m${seed % 97} and verified the test passes.`),
+        message(
+          "assistant",
+          `Rollout ${seed} answer ${turn}: patched m${seed % 97} and verified the test passes.`
+        ),
       ]
       const chunk = lines.join("\n") + "\n"
       fs.writeSync(fd, chunk)
@@ -72,7 +86,10 @@ function fixture(dir, scale) {
   fs.mkdirSync(archived, { recursive: true })
   const plan = [
     ...Array.from({ length: 2 }, () => 384 * 1024 * 1024 * scale),
-    ...Array.from({ length: 200 }, (_, i) => (1 + (i % 7)) * 1024 * 1024 * scale),
+    ...Array.from(
+      { length: 200 },
+      (_, i) => (1 + (i % 7)) * 1024 * 1024 * scale
+    ),
   ]
   let unique = 0
   let onDisk = 0
@@ -89,7 +106,13 @@ function fixture(dir, scale) {
       onDisk += size
     }
   })
-  console.log(JSON.stringify({ rollouts: plan.length, uniqueBytes: unique, onDiskBytes: onDisk }))
+  console.log(
+    JSON.stringify({
+      rollouts: plan.length,
+      uniqueBytes: unique,
+      onDiskBytes: onDisk,
+    })
+  )
 }
 
 function readBytes() {
@@ -119,14 +142,19 @@ async function phase(name, fn) {
   return {
     phase: name,
     ms: Math.round(ms),
-    readMB: bytesBefore === null ? null : Math.round((readBytes() - bytesBefore) / 1048576),
+    readMB:
+      bytesBefore === null
+        ? null
+        : Math.round((readBytes() - bytesBefore) / 1048576),
     maxStallMs: Math.round(loop.max / 1e6),
     ...result,
   }
 }
 
 async function run(modulePath, dir, dataDir) {
-  const { MemoryStore } = createRequire(import.meta.url)(path.resolve(modulePath))
+  const { MemoryStore } = createRequire(import.meta.url)(
+    path.resolve(modulePath)
+  )
   fs.rmSync(dataDir, { recursive: true, force: true })
   const store = new MemoryStore(dataDir)
   const options = {
@@ -148,20 +176,37 @@ async function run(modulePath, dir, dataDir) {
         scans++
       } while (result.deferred && scans < 100)
       return { scans, indexed }
-    }),
+    })
   )
-  phases.push(await phase("rescan-unchanged", async () => ({ indexed: (await store.scan(options)).codex })))
+  phases.push(
+    await phase("rescan-unchanged", async () => ({
+      indexed: (await store.scan(options)).codex,
+    }))
+  )
   const largest = fs
     .readdirSync(path.join(dir, "sessions", "2026", "10", "25"))
     .map((name) => path.join(dir, "sessions", "2026", "10", "25", name))
     .sort((a, b) => fs.statSync(b).size - fs.statSync(a).size)[0]
-  const archivedCopy = path.join(dir, "archived_sessions", path.basename(largest))
-  const appended = message("user", "Appended question after the benchmark baseline") + "\n"
+  const archivedCopy = path.join(
+    dir,
+    "archived_sessions",
+    path.basename(largest)
+  )
+  const appended =
+    message("user", "Appended question after the benchmark baseline") + "\n"
   fs.appendFileSync(largest, appended)
   if (fs.existsSync(archivedCopy)) fs.appendFileSync(archivedCopy, appended)
-  phases.push(await phase("rescan-after-append", async () => ({ indexed: (await store.scan(options)).codex })))
-  const docs = store.db.prepare("SELECT COUNT(*) AS n FROM docs WHERE source='codex'").get().n
-  const keys = store.db.prepare("SELECT COUNT(DISTINCT path) AS n FROM docs WHERE source='codex'").get().n
+  phases.push(
+    await phase("rescan-after-append", async () => ({
+      indexed: (await store.scan(options)).codex,
+    }))
+  )
+  const docs = store.db
+    .prepare("SELECT COUNT(*) AS n FROM docs WHERE source='codex'")
+    .get().n
+  const keys = store.db
+    .prepare("SELECT COUNT(DISTINCT path) AS n FROM docs WHERE source='codex'")
+    .get().n
   store.close()
   console.log(
     JSON.stringify({
@@ -171,16 +216,20 @@ async function run(modulePath, dir, dataDir) {
       dbMB: Math.round(dbBytes(dataDir) / 1048576),
       peakRssMB: Math.round(process.resourceUsage().maxRSS / 1024),
       phases,
-    }),
+    })
   )
 }
 
 if (mode === "fixture") {
-  const scale = rest.includes("--scale") ? Number(rest[rest.indexOf("--scale") + 1]) : 1
+  const scale = rest.includes("--scale")
+    ? Number(rest[rest.indexOf("--scale") + 1])
+    : 1
   fixture(rest[0], scale)
 } else if (mode === "run") {
   await run(rest[0], rest[1], rest[2])
 } else {
-  console.error("usage: fixture <dir> [--scale N] | run <memory.cjs> <dir> <data-dir>")
+  console.error(
+    "usage: fixture <dir> [--scale N] | run <memory.cjs> <dir> <data-dir>"
+  )
   process.exit(2)
 }
