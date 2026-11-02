@@ -33,6 +33,7 @@ import {
   markNotificationSeen,
   type Notification,
   notificationList,
+  notificationPreviewText,
   notificationsPopoverOpen,
   removeNotification,
   runNotificationAction,
@@ -638,7 +639,7 @@ export const NotificationList: Component<{
                     <Show when={!expanded()}>
                       <span>
                         {getNotificationContent(entry.id)?.description ??
-                          entry.body}
+                          notificationPreviewText(entry)}
                       </span>
                     </Show>
                   </span>

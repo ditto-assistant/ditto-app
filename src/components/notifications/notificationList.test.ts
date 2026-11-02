@@ -10,6 +10,7 @@ import {
   notificationList as notificationListSignal,
   notificationPeekQueue as notificationPeekQueueSignal,
   notificationPeek as notificationPeekSignal,
+  notificationPreviewText,
   removeNotification,
   replaceServerNotifications,
   resetNotificationsForTest,
@@ -853,5 +854,21 @@ describe("error entries", () => {
       reportable: false,
       retryable: false,
     })
+  })
+})
+
+describe("notificationPreviewText (DITTO-1792)", () => {
+  it("reads a server reply preview's math as text", () => {
+    expect(
+      notificationPreviewText({
+        serverKind: "turn_completed",
+        body: "Render this: $$\\frac{1}{3}$$ and \\(e^{i\\pi}+1=0\\)",
+      })
+    ).toBe("Render this: 1/3 and e^(iπ)+1=0")
+  })
+
+  it("leaves local toast copy exactly as written", () => {
+    const body = "Line one\nLine **two** with $$x$$"
+    expect(notificationPreviewText({ body })).toBe(body)
   })
 })

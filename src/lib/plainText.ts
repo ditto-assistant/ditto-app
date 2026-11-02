@@ -1,13 +1,23 @@
+import { MATH_SPAN, texToText } from "@/lib/mathText"
+
 /**
  * Markdown as one short line of plain words: code fences dropped (closed or
  * cut off), links reduced to their text, quote marks, rules, headings,
- * bullets and emphasis marks removed, whitespace collapsed, cut on a word at
- * `max`. For places that show a preview of a result (a step row, a toast)
- * rather than the result itself.
+ * bullets and emphasis marks removed, TeX math read as plain text
+ * (`$$\frac{1}{3}$$` is "1/3"), whitespace collapsed, cut on a word at `max`.
+ * For places that show a preview of a result (a step row, a toast) rather
+ * than the result itself.
  */
 export function plainText(markdown: string, max = 140): string {
+  // Math is set aside before the markdown passes, which would otherwise eat
+  // its `_` subscripts and `*` products, and read back as text at the end.
+  const math: string[] = []
   const plain = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, " ")
+    .replace(MATH_SPAN, (_, display, bracket, paren, inline) => {
+      math.push(texToText(display ?? bracket ?? paren ?? inline ?? ""))
+      return `\uE000${math.length - 1}\uE001`
+    })
     // A link's destination may hold one pair of parentheses (a wiki URL).
     .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
     .replace(/^[ \t]*(?:>[ \t]*)+/gm, "")
@@ -24,6 +34,7 @@ export function plainText(markdown: string, max = 140): string {
     // Underscores only where they mark emphasis, at the edge of a word: the
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+    .replace(/\uE000(\d+)\uE001/g, (_, i: string) => math[Number(i)] ?? "")
     .replace(/\s+/g, " ")
     .trim()
   if (plain.length <= max) return plain

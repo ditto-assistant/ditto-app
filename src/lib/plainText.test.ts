@@ -60,4 +60,20 @@ describe("plainText", () => {
     expect(cut.length).toBeLessThanOrEqual(41)
     expect(cut.endsWith("…")).toBe(true)
   })
+  it("reads display and inline math as text, not TeX source (DITTO-1792)", () => {
+    expect(
+      plainText(
+        "Render this: $$\\int_0^1 x^2 dx = \\frac{1}{3}$$ and inline \\(e^{i\\pi}+1=0\\)"
+      )
+    ).toBe("Render this: ∫₀¹ x² dx = 1/3 and inline e^(iπ)+1=0")
+    expect(plainText("Area is $\\pi r^2$ and \\[a_1 * b_2\\]")).toBe(
+      "Area is π r² and a₁ * b₂"
+    )
+  })
+
+  it("leaves prices written with dollar signs alone", () => {
+    expect(plainText("It costs $5 and $10, or $5-$10 in bulk.")).toBe(
+      "It costs $5 and $10, or $5-$10 in bulk."
+    )
+  })
 })
