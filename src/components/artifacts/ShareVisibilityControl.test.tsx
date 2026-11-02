@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import type { ComponentProps } from "@solidjs/web"
 import { flush } from "solid-js"
@@ -108,7 +109,11 @@ describe("ShareVisibilityControl Space identity", () => {
     const handle = screen.getByRole("textbox", { name: /Public handle/ })
     fireEvent.input(handle, { target: { value: "x" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }))
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Publish",
+      })
+    )
     flush()
 
     const alert = await screen.findByTestId("ditto-public-handle-error")
@@ -180,7 +185,11 @@ describe("ShareVisibilityControl Space identity", () => {
     expect(handle).toHaveValue("omniaura/ditto")
     fireEvent.input(handle, { target: { value: "ditto" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Publish" }))
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Publish",
+      })
+    )
     flush()
 
     await waitFor(() =>
