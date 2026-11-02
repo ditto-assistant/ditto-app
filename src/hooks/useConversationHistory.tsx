@@ -4744,6 +4744,38 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
+    // A turn this device did not send (another device's, a queued turn's)
+    // is drawn from the stream slot alone. Ending without a pair, it would
+    // vanish with the slot and come back a moment later as its durable failed
+    // row under the same key: a remount, with the streamed text gone in
+    // between. Keep it as a command row, as this device's own turns are, until
+    // that failed row takes it over (buildChatTimeline) or it is dismissed.
+    if (pendingID?.startsWith("remote-") && !slot.queueTurnID && errorMessage) {
+      const scope = pendingCommandScopeKey(
+        user()?.uid ?? "",
+        graphID,
+        getConversationSessionId(sessionId)
+      )
+      const rows = pendingCommandMessages.get(scope) ?? []
+      if (!rows.some((row) => row.id === pendingID)) {
+        pendingCommandMessages.set(scope, [
+          {
+            id: pendingID,
+            sourceContext: slot.sourceContext,
+            messageOrigin: slot.messageOrigin,
+            input: slot.pendingInput,
+            output: [],
+            timestamp: new Date(),
+            score: 0,
+            vector_distance: 0,
+            depth: 0,
+            ...optimisticMessageMetadata(slot),
+          },
+          ...rows,
+        ])
+        setPendingCommandRevision((revision) => revision + 1)
+      }
+    }
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     if (pendingID) {

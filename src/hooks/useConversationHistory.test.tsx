@@ -2924,6 +2924,45 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
+    const get = renderProvider()
+    const turn = { turnID: "turn-remote-error" }
+    get().startRemoteStream("main", "Their question", "", turn)
+    flush()
+    get().appendRemoteStream("main", "Partial reply", "", turn)
+    flush()
+    const rowId = "remote-turn-remote-error"
+    expect(get().messages()[0]?.id).toBe(rowId)
+
+    get().finishRemoteStream("main", "", "", turn, "The reply failed.")
+    flush()
+
+    // No frame without the row: it is still there, with what streamed and
+    // the failure copy, once the slot has gone.
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === rowId)
+    ).toEqual([
+      expect.objectContaining({
+        id: rowId,
+        output: [
+          { type: "text", content: "Partial reply" },
+          { type: "text", content: "The reply failed." },
+        ],
+      }),
+    ])
+    // Dismissing the failed turn forgets it.
+    get().discardCommandMessage("main", "", "turn-remote-error")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === rowId)
+    ).toBe(false)
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
 
