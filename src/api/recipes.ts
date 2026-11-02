@@ -720,10 +720,12 @@ export function runRecipeNow(
   id: string,
   kgId: string,
   inputs?: unknown,
-  // The in-chat run card pressing Run now: the backend writes the run into
-  // that stored card, so it opens this run after a reload, and hands back the
-  // same run if the card already started one.
-  toolCallId?: string
+  // The in-chat card pressing Run now. A run card (`toolCallId`) starts one
+  // run, written into the stored card and handed back if pressed again. A
+  // saved workflow card (`savedCardToolCallId`) runs as often as the person
+  // likes; the run it started last is written into it. Either way the card
+  // opens that run after a reload.
+  card: { toolCallId?: string; savedCardToolCallId?: string } = {}
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
     `${base(userId)}/${encodeURIComponent(id)}/run-now?kg=${encodeURIComponent(kgId)}`,
@@ -732,7 +734,10 @@ export function runRecipeNow(
       method: "POST",
       body: {
         ...(inputs ? { inputs } : {}),
-        ...(toolCallId ? { toolCallId } : {}),
+        ...(card.toolCallId ? { toolCallId: card.toolCallId } : {}),
+        ...(card.savedCardToolCallId
+          ? { savedCardToolCallId: card.savedCardToolCallId }
+          : {}),
       },
     }
   )

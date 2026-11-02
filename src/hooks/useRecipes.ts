@@ -385,10 +385,21 @@ export function useRunRecipeNow(opts: { quiet?: boolean } = {}) {
   return useMutation<
     RecipeRun,
     Error,
-    { id: string; kgId: string; inputs?: unknown; toolCallId?: string }
+    {
+      id: string
+      kgId: string
+      inputs?: unknown
+      toolCallId?: string
+      savedCardToolCallId?: string
+    }
   >(() => ({
-    mutationFn: async ({ id, kgId, inputs, toolCallId }) =>
-      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs, toolCallId)),
+    mutationFn: async ({ id, kgId, inputs, toolCallId, savedCardToolCallId }) =>
+      unwrap(
+        await runRecipeNow(user()!.uid, id, kgId, inputs, {
+          toolCallId,
+          savedCardToolCallId,
+        })
+      ),
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })

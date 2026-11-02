@@ -419,6 +419,8 @@ describe("RecipeApprovalCard after Apply", () => {
       expect(mocks.runNowAsync).toHaveBeenCalledWith({
         id: "recipe-new",
         kgId: "",
+        // The stored card learns the run, so a reload still opens it.
+        savedCardToolCallId: "tc-next",
       })
     )
     // No navigation: the result shows on the card.

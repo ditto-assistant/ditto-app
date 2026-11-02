@@ -168,6 +168,41 @@ describe("WorkflowCard", () => {
     expect(mocks.runNow).toHaveBeenCalledWith({ id: "r1", kgId: "kg1" })
   })
 
+  // DITTO-1227: the run a saved card started lived only in the component, so
+  // after a reload the card had no Open run. Run now sends the card's tool
+  // call (the backend writes lastRunId into it), and a reloaded card follows
+  // that run again.
+  it("sends its tool call with Run now, so the stored card learns the run", async () => {
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowCard
+          card={WorkflowCardSchema.parse({
+            kind: "workflow_card",
+            recipeId: "r1",
+            name: "Customer feedback intake",
+            state: "manual",
+          })}
+          toolCallId="toolu_saved_1"
+        />
+      </QueryClientProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Run now/ }))
+    flush()
+    expect(await screen.findByText("run status")).toBeTruthy()
+    expect(mocks.runNow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "r1",
+        savedCardToolCallId: "toolu_saved_1",
+      })
+    )
+  })
+
+  it("follows the run it started last after a reload", () => {
+    renderCard({ lastRunId: "run-from-before" })
+    expect(screen.getByText("run status")).toBeTruthy()
+    expect(mocks.runNow).not.toHaveBeenCalled()
+  })
+
   // A saved workflow can require an input nothing has a value for; a run
   // started without it is refused, so the card asks for it first.
   it("asks for a required input before it runs", async () => {

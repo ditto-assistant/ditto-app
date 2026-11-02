@@ -217,8 +217,8 @@ const CARD_ADAPTERS = [
   ),
   // show_workflow (or create_workflow for one the user already has): a saved
   // workflow with its live state.
-  defineCardAdapter("workflow_card", WorkflowCardSchema, (card) => (
-    <WorkflowCard card={card} />
+  defineCardAdapter("workflow_card", WorkflowCardSchema, (card, context) => (
+    <WorkflowCard card={card} toolCallId={context.toolCallId} />
   )),
   // Same card as recipe_proposal; it switches to a PATCH on Apply when the
   // proposal names a workflow that already exists.

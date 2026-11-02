@@ -75,6 +75,9 @@ export const WorkflowCardSchema = z.object({
   schedule: z.string().optional(),
   state: z.enum(["active", "paused", "manual"]),
   alreadyExists: z.boolean().optional(),
+  // The run this card's Run now started last, written into the stored card,
+  // so a reloaded card still follows and opens it (DITTO-1227).
+  lastRunId: z.string().optional(),
 })
 
 export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
@@ -95,6 +98,12 @@ export const WorkflowCard: Component<{
   // Puts the workflow back as it was before the edit. It gets the schedule row
   // the workflow has now, and resolves false when it could not.
   onUndo?: (currentAutomationId?: string) => Promise<boolean>
+  // The tool call that drew this card, sent with Run now so the backend
+  // writes the run into the stored card.
+  toolCallId?: string
+  // The run Run now started last, from the stored card: followed again after
+  // a reload. Defaults to the card's own lastRunId.
+  lastRunId?: string
 }> = (props) => {
   const t = useT()
   const recipes = useRecipesList()
@@ -102,7 +111,9 @@ export const WorkflowCard: Component<{
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [runId, setRunId] = createSignal("")
+  const [runId, setRunId] = createSignal(
+    props.lastRunId ?? props.card.lastRunId ?? ""
+  )
   const [starting, setStarting] = createSignal(false)
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -232,6 +243,7 @@ export const WorkflowCard: Component<{
         id: props.card.recipeId,
         kgId: props.card.kgId,
         ...(Object.keys(inputs).length > 0 ? { inputs } : {}),
+        savedCardToolCallId: props.toolCallId,
       })
       setRunId(run.id)
     } catch {

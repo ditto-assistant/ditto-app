@@ -166,6 +166,9 @@ export const RecipeApprovalProposalSchema = z.object({
   // assistant) know which workflow and schedule it created.
   appliedRecipeId: z.string().nullable().optional(),
   appliedAutomationId: z.string().nullable().optional(),
+  // The run the applied card's Run now started last, written into the stored
+  // card, so a reloaded card still follows and opens it.
+  lastRunId: z.string().nullable().optional(),
   // Set when the card came from a template (use_workflow_template): the card
   // re-resolves it once the person connects an app it needs.
   templateId: z.string().nullable().optional(),
@@ -1562,6 +1565,8 @@ export const RecipeApprovalCard: Component<{
             }
             appliedAt={props.proposal.appliedAt ?? undefined}
             onUndo={canUndoEdit() ? onUndo : undefined}
+            toolCallId={props.idempotencyKey}
+            lastRunId={props.proposal.lastRunId ?? undefined}
           />
         )}
       </Show>
