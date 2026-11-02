@@ -130,7 +130,8 @@ async function installProbe(page: Page) {
         focused: !!ta && document.activeElement === ta,
         value: ta ? ta.value : null,
         skeleton,
-        disabled: !!ta?.disabled || ta?.getAttribute("aria-disabled") === "true",
+        disabled:
+          !!ta?.disabled || ta?.getAttribute("aria-disabled") === "true",
         placeholder: ta?.getAttribute("placeholder") ?? null,
         box: shellRect
           ? [shellRect.top, shellRect.height, shellRect.width]
@@ -245,7 +246,10 @@ async function waitForIdleReply(page: Page) {
   // The stop button replaces send while a reply streams.
   await page
     .waitForFunction(
-      () => !document.querySelector("[aria-label='Stop generation'], [aria-label='Stopping response']"),
+      () =>
+        !document.querySelector(
+          "[aria-label='Stop generation'], [aria-label='Stopping response']"
+        ),
       undefined,
       { timeout: 20_000 }
     )
@@ -328,7 +332,8 @@ function summarize(
   const removals = rec.mutations.filter((m) => m.kind === "removed").length
   const additions = rec.mutations.filter((m) => m.kind === "added").length
   const failures: string[] = []
-  if (frames.length < 10) failures.push(`coverage: only ${frames.length} frames`)
+  if (frames.length < 10)
+    failures.push(`coverage: only ${frames.length} frames`)
   if (!first?.visible) failures.push("precondition: composer not visible")
   if (expect.focusAfter && !first?.focused)
     failures.push("precondition: composer not focused")
