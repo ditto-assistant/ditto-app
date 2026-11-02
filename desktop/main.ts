@@ -16,6 +16,11 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
+  type GoogleSignInHandle,
+  PAIRING_CODE_PATTERN,
+  startGoogleSignIn,
+} from "./googleSignIn"
+import {
   appendFileSync,
   existsSync,
   mkdirSync,
@@ -705,6 +710,55 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   }
+})
+
+let pendingGoogleSignIn: GoogleSignInHandle | null = null
+
+// Google sign-in happens in the default browser so it reuses the person's
+// existing Google session; see googleSignIn.ts.
+ipcMain.handle("desktop:google-sign-in", async (event, options: unknown) => {
+  if (!trustedSender(event)) return { ok: false, code: "failed" }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { pairingCode?: unknown })
+      : {}
+  const pairingCode = request.pairingCode
+  if (
+    typeof pairingCode !== "string" ||
+    !PAIRING_CODE_PATTERN.test(pairingCode)
+  ) {
+    return { ok: false, code: "failed" }
+  }
+
+  pendingGoogleSignIn?.cancel()
+  const handle = startGoogleSignIn({
+    appOrigin: desktopAppURL.origin,
+    pairingCode,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
+  })
+  pendingGoogleSignIn = handle
+  const result = await handle.result
+  if (pendingGoogleSignIn === handle) pendingGoogleSignIn = null
+
+  if (result.ok) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      window.show()
+    }
+    app.focus({ steal: true })
+  } else if (result.code === "failed") {
+    logDesktopError("Google sign-in in the default browser failed")
+  }
+  return result
+})
+
+ipcMain.handle("desktop:google-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  pendingGoogleSignIn?.cancel()
+  return { ok: true }
 })
 
 ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
