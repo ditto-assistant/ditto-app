@@ -85,6 +85,8 @@ export interface FeedFixture {
    * deliberately malformed page.
    */
   allowConsole?: string[]
+  /** Feature flags the case turns on for its tab (and back off after). */
+  flags?: string[]
   /** Images under /qa-media/ answer slowly (4 s) or fail (404). */
   media?: "slow" | "broken"
   /** Scroll up to the middle before the slow content lands. */
@@ -260,7 +262,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
   {
     id: "legacy-content-only-pair",
     covers: ["row:legacy-content"],
-    note: "A pre-v2 pair: no input/output parts, only legacy fields.",
+    note: "A pre-v2 pair (legacy prompt/response fields, no parts). The schema drops those fields and the feed draws only parts, so this is an empty row: ChatMessage's legacy-content branch is not reachable from the feed.",
     items: [
       {
         id: "qa-legacy-1",
@@ -272,7 +274,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         response: "QA legacy response",
       },
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, absentText: ["QA legacy response"] },
   },
   {
     id: "empty-reply",
@@ -592,7 +594,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         )
       ),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, selector: ['[data-testid="code-mode-script"]'] },
   },
   {
     id: "large-tool-result",
@@ -702,7 +704,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         orphan("qa-g-3", "notes", "QA plain **markdown** result")
       ),
     ],
-    expect: { rows: 3 },
+    expect: { rows: 3, text: ["QA issue one", "QA xml memory", "QA plain"] },
   },
   {
     id: "tool-search-results",
@@ -798,7 +800,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         tool("qa-gu-1", "gen_ui", {}, genUIBackendResult, "Here you go.")
       ),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, asUI: ["Log today's session"] },
   },
   {
     id: "billing-control-card",
@@ -817,12 +819,19 @@ export const FEED_FIXTURES: FeedFixture[] = [
             kind: "billing_control",
             uiId: "qa-billing-ui",
             title: "QA billing card",
+            // A billing card carries server facts only: no generated actions
+            // or inputs (BillingControlTransportSchema).
+            sections: [{ type: "facts", title: "Plan", body: "", items: [] }],
+            actions: [],
+            inputs: [],
+            // The contract fixture's A2UI surface is keyed by its own uiId.
+            a2ui: undefined,
             billingControl: { kind: "billing", view: "overview" },
           }
         )
       ),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, asUI: ["QA billing card"] },
   },
   {
     id: "thread-compaction-marker",
@@ -1258,12 +1267,13 @@ export const FEED_FIXTURES: FeedFixture[] = [
         )
       ),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, asUI: ["QA browser page"] },
   },
   {
     id: "chat-app-discovery",
     covers: ["tool:discover_apps", "result:chat-discovery"],
     note: "App discovery offer (flag chat_app_discovery).",
+    flags: ["chat_app_discovery"],
     items: [
       pair(
         "qa-disc-1",
@@ -1289,7 +1299,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         )
       ),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, asUI: ["QA Notion"] },
   },
 
   /* ---------------------------- reasoning & extras --------------------------- */
@@ -1498,7 +1508,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
         }),
       }),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, text: ["QA probe reply"] },
   },
   {
     id: "conversation-start-and-days",
@@ -1528,7 +1538,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
       pair("qa-dup-1", "QA duplicated prompt", "First copy"),
       pair("qa-dup-1", "QA duplicated prompt", "Second copy"),
     ],
-    expect: { rows: 1 },
+    expect: { rows: 1, text: ["QA duplicated prompt"] },
   },
   {
     id: "missing-optional-fields",

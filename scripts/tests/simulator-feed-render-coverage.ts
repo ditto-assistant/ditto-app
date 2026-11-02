@@ -198,6 +198,14 @@ async function runCase(
     .map((item) => (item as { id?: unknown }).id)
     .filter((id): id is string => typeof id === "string")
 
+  if (fixture.flags?.length)
+    await page.evaluate(
+      (flags) =>
+        window.__dittoSimulator!.setFlags(
+          Object.fromEntries(flags.map((flag) => [flag, true]))
+        ),
+      fixture.flags
+    )
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   // The case's rows are drawn (or the feed settled into its error state).
   await page.waitForFunction(
@@ -407,6 +415,14 @@ async function runCase(
     await page.waitForTimeout(250)
   }
   const oracle = await checkExpectation(page, fixture.expect)
+  if (fixture.flags?.length)
+    await page.evaluate(
+      (flags) =>
+        window.__dittoSimulator!.setFlags(
+          Object.fromEntries(flags.map((flag) => [flag, false]))
+        ),
+      fixture.flags
+    )
 
   const mediaErrors = consoleErrors.filter(
     (text) => text.includes("404") || text.includes("Failed to load resource")
