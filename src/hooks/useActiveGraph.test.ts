@@ -65,8 +65,27 @@ describe("useActiveGraphState", () => {
       status: "main",
       label: "Main Memory",
       canWrite: true,
+      canAdminister: true,
       ready: true,
     })
+  })
+
+  it("lets only a graph owner or admin moderate teammates' queued turns", () => {
+    mocks.alias = "team-space"
+    for (const [role, canAdminister] of [
+      ["owner", true],
+      ["admin", true],
+      ["editor", false],
+      ["viewer", false],
+    ] as const) {
+      mocks.query.data = {
+        knowledgeGraphs: [
+          { alias: "team-space", kgID: "app_team_owner", canWrite: true, role },
+        ],
+      }
+      const { result } = renderHook(useActiveGraphState)
+      expect(result().canAdminister).toBe(canAdminister)
+    }
   })
 
   it("does not reinterpret a pending non-main alias as personal main", () => {
@@ -168,6 +187,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Team Space",
       canWrite: true,
+      canAdminister: false,
       ready: true,
       companyID: "company-id",
       companySlug: "omniaura",
@@ -212,6 +232,7 @@ describe("useActiveGraphState", () => {
       status: "resolved",
       label: "Engineering",
       canWrite: true,
+      canAdminister: false,
       ready: true,
     })
     expect(mocks.setAlias).toHaveBeenCalledWith(
