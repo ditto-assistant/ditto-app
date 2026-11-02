@@ -40,6 +40,7 @@
     "capabilities:check": "bun scripts/build-capability-manifest.ts --check && bun test ./scripts/build-capability-manifest.test.ts",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "test:preview-ws-smoke": "bun scripts/tests/preview-ws-smoke.ts",
+    "test:live-recovery-qa": "bun scripts/tests/live-recovery-qa.ts",
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
     "test:friend-search-layout": "bun scripts/tests/simulator-friend-search-layout.ts",
     "test:simulator-code-mode": "bun scripts/tests/simulator-code-mode.ts",
