@@ -121,11 +121,7 @@ import { parseCsv } from "@/lib/csvUtils"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
-import {
-  buildErrorFeedbackPrompt,
-  requestErrorFeedback,
-  toUserFacingError,
-} from "@/lib/errors"
+import { sendErrorFeedback, toUserFacingError } from "@/lib/errors"
 import { hasErrorStatus } from "@/types/errors"
 import {
   previewDownloadName,
@@ -734,15 +730,17 @@ export default function FilePreview(props: {
   // The stored body is missing or unreadable (a 404 from object storage is
   // the known case): nothing the user can do fixes it, so the way out is a
   // report that carries the request's reference.
-  const sendReadFeedback = () =>
-    requestErrorFeedback({
-      prompt: buildErrorFeedbackPrompt(
-        toUserFacingError(readQuery.error, t, {
+  const readFailure = createMemo(() =>
+    readQuery.isError
+      ? toUserFacingError(readQuery.error, t, {
           operation: t(msg("Couldn't open this file")),
-        }),
-        "Files"
-      ),
-    })
+        })
+      : null
+  )
+  const sendReadFeedback = () => {
+    const failure = readFailure()
+    if (failure) sendErrorFeedback(failure, t, "Files")
+  }
 
   const save = async (options?: {
     baseRevision?: number
@@ -1899,13 +1897,15 @@ export default function FilePreview(props: {
                   <T>This file's content isn't available</T>
                 </Show>
               </p>
-              <button
-                type="button"
-                class="directory-primary-action"
-                onClick={() => void sendReadFeedback()}
-              >
-                <T>Send feedback</T>
-              </button>
+              <Show when={readFailure()?.reportable}>
+                <button
+                  type="button"
+                  class="directory-primary-action"
+                  onClick={sendReadFeedback}
+                >
+                  <T>Send feedback</T>
+                </button>
+              </Show>
             </div>
           </Match>
           <Match when={viewMode() === "source" && canShowSource()}>

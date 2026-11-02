@@ -1199,6 +1199,22 @@ describe("FilePreview", () => {
     expect(mocks.update).not.toHaveBeenCalled()
   })
 
+  it("offers no feedback for a read failure the user can fix themselves", () => {
+    mocks.read = {
+      data: undefined,
+      isPending: false,
+      isLoading: false,
+      isError: true,
+      error: new DittoHTTPError(401, "HTTP 401"),
+    } as typeof mocks.read
+    renderPreview()
+
+    expect(
+      screen.getByText("This file's content isn't available")
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Send feedback" })).toBeNull()
+  })
+
   it("carries file identity into the image viewer", async () => {
     const image = {
       ...artifact,
