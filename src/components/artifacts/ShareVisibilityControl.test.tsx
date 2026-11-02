@@ -5,7 +5,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { flush, type ComponentProps } from "solid-js"
+import type { ComponentProps } from "@solidjs/web"
+import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
