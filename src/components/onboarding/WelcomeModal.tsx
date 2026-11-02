@@ -111,7 +111,16 @@ export default function WelcomeModal(props: {
 
   // Only work in flight disables the buttons, and it says so while it lasts.
   // Missing consent leaves them pressable so a press can explain itself.
-  const busy = () => props.needsTerms && (terms.loading() || terms.saving())
+  // Recording consent is two writes in sequence (Terms, then AI processing)
+  // and takes seconds on a slow link, so the button that was pressed says so
+  // until the modal closes instead of looking idle (DITTO-1796).
+  const [pendingChoice, setPendingChoice] = createSignal<WelcomeChoice | null>(
+    null
+  )
+  const pressed = (choice: WelcomeChoice) => pendingChoice() === choice
+  const busy = () =>
+    pendingChoice() !== null ||
+    (props.needsTerms && (terms.loading() || terms.saving()))
   const needsAgreement = () => props.needsTerms && !agreed()
 
   const showConsent = () => {
@@ -128,7 +137,12 @@ export default function WelcomeModal(props: {
         return
       }
       setLastChoice(choice)
-      if (!(await terms.accept(emailChoices()))) return
+      setPendingChoice(choice)
+      const accepted = await terms.accept(emailChoices())
+      if (!accepted) {
+        setPendingChoice(null)
+        return
+      }
     }
     props.onDone(choice)
   }
@@ -364,8 +378,15 @@ export default function WelcomeModal(props: {
                   props.needsTerms ? "welcome-consent-status" : undefined
                 }
                 data-testid="welcome-continue"
+                aria-busy={pressed("chat") ? "true" : "false"}
                 onClick={() => void choose("chat")}
               >
+                <Show when={pressed("chat")}>
+                  <Loader2
+                    class="mr-2 h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                </Show>
                 <T>Continue</T>
               </Button>
             }
@@ -380,8 +401,12 @@ export default function WelcomeModal(props: {
                 props.needsTerms ? "welcome-consent-status" : undefined
               }
               data-testid="welcome-connect-apps"
+              aria-busy={pressed("apps") ? "true" : "false"}
               onClick={() => void choose("apps")}
             >
+              <Show when={pressed("apps")}>
+                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              </Show>
               <T>Connect apps</T>
             </Button>
             <Button
@@ -395,8 +420,12 @@ export default function WelcomeModal(props: {
                 props.needsTerms ? "welcome-consent-status" : undefined
               }
               data-testid="welcome-start-chatting"
+              aria-busy={pressed("chat") ? "true" : "false"}
               onClick={() => void choose("chat")}
             >
+              <Show when={pressed("chat")}>
+                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              </Show>
               <T>Start chatting</T>
             </Button>
           </Show>

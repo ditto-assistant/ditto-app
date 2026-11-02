@@ -1,5 +1,6 @@
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { plainText } from "@/lib/plainText"
 import {
   CompactionStatusPayloadSchema,
   hasCompactedContent,
@@ -53,6 +54,29 @@ export type NotificationKind =
  * family — and an unrecognized kind degrades to "system" rather than
  * disappearing.
  */
+/**
+ * A notification body as the one line a row or toast shows. Bodies carry the
+ * message preview verbatim, so markdown and TeX ("Ditto replied" to a math
+ * question) arrive as source; the transcript renders them, these surfaces
+ * cannot (DITTO-1792).
+ */
+export function notificationPreviewText(
+  entry: Pick<Notification, "body" | "serverKind">
+): string {
+  // Only server rows quote a message. Local toast copy is written for its
+  // surface and may break lines on purpose.
+  if (!entry.serverKind) return entry.body
+  // A code-only body flattens to nothing; never fall back to its raw fence.
+  return (
+    plainText(entry.body, 280) ||
+    entry.body
+      .replace(/```[\s\S]*?(?:```|$)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280)
+  )
+}
+
 export function kindFromServerKind(kind: string): NotificationKind {
   switch (kind) {
     case "agent_job_awaiting_approval":

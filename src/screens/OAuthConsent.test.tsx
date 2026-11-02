@@ -19,6 +19,7 @@ import OAuthConsent, {
   oauthClientDisplayName,
   orgScopeNarrowedTo,
   skipsConsent,
+  urlClientHosts,
   usesAgentConnection,
 } from "./OAuthConsent"
 // Copy of backend pkg/oauth/testdata/consent_scopes.json (its
@@ -327,6 +328,9 @@ describe("OAuth multi-agent consent UI", () => {
       expect(
         await screen.findByText(/Memories are organized automatically/)
       ).toBeVisible()
+      expect(screen.getByTestId("oauth-client-hosts")).toHaveTextContent(
+        "Client hosted at chatgpt.com"
+      )
       expect(screen.queryByText("Connect agents")).toBeNull()
       await clickContinue()
       await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
@@ -790,6 +794,47 @@ describe("OAuth spending consent UI", () => {
         "https://claude.ai/oauth/mcp-oauth-client-metadata"
       )
     ).toBe("Claude")
+  })
+  it.each([
+    "https://evil.example/claude.ai/mcp-oauth-client-metadata",
+    "https://claude.ai.evil.example/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai@evil.example/oauth/mcp-oauth-client-metadata",
+    "https://user@claude.ai/oauth/mcp-oauth-client-metadata",
+    "http://claude.ai/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata?x=1",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata#x",
+    "https://claude.ai/other/mcp-oauth-client-metadata",
+  ])("never names a lookalike client Claude: %s", (id) => {
+    expect(oauthClientDisplayName(id)).not.toBe("Claude")
+  })
+  it("names both hosts for a metadata-URL client", () => {
+    expect(
+      urlClientHosts(
+        "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        "https://claude.ai/api/mcp/auth_callback"
+      )
+    ).toEqual({ client: "claude.ai", redirect: "claude.ai" })
+    expect(
+      urlClientHosts(
+        "https://evil.example/client.json",
+        "https://collector.example/cb"
+      )
+    ).toEqual({ client: "evil.example", redirect: "collector.example" })
+    expect(
+      urlClientHosts("https://evil.example/client.json", "cursor://cb")
+    ).toEqual({ client: "evil.example", redirect: "" })
+    for (const loopback of [
+      "http://127.0.0.1:62440/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(
+        urlClientHosts("https://tool.example/client.json", loopback)
+      ).toEqual({ client: "tool.example", redirect: "" })
+    }
+    expect(urlClientHosts("ditto-9588e2526f", "https://a.example/cb")).toBe(
+      null
+    )
   })
   it("recognizes canonical ChatGPT Codex metadata URLs", () => {
     for (const token of ["C9fcT1FZX9p0", "another-client_123"]) {

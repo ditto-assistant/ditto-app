@@ -29,6 +29,17 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("explains a teammate's queued message without offering feedback (DITTO-944)", () => {
+    const ue = toUserFacingError({
+      code: "turn_not_owned",
+      status: 409,
+      message: "you can't change a message someone else sent",
+    })
+    expect(ue.title).toBe("That message isn't yours to change")
+    expect(ue.message).toContain("A teammate sent it")
+    expect(ue.reportable).toBe(false)
+  })
+
   it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
     const ue = toUserFacingError({
       code: "live_connection_failed",

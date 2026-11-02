@@ -1839,6 +1839,20 @@ body.platform-native.native-keyboard-animating
   box-shadow: none !important;
 }
 
+/* The pill is the focus indicator. The flat-surface reset below clears the
+   pill's ring, and the drawer and studio outlines (id / html-anchored
+   selectors) then drew a tight rectangle around the bare input, flush against
+   the typed text and excluding the search icon (Add friend, DITTO-1917).
+   The repeated class outranks the reset's :is() list (0,3,2). */
+:is(.product-shell, .portal-scope) .search-field.search-field:focus-within {
+  box-shadow: var(--app-focus-ring);
+}
+
+#v2-top-drawer-root .search-field input:focus-visible,
+html .product-shell.studio-shell .search-field input:focus-visible {
+  outline: 0;
+}
+
 .search-field input::placeholder {
   color: var(--app-muted);
   opacity: 0.9;
@@ -11141,7 +11155,10 @@ html.dark .mobile-sidebar-wave {
   margin-inline: auto;
   gap: 24px;
   align-content: start;
-  padding: 28px var(--app-settings-panel-gutter) 40px;
+  /* The fallback matters where a settings page mounts outside
+     .settings-panel-system (the /chat/archive surface): an undefined variable
+     invalidates the whole declaration and leaves the page with no gutter. */
+  padding: 28px var(--app-settings-panel-gutter, 20px) 40px;
 }
 
 .settings-intro {

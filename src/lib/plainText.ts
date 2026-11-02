@@ -1,13 +1,52 @@
+import { MATH_SPAN, texToText } from "@/lib/mathText"
+
 /**
  * Markdown as one short line of plain words: code fences dropped (closed or
  * cut off), links reduced to their text, quote marks, rules, headings,
- * bullets and emphasis marks removed, whitespace collapsed, cut on a word at
- * `max`. For places that show a preview of a result (a step row, a toast)
- * rather than the result itself.
+ * bullets and emphasis marks removed, TeX math read as plain text
+ * (`$$\frac{1}{3}$$` is "1/3"), whitespace collapsed, cut on a word at `max`.
+ * For places that show a preview of a result (a step row, a toast) rather
+ * than the result itself.
  */
+/** `\[` and `\(` are also Markdown escapes: `\[note\]` is a literal bracket. */
+const LOOKS_LIKE_TEX = /[\\^_=<>+]|\d/
+
+/**
+ * A private-use character the text does not contain, to mark set-aside spans,
+ * or null when it contains every one of them (then nothing is set aside).
+ */
+function unusedMark(text: string): string | null {
+  for (let code = 0xe000; code <= 0xf8ff; code++) {
+    const mark = String.fromCharCode(code)
+    if (!text.includes(mark)) return mark
+  }
+  return null
+}
+
 export function plainText(markdown: string, max = 140): string {
-  const plain = markdown
-    .replace(/```[\s\S]*?(?:```|$)/g, " ")
+  // Inline code and math are set aside before the markdown passes, which
+  // would otherwise eat a formula's `_` subscripts and `*` products or turn
+  // `$x$` inside code into math, and are read back at the end. The marker is
+  // a character the input does not contain, so no user text can collide.
+  const mark = unusedMark(markdown)
+  const kept: string[] = []
+  const keep = (text: string) => {
+    kept.push(text)
+    return `${mark}${kept.length - 1}${mark}`
+  }
+  const withoutFences = markdown.replace(/```[\s\S]*?(?:```|$)/g, " ")
+  const plain = (
+    mark === null
+      ? withoutFences
+      : withoutFences
+          .replace(/`([^`\n]+)`/g, (_, code: string) => keep(code))
+          .replace(MATH_SPAN, (span, display, bracket, paren, inline) => {
+            const tex: string = display ?? bracket ?? paren ?? inline ?? ""
+            if ((bracket ?? paren) !== undefined && !LOOKS_LIKE_TEX.test(tex))
+              return span
+            return keep(texToText(tex))
+          })
+  )
     // A link's destination may hold one pair of parentheses (a wiki URL).
     .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
     .replace(/^[ \t]*(?:>[ \t]*)+/gm, "")
@@ -24,6 +63,10 @@ export function plainText(markdown: string, max = 140): string {
     // Underscores only where they mark emphasis, at the edge of a word: the
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
+    .replace(
+      mark === null ? /(?!)/g : new RegExp(`${mark}(\\d+)${mark}`, "g"),
+      (_, i: string) => kept[Number(i)] ?? ""
+    )
     .replace(/\s+/g, " ")
     .trim()
   if (plain.length <= max) return plain
