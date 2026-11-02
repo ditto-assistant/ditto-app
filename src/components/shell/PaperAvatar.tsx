@@ -1,12 +1,4 @@
-import {
-  createSignal,
-  For,
-  Match,
-  onCleanup,
-  onMount,
-  Show,
-  Switch,
-} from "solid-js"
+import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
 
 // Paper family agent identities (design: DITTO-1491, mockup PR #3482). Every
 // bot is a sheet of paper with a face: one of seven silhouettes, one of five
@@ -285,22 +277,20 @@ function Hand(props: { x: number; y: number; size: number }) {
  * pauses while the row is off screen and stops for reduced motion.
  */
 function WorkingPaper(props: { look: PaperLook; size: number }) {
-  let root: HTMLSpanElement | undefined
+  const [root, setRoot] = createSignal<HTMLSpanElement>()
   const [visible, setVisible] = createSignal(true)
-  onMount(() => {
-    if (!root || typeof IntersectionObserver === "undefined") return
+  createEffect(root, (element) => {
+    if (!element || typeof IntersectionObserver === "undefined") return
     const observer = new IntersectionObserver(
-      ([entry]) => setVisible(entry.isIntersecting),
+      ([entry]) => setVisible(!!entry?.isIntersecting),
       { threshold: 0.1 }
     )
-    observer.observe(root)
-    onCleanup(() => observer.disconnect())
+    observer.observe(element)
+    return () => observer.disconnect()
   })
   return (
     <span
-      ref={(element) => {
-        root = element
-      }}
+      ref={setRoot}
       class="paper-avatar paper-avatar--working"
       data-tint={PAPER_TINTS[props.look.tint]}
       data-body={props.look.body}
