@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import BotSidebar from "./BotSidebar"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { setSidebarDrill } from "./agentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -45,6 +49,8 @@ const mocks = vi.hoisted(() => ({
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   sessions: [] as Session[],
+  streaming: [] as string[],
+  surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openMainChat: vi.fn(),
@@ -68,6 +74,7 @@ const mocks = vi.hoisted(() => ({
   fileAgent: vi.fn(),
   unfileAgent: vi.fn(),
   renameSection: vi.fn(),
+  foldThreads: false,
 }))
 
 vi.mock("@/hooks/useChatSections", () => ({
@@ -114,9 +121,14 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
   }),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => "chat" }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.surface,
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: (id: string) => mocks.streaming.includes(id),
+    streamingThreadIds: () => mocks.streaming,
+  }),
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: 10 },
@@ -150,9 +162,14 @@ vi.mock("./RemoteSessions", () => ({
     <p>remote sessions for {props.harness}</p>
   ),
 }))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "fold_threads" && mocks.foldThreads,
+}))
 vi.mock("./AgentRowMenu", () => ({
   default: (props: {
     agentName: string
+    newThread?: boolean
     onShowHistory?: () => void
     onArchive?: () => void
     onNewSection?: () => void
@@ -161,6 +178,9 @@ vi.mock("./AgentRowMenu", () => ({
       <button aria-label={`Ditto actions for ${props.agentName}`}>
         Actions
       </button>
+      {props.newThread !== false && (
+        <button aria-label={`New thread in ${props.agentName}`} />
+      )}
       {props.onShowHistory && (
         <button
           aria-label={`${props.agentName} chats`}
@@ -231,8 +251,10 @@ describe("BotSidebar", () => {
     mocks.fetching = () => false
     mocks.counts = null
     mocks.sessions = []
+    mocks.streaming = []
     mocks.laneOptions = []
     mocks.laneRows = []
+    mocks.foldThreads = false
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -373,6 +395,41 @@ describe("BotSidebar", () => {
   })
   afterEach(cleanup)
 
+  it("animates every working agent at once and leaves idle ones still", () => {
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...["a1", "a2", "a3", "a4", "a5", "idle1", "idle2"].map((id) =>
+        agent(id, { name: `Agent ${id}` })
+      ),
+    ]
+    // Five agents busy: three on their main thread, one on a side thread,
+    // one through a socket frame on a thread outside the loaded page.
+    mocks.sessions = [thread("a4-side", { agentId: "a4" })]
+    mocks.streaming = [
+      "main",
+      "a1-main",
+      "a2-main",
+      "a3-main",
+      "a4-side",
+      "a5-main",
+    ]
+    render(() => <BotSidebar />)
+    const working = [
+      ...document.querySelectorAll(".agent-avatar[data-working]"),
+    ]
+    expect(working).toHaveLength(6)
+    const animated = document.querySelectorAll(".paper-avatar--working")
+    expect(animated).toHaveLength(5)
+    const list = screen.getByRole("list", { name: "Agents" })
+    for (const id of ["idle1", "idle2"]) {
+      const row = [...list.querySelectorAll(".bot-row")].find((el) =>
+        el.textContent?.includes(`Agent ${id}`)
+      )!
+      expect(row.querySelector(".agent-avatar[data-working]")).toBeNull()
+      expect(row.querySelector("svg.paper-avatar")).not.toBeNull()
+    }
+  })
+
   it("lists only Ditto agents, with Ditto as the primary card", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     render(() => <BotSidebar />)
@@ -411,14 +468,14 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
   })
 
-  it("opens Ditto on its empty Home screen without starting a thread", () => {
+  it("opens Ditto on its conversation's latest messages", () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
-    // Main's one conversation, on the new-chat screen: not a New Thread draft
-    // (openNewChat with an agent), not the old history view.
-    expect(mocks.openMainChat).toHaveBeenCalledOnce()
+    // Main's conversation itself: not the empty new-chat screen, not a New
+    // Thread draft.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openMainChat).not.toHaveBeenCalled()
     expect(mocks.openNewChat).not.toHaveBeenCalled()
-    expect(mocks.openMainAgent).not.toHaveBeenCalled()
   })
 
   it("shows only pinned threads and threads active today under their agent", () => {
@@ -454,15 +511,62 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
   })
 
-  it("starts a thread with another agent only from that agent's +", () => {
+  it("lists agents only, with no thread rows or new threads, when threads are folded", () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString()
+    mocks.sessions = [
+      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
+      thread("ops-pinned", { agentId: "ops", pinned: true }),
+      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+    ]
+    mocks.foldThreads = true
     render(() => <BotSidebar />)
-    fireEvent.click(
-      screen.getByRole("button", { name: "New thread with Ops agent" })
-    )
-    expect(mocks.openNewChat).toHaveBeenCalledWith({
-      agentId: "ops",
-      agentName: "Ops agent",
-    })
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("list", { name: "Recent Ditto chats" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /^ops-today/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^New thread in/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ops agent chats" })).toBeNull()
+    // The agents themselves are all still there and open their chats.
+    expect(screen.getByRole("button", { name: /^Ops agent/ })).toBeVisible()
+  })
+
+  it("keeps thread rows and New Thread with threads not folded", () => {
+    mocks.sessions = [thread("ops-pinned", { agentId: "ops", pinned: true })]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    expect(
+      screen.getAllByRole("button", { name: /^New thread in/ }).length
+    ).toBeGreaterThan(0)
+  })
+
+  it("marks Ditto current on a Main draft, as when Main does not exist yet", () => {
+    mocks.surface = "new-chat"
+    startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
+    try {
+      render(() => <BotSidebar />)
+      expect(
+        screen.getByRole("button", { name: /^Ditto Your main/ })
+      ).toHaveAttribute("aria-current", "page")
+    } finally {
+      clearPendingAgentThread()
+      mocks.surface = "chat"
+    }
+  })
+
+  it("gives agent names the row: no + beside them, no All Ditto chats link", () => {
+    render(() => <BotSidebar />)
+    // Opening an agent already opens its chat; New Thread and the full
+    // history live in the agent's ··· menu.
+    expect(
+      screen.queryByRole("button", { name: /^New thread with/ })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
   })
 
   it("opens a thread from an agent's history and returns to the agents", async () => {

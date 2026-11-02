@@ -483,6 +483,9 @@ interface ConversationContextType {
    *  stream. Used to serialize sends across agent threads without relying on
    *  event-latched global waiting flags. */
   isAnySessionStreaming: () => boolean
+  /** Session ids ("main" for Main Ditto) with an in-flight pair in the given
+   *  graph (default: the active one). Reactive. */
+  streamingSessionIds: (graphID?: string) => string[]
   /** True only when the given WS frame is the echo of THIS device's own
    *  in-flight LOCAL (SSE) turn on that session, matched PER-TURN by
    *  clientMessageID — excludes remote WS-stream slots. The correct signal for
@@ -1085,6 +1088,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return (
       !!slot?.pendingMessageId && slot.durableCompletionRecoveryID === undefined
     )
+  }
+  const streamingSessionIds = (graphID = activeConversationGraphID()) => {
+    const prefix = `${graphID}\x00`
+    return Object.entries(streamingStore.bySession)
+      .filter(
+        ([key, slot]) =>
+          key.startsWith(prefix) &&
+          !!slot.pendingMessageId &&
+          slot.durableCompletionRecoveryID === undefined
+      )
+      .map(([key]) => key.slice(prefix.length))
   }
   const isAnySessionStreaming = () =>
     Object.values(streamingStore.bySession).some(
@@ -5044,6 +5058,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     cancelPrompt,
     isSessionStreaming,
     isAnySessionStreaming,
+    streamingSessionIds,
     isLocalEcho,
     completeOptimisticMessageWithoutPair,
     markCommandMessageRunning,

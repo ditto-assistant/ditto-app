@@ -399,6 +399,7 @@ export function NewThreadModal() {
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(details() ? { metadata: { description: details() } } : {}),
+          welcome: true,
         })
         setActiveThreadId(newSession.id)
         if (isAgentEditor()) requestMainAgent()

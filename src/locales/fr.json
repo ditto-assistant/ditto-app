@@ -4075,6 +4075,7 @@
   "Find friends": "Trouver des amis",
   "Find in document": "Rechercher dans le document",
   "Find someone on Ditto to start connecting.": "Trouvez quelqu’un sur Ditto pour commencer à échanger.",
+  "Find subjects outside the topics": "Trouver des sujets en dehors des thèmes",
   "Find tasks": "Rechercher des tâches",
   "Find the existing High contrast option in More themes.": "Repérez l’option Contraste élevé existante dans Plus de thèmes.",
   "Find tools": "Trouver des outils",
@@ -5498,6 +5499,7 @@
   "Memory link: {{title}}": "Lien vers la mémoire : {{title}}",
   "Memory Links": "Liens de mémoire",
   "Memory Management": "Gestion de la mémoire",
+  "Memory map": "Carte des souvenirs",
   "Memory Map Features": "Fonctionnalités de la carte mémoire",
   "Memory merges": "Fusions de mémoires",
   "Memory name (e.g. engineering)": "Nom de la mémoire (par ex. ingénierie)",
@@ -6358,6 +6360,7 @@
   "Other access this app asked for ({{scope}})": "Autres accès demandés par cette application ({{scope}})",
   "Other copies not covered": "Autres copies non couvertes",
   "Other Improvements": "Autres améliorations",
+  "Other subjects": "Autres sujets",
   "Outdated update notices disappear": "Les notifications de mise à jour obsolètes disparaissent",
   "Outgoing friend requests": "Demandes d'amis envoyées",
   "Outline": "Plan",
@@ -8783,6 +8786,7 @@
   "The local draft could not be discarded. Stay here and try again.": "Le brouillon local n’a pas pu être supprimé. Restez ici et réessayez.",
   "The Memory Dashboard now shows your memories and top subjects right on the home screen. See stats, browse top subjects as clickable chips, and scroll through your recent memories — no more digging through graphs to find what you're looking for.": "Le tableau de bord des souvenirs affiche désormais vos souvenirs et vos sujets principaux directement sur l’écran d’accueil. Consultez les statistiques, parcourez les sujets principaux sous forme de pastilles cliquables et faites défiler vos souvenirs récents — plus besoin de chercher dans les graphiques pour trouver ce que vous cherchez.",
   "The Memory Network Graph performance has been improved.": "Les performances du graphe du réseau de souvenirs ont été améliorées.",
+  "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": "La vue d’ensemble des thèmes de la mémoire inclut désormais une entrée « Autres sujets » pour les sujets qui ne font partie d’aucun thème. Ouvrez-la pour explorer ces souvenirs sur la carte.",
   "The menu sidebar has been completely decluttered. Find agents faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.": "La barre latérale du menu a été entièrement épurée. Trouvez plus rapidement vos agents grâce au nouveau filtre de recherche et accédez aux souvenirs, aux artefacts, aux applications et à la personnalité depuis une grille d’accès rapide claire.",
   "The message input now stays pinned to the bottom of the screen, even when there are only a few messages in the conversation.": "Le champ de saisie des messages reste désormais ancré en bas de l’écran, même lorsqu’il n’y a que quelques messages dans la conversation.",
   "The message-edit notice now spans the composer, keeping its text and Cancel action readable on narrow screens.": "L’avis de modification du message s’étend désormais sur toute la zone de rédaction, afin que son texte et l’action Annuler restent lisibles sur les écrans étroits.",
@@ -10270,5 +10274,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Couldn’t delete the section": "Impossible de supprimer la section",
+  "Couldn’t rename the section": "Impossible de renommer la section",
+  "Couldn’t move the chat": "Impossible de déplacer la conversation"
 }

@@ -256,3 +256,19 @@ describe("sessionControl API", () => {
     expect(commandUnavailable(catalog[1], "headless")).toBe(false)
   })
 })
+
+it.each(["running", "finished"])(
+  "accepts an admitted %s response through the real submit schema",
+  async (status) => {
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (_route: string, schema: { parse: (value: unknown) => unknown }) =>
+        schema.parse({ turnId: "already-admitted", status })
+    )
+    const result = await submitSessionTurn("thread", {
+      text: "one prompt",
+      attachmentIds: [],
+      kind: "prompt",
+    })
+    expect(result).toEqual({ turnId: "already-admitted", status })
+  }
+)

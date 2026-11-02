@@ -26,8 +26,19 @@ export const noRemoteSessionCapabilities = {
   canContinueInCloud: false,
 } as const
 
+/** Current exact session socket, not a machine-wide declaration. */
+export const PromptDeliveryCapabilitiesSchema = z.object({
+  queue: z.boolean(),
+  steer: z.boolean(),
+  interrupt: z.boolean(),
+  nativeScheduling: z.boolean().optional().default(false),
+})
+
 export const RemoteSessionCapabilitiesSchema = z
   .object({
+    // Keep a malformed new declaration from discarding valid legacy controls.
+    promptDelivery:
+      PromptDeliveryCapabilitiesSchema.optional().catch(undefined),
     canPrompt: z.boolean(),
     canManageAccess: z.boolean(),
     canInterrupt: z.boolean(),

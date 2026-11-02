@@ -395,6 +395,43 @@ describe("RecipeRunDetail", () => {
       expect(onOpenRun).toHaveBeenCalledWith("run-2")
     })
 
+    it("puts Reconnect first when a connected app refused for a missing permission", () => {
+      const onBack = vi.fn()
+      const reason =
+        "Gmail didn't allow this: your Google account connection doesn't include permission to send email. Reconnect it in Apps & services (Google Workspace) and allow sending email, then try again. Reference: req_abc."
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 0 (Research and compare pricing) failed: app_reconnect_required[google:gmail:send]: x (reference req_abc)",
+        failureCode: "app_reconnect_required",
+        failureReason: reason,
+        stepRuns: [
+          failedStep({
+            errorMessage:
+              "app_reconnect_required[google:gmail:send]: x (reference req_abc)",
+          }),
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={onBack} />)
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(reason)
+      const reconnect = screen.getByRole("link", { name: "Reconnect Google" })
+      expect(reconnect).toHaveAttribute(
+        "href",
+        "/connections/apps?connect=google&connectSource=ditto"
+      )
+      expect(reconnect).toHaveClass("bg-primary")
+      // Nothing to run again: the same call would be refused again.
+      expect(screen.queryByRole("button", { name: "Run again" })).toBeNull()
+      const openWorkflow = screen.getByRole("button", { name: "Open workflow" })
+      expect(openWorkflow).not.toHaveClass("bg-primary")
+      fireEvent.click(openWorkflow)
+      flush()
+      expect(onBack).toHaveBeenCalledTimes(1)
+    })
+
     it("keeps the technical error under Show error details, without step 0", () => {
       mocks.run = run({
         status: "failed",

@@ -15,6 +15,9 @@ const ConnectorOAuthCallback = lazy(
   () => import("@/screens/ConnectorOAuthCallback")
 )
 const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
+const DesktopSignInHandoff = lazy(
+  () => import("@/screens/DesktopSignInHandoff")
+)
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -153,6 +156,20 @@ const OnboardingRouter = createRouter({
           <AuthenticatedRoute>
             <DiscordLinkScreen />
           </AuthenticatedRoute>
+        </Loading>
+      ),
+    },
+
+    /* Opened by the desktop app in the default browser for social sign-in.
+     * Deliberately not behind AuthenticatedRoute: it never signs this browser
+     * in, it only hands a credential back to the desktop app. Desktop 3.5.3
+     * opens the older /connect/desktop-google path. */
+
+    {
+      path: ["/oauth/desktop-sign-in", "/connect/desktop-google"],
+      component: () => (
+        <Loading fallback={<PageLoader />}>
+          <DesktopSignInHandoff />
         </Loading>
       ),
     },

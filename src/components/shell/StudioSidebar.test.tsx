@@ -1,6 +1,9 @@
 import { flush } from "solid-js"
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
 }))
 import {
   cleanup,

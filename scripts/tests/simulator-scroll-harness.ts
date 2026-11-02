@@ -40,6 +40,20 @@ import {
   selectMobileSettingsSection,
 } from "./simulator-agent-chats"
 
+declare global {
+  interface Window {
+    /**
+     * Installed by the cold-load-error-retry-recovers scenario from an init
+     * script, so removals are counted from before the app boots.
+     */
+    __dittoColdLoadProbe?: {
+      /** Captured by the scenario once the error state is visible. */
+      mainContentAtError?: Element | null
+      mainContentRemovals: number
+    }
+  }
+}
+
 type ScrollReading =
   | {
       scrollTop: number
@@ -1532,14 +1546,17 @@ async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { skipLongThread?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   try {
     trace(`${viewport}/${id}: waitForSimulator`)
     await waitForSimulator(page)
-    trace(`${viewport}/${id}: openLongThread`)
-    await openLongThread(page)
+    if (!options.skipLongThread) {
+      trace(`${viewport}/${id}: openLongThread`)
+      await openLongThread(page)
+    }
     // Route/setup transitions happen before the invariant window. Scenarios
     // start from a stable mounted conversation and must not remount from here.
     remountErrorsByPage.set(page, [])
@@ -2186,6 +2203,11 @@ async function main() {
       ios?: boolean
       pwa?: boolean
       prepare?: () => Promise<void>
+      /**
+       * Skip the default sim-history-long setup for scenarios that must own the
+       * first conversation fetch (cold-load scenarios).
+       */
+      skipLongThread?: boolean
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
@@ -10893,6 +10915,152 @@ async function main() {
         },
       },
       {
+        id: "cold-load-error-retry-recovers",
+        // Fail the FIRST conversation fetch. Persisted endpoint overrides
+        // (simulatorOverrides.ts) hydrate from localStorage inside the mock
+        // fetch layer before the first request resolves, so the override is
+        // already active during the app's cold load. Sticky (no `times`) so
+        // Solid Query's automatic retry also fails and the query settles into
+        // its error state instead of silently recovering.
+        prepare: async () => {
+          await page.addInitScript(() => {
+            // The init script reruns on every navigation. Once the scenario
+            // has healed the endpoint, a reload must not reinstall the 500.
+            if (sessionStorage.getItem("ditto-cold-load-healed")) return
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/conversations?",
+                  override: {
+                    status: 500,
+                    method: "GET",
+                    body: { error: "injected simulator cold-load failure" },
+                  },
+                },
+              ])
+            )
+
+            // Remount probe, active from before the app boots: once
+            // #main-content mounts, any removal of it means the app shell
+            // remounted (a descendant suspended the app-wide Suspense
+            // boundary) — the regression this scenario guards against. It must
+            // observe the initial pending -> error transition too, not just
+            // retry -> success, so it cannot wait until the error state is
+            // visible. Observing `document` works before <html> exists.
+            const probe: NonNullable<Window["__dittoColdLoadProbe"]> = {
+              mainContentRemovals: 0,
+            }
+            window.__dittoColdLoadProbe = probe
+            new MutationObserver((mutations) => {
+              for (const mutation of mutations) {
+                for (const node of mutation.removedNodes) {
+                  if (
+                    node.nodeType === Node.ELEMENT_NODE &&
+                    ((node as Element).id === "main-content" ||
+                      !!(node as Element).querySelector?.("#main-content"))
+                  ) {
+                    probe.mainContentRemovals += 1
+                  }
+                }
+              }
+            }).observe(document, { childList: true, subtree: true })
+          })
+        },
+        skipLongThread: true,
+        run: async () => {
+          await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+
+          const errorHeading = page.getByText("Couldn't load this conversation")
+          await errorHeading.waitFor({ state: "visible", timeout: 45_000 })
+
+          const atError = await page.evaluate(() => {
+            const probe = window.__dittoColdLoadProbe
+            if (probe) {
+              probe.mainContentAtError = document.getElementById("main-content")
+            }
+
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+
+            return {
+              hasProbe: !!probe,
+              hasMainContent: !!probe?.mainContentAtError,
+              bootRemovals: probe?.mainContentRemovals ?? -1,
+              renderedMessages:
+                document.querySelectorAll("[data-message-id]").length,
+            }
+          })
+          if (!atError.hasProbe) {
+            throw new Error(
+              "cold-load probe missing (prepare init script did not run)"
+            )
+          }
+          if (!atError.hasMainContent) {
+            throw new Error("#main-content missing while error state visible")
+          }
+          if (atError.bootRemovals !== 0) {
+            throw new Error(
+              `#main-content removed ${atError.bootRemovals} time(s) during boot -> error transition`
+            )
+          }
+          if (atError.renderedMessages > 0) {
+            throw new Error(
+              `error state rendered alongside ${atError.renderedMessages} message(s)`
+            )
+          }
+
+          await page
+            .locator("#main-content")
+            .getByRole("button", { name: "Try Again" })
+            .click()
+
+          await page.locator('[data-message-id="sim-main-1"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await errorHeading.waitFor({ state: "detached", timeout: 45_000 })
+          await page.waitForTimeout(600)
+
+          const after = await page.evaluate(() => ({
+            sameMainContentElement:
+              window.__dittoColdLoadProbe!.mainContentAtError ===
+              document.getElementById("main-content"),
+            mainContentRemovals:
+              window.__dittoColdLoadProbe!.mainContentRemovals,
+            renderedMessages:
+              document.querySelectorAll("[data-message-id]").length,
+          }))
+          if (!after.sameMainContentElement || after.mainContentRemovals > 0) {
+            throw new Error(
+              `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
+            )
+          }
+          if (after.renderedMessages === 0) {
+            throw new Error("no messages rendered after retry succeeded")
+          }
+
+          const scroll = await readScroll(page)
+          if (
+            !scroll.wasAtBottom &&
+            scroll.maxScroll > 300 &&
+            scroll.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after recovery, got fraction ${scroll.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            renderedMessages: after.renderedMessages,
+            mainContentRemovals: after.mainContentRemovals,
+            fractionFromTop: scroll.fractionFromTop,
+            wasAtBottom: scroll.wasAtBottom,
+          }
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)
@@ -12820,7 +12988,9 @@ async function main() {
       try {
         await scenario.prepare?.()
         results.push(
-          await runScenario(page, viewport.id, scenario.id, scenario.run)
+          await runScenario(page, viewport.id, scenario.id, scenario.run, {
+            skipLongThread: scenario.skipLongThread,
+          })
         )
       } finally {
         closingPages.add(page)

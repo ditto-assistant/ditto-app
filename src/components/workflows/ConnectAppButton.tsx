@@ -34,9 +34,9 @@ const GOOGLE_SERVICE_FLAG: Record<string, keyof GoogleSettingsUpdate> = {
 
 /**
  * One click to connect the app a workflow template needs, where the person
- * already is: an OAuth popup (or, for a Google account that's already
- * connected, just switching the service on), then the template's readiness
- * refreshes in place. No trip to Settings.
+ * already is: an OAuth popup (for a Google account that's already connected,
+ * switching the service on and asking Google for its permission), then the
+ * template's readiness refreshes in place. No trip to Settings.
  */
 export const ConnectAppButton: Component<{
   requirement: TemplateRequirement
@@ -180,8 +180,16 @@ export const ConnectAppButton: Component<{
         case "google": {
           const service = c.service ?? ""
           if (googleConnected()) {
+            // Switching the service on is not enough: the account's grant
+            // may not cover it (connected while it was off). Turn it on
+            // first, so the consent Google shows asks for its permission,
+            // then ask; earlier grants are kept (include_granted_scopes).
             await enableGoogleService(service)
             setBusy(false)
+            await google.connect()
+            // The popup finishes after this returns; keep re-checking
+            // readiness until the new grant is stored.
+            settle()
             return
           }
           setPendingGoogleService(service)

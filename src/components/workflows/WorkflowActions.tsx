@@ -75,6 +75,30 @@ export const SecondaryAction: Component<ButtonProps> = (props) => {
   )
 }
 
+/**
+ * An action that goes to another place in the app: a link with the primary
+ * look (`primary`) or the secondary one.
+ */
+export const LinkAction: Component<
+  ComponentProps<"a"> & { class?: string; primary?: boolean }
+> = (props) => {
+  const rest = omit(props, "class", "primary")
+  return (
+    <a
+      {...rest}
+      class={cn(
+        buttonVariants({
+          variant: props.primary ? "default" : "outline",
+          size: "sm",
+        }),
+        ACTION_SIZE,
+        !props.primary && OUTLINE,
+        props.class
+      )}
+    />
+  )
+}
+
 /** The secondary look, for a host that isn't a `Button` (a menu trigger). */
 export const secondaryActionClass = cn(
   buttonVariants({ variant: "outline", size: "sm" }),

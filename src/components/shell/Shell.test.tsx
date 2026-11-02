@@ -24,7 +24,10 @@ vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
 // provider tests. Rendering that child here would require an unrelated client.
 vi.mock("@/components/shell/RemoteSessions", () => ({ default: () => null }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
 }))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({

@@ -173,8 +173,15 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
-  const action = backendAction(error) ?? verdict.action
-  const retryable = backendRetryable(error) ?? verdict.retryable
+  // Held funds are never a reason to buy credits, and always worth retrying,
+  // whatever action or retryable flag rode along.
+  const heldFunds = code === "wallet_funds_reserved"
+  const action = heldFunds
+    ? verdict.action
+    : (backendAction(error) ?? verdict.action)
+  const retryable = heldFunds
+    ? verdict.retryable
+    : (backendRetryable(error) ?? verdict.retryable)
   return {
     ...verdict,
     title: options.operation ?? verdict.title,
@@ -216,8 +223,24 @@ function classify(
     }
   }
 
+  // Funds held by in-flight work are not spent: waiting releases them, and
+  // telling the person to buy credits would be wrong (DITTO-1912).
+  if (code === "wallet_funds_reserved") {
+    return {
+      title: t(msg("Credits are in use")),
+      message: t(
+        msg(
+          "Some of your credits are held for work that's still finishing. Try again in a moment."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (
     status === 402 ||
+    code === "wallet_funds_exhausted" ||
     isUsageAccessError(error) ||
     code === "payment_required" ||
     code === "provider_insufficient_credits"
@@ -319,6 +342,8 @@ function classify(
       reportable: false,
     }
   }
+  const connect = connectRefusal(error, code, t)
+  if (connect) return connect
   if (code === "generation_failed" || code === "response_not_saved") {
     return {
       title: t(msg("Ditto couldn't respond")),
@@ -597,6 +622,138 @@ function classify(
     retryable: true,
     reportable: true,
   }
+}
+
+/** Connecting a chat app: refusals the person can act on (DITTO-1965). */
+function connectRefusal(
+  error: unknown,
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | undefined {
+  switch (code) {
+    case "telegram_phone_invalid":
+      return {
+        title: t(msg("Check the phone number")),
+        message: t(
+          msg(
+            "Telegram didn't accept that number. Check it, including the country code."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_phone_banned":
+      return {
+        title: t(msg("Telegram won't sign in this number")),
+        message: t(
+          msg(
+            "Contact Telegram support about this number, or connect a different one."
+          )
+        ),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_rate_limited": {
+      const minutes = retryAfterMinutes(error)
+      return {
+        title: t(msg("Telegram is limiting login attempts")),
+        message:
+          minutes === undefined
+            ? t(msg("Wait a while, then try again."))
+            : minutes === 1
+              ? t(msg("Try again in 1 minute."))
+              : t(msg("Try again in {{minutes}} minutes."), { minutes }),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    }
+    case "telegram_code_invalid":
+      return {
+        title: t(msg("That code didn't work")),
+        message: t(msg("Check the code Telegram sent and enter it again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_code_expired":
+      return {
+        title: t(msg("That code expired")),
+        message: t(msg("Start connecting again to get a new code.")),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_password_invalid":
+      return {
+        title: t(msg("That password didn't work")),
+        message: t(
+          msg(
+            "Check your Telegram two-step verification password and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_no_account":
+      return {
+        title: t(msg("No Telegram account for this number")),
+        message: t(
+          msg("Create an account in the Telegram app, then connect it here.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "connect_session_expired":
+      return {
+        title: t(msg("This sign-in expired")),
+        message: t(msg("Start connecting again.")),
+        retryable: false,
+        reportable: false,
+      }
+    case CONNECTOR_ACTION_REQUIRED_CODE: {
+      // The backend writes this message for the person (chatconnect's
+      // user-actionable errors, e.g. "add a login email in Telegram first"),
+      // so it is shown as-is when it reads like one sentence.
+      const reason = connectorActionReason(error)
+      return {
+        title: t(msg("This connection needs a change")),
+        message:
+          reason ?? t(msg("Check the details you entered and try again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+const CONNECTOR_ACTION_REQUIRED_CODE = "connector_action_required"
+
+function retryAfterMinutes(error: unknown): number | undefined {
+  const ms = payloadOf(error)?.retryAfterMs
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    return undefined
+  }
+  return Math.max(1, Math.ceil(ms / 60_000))
+}
+
+/**
+ * The backend's own copy for a `connector_action_required` error. Like
+ * workflowInvalidReason, it is one of the few backend messages rendered as-is:
+ * the backend only sends it for errors marked safe for people to read.
+ */
+export function connectorActionReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== CONNECTOR_ACTION_REQUIRED_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
 }
 
 const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([

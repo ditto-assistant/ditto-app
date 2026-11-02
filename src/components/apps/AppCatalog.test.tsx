@@ -1671,6 +1671,45 @@ describe("AppCatalog", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("opens the native Google account manager for a reconnect link", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=google&connectSource=ditto"
+    )
+    const manage = vi.fn()
+    const workspace = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "__google_workspace",
+            name: "Google Workspace",
+            description: "Gmail, Calendar and more",
+            categories: ["Productivity"],
+            connected: true,
+            onManage: workspace,
+          },
+          {
+            slug: "__google",
+            name: "Google Workspace (legacy)",
+            description: "Signed in",
+            categories: ["Productivity"],
+            connected: true,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    await waitFor(() => expect(manage).toHaveBeenCalledTimes(1))
+    expect(workspace).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(
+      screen.queryByTestId("connector-deep-link-status")
+    ).not.toBeInTheDocument()
+  })
+
   it("does not route a missing native suggestion to a provider mirror", async () => {
     window.history.replaceState(
       {},

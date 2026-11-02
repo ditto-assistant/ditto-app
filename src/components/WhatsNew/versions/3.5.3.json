@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Memory map",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find subjects outside the topics",
+          "description": "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map."
+        }
+      ]
+    }
+  ]
+}

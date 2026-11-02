@@ -4075,6 +4075,7 @@
   "Find friends": "Find friends",
   "Find in document": "Find in document",
   "Find someone on Ditto to start connecting.": "Find someone on Ditto to start connecting.",
+  "Find subjects outside the topics": "Find subjects outside the topics",
   "Find tasks": "Find tasks",
   "Find the existing High contrast option in More themes.": "Find the existing High contrast option in More themes.",
   "Find tools": "Find tools",
@@ -5498,6 +5499,7 @@
   "Memory link: {{title}}": "Memory link: {{title}}",
   "Memory Links": "Memory Links",
   "Memory Management": "Memory Management",
+  "Memory map": "Memory map",
   "Memory Map Features": "Memory Map Features",
   "Memory merges": "Memory merges",
   "Memory name (e.g. engineering)": "Memory name (e.g. engineering)",
@@ -6358,6 +6360,7 @@
   "Other access this app asked for ({{scope}})": "Other access this app asked for ({{scope}})",
   "Other copies not covered": "Other copies not covered",
   "Other Improvements": "Other Improvements",
+  "Other subjects": "Other subjects",
   "Outdated update notices disappear": "Outdated update notices disappear",
   "Outgoing friend requests": "Outgoing friend requests",
   "Outline": "Outline",
@@ -8783,6 +8786,7 @@
   "The local draft could not be discarded. Stay here and try again.": "The local draft could not be discarded. Stay here and try again.",
   "The Memory Dashboard now shows your memories and top subjects right on the home screen. See stats, browse top subjects as clickable chips, and scroll through your recent memories — no more digging through graphs to find what you're looking for.": "The Memory Dashboard now shows your memories and top subjects right on the home screen. See stats, browse top subjects as clickable chips, and scroll through your recent memories — no more digging through graphs to find what you're looking for.",
   "The Memory Network Graph performance has been improved.": "The Memory Network Graph performance has been improved.",
+  "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.",
   "The menu sidebar has been completely decluttered. Find agents faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.": "The menu sidebar has been completely decluttered. Find agents faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.",
   "The message input now stays pinned to the bottom of the screen, even when there are only a few messages in the conversation.": "The message input now stays pinned to the bottom of the screen, even when there are only a few messages in the conversation.",
   "The message-edit notice now spans the composer, keeping its text and Cancel action readable on narrow screens.": "The message-edit notice now spans the composer, keeping its text and Cancel action readable on narrow screens.",
@@ -10270,5 +10274,8 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Couldn’t delete the section": "Couldn’t delete the section",
+  "Couldn’t rename the section": "Couldn’t rename the section",
+  "Couldn’t move the chat": "Couldn’t move the chat"
 }

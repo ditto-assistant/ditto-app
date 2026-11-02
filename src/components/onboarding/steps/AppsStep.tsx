@@ -5,8 +5,10 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   onCleanup,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { ComposioApp } from "@/api/composio"
@@ -29,7 +31,10 @@ import {
 } from "@/components/onboarding/onboardingModel"
 import { useAuth } from "@/hooks/useAuth"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
-import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
+import {
+  isComposioAppConnectionPending,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
 import { onboardingProfileBaseKey } from "@/hooks/useOnboardingProfile"
 import { msg, T, useT } from "@/i18n"
@@ -45,7 +50,7 @@ import type { JSX } from "@solidjs/web"
 
 const SINGLE_COMPOSIO_SLUGS = ["notion", "linear", "hubspot"]
 
-type AppState = "connected" | "connecting" | "idle"
+type AppState = "connected" | "connecting" | "failed" | "idle"
 
 /**
  * Connect your apps — the step that decides whether Ditto is useful on day one.
@@ -76,7 +81,7 @@ export default function AppsStep(props: {
   const githubOAuth = useGitHubOAuth()
 
   // --- Chat apps (connector catalog + bot installs) -------------------------
-  const chat = useChatApps()
+  const chat = useChatApps({ where: "Onboarding › Apps" })
   const [openChatAppId, setOpenChatAppId] = createSignal<string | null>(null)
   const openChatApp = createMemo(
     () => chat.apps().find((app) => app.id === openChatAppId()) ?? null
@@ -100,7 +105,42 @@ export default function AppsStep(props: {
       setSingleApps(apps)
     }
   )
-  const [connectingSlug, setConnectingSlug] = createSignal("")
+  // The link being minted. Once minted, the attempt lives in the durable
+  // pending queue the completion hook verifies, which is what "connecting"
+  // reads: popup.closed cannot say, because the provider's sign-in page severs
+  // the popup and the opener then reads it as closed while it is on screen.
+  const [mintingSlug, setMintingSlug] = createSignal("")
+  const [failedSlugs, setFailedSlugs] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
+  const awaitingSlugs = new Set<string>()
+  const pendingFor = (slug: string) =>
+    isComposioAppConnectionPending(user()?.uid ?? "", slug)
+  const setFailed = (slug: string, failed: boolean) =>
+    setFailedSlugs((previous) => {
+      const next = new Set(previous)
+      if (failed) next.add(slug)
+      else next.delete(slug)
+      return next
+    })
+  // An attempt leaves the queue when its verification settles. Ask the catalog
+  // whether it connected; anything else is a failure the person can retry, so
+  // one app that did not finish never strands the rest of the step.
+  createEffect(
+    () => SINGLE_COMPOSIO_SLUGS.filter((slug) => pendingFor(slug)),
+    (pending, previous) => {
+      for (const slug of previous ?? []) {
+        if (pending.includes(slug) || !awaitingSlugs.has(slug)) continue
+        awaitingSlugs.delete(slug)
+        void singles.refetch().then((result) => {
+          const entry = result.data?.pages
+            .flatMap((page) => page.apps)
+            .find((candidate) => candidate.slug === slug)
+          if (entry?.connectionStatus !== "connected") setFailed(slug, true)
+        })
+      }
+    }
+  )
   const popupTimers = new Set<number>()
   onCleanup(() => {
     for (const timer of popupTimers) window.clearInterval(timer)
@@ -147,39 +187,46 @@ export default function AppsStep(props: {
         const entry = singleApps().find((c) => c.slug === app.ref)
         if (entry?.connectionStatus === "connected") return "connected"
         if (
-          connectingSlug() === app.ref ||
+          mintingSlug() === app.ref ||
+          pendingFor(app.ref) ||
           entry?.connectionStatus === "connecting"
         )
           return "connecting"
+        if (failedSlugs().has(app.ref)) return "failed"
         return "idle"
       }
     }
   }
 
   const connectSingle = (slug: string, name: string) => {
+    if (mintingSlug() === slug) return
     // The window must open inside the click or it is blocked as a popup.
     const popup = openComposioConnectPopup(slug)
     if (!popup) {
       toast.error(t(msg("Allow pop-ups to connect {{name}}."), { name }))
       return
     }
-    setConnectingSlug(slug)
+    setFailed(slug, false)
+    setMintingSlug(slug)
     connectComposio.mutate({ slug }).then(
       ({ redirectUrl, connectedAccountId }) => {
         popup.location.href = redirectUrl
+        awaitingSlugs.add(slug)
+        setMintingSlug("")
+        // Closing (or appearing closed, see above) only frees the slot for
+        // another attempt; the pending queue still decides the outcome.
         const timer = window.setInterval(() => {
           if (!popup.closed) return
           window.clearInterval(timer)
           popupTimers.delete(timer)
           releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-          setConnectingSlug("")
           void singles.refetch()
         }, 400)
         popupTimers.add(timer)
       },
       (error: unknown) => {
         popup.close()
-        setConnectingSlug("")
+        setMintingSlug("")
         toast.error(getErrorMessage(error))
       }
     )
@@ -241,6 +288,16 @@ export default function AppsStep(props: {
 
   const Tile = (tileProps: { app: OnboardingAppOption; large?: boolean }) => {
     const state = () => stateOf(tileProps.app)
+    // Only a link being minted blocks the button. A sign-in that is waiting in
+    // another window can always be started again, so an abandoned window never
+    // leaves the tile stuck.
+    const minting = () =>
+      tileProps.app.kind === "composio"
+        ? mintingSlug() === tileProps.app.ref
+        : state() === "connecting"
+    const retryable = () =>
+      tileProps.app.kind === "composio" &&
+      (state() === "failed" || (state() === "connecting" && !minting()))
     const reward = () => rewardFor(props.credits, tileProps.app.rewardGroup)
     return (
       <div
@@ -269,9 +326,34 @@ export default function AppsStep(props: {
               </span>
             </Show>
           </span>
-          <span class="mt-0.5 block truncate text-xs text-muted-foreground">
-            {t(msg(tileProps.app.blurb))}
-          </span>
+          <Switch
+            fallback={
+              <span class="mt-0.5 block truncate text-xs text-muted-foreground">
+                {t(msg(tileProps.app.blurb))}
+              </span>
+            }
+          >
+            <Match when={state() === "connecting" && !minting()}>
+              <span
+                class="mt-0.5 block text-xs text-muted-foreground"
+                role="status"
+              >
+                {t(msg("Finish signing in to {{name}} in the other window."), {
+                  name: tileProps.app.name,
+                })}
+              </span>
+            </Match>
+            <Match when={state() === "failed"}>
+              <span
+                class="mt-0.5 block text-xs text-status-negative"
+                role="status"
+              >
+                {t(msg("{{name}} didn't connect."), {
+                  name: tileProps.app.name,
+                })}
+              </span>
+            </Match>
+          </Switch>
         </span>
         <Show
           when={state() !== "connected"}
@@ -285,16 +367,24 @@ export default function AppsStep(props: {
           <button
             type="button"
             class="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-            disabled={state() === "connecting"}
+            disabled={minting()}
             onClick={() => connect(tileProps.app)}
-            aria-label={t(msg("Connect {{name}}"), {
-              name: tileProps.app.name,
-            })}
+            aria-label={
+              retryable()
+                ? t(msg("Try connecting {{name}} again"), {
+                    name: tileProps.app.name,
+                  })
+                : t(msg("Connect {{name}}"), {
+                    name: tileProps.app.name,
+                  })
+            }
           >
-            <Show when={state() === "connecting"}>
+            <Show when={minting()}>
               <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
             </Show>
-            <T>Connect</T>
+            <Show when={retryable()} fallback={<T>Connect</T>}>
+              <T>Try again</T>
+            </Show>
           </button>
         </Show>
       </div>

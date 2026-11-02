@@ -49,9 +49,14 @@ const target: RemoteSessionTarget = {
   graphKgId: "app_team",
   controlId: "launcher-alias",
 }
-const ownerCapabilities = Object.fromEntries(
-  Object.keys(noRemoteSessionCapabilities).map((k) => [k, true])
-) as RemoteSessionControl["capabilities"]
+const ownerCapabilities = {
+  canPrompt: true,
+  canManageAccess: true,
+  canInterrupt: true,
+  canRunCommands: true,
+  canAnswerPrompts: true,
+  canContinueInCloud: true,
+}
 function control(
   value: RemoteSessionTarget = target,
   owner = true
@@ -305,3 +310,137 @@ it("latches all capabilities denied after an owner action rejects until a fresh 
     expect(h.remote.control()?.permissionReason).toBe("not_shared")
   )
 })
+
+function modernControl(value = target): RemoteSessionControl {
+  return {
+    ...control(value),
+    harness: "claude-code",
+    mode: "tui",
+    capabilities: {
+      ...ownerCapabilities,
+      promptDelivery: {
+        queue: true,
+        steer: true,
+        interrupt: true,
+        nativeScheduling: false,
+      },
+    },
+  }
+}
+
+it("keeps physical Stop mutation independent from a held Queue submission", async () => {
+  mocks.getControl.mockImplementation(async (value) => modernControl(value))
+  const submitted = deferred<{ turnId: string; status: string }>()
+  const interrupted = deferred<void>()
+  mocks.submit.mockReturnValue(submitted.promise)
+  mocks.interrupt.mockReturnValue(interrupted.promise)
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.promptDelivery?.queue).toBe(true)
+  )
+  const send = h.remote.submit({
+    text: "queued",
+    attachmentIds: [],
+    kind: "prompt",
+    deliveryMode: "queue",
+  })
+  await waitFor(() => expect(h.remote.submitting()).toBe(true))
+  expect(h.remote.interrupting()).toBe(false)
+  const stop = h.remote.interrupt()
+  await waitFor(() => expect(mocks.interrupt).toHaveBeenCalledTimes(1))
+  expect(h.remote.interrupting()).toBe(true)
+  expect(h.remote.submitting()).toBe(true)
+  submitted.resolve({ turnId: "queue", status: "queued" })
+  await send
+  expect(h.remote.submitting()).toBe(false)
+  expect(h.remote.interrupting()).toBe(true)
+  interrupted.resolve()
+  await stop
+  expect(h.remote.interrupting()).toBe(false)
+  expect(mocks.submit.mock.calls[0][0]).toBe(mocks.interrupt.mock.calls[0][0])
+})
+
+it.each(["grantee", "unadvertised", "non-Claude", "command"])(
+  "refuses a direct unsupported steering action for %s before API submission",
+  async (kind) => {
+    mocks.getControl.mockImplementation(async (value) => {
+      const c = modernControl(value)
+      if (kind === "grantee") c.permissionReason = "granted"
+      if (kind === "unadvertised") c.capabilities.promptDelivery = undefined
+      if (kind === "non-Claude") c.harness = "codex"
+      return c
+    })
+    const h = mount()
+    await waitFor(() =>
+      expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+    )
+    await expect(
+      h.remote.submit({
+        text: "control",
+        attachmentIds: [],
+        deliveryMode: "steer",
+        kind: kind === "command" ? "command" : "prompt",
+        ...(kind === "command"
+          ? { command: { name: "compact", args: "" } }
+          : {}),
+      })
+    ).rejects.toThrow()
+    expect(mocks.submit).not.toHaveBeenCalled()
+  }
+)
+
+it("does not downgrade a supported session after an unconfirmed delivery or unavailable Stop", async () => {
+  mocks.getControl.mockImplementation(async (value) => modernControl(value))
+  mocks.submit.mockRejectedValue({
+    status: 409,
+    code: "session_delivery_unconfirmed",
+  })
+  mocks.interrupt.mockRejectedValue({
+    status: 409,
+    code: "session_control_unavailable",
+  })
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.promptDelivery?.steer).toBe(true)
+  )
+  await expect(
+    h.remote.submit({
+      text: "check native",
+      attachmentIds: [],
+      deliveryMode: "steer",
+      kind: "prompt",
+    })
+  ).rejects.toMatchObject({ code: "session_delivery_unconfirmed" })
+  expect(h.remote.control()?.capabilities.promptDelivery?.steer).toBe(true)
+  expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  await expect(h.remote.interrupt()).rejects.toMatchObject({
+    code: "session_control_unavailable",
+  })
+  expect(h.remote.control()?.capabilities.canInterrupt).toBe(true)
+  expect(mocks.submit).toHaveBeenCalledTimes(1)
+  expect(mocks.interrupt).toHaveBeenCalledTimes(1)
+})
+
+it.each([false, undefined])(
+  "honors explicit interrupt support while preserving legacy Stop (declared=%s)",
+  async (declared) => {
+    mocks.getControl.mockImplementation(async () => {
+      const value = modernControl()
+      if (declared === undefined) value.capabilities.promptDelivery = undefined
+      else value.capabilities.promptDelivery!.interrupt = declared
+      return value
+    })
+    const h = mount()
+    await waitFor(() =>
+      expect(h.remote.control()?.capabilities.canInterrupt).toBe(true)
+    )
+    if (declared === false) {
+      await expect(h.remote.interrupt()).rejects.toThrow("permission")
+      expect(mocks.interrupt).not.toHaveBeenCalled()
+    } else {
+      await h.remote.interrupt()
+      expect(mocks.interrupt).toHaveBeenCalledTimes(1)
+    }
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  }
+)

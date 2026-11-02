@@ -528,3 +528,116 @@ describe("buildChatTimeline turn rows", () => {
     }
   })
 })
+
+describe("buildChatTimeline folded threads", () => {
+  const pill = (threadId: string, at: string) => ({
+    threadId,
+    title: `Chat ${threadId}`,
+    at: new Date(at),
+  })
+  const keys = (entries: ReturnType<typeof buildChatTimeline>) =>
+    entries.map((entry) => entry.key)
+
+  it("places each chat between the messages it happened between", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("a", "2026-10-01T09:00:00Z"),
+        memory("b", "2026-10-01T11:00:00Z"),
+        memory("c", "2026-10-01T13:00:00Z"),
+      ],
+      [],
+      [],
+      {
+        foldedThreads: [
+          pill("lisbon", "2026-10-01T10:00:00Z"),
+          pill("taxes", "2026-10-01T12:30:00Z"),
+        ],
+      }
+    )
+    expect(keys(timeline)).toEqual([
+      "memory:a",
+      "folded-thread:lisbon",
+      "memory:b",
+      "folded-thread:taxes",
+      "memory:c",
+    ])
+  })
+
+  it("puts chats older than the whole history at the top and newer ones at the end", () => {
+    const timeline = buildChatTimeline(
+      [memory("a", "2026-10-02T09:00:00Z")],
+      [],
+      [],
+      {
+        foldedThreads: [
+          pill("old", "2026-09-01T09:00:00Z"),
+          pill("new", "2026-10-03T09:00:00Z"),
+        ],
+      }
+    )
+    expect(keys(timeline)).toEqual([
+      "folded-thread:old",
+      "memory:a",
+      "folded-thread:new",
+    ])
+  })
+
+  it("holds back a chat older than the loaded window until older messages load", () => {
+    const timeline = buildChatTimeline(
+      [memory("a", "2026-10-02T09:00:00Z")],
+      [],
+      [],
+      {
+        hasEarlierMessages: true,
+        foldedThreads: [pill("old", "2026-09-01T09:00:00Z")],
+      }
+    )
+    expect(keys(timeline)).toEqual(["memory:a"])
+  })
+
+  it("draws every chat in an empty main chat", () => {
+    const timeline = buildChatTimeline([], [], [], {
+      foldedThreads: [
+        pill("one", "2026-09-01T09:00:00Z"),
+        pill("two", "2026-09-02T09:00:00Z"),
+      ],
+    })
+    expect(keys(timeline)).toEqual(["folded-thread:one", "folded-thread:two"])
+  })
+
+  it("keeps a conversation divider attached to the pair it introduces", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("a", "2026-10-01T09:00:00Z"),
+        homeStart("b", "2026-10-01T11:00:00Z"),
+      ],
+      [],
+      [],
+      { foldedThreads: [pill("mid", "2026-10-01T10:00:00Z")] }
+    )
+    expect(keys(timeline)).toEqual([
+      "memory:a",
+      "folded-thread:mid",
+      "conversation-start:b",
+      "memory:b",
+    ])
+  })
+
+  it("marks a new day above a chat that began on it", () => {
+    const timeline = buildChatTimeline(
+      [memory("a", "2026-10-01T12:00:00Z")],
+      [],
+      [],
+      {
+        dayDividers: true,
+        foldedThreads: [pill("next", "2026-10-05T12:00:00Z")],
+      }
+    )
+    expect(timeline.map((entry) => entry.kind)).toEqual([
+      "day",
+      "memory",
+      "day",
+      "folded-thread",
+    ])
+  })
+})

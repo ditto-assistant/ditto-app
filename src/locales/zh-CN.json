@@ -4075,6 +4075,7 @@
   "Find friends": "查找好友",
   "Find in document": "在文档中查找",
   "Find someone on Ditto to start connecting.": "在 Ditto 上查找用户，开始建立联系。",
+  "Find subjects outside the topics": "查找主题之外的主体",
   "Find tasks": "查找任务",
   "Find the existing High contrast option in More themes.": "在“更多主题”中找到现有的“高对比度”选项。",
   "Find tools": "查找工具",
@@ -5498,6 +5499,7 @@
   "Memory link: {{title}}": "记忆链接：{{title}}",
   "Memory Links": "记忆链接",
   "Memory Management": "记忆管理",
+  "Memory map": "记忆地图",
   "Memory Map Features": "记忆地图功能",
   "Memory merges": "记忆合并",
   "Memory name (e.g. engineering)": "记忆名称（例如：工程）",
@@ -6358,6 +6360,7 @@
   "Other access this app asked for ({{scope}})": "此应用请求的其他访问权限（{{scope}}）",
   "Other copies not covered": "其他未涵盖的副本",
   "Other Improvements": "其他改进",
+  "Other subjects": "其他主体",
   "Outdated update notices disappear": "过时的更新通知会消失",
   "Outgoing friend requests": "发出的好友请求",
   "Outline": "大纲",
@@ -8783,6 +8786,7 @@
   "The local draft could not be discarded. Stay here and try again.": "无法丢弃本地草稿。请留在此处重试。",
   "The Memory Dashboard now shows your memories and top subjects right on the home screen. See stats, browse top subjects as clickable chips, and scroll through your recent memories — no more digging through graphs to find what you're looking for.": "“记忆”仪表板现在会直接在主页上显示您的记忆和热门主题。查看统计数据，将热门主题作为可点击标签浏览，并滚动查看最近的记忆——无需再翻找图表来查找所需内容。",
   "The Memory Network Graph performance has been improved.": "记忆网络图的性能已得到提升。",
+  "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": "记忆主题概览现在包含“其他主体”条目，用于显示不属于任何主题的主体。打开它，即可在地图上探索这些记忆。",
   "The menu sidebar has been completely decluttered. Find agents faster with the new search filter, and access Memories, Artifacts, Apps, and Personality from a clean Quick Access grid.": "菜单侧边栏现已彻底简化。使用全新的搜索筛选器更快找到智能体，并通过整洁的“快速访问”网格访问“记忆”“工件”“应用”和“个性”。",
   "The message input now stays pinned to the bottom of the screen, even when there are only a few messages in the conversation.": "即使对话中只有几条消息，消息输入框现在也会固定在屏幕底部。",
   "The message-edit notice now spans the composer, keeping its text and Cancel action readable on narrow screens.": "消息编辑提示现在会横跨整个编辑器，确保其文字和“取消”操作在窄屏上仍清晰可读。",
@@ -10270,5 +10274,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Couldn’t delete the section": "无法删除分区",
+  "Couldn’t rename the section": "无法重命名分区",
+  "Couldn’t move the chat": "无法移动聊天"
 }

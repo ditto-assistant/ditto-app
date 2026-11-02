@@ -4062,7 +4062,11 @@ export default function SendMessage(props: SendMessageProps) {
         // composer lock below (which filters to same-session self-authored).
         const threadWaiting = promptStatusThreadWaiting(event)
         if (threadWaiting) {
-          setThreadWaiting(threadWaiting.sessionId, threadWaiting.waiting)
+          setThreadWaiting(
+            threadWaiting.sessionId,
+            threadWaiting.waiting,
+            threadWaiting.agentId
+          )
           flush()
         }
 

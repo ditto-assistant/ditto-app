@@ -111,9 +111,7 @@ try {
       )
       if (mode === "desktop") {
         await page.mouse.move(1000, 500)
-        await row
-          .getByRole("button", { name: "New thread with Ops agent" })
-          .focus()
+        await row.locator(".bot-row__open").focus()
         await page.keyboard.press("Tab")
         assert(
           await menu.evaluate((element) => element === document.activeElement),

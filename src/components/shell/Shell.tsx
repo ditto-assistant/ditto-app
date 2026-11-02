@@ -1,3 +1,5 @@
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { activeBotFor, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { localHeaderSession } from "@/desktop/local-chat-state"
@@ -152,6 +154,7 @@ export default function Shell(props: ShellProps) {
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
     loadDesktopSidebarCollapsed()
   )
@@ -658,6 +661,8 @@ export default function Shell(props: ShellProps) {
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
     () => {
+      // One chat per agent under fold_threads (DITTO-2110).
+      if (threadsFolded()) return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       shellSurfaces.openNewChat()
     },
@@ -811,15 +816,18 @@ export default function Shell(props: ShellProps) {
               <BrandIcon name="sidebar" />
             </button>
             <Show when={desktopSidebarCollapsed()}>
-              <button
-                type="button"
-                class="studio-icon-button"
-                aria-label={t(msg("New chat"))}
-                title={t(msg("New chat"))}
-                onClick={() => shellSurfaces.openNewChat()}
-              >
-                <BrandIcon name="chat-plus" />
-              </button>
+              {/* One chat per agent under fold_threads (DITTO-2110). */}
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="studio-icon-button"
+                  aria-label={t(msg("New chat"))}
+                  title={t(msg("New chat"))}
+                  onClick={() => shellSurfaces.openNewChat()}
+                >
+                  <BrandIcon name="chat-plus" />
+                </button>
+              </Show>
               {/* Library, Code and Customize stay one click away while the
                   pane is folded: there is no icon rail any more. */}
               <Launcher placement="bottom-start" />

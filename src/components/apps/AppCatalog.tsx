@@ -89,6 +89,7 @@ import {
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
+import { closeConnectionWindow } from "@/lib/connectionWindow"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
@@ -1047,7 +1048,12 @@ export const AppCatalog: Component<{
                 matchesComposioConnectSlug(app.slug, requested) ||
                 (source === "ditto" &&
                   requested === "github" &&
-                  app.slug === "__github")
+                  app.slug === "__github") ||
+                // The native Google account (a run that needs it reconnected
+                // links here, DITTO-1968).
+                (source === "ditto" &&
+                  requested === "google" &&
+                  app.slug === "__google")
             )
       if (native) {
         if (!native.onManage || native.status === "coming-soon") {
@@ -1278,9 +1284,9 @@ export const AppCatalog: Component<{
       navigate: (url) => {
         window.location.href = url
       },
-      close: () => window.close(),
+      close: () => closeConnectionWindow(),
     }).then((run) => {
-      if (!run) window.close()
+      if (!run) closeConnectionWindow()
       refreshCatalogs()
     })
     return cleanup
