@@ -16,6 +16,8 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { closeContextPane } from "./contextPaneNavigation"
 import { useActiveChatContact } from "./useActiveChatContact"
+import ChatSearchMedia from "./ChatSearchMedia"
+import { useThreads } from "@/hooks/useThreads"
 import "./ConversationContext.css"
 
 const ChatContactsSidebar = lazy(() => import("./ChatContactsSidebar"))
@@ -107,6 +109,7 @@ export default function ContextRightPane(
     })
   }
   const closePane = (): void => closeContextPane(directory.showList)
+  const { activeThreadId } = useThreads()
 
   return (
     <Dynamic
@@ -165,6 +168,13 @@ export default function ContextRightPane(
         hidden={!!directory.previewTarget()}
         inert={!!directory.previewTarget()}
       >
+        <ChatSearchMedia
+          threadId={activeThreadId() ?? "main"}
+          // A drawer over the chat would hide the message it just revealed.
+          onRevealMessage={() => {
+            if (props.headerDrawer || props.narrow) closePane()
+          }}
+        />
         <Loading
           fallback={
             <p role="status">
