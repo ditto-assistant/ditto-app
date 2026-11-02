@@ -343,6 +343,34 @@ describe("Login", () => {
     )
   })
 
+  it.each([undefined, "same@example.test"])(
+    "identifies a GitHub collision safely with email %s",
+    async (email) => {
+      mocks.signInWithPopup.mockRejectedValueOnce(
+        new FirebaseError(
+          "auth/account-exists-with-different-credential",
+          "provider-secret-sentinel",
+          email ? { email } : {}
+        )
+      )
+      render(() => <Login />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      )
+      const title = email
+        ? `An account with ${email} already exists. Sign in with your existing method first.`
+        : "Sign in with your existing method first."
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(title, expect.anything())
+      )
+      expect(JSON.stringify(mocks.toastError.mock.calls)).not.toContain(
+        "provider-secret-sentinel"
+      )
+      expect(mocks.linkWithCredential).not.toHaveBeenCalled()
+      expect(mocks.createUser).not.toHaveBeenCalled()
+    }
+  )
+
   it("never silently attaches a collided GitHub credential after another provider signs in", async () => {
     mocks.signInWithPopup.mockRejectedValueOnce(
       new FirebaseError(

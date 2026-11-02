@@ -695,7 +695,19 @@ const Login = () => {
         // Matching emails never attach a login credential. The account owner
         // links GitHub explicitly after signing in with their existing method.
         setPendingCred(null)
-        showAuthErrorToast(t(msg("Sign in with your existing method first.")), {
+        const conflictEmail =
+          typeof error.customData?.email === "string"
+            ? error.customData.email.trim()
+            : ""
+        const title = conflictEmail
+          ? t(
+              msg(
+                "An account with {{email}} already exists. Sign in with your existing method first."
+              ),
+              { email: conflictEmail }
+            )
+          : t(msg("Sign in with your existing method first."))
+        showAuthErrorToast(title, {
           code: error.code,
           message: t(
             msg("Then link GitHub in Settings → Account → GitHub sign-in.")

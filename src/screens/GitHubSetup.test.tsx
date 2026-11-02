@@ -7,6 +7,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { User } from "firebase/auth"
+import type { GitHubStatus } from "@/api/github"
 import { createSignal, type Setter } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import GitHubSetup from "./GitHubSetup"
@@ -16,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   slot: (() => "a") as () => string,
   identity: vi.fn(),
   access: vi.fn(),
+  repository: {} as GitHubStatus,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: mocks.user, activeAccountID: mocks.slot }),
@@ -34,7 +36,9 @@ vi.mock("@/hooks/useGitHub", () => ({
   useGitHubStatus: () => ({
     isSuccess: true,
     status: "success",
-    data: { connected: false },
+    get data() {
+      return mocks.repository
+    },
     refetch: vi.fn(),
   }),
   useGitHubOAuth: () => ({ isConnecting: () => false, connect: vi.fn() }),
@@ -64,6 +68,12 @@ beforeEach(() => {
   setSlot = updateSlot
   mocks.identity.mockResolvedValue({ linked: false, canUnlink: false })
   mocks.access.mockResolvedValue(access())
+  mocks.repository = {
+    connected: false,
+    reauthorizationRequired: false,
+    connection: null,
+    dittoAccounts: [],
+  }
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 })
 afterEach(() => {
@@ -79,6 +89,62 @@ function mount() {
 }
 
 describe("GitHub setup on Solid 2", () => {
+  it.each([null, undefined])(
+    "keeps repositories disconnected when details are %s",
+    async (connection) => {
+      mocks.identity.mockResolvedValue({
+        linked: true,
+        githubUserID: "123",
+        canUnlink: true,
+      })
+      mocks.repository = {
+        connected: true,
+        reauthorizationRequired: false,
+        connection,
+        dittoAccounts: [],
+      }
+      mount()
+      await screen.findByTestId("github-sign-in-linked")
+      expect(
+        screen.getByRole("button", { name: "Connect GitHub repositories" })
+      ).toBeVisible()
+      expect(
+        screen.queryByTestId("github-repositories-connected")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("github-account-mismatch")
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it("shows a mismatch for a verified repository connection with a different GitHub ID", async () => {
+    mocks.identity.mockResolvedValue({
+      linked: true,
+      githubUserID: "123",
+      canUnlink: true,
+    })
+    mocks.repository = {
+      connected: true,
+      reauthorizationRequired: false,
+      dittoAccounts: [],
+      connection: {
+        id: "connection-a",
+        githubLogin: "octo-test",
+        githubUserId: 456,
+        avatarUrl: "",
+        createdAt: "2026-11-01T00:00:00Z",
+      },
+    }
+    mount()
+    await screen.findByTestId("github-account-mismatch")
+    expect(
+      screen.getByTestId("github-repositories-connected")
+    ).toHaveTextContent("octo-test")
+    expect(
+      screen.getByRole("button", { name: "Reconnect repositories" })
+    ).toBeVisible()
+  })
+
   it("keeps the heading and sign-in panel visible while the first access read is pending", async () => {
     mocks.access.mockReturnValue(new Promise(() => {}))
     mount()

@@ -26,6 +26,7 @@ export default function GitHubSetup() {
   const connected = () =>
     connection.status === "success" &&
     !!status()?.connected &&
+    !!status()?.connection &&
     !status()?.reauthorizationRequired
   const differentGitHubAccount = () =>
     connected() &&
