@@ -223,6 +223,57 @@ function classify(
     }
   }
 
+  if (code === "organization_uses_owner_funding") {
+    return {
+      title: t(msg("This org uses its owner's funding")),
+      message: t(
+        msg("Review automatic refills in the owner's billing settings.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_limit_reached") {
+    return {
+      title: t(msg("Your Pro org slot is in use")),
+      message: t(
+        msg(
+          "Review the org already funded by your Pro plan before switching funding."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_reconciliation_required") {
+    return {
+      title: t(msg("Review org billing before switching")),
+      message: t(
+        msg(
+          "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_required") {
+    return {
+      title: t(msg("Pro is required to fund this org")),
+      message: t(
+        msg(
+          "Choose an active Pro plan before sharing its credits with your org."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).
   if (code === "wallet_funds_reserved") {
