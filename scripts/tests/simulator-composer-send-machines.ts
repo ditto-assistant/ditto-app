@@ -49,11 +49,11 @@ type Frame = {
   value: string | null
 }
 type ValueWrite = { t: number; value: string; composing: boolean }
-type CompositionEvent = { t: number; type: "start" | "end"; data: string }
+type CompositionRecord = { t: number; type: "start" | "end"; data: string }
 type ProbeState = {
   frames: Frame[]
   writes: ValueWrite[]
-  compositions: CompositionEvent[]
+  compositions: CompositionRecord[]
   composing: boolean
   sampling: boolean
   /** turn.submit commands this page sent (each held SUBMIT_LATENCY_MS). */
@@ -101,7 +101,7 @@ const installProbe = (page: Page) =>
           probe.compositions.push({
             t: performance.now(),
             type: "start",
-            data: (event as CompositionEvent & { data: string }).data ?? "",
+            data: (event as CompositionEvent).data ?? "",
           })
         },
         true
@@ -114,7 +114,7 @@ const installProbe = (page: Page) =>
           probe.compositions.push({
             t: performance.now(),
             type: "end",
-            data: (event as CompositionEvent & { data: string }).data ?? "",
+            data: (event as CompositionEvent).data ?? "",
           })
         },
         true
@@ -238,8 +238,7 @@ const sendTransition = (frames: Frame[]) => {
     } else runs.push(`${label}x1`)
   }
   const idle = window.filter((frame) => frame.mode === "idle")
-  const idleMs =
-    idle.length > 0 ? Math.round(idle.at(-1)!.t - idle[0]!.t) : 0
+  const idleMs = idle.length > 0 ? Math.round(idle.at(-1)!.t - idle[0]!.t) : 0
   return {
     sawStop: firstStop >= 0,
     idleFrames: idle.length,
@@ -388,7 +387,9 @@ export async function runComposerSendMachines(
   await page.waitForTimeout(300)
   // The IME's move. Did the browser finish the composition it opened?
   const finished = await page.evaluate(() =>
-    window.__composerSendProbe!.compositions.some((event) => event.type === "end")
+    window.__composerSendProbe!.compositions.some(
+      (event) => event.type === "end"
+    )
   )
   if (!finished) {
     // No: like Gboard, it still holds "wor" and commits the finished word.
@@ -415,7 +416,8 @@ export async function runComposerSendMachines(
       sentText
     )
     .catch(() => false)
-  if (!imeStop) failures.push("send with an open composition never painted Stop")
+  if (!imeStop)
+    failures.push("send with an open composition never painted Stop")
   if (imeTransition.idleFrames > 0)
     failures.push(
       `send with an open composition painted ${imeTransition.idleFrames} idle frame(s) between ready and stop (${imeTransition.idleSpanMs} ms)`
@@ -424,11 +426,14 @@ export async function runComposerSendMachines(
     failures.push(
       `${writesDuringComposition.length} script write(s) to the field while a composition was open: ${JSON.stringify(writesDuringComposition.map((write) => write.value))}`
     )
-  if (!imeField.cleared) failures.push("send with an open composition never cleared the field")
+  if (!imeField.cleared)
+    failures.push("send with an open composition never cleared the field")
   if (imeField.regained !== null)
     failures.push(`cleared field regained "${imeField.regained}"`)
   if (!sentVisible)
-    failures.push(`the sent message does not carry the composed word: "${sentText}"`)
+    failures.push(
+      `the sent message does not carry the composed word: "${sentText}"`
+    )
 
   const path = await page.evaluate(() => ({
     submits: window.__composerSendProbe!.submits,
