@@ -77,6 +77,7 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import {
   fmtCost,
   fmtDateTime,
@@ -101,6 +102,7 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
   runFailure,
   runInputs,
@@ -742,12 +744,30 @@ export const RecipeRunDetail: Component<{
                   <Show
                     when={runAgainFixes(f())}
                     fallback={
-                      <Show when={props.onBack}>
-                        <ActionRow class="mt-3">
-                          <PrimaryAction onClick={() => props.onBack?.()}>
-                            <T>Open workflow</T>
-                          </PrimaryAction>
-                        </ActionRow>
+                      <Show
+                        when={reconnectTarget(f())}
+                        fallback={
+                          <Show when={props.onBack}>
+                            <ActionRow class="mt-3">
+                              <PrimaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </PrimaryAction>
+                            </ActionRow>
+                          </Show>
+                        }
+                      >
+                        {(target) => (
+                          // Nothing in the workflow needs fixing: the app's
+                          // connection does.
+                          <ActionRow class="mt-3">
+                            <ReconnectAppAction target={target()} primary />
+                            <Show when={props.onBack}>
+                              <SecondaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </SecondaryAction>
+                            </Show>
+                          </ActionRow>
+                        )}
                       </Show>
                     }
                   >

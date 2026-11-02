@@ -17,6 +17,7 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
   runFailure,
   runInputs,
@@ -786,5 +787,66 @@ describe("a failed run", () => {
     expect(runInputs({ context: { merged: [] } })).toBeUndefined()
     expect(runInputs({ context: undefined })).toBeUndefined()
     expect(runInputs({ context: "inputs" })).toBeUndefined()
+  })
+
+  describe("reconnectTarget", () => {
+    // The backend's stored text, wrapped by the runner (DITTO-1968).
+    const stored = (target: string) =>
+      `step 1 (Send the digest) failed: app_reconnect_required[${target}]: Gmail didn't allow this. (reference req_abc123)`
+
+    it("opens the Composio app's own panel", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("composio:gmail:send"),
+          failureCode: "app_reconnect_required",
+          failureReason: "Gmail didn't allow this.",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/connections/apps?connect=gmail&connectSource=composio",
+        app: "Gmail",
+      })
+      expect(runAgainFixes(f)).toBe(false)
+    })
+
+    it("opens the Google account panel for the native connection", () => {
+      const f = runFailure(
+        {
+          errorMessage: stored("google:gmail:send"),
+          failureCode: "app_reconnect_required",
+        },
+        []
+      )
+      expect(reconnectTarget(f)).toEqual({
+        href: "/connections/apps?connect=google&connectSource=ditto",
+        app: "Google",
+      })
+    })
+
+    it("falls back to Apps & services when the app can't be read", () => {
+      expect(
+        reconnectTarget({ code: "app_reconnect_required", detail: "boom" })
+      ).toEqual({ href: "/connections/apps", app: "" })
+      expect(
+        reconnectTarget({
+          code: "app_reconnect_required",
+          detail: "app_reconnect_required[composio:notion:]: x (reference r)",
+        })
+      ).toEqual({
+        href: "/connections/apps?connect=notion&connectSource=composio",
+        app: "",
+      })
+    })
+
+    it("is only offered for a reconnect failure", () => {
+      expect(
+        reconnectTarget({
+          code: "output_format",
+          detail: "app_reconnect_required[composio:gmail:send]: x",
+        })
+      ).toBeUndefined()
+      expect(reconnectTarget({ code: "", detail: "" })).toBeUndefined()
+    })
   })
 })

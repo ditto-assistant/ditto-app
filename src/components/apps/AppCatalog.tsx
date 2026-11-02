@@ -1047,7 +1047,12 @@ export const AppCatalog: Component<{
                 matchesComposioConnectSlug(app.slug, requested) ||
                 (source === "ditto" &&
                   requested === "github" &&
-                  app.slug === "__github")
+                  app.slug === "__github") ||
+                // The native Google account (a run that needs it reconnected
+                // links here, DITTO-1968).
+                (source === "ditto" &&
+                  requested === "google" &&
+                  app.slug === "__google")
             )
       if (native) {
         if (!native.onManage || native.status === "coming-soon") {
