@@ -224,5 +224,15 @@ describe("MCP OAuth completion without the popup's help", () => {
 
     expect(mocks.toastSuccess).toHaveBeenCalledWith("MCP server connected")
     expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+
+    // A popup that kept its opener may still post its hint afterwards; the
+    // connection was already announced.
+    const hint = new MessageEvent("message", {
+      origin: "https://api.example.com",
+      data: { type: "ditto-mcp-oauth", success: true },
+    })
+    Object.defineProperty(hint, "source", { value: popup })
+    window.dispatchEvent(hint)
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
   })
 })

@@ -712,12 +712,14 @@ const MCPServersTabContent: Component = () => {
         setEditingServer(null)
     }
   )
-  const oauthPopups = new Set<Window>()
+  // Each open sign-in window, by the server it signs in to.
+  const oauthPopups = new Map<Window, string>()
   // One completion watch per server whose sign-in window is open.
   const oauthWatches = new Map<string, () => void>()
-  const stopOAuthWatches = () => {
-    for (const stop of oauthWatches.values()) stop()
-    oauthWatches.clear()
+  const forgetOAuthServer = (serverId: string) => {
+    oauthWatches.get(serverId)?.()
+    for (const [popup, id] of oauthPopups)
+      if (id === serverId) oauthPopups.delete(popup)
   }
 
   const refetchServers = () => {
@@ -731,11 +733,11 @@ const MCPServersTabContent: Component = () => {
     const handler = (event: MessageEvent) => {
       if (event.origin !== oauthCallbackOrigin) return
       const popup = event.source as Window | null
-      if (!popup || !oauthPopups.has(popup)) return
+      const serverId = popup ? oauthPopups.get(popup) : undefined
+      if (serverId === undefined) return
       if (event.data?.type !== "ditto-mcp-oauth") return
-      oauthPopups.delete(popup)
       // This hint already announces the result; the watch would repeat it.
-      stopOAuthWatches()
+      forgetOAuthServer(serverId)
       refetchServers()
       if (event.data.success) {
         toast.success("MCP server connected")
@@ -744,7 +746,7 @@ const MCPServersTabContent: Component = () => {
     window.addEventListener("message", handler)
     return () => {
       window.removeEventListener("message", handler)
-      stopOAuthWatches()
+      for (const stop of [...oauthWatches.values()]) stop()
       oauthPopups.clear()
     }
   })
@@ -757,13 +759,25 @@ const MCPServersTabContent: Component = () => {
     oauthWatches.get(serverId)?.()
     const status = () =>
       servers().find((server) => server.id === serverId)?.oauth_status
-    // A reconnect starts connected, so only a refresh can be offered there.
-    const wasConnected = status() === "connected"
+    if (status() === "connected") {
+      // A reconnect starts connected, so its status cannot say when it
+      // finished. Refresh once, when the person comes back to this tab.
+      const refreshOnReturn = () => {
+        oauthWatches.delete(serverId)
+        refetchServers()
+      }
+      window.addEventListener("focus", refreshOnReturn, { once: true })
+      oauthWatches.set(serverId, () => {
+        window.removeEventListener("focus", refreshOnReturn)
+        oauthWatches.delete(serverId)
+      })
+      return
+    }
     const stop = watchOAuthCompletion({
       refresh: refetchServers,
-      isComplete: () => !wasConnected && status() === "connected",
+      isComplete: () => status() === "connected",
       onComplete: () => {
-        oauthWatches.delete(serverId)
+        forgetOAuthServer(serverId)
         toast.success("MCP server connected")
       },
     })
@@ -780,7 +794,7 @@ const MCPServersTabContent: Component = () => {
     const popup =
       existingPopup ??
       window.open("about:blank", "_blank", "width=600,height=720")
-    if (popup) oauthPopups.add(popup)
+    if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
@@ -792,6 +806,7 @@ const MCPServersTabContent: Component = () => {
       if (popup) watchOAuthServer(serverId)
     } catch {
       // Error handled by mutation hook
+      if (popup) oauthPopups.delete(popup)
       popup?.close()
     }
   }
