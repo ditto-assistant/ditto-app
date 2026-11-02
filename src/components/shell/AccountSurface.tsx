@@ -770,9 +770,14 @@ function AccountLanding(props: {
                     aria-controls="account-switcher"
                     onClick={toggleAccountSwitcher}
                   >
+                    {/* An address is only worth showing when it tells saved
+                        accounts apart; otherwise it just puts the user's
+                        email on screen (DITTO-1795). */}
                     <span>
-                      {account().email ||
-                        accountLabel(account(), accountFallback())}
+                      {accountSessions().length > 1
+                        ? account().email ||
+                          accountLabel(account(), accountFallback())
+                        : t(msg("Switch account"))}
                     </span>
                     <BrandIcon
                       name="down"
