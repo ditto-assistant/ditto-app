@@ -5,13 +5,13 @@ import {
   createSignal,
   For,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -104,7 +104,7 @@ const InstallCard: Component<{
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "prompt"}
+              aria-selected={tab() === "prompt" ? "true" : "false"}
               onClick={() => handleTabChange("prompt")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -118,7 +118,7 @@ const InstallCard: Component<{
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "cli"}
+              aria-selected={tab() === "cli" ? "true" : "false"}
               onClick={() => handleTabChange("cli")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -185,7 +185,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
   const t = useT()
   const [searchParams] = useSearchParams<{ source?: string }>()
 
-  onMount(() => {
+  onSettled(() => {
     track(props.brand.trackEvent, {
       action: "view",
       source: searchParams.source ?? "direct",
@@ -218,7 +218,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-14 w-14 rounded-xl" />
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">
               {t(props.brand.heroTitle)}

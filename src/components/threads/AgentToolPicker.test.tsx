@@ -1,0 +1,281 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { describe, expect, it, vi } from "vitest"
+import type { AgentToolsResponse } from "@/api/agentTools"
+import { AgentToolPicker } from "@/components/threads/AgentToolPicker"
+
+const memberCatalog: AgentToolsResponse = {
+  workspaceKind: "company",
+  personalConnectionPolicy: "deny",
+  companyId: "company-1",
+  companyRole: "member",
+  tools: [],
+  connections: [
+    {
+      id: "descript-1",
+      name: "Descript",
+      description: "Video editing",
+      group: "mcp",
+      accessStatus: "requestable",
+    },
+  ],
+}
+
+describe("AgentToolPicker company MCP access", () => {
+  it("lets a partner select a catalogued partner tool", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          workspaceKind: "personal",
+          personalConnectionPolicy: "allow_all",
+          companyId: "",
+          companyRole: "",
+          connections: [],
+          tools: [
+            {
+              name: "get_partner_guide",
+              label: "Get Partner Guide",
+              description: "Read the guide",
+              group: "partner",
+              connectionId: "partner",
+              connectionName: "Partner tools",
+              personalConnection: false,
+              available: true,
+              blockedReason: "",
+              access: "read_only",
+            },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /Partner tools/ }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Enable Get Partner Guide" })
+    )
+    expect(selected).toHaveBeenCalledWith(["get_partner_guide"])
+  })
+
+  it("keeps a revoked partner selection removable without naming the tool", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["get_partner_guide"]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(screen.queryByText(/partner guide/i)).not.toBeInTheDocument()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Disable Unavailable" })
+    )
+    expect(selected).toHaveBeenCalledWith([])
+  })
+
+  it("preserves the name of an unrelated unavailable MCP tool", async () => {
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["example__list_partner_invoices"]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(
+      await screen.findByRole("button", {
+        name: /Disable example\s+list partner invoices/,
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("distinguishes multiple unavailable partner selections", async () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, connections: [] }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={[
+          "get_partner_guide",
+          "example__list_partner_invoices",
+          "get_partner_pipeline",
+        ]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Unavailable/ }))
+    expect(
+      await screen.findByRole("button", { name: "Disable Unavailable (1)" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Disable Unavailable (2)" })
+    )
+    expect(selected).toHaveBeenCalledWith([
+      "get_partner_guide",
+      "example__list_partner_invoices",
+    ])
+    expect(
+      screen.queryByText(/partner guide|partner pipeline/i)
+    ).not.toBeInTheDocument()
+  })
+
+  it("lets a company member request a personal MCP connection", () => {
+    const request = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={memberCatalog}
+        loading={false}
+        error={false}
+        mode="all"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+        onRequestConnection={request}
+      />
+    ))
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Request access for Descript" })
+    )
+    expect(request).toHaveBeenCalledWith("descript-1")
+  })
+
+  it("shows pending requests without offering a second request", () => {
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          ...memberCatalog,
+          connections: [
+            { ...memberCatalog.connections[0], accessStatus: "pending" },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="all"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+      />
+    ))
+
+    expect(screen.getByText("Pending")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Request access for Descript" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not offer requests to a company workspace guest", () => {
+    render(() => (
+      <AgentToolPicker
+        catalog={{ ...memberCatalog, companyRole: "" }}
+        loading={false}
+        error={false}
+        mode="all"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+      />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "Request access for Descript" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("prevents overlapping access requests", () => {
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          ...memberCatalog,
+          connections: [
+            ...memberCatalog.connections,
+            {
+              ...memberCatalog.connections[0],
+              id: "linear-1",
+              name: "Linear",
+            },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="all"
+        selected={[]}
+        onModeChange={() => undefined}
+        onSelectedChange={() => undefined}
+        requestingConnectionId="descript-1"
+      />
+    ))
+
+    expect(
+      screen.getByRole("button", { name: "Request access for Linear" })
+    ).toBeDisabled()
+  })
+
+  it("keeps owner MCP tools subject to the per-agent selector", () => {
+    const selected = vi.fn()
+    render(() => (
+      <AgentToolPicker
+        catalog={{
+          workspaceKind: "company",
+          personalConnectionPolicy: "deny",
+          companyId: "company-1",
+          companyRole: "owner",
+          connections: [
+            {
+              id: "descript-1",
+              name: "Descript",
+              description: "Video editing",
+              group: "mcp",
+              accessStatus: "available",
+            },
+          ],
+          tools: [
+            {
+              name: "descript__edit_video",
+              label: "Edit Video",
+              description: "Edit a video",
+              group: "mcp",
+              connectionId: "descript-1",
+              connectionName: "Descript",
+              personalConnection: true,
+              available: true,
+              blockedReason: "",
+            },
+          ],
+        }}
+        loading={false}
+        error={false}
+        mode="custom"
+        selected={["descript__edit_video"]}
+        onModeChange={() => undefined}
+        onSelectedChange={selected}
+      />
+    ))
+
+    expect(
+      screen.getByText(
+        /As the company owner, your MCP connections are available/
+      )
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("switch", { name: "Descript tools" }))
+    expect(selected).toHaveBeenCalledWith([])
+  })
+})

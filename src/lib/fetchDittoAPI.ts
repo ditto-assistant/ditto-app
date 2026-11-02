@@ -18,7 +18,12 @@ import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
-  /** Request body for non-GET requests */
+  /**
+   * Request body for non-GET requests. Anything but a FormData is sent as
+   * JSON; a FormData is passed through untouched so the browser can set the
+   * multipart boundary itself (a hand-set Content-Type makes the server unable
+   * to parse the parts).
+   */
   body?: unknown
   /** Additional headers */
   headers?: Record<string, string>
@@ -26,8 +31,16 @@ export interface FetchDittoAPIOptions {
   cache?: RequestCache
   /** Abort signal so latency-sensitive callers can cancel in-flight requests */
   signal?: AbortSignal
+  /** Cookie policy for cross-origin first-party API surfaces such as iframes. */
+  credentials?: RequestCredentials
   /** Immutable Firebase principal for account-scoped async workflows. */
   user?: User
+  /**
+   * Let the browser finish this request after the document is discarded.
+   * Used by the composer-draft unload flush, where a cancelled request means
+   * the server copy of someone's unsent text stays stale.
+   */
+  keepalive?: boolean
 }
 
 /**
@@ -69,15 +82,25 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? url
           : `${getAPIBaseURL()}${url}`
         : url
+    const isForm =
+      typeof FormData !== "undefined" && options.body instanceof FormData
     const requestOptions: RequestInit = {
       method: options.method ?? "GET",
       cache: options.cache,
+      keepalive: options.keepalive,
       signal: options.signal,
-      headers: {
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-      body: options.body ? JSON.stringify(options.body) : undefined,
+      credentials: options.credentials,
+      headers: isForm
+        ? { ...options.headers }
+        : {
+            "Content-Type": "application/json",
+            ...options.headers,
+          },
+      body: isForm
+        ? (options.body as FormData)
+        : options.body
+          ? JSON.stringify(options.body)
+          : undefined,
     }
     const response = options.user
       ? await fetchWithDittoHeadersForUser(
@@ -116,16 +139,28 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: undefined as z.infer<TSchema> }
     }
 
-    const rawData: unknown = JSON.parse(text)
+    let rawData: unknown
+    try {
+      rawData = JSON.parse(text)
+    } catch (cause) {
+      return {
+        err: new ResponseValidationError(
+          "Ditto returned an unexpected response. This action may not be available on the current server yet. Please try again after the service has updated.",
+          { cause }
+        ),
+      }
+    }
     const parseResult = schema.safeParse(rawData)
     if (!parseResult.success) {
       console.error("[fetchDittoAPI] Response validation failed", {
         path: resolvedUrl,
         issues: summarizeZodIssues(parseResult.error.issues),
       })
+      // The zod issue list stays on `cause` (and in the console line above);
+      // the message is what a surface would show if it rendered it raw.
       return {
         err: new ResponseValidationError(
-          `Invalid response: ${parseResult.error.message}`,
+          "Ditto returned a response this version of the app doesn't understand.",
           { cause: parseResult.error }
         ),
       }
@@ -182,18 +217,28 @@ export function parseDittoErrorResponse(
 ): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
+  // Every backend response carries its request id; the error body repeats it
+  // as `ref`. Either finds the log line and the error_events row.
+  const referenceId = response.headers.get("request-id") ?? undefined
 
   if (contentType.includes("application/problem+json")) {
     const parsed = tryParseJSON(trimmedText)
     if (isProblemDetail(parsed)) {
-      return new ProblemDetailError(parsed)
+      return new ProblemDetailError(parsed, referenceId)
     }
   }
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref ?? referenceId,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {
@@ -209,7 +254,7 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { message: string }).message}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
@@ -222,14 +267,14 @@ export function parseDittoErrorResponse(
     return new DittoHTTPError(
       response.status,
       `HTTP ${response.status}: ${(parsed as { error: string }).error}`,
-      { payload: parsed, bodyText: trimmedText }
+      { payload: parsed, bodyText: trimmedText, referenceId }
     )
   }
 
   return new DittoHTTPError(
     response.status,
-    `HTTP ${response.status}: ${trimmedText || "Unknown error"}`,
-    { bodyText: trimmedText || "Unknown error" }
+    `HTTP ${response.status}: ${/^\s*</.test(text) || contentType.includes("text/html") ? "The service is temporarily unavailable. Please try again shortly." : trimmedText || "Unknown error"}`,
+    { bodyText: trimmedText || "Unknown error", referenceId }
   )
 }
 

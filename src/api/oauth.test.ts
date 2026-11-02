@@ -1,6 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
-import { createOAuthAuthorize, OAuthAuthorizeResponseSchema } from "./oauth"
+import type { User } from "firebase/auth"
+import {
+  consentAPIURL,
+  createOAuthAuthorize,
+  denyOAuthAuthorize,
+  getConsentProfile,
+  isNavigableOAuthRedirect,
+  OAuthAuthorizeResponseSchema,
+  OAuthGrantSchema,
+} from "./oauth"
 
 // ============================================================================
 // Mock Setup
@@ -176,6 +185,15 @@ describe("API functions", () => {
   // --------------------------------------------------------------------------
 
   describe("createOAuthAuthorize", () => {
+    it("pins authorization to the account displayed when consent is submitted", async () => {
+      const shownUser = { uid: "shown-account" } as User
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        undefined,
+        shownUser
+      )
+      expect(mockFetchDittoAPI.mock.calls[0][2].user).toBe(shownUser)
+    })
     it("returns the result from fetchDittoAPI", async () => {
       const response = makeOAuthAuthorizeResponse()
       mockFetchDittoAPI.mockResolvedValue({ ok: response })
@@ -211,18 +229,32 @@ describe("API functions", () => {
       expect(url).toBe("https://staging-api.heyditto.ai/api/v2/oauth/authorize")
     })
 
-    it("uses a different base URL override", async () => {
+    it("accepts a preview lane override", async () => {
       mockFetchDittoAPI.mockResolvedValue({
         ok: makeOAuthAuthorizeResponse(),
       })
 
       await createOAuthAuthorize(
         makeOAuthAuthorizeRequest(),
-        "https://dev-api.example.com"
+        "https://be-3076-api.heyditto.ai"
       )
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("https://dev-api.example.com/api/v2/oauth/authorize")
+      expect(url).toBe("https://be-3076-api.heyditto.ai/api/v2/oauth/authorize")
+    })
+
+    it("ignores an override that is not a Ditto API host", async () => {
+      mockFetchDittoAPI.mockResolvedValue({
+        ok: makeOAuthAuthorizeResponse(),
+      })
+
+      await createOAuthAuthorize(
+        makeOAuthAuthorizeRequest(),
+        "https://attacker.example"
+      )
+
+      const [url] = mockFetchDittoAPI.mock.calls[0]
+      expect(url).toBe("/api/v2/oauth/authorize")
     })
 
     it("uses default URL when apiBaseOverride is undefined", async () => {
@@ -432,11 +464,11 @@ describe("API functions", () => {
 
       await createOAuthAuthorize(
         makeOAuthAuthorizeRequest(),
-        "https://api.example.com/"
+        "https://staging-api.heyditto.ai/"
       )
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
+      expect(url).toBe("https://staging-api.heyditto.ai/api/v2/oauth/authorize")
     })
 
     it("strips multiple trailing slashes from base override URL", async () => {
@@ -446,11 +478,197 @@ describe("API functions", () => {
 
       await createOAuthAuthorize(
         makeOAuthAuthorizeRequest(),
-        "https://api.example.com///"
+        "https://staging-api.heyditto.ai///"
       )
 
       const [url] = mockFetchDittoAPI.mock.calls[0]
-      expect(url).toBe("https://api.example.com/api/v2/oauth/authorize")
+      expect(url).toBe("https://staging-api.heyditto.ai/api/v2/oauth/authorize")
     })
+  })
+})
+
+describe("consent API base from the link", () => {
+  it.each([
+    "https://attacker.example",
+    "https://api.heyditto.ai.attacker.example",
+    "https://pr-1-api.heyditto.ai:8443",
+    "http://pr-1-api.heyditto.ai",
+    "javascript:alert(1)",
+    "//attacker.example",
+  ])("keeps the app's own API for %s", (base) => {
+    expect(consentAPIURL("/api/v2/oauth/authorize", base)).toBe(
+      "/api/v2/oauth/authorize"
+    )
+  })
+
+  it.each([
+    ["https://api.heyditto.ai", "https://api.heyditto.ai"],
+    ["https://staging-api.heyditto.ai/", "https://staging-api.heyditto.ai"],
+    ["https://be-12-api.heyditto.ai", "https://be-12-api.heyditto.ai"],
+    ["https://pr-7-api.heyditto.ai", "https://pr-7-api.heyditto.ai"],
+    // Userinfo never survives: only the bare origin is used.
+    [
+      "https://user:pass@staging-api.heyditto.ai",
+      "https://staging-api.heyditto.ai",
+    ],
+  ])("honours Ditto API host %s", (base, origin) => {
+    expect(consentAPIURL("/x", base)).toBe(`${origin}/x`)
+  })
+})
+
+describe("isNavigableOAuthRedirect", () => {
+  const cursorCallback = "cursor://anysphere.cursor-mcp/oauth/callback"
+
+  it.each([
+    [
+      "https://client.example.com/cb?code=1&state=s",
+      "https://client.example.com/cb",
+    ],
+    [
+      "https://client.example.com/cb?x=1&code=1",
+      "https://client.example.com/cb?x=1",
+    ],
+    [
+      "http://localhost:3000/cb?error=access_denied",
+      "http://localhost:3000/cb",
+    ],
+    ["http://127.0.0.1:8123/cb", "http://127.0.0.1:8123/cb"],
+    ["http://[::1]:8123/cb?code=1", "http://[::1]:8123/cb"],
+    [`${cursorCallback}?code=1&state=s`, cursorCallback],
+    [`${cursorCallback}?error=access_denied&state=s`, cursorCallback],
+  ])("allows %s for redirect_uri %s", (url, redirectUri) => {
+    expect(isNavigableOAuthRedirect(url, redirectUri)).toBe(true)
+  })
+
+  it.each([
+    // Schemes that run, embed or read content, or launch arbitrary handlers,
+    // even when the redirect_uri claims the same scheme.
+    [
+      "javascript:alert(document.domain)//?error=access_denied&state=s",
+      "javascript:alert(document.domain)//",
+    ],
+    ["JavaScript:alert(1)", "javascript:alert(1)"],
+    ["data:text/html,<script>alert(1)</script>", "data:text/html,x"],
+    ["vbscript:msgbox(1)", "vbscript:msgbox(1)"],
+    ["blob:https://app.heyditto.ai/uuid", "blob:https://app.heyditto.ai/uuid"],
+    ["file:///etc/passwd", "file:///etc/passwd"],
+    ["about:blank", "about:blank"],
+    [
+      "intent://app/example#Intent;package=com.attacker;end",
+      "intent://app/example",
+    ],
+    ["ms-msdt:/id PCWDiagnostic", "ms-msdt:/id PCWDiagnostic"],
+    ["vscode://ext/cb?code=1", "vscode://ext/cb"],
+    ["ws://localhost/cb", "ws://localhost/cb"],
+    // Plain http off loopback.
+    ["http://attacker.example/cb", "http://attacker.example/cb"],
+    // A redirect that does not extend the validated redirect_uri.
+    ["https://attacker.example/cb?code=1", "https://client.example.com/cb"],
+    [
+      "https://client.example.com/other?code=1",
+      "https://client.example.com/cb",
+    ],
+    [
+      "https://client.example.com:8443/cb?code=1",
+      "https://client.example.com/cb",
+    ],
+    ["https://user:pw@client.example.com/cb", "https://client.example.com/cb"],
+    ["http://localhost:3000/cb", "https://localhost:3000/cb"],
+    ["cursor://attacker/oauth/callback?code=1", cursorCallback],
+    [`${cursorCallback}?code=1`, "https://client.example.com/cb"],
+    // Unparseable input.
+    ["/relative/path", "https://client.example.com/cb"],
+    ["", "https://client.example.com/cb"],
+    ["https://client.example.com/cb", ""],
+  ])("refuses %s for redirect_uri %s", (url, redirectUri) => {
+    expect(isNavigableOAuthRedirect(url, redirectUri)).toBe(false)
+  })
+})
+
+describe("denyOAuthAuthorize", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("asks the consent backend for the access_denied redirect", async () => {
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { redirect_url: "https://c.example/cb?error=access_denied&state=s" },
+    })
+    const req = {
+      client_id: "c",
+      redirect_uri: "https://c.example/cb",
+      state: "s",
+    }
+    await denyOAuthAuthorize(req, "https://staging-api.heyditto.ai")
+    const [url, schema, options] = mockFetchDittoAPI.mock.calls[0]
+    expect(url).toBe("https://staging-api.heyditto.ai/api/v2/oauth/deny")
+    expect(schema).toBe(OAuthAuthorizeResponseSchema)
+    expect(options).toEqual({ method: "POST", body: req })
+  })
+})
+
+describe("OAuth grant spending details", () => {
+  it("retains selected agents while preserving the legacy writer field", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "grant",
+      createdAt: "2026-09-15T00:00:00Z",
+      agentId: "main",
+      agentIds: ["main", "research"],
+    })
+    expect(grant.agentId).toBe("main")
+    expect(grant.agentIds).toEqual(["main", "research"])
+    expect(
+      OAuthGrantSchema.parse({
+        id: "legacy",
+        createdAt: "2026-09-15T00:00:00Z",
+      }).agentIds
+    ).toEqual([])
+  })
+  it("retains daily cap and usage from the backend", () => {
+    expect(
+      OAuthGrantSchema.parse({
+        id: "grant",
+        createdAt: "2026-09-07T00:00:00Z",
+        scope: "openid credits:spend",
+        spendLimitTokens: 5_000_000_000,
+        spentTokens: 1_250_000_000,
+        spendPeriod: "daily",
+      })
+    ).toMatchObject({
+      spendLimitTokens: 5_000_000_000,
+      spentTokens: 1_250_000_000,
+      spendPeriod: "daily",
+    })
+  })
+  it("does not invent a cap or usage for legacy grants", () => {
+    const grant = OAuthGrantSchema.parse({
+      id: "legacy",
+      createdAt: "2026-09-07T00:00:00Z",
+    })
+    expect(grant.spendLimitTokens).toBeUndefined()
+    expect(grant.spentTokens).toBeUndefined()
+  })
+})
+
+describe("consent backend consistency", () => {
+  it("loads app metadata from the same backend used for authorization", async () => {
+    mockFetchDittoAPI.mockReset()
+    mockFetchDittoAPI.mockResolvedValue({
+      ok: { appID: "app", name: "An app" },
+    })
+    await getConsentProfile("app/id", "https://staging-api.heyditto.ai/")
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "https://staging-api.heyditto.ai/api/v5/consent-profile/app%2Fid"
+    )
+  })
+  it("posts all selected agents without changing the OAuth handshake fields", async () => {
+    mockFetchDittoAPI.mockReset()
+    mockFetchDittoAPI.mockResolvedValue({ ok: makeOAuthAuthorizeResponse() })
+    const req = {
+      ...makeOAuthAuthorizeRequest(),
+      nonce: "oidc-nonce",
+      agent_id: "research",
+      agent_ids: ["main", "research"],
+    }
+    await createOAuthAuthorize(req)
+    expect(mockFetchDittoAPI.mock.calls[0][2].body).toEqual(req)
   })
 })

@@ -1,6 +1,6 @@
 import { Check, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { type HandleResponse, validateDittoHandle } from "@/api/handle"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -19,11 +19,12 @@ export const DittoHandleForm = (props: {
   const [draft, setDraft] = createSignal(props.initialHandle ?? "")
   const setHandle = useSetDittoHandle()
 
-  createEffect(() => {
-    if (!draft() && props.initialHandle) {
-      setDraft(props.initialHandle)
+  createEffect(
+    () => [draft(), props.initialHandle] as const,
+    ([current, initial]) => {
+      if (!current && initial) setDraft(initial)
     }
-  })
+  )
 
   const validationMessage = createMemo(() => validateDittoHandle(draft()))
   const canSubmit = () => !validationMessage() && !setHandle.isPending
@@ -40,7 +41,7 @@ export const DittoHandleForm = (props: {
         toast.success(t(msg("Handle unchanged")))
         return
       }
-      const response = await setHandle.mutateAsync(draft().trim())
+      const response = await setHandle.mutate(draft().trim())
       toast.success(t(msg("@{{handle}} claimed"), { handle: response.handle }))
       await props.onSaved?.(response)
     } catch (error) {

@@ -1,4 +1,11 @@
-import { AlertTriangle, Check, Layers, Loader2, X } from "lucide-solid"
+import { queryData } from "@/lib/queryData"
+import {
+  AlertTriangle,
+  Check,
+  Layers,
+  Loader2,
+  X,
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -44,13 +51,6 @@ export type WorkflowApprovalProposal = z.infer<
   typeof WorkflowApprovalProposalSchema
 >
 
-export function parseWorkflowApprovalProposal(
-  value: unknown
-): WorkflowApprovalProposal | null {
-  const result = WorkflowApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
-
 function formatCost(millicents: number): string {
   if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
   return `$${(millicents / 100_000).toFixed(4)}`
@@ -81,7 +81,7 @@ export const WorkflowApprovalCard: Component<{
   const local = createMemo<CardState>(() => {
     // Guard the .data read so an enabled+first-fetching query doesn't suspend
     // ChatFeed to the app-level skeleton; fall back to the envelope status.
-    const liveStatus = live.isPending ? undefined : live.data?.status
+    const liveStatus = live.isPending ? undefined : queryData(live)?.status
     const serverState = statusToCardState(liveStatus ?? props.proposal.status)
     const o = override()
     // Optimistic states win; a sticky "error" yields once the server is decided.
@@ -99,7 +99,7 @@ export const WorkflowApprovalCard: Component<{
   const isStale = createMemo(() => {
     if (local() !== "pending") return false
     if (live.isPending) return false
-    const liveWf = live.data
+    const liveWf = queryData(live)
     if (!liveWf || liveWf.status !== "awaiting_approval") return false
     return (
       liveWf.goal.trim() !== props.proposal.goal.trim() ||
@@ -159,16 +159,16 @@ export const WorkflowApprovalCard: Component<{
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
             <Show
               when={local() === "applied"}
-              fallback={<T>Multi-agent workflow</T>}
+              fallback={<T>Plan to do this in parts</T>}
             >
-              <T>Workflow approved</T>
+              <T>Plan approved</T>
             </Show>
           </div>
           <div class="line-clamp-2 text-xs text-muted-foreground">
             {props.proposal.goal}
           </div>
           <div class="mt-0.5 text-[11px] text-muted-foreground">
-            <T>Agent:</T>{" "}
+            <T>Done by:</T>{" "}
             <span class="font-medium text-foreground">Ditto Code</span>
           </div>
         </div>
@@ -177,7 +177,7 @@ export const WorkflowApprovalCard: Component<{
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
             title={t(
               msg(
-                "This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+                "This plan was updated after this card. Open Tasks to review the latest version before approving."
               )
             )}
           >
@@ -204,8 +204,8 @@ export const WorkflowApprovalCard: Component<{
           <div class="text-xs font-medium text-muted-foreground">
             <Plural
               n={subtasks().length}
-              one="1 parallel sub-agent"
-              other="{n} parallel sub-agents"
+              one="1 part"
+              other="{n} parts, worked on at the same time"
             />
           </div>
           <ul class="space-y-1">
@@ -233,7 +233,7 @@ export const WorkflowApprovalCard: Component<{
       <div class="flex items-center justify-between gap-2 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
         <div class="text-sm">
           <span class="text-muted-foreground">
-            <T>Est. cost:</T>
+            <T>Estimated cost:</T>
           </span>{" "}
           <span class="font-medium text-foreground">
             {formatCost(props.proposal.estimatedMillicents)}
@@ -261,13 +261,13 @@ export const WorkflowApprovalCard: Component<{
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            <T>Starting workers...</T>
+            <T>Starting…</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            <T>Workers dispatched</T>
+            <T>Started. Follow it in Tasks.</T>
           </span>
         </Show>
         <Show when={local() === "cancelled"}>

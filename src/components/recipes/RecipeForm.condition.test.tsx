@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -13,8 +13,8 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeTools: () => ({
     data: { tools: [], defaultModel: "" },
     isLoading: false,
@@ -49,6 +49,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 
 import { RecipeForm } from "./RecipeForm"
 import type { RecipeWriteSpec } from "@/api/recipes"
+import type { JSX } from "@solidjs/web"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -144,5 +145,45 @@ describe("RecipeForm run-only-if conditions", () => {
     expect(
       await screen.findByText(/needs a value to compare against/i)
     ).toBeTruthy()
+  })
+})
+
+describe("RecipeForm output schema", () => {
+  beforeEach(() => {
+    mocks.createRecipe.mockReset()
+  })
+
+  it("keeps an AI step's declared output fields through an edit", async () => {
+    mocks.createRecipe.mockResolvedValue({ ok: { id: "d2", steps: [] } })
+    const schema = {
+      type: "object",
+      properties: { depth: { type: "string" } },
+      required: ["depth"],
+    }
+    render(
+      withQuery(() => (
+        <RecipeForm
+          onDone={() => {}}
+          initialSpec={{
+            name: "Route by depth",
+            steps: [
+              {
+                name: "Decide",
+                kind: "agentic",
+                goal: "Quick or deep?",
+                outputKey: "plan",
+                outputSchema: schema,
+              },
+            ],
+          }}
+        />
+      ))
+    )
+    fireEvent.input(screen.getByDisplayValue("Quick or deep?"), {
+      target: { value: "Decide whether this needs a quick or a deep answer" },
+    })
+    await sleep(1000)
+    const spec = mocks.createRecipe.mock.calls[0][1] as RecipeWriteSpec
+    expect(spec.steps[0].outputSchema).toEqual(schema)
   })
 })

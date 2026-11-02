@@ -1,5 +1,3 @@
-import packageJson from "../../package.json"
-
 const DEVICE_ID_KEY = "ditto_device_id"
 
 // Simple device ID generator using timestamp and random number
@@ -24,5 +22,6 @@ export function getDeviceID(): string {
   return deviceID
 }
 
-// Get app version from package.json
-export const APP_VERSION = packageJson.version
+// Re-exported for existing consumers; resolves the release-tag version in
+// production builds and falls back to package.json elsewhere.
+export { APP_VERSION } from "./appVersion"

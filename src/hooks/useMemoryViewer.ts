@@ -1,5 +1,5 @@
-import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { createStore } from "solid-js"
+import { toast } from "@/lib/toast"
 import {
   fetchMemoryByPairID,
   fetchMemoryBySourcePairID,
@@ -46,8 +46,11 @@ export function useMemoryViewer() {
   // the active graph. "" = main KG (no graph param sent).
   const activeKgID = useActiveGraphKgID()
 
-  const viewMemory = async (pairID: string) => {
-    const kg = activeKgID()
+  // `graph` names the graph the memory is in when that is known and is not
+  // the one being viewed ("" = the person's main memory, where their facts
+  // come from); left out, the active graph is used.
+  const viewMemory = async (pairID: string, graph?: string) => {
+    const kg = graph ?? activeKgID()
     if (kg === undefined) {
       toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
@@ -58,7 +61,9 @@ export function useMemoryViewer() {
       setPendingMemory(cached)
       return
     }
-    setLoadingIds(pairID, true)
+    setLoadingIds((draft) => {
+      draft[pairID] = true
+    })
     try {
       const memoryResult = await fetchMemoryByPairID(pairID, kg)
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
@@ -69,7 +74,9 @@ export function useMemoryViewer() {
         t(msg("Failed to load memory: {{error}}"), { error: String(error) })
       )
     } finally {
-      setLoadingIds(pairID, false)
+      setLoadingIds((draft) => {
+        draft[pairID] = false
+      })
     }
   }
 
@@ -80,7 +87,9 @@ export function useMemoryViewer() {
       setPendingMemory(cached)
       return
     }
-    setLoadingIds(key, true)
+    setLoadingIds((draft) => {
+      draft[key] = true
+    })
     try {
       const memoryResult = await fetchMemoryBySourcePairID(sourcePairID)
       memoryViewCache.set(key, { memory: memoryResult, at: Date.now() })
@@ -93,7 +102,9 @@ export function useMemoryViewer() {
         })
       )
     } finally {
-      setLoadingIds(key, false)
+      setLoadingIds((draft) => {
+        draft[key] = false
+      })
     }
   }
 

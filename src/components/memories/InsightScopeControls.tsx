@@ -206,7 +206,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
   return (
     <section
-      class="rounded-xl border border-border bg-card/60 p-3 shadow-paper"
+      class="rounded-xl border border-border bg-card/60 p-3 shadow-surface"
       aria-label={t(msg("Insight scope"))}
     >
       <div class="flex flex-wrap items-center gap-2">
@@ -232,7 +232,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                   <button
                     type="button"
                     role="option"
-                    aria-selected={preset() === p.id}
+                    aria-selected={preset() === p.id ? "true" : "false"}
                     onClick={() => setPreset(p.id)}
                     class={cn(
                       "flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted",
@@ -304,7 +304,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                     <button
                       type="button"
                       onClick={() => subjects.refetch()}
-                      class="mt-1 font-medium text-primary hover:underline"
+                      class="mt-1 font-medium text-primary underline hover:decoration-2"
                     >
                       <T>Retry</T>
                     </button>
@@ -330,7 +330,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                         <button
                           type="button"
                           role="menuitemcheckbox"
-                          aria-checked={checked()}
+                          aria-checked={checked() ? "true" : "false"}
                           onClick={() => toggleSubject(s.id, s.subjectText)}
                           class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted"
                         >
@@ -386,7 +386,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                 <button
                   type="button"
                   onClick={() => setSelected([])}
-                  class="text-xs font-medium text-primary hover:underline"
+                  class="text-xs font-medium text-primary underline hover:decoration-2"
                 >
                   <T>Clear</T>
                 </button>

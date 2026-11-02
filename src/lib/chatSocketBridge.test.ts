@@ -16,9 +16,14 @@ import {
   chatHistoryToQueueState,
   chatQueueKey,
   type ComposerScope,
+  connectorEventInvalidations,
+  connectorMessageEventUpdates,
+  connectorTypingEventNotices,
   countQueuedMessages,
   countRunningMessages,
+  createQueryInvalidationQueue,
   eventTargetsScope,
+  finalizedEventScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
@@ -29,6 +34,11 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  SESSIONS_HEAD_REFRESH,
+  STOPPED_REPLY_MESSAGE,
+  streamErrorDisplayMessage,
+  withStoppedNotice,
+  workflowSuggestionFromChatEvent,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -452,6 +462,128 @@ describe("chatEventInvalidations", () => {
     ])
   })
 
+  it("scopes a BACKGROUND thread's finalized message to that thread's feed", () => {
+    // A queued agent finishing in another thread rides the user topic with the
+    // thread id (agentID) + its graph. The feed the user is reading must stay
+    // untouched; only that thread's cache goes stale.
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+      graphID: `app_acme_${OWNER}`,
+    })
+    expect(
+      chatEventInvalidations(background, scope({ sessionId: "t-active" }))
+    ).toEqual([
+      ["conversations", SELF, `app_acme_${OWNER}`, "t-background"],
+      ["sessions", `app_acme_${OWNER}`],
+    ])
+  })
+
+  it("lets a background thread finalize while THIS thread has a pending message", () => {
+    const background = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-background",
+    })
+    expect(
+      chatEventInvalidations(
+        background,
+        scope({ sessionId: "t-active", hasActivePendingMessage: true })
+      )
+    ).toEqual([
+      ["conversations", SELF, "", "t-background"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("does not refetch the active feed for another thread's prompt.status", () => {
+    const otherThreadDone = event({
+      type: "prompt.status",
+      topic: userTopic(SELF),
+      data: { isStreaming: false, sessionID: "t-other", graphID: "" },
+    })
+    const keys = chatEventInvalidations(
+      otherThreadDone,
+      scope({ sessionId: "t-active" })
+    )
+    expect(keys).toEqual([
+      ["conversations", SELF, "", "t-other"],
+      ["sessions", ""],
+    ])
+  })
+
+  it("assumes the ACTIVE graph for a graph-less frame naming the active thread", () => {
+    const shared = scope({ kgID: `app_acme_${OWNER}`, sessionId: "t-9" })
+    const finalized = event({
+      type: "message",
+      topic: userTopic(SELF),
+      status: "completed",
+      agentID: "t-9",
+    })
+    expect(finalizedEventScope(finalized, shared)).toEqual({
+      graphID: `app_acme_${OWNER}`,
+      sessionId: "t-9",
+    })
+  })
+
+  it("refreshes only the connector graph after durable thread-name updates", () => {
+    const graphID = `app_whatsapp_${SELF}`
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          graphID,
+          data: { provider: "whatsapp", sessionIDs: ["external:whatsapp:1"] },
+        }),
+        scope()
+      )
+    ).toEqual([["sessions", graphID]])
+  })
+
+  it("refreshes the main graph when a connector update omits graphID", () => {
+    // Connector threads live in the owner's main graph, which the backend
+    // encodes as "" (omitted on the wire). Viewing an app graph must not
+    // redirect the refresh to that graph and leave the main list stale.
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ kgID: `app_whatsapp_${SELF}` })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("refreshes connector threads even while a local message is pending", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+        }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
+  })
+
+  it("ignores connector thread updates for another user", () => {
+    expect(
+      chatEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic("someone-else"),
+          graphID: `app_whatsapp_${SELF}`,
+        }),
+        scope()
+      )
+    ).toEqual([])
+  })
+
   it("is SUPPRESSED while this device has an active pending message", () => {
     expect(
       chatEventInvalidations(
@@ -471,6 +603,16 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toHaveLength(2)
+    // A genuinely live turn suppresses only the active feed repair to avoid
+    // rendering the durable pair beside its synthetic slot. The independent
+    // sessions list can still repair. Completed recovery slots expose
+    // hasActivePendingMessage=false and therefore take the full path above.
+    expect(
+      chatEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toEqual([["sessions", ""]])
     // sync.required for some other thread's topic is not our scope.
     expect(
       chatEventInvalidations(
@@ -503,6 +645,206 @@ describe("chatEventInvalidations", () => {
     expect(
       chatEventInvalidations(finalizedOnActiveThread, scope({ selfUid: "" }))
     ).toEqual([])
+  })
+})
+
+describe("connectorEventInvalidations", () => {
+  const readStatesKey = ["connector-thread-read-states", SELF]
+  // The parsed shape, which is what the bridge hands to the cache: a pushed
+  // row carries its reply/edit/reaction state too, so a reaction added on
+  // another device lands live instead of waiting for the next sync.
+  const pushedMessage = {
+    id: "row-1",
+    messageId: "provider-1",
+    clientActionId: "action-1",
+    senderId: "sender-1",
+    senderName: "Alice",
+    senderAvatarUrl: "",
+    text: "hello over websocket",
+    sentAt: "2026-09-02T12:00:00Z",
+    editedAt: "",
+    replyToMessageId: "",
+    isFromSelf: false,
+    attachments: [],
+    reactions: [],
+  }
+
+  it("reads canonical message bodies without scheduling a REST refresh", () => {
+    const pushed = event({
+      type: "connector.messages.updated",
+      topic: userTopic(SELF),
+      data: {
+        sessionIDs: ["external:telegram:a"],
+        messages: [
+          { sessionID: "external:telegram:a", message: pushedMessage },
+        ],
+      },
+    })
+
+    expect(connectorMessageEventUpdates(pushed, SELF)).toEqual([
+      { sessionID: "external:telegram:a", message: pushedMessage },
+    ])
+    expect(connectorEventInvalidations(pushed, SELF)).toEqual([readStatesKey])
+  })
+
+  it("falls back to the named REST page for incomplete payloads", () => {
+    const malformed = event({
+      type: "connector.messages.updated",
+      topic: userTopic(SELF),
+      data: {
+        sessionIDs: ["external:telegram:a"],
+        messages: [
+          { sessionID: "external:telegram:a", message: pushedMessage },
+          { sessionID: "external:telegram:a", message: { id: "broken" } },
+        ],
+      },
+    })
+
+    expect(connectorMessageEventUpdates(malformed, SELF)).toHaveLength(1)
+    expect(connectorEventInvalidations(malformed, SELF)).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      readStatesKey,
+    ])
+  })
+
+  it("honors an explicit oversized-payload recovery hint", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic(SELF),
+          data: {
+            sessionIDs: ["external:telegram:a"],
+            messages: [
+              { sessionID: "external:telegram:a", message: pushedMessage },
+            ],
+            requiresRefresh: true,
+          },
+        }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      readStatesKey,
+    ])
+  })
+
+  it("targets only connector sessions named by an update", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic(SELF),
+          data: {
+            sessionIDs: ["external:telegram:a", "external:telegram:b"],
+          },
+        }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF, "external:telegram:a"],
+      ["connector-messages", SELF, "external:telegram:b"],
+      readStatesKey,
+    ])
+  })
+
+  it("refreshes only sessions after connector thread shells are durable", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.threads.updated",
+          topic: userTopic(SELF),
+          data: { sessionIDs: ["external:telegram:new-thread"] },
+        }),
+        SELF
+      )
+    ).toEqual([SESSIONS_HEAD_REFRESH, readStatesKey])
+  })
+
+  it("broad-invalidates connector history after a replay gap", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF],
+      ["sessions"],
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
+    expect(
+      connectorEventInvalidations(event({ type: "sync.required" }), SELF)
+    ).toEqual([
+      ["connector-messages", SELF],
+      ["sessions"],
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
+  })
+
+  it("rehydrates connector history after the own-user subscription is ready", () => {
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic(SELF) }),
+        SELF
+      )
+    ).toEqual([
+      ["connector-messages", SELF],
+      SESSIONS_HEAD_REFRESH,
+      ["connector-attention", SELF],
+      readStatesKey,
+    ])
+    expect(
+      connectorEventInvalidations(
+        event({ type: "subscribed", topic: userTopic("other") }),
+        SELF
+      )
+    ).toEqual([])
+  })
+
+  it("ignores connector events for another user", () => {
+    expect(
+      connectorEventInvalidations(
+        event({
+          type: "connector.messages.updated",
+          topic: userTopic("other"),
+          data: { sessionIDs: ["external:telegram:a"] },
+        }),
+        SELF
+      )
+    ).toEqual([])
+  })
+})
+
+describe("createQueryInvalidationQueue", () => {
+  it("deduplicates bursts and runs one trailing wave after an active refetch", async () => {
+    const resolvers: Array<() => void> = []
+    const invalidate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolvers.push(resolve)
+        })
+    )
+    const queue = createQueryInvalidationQueue(invalidate)
+    const keyA = ["connector-messages", SELF, "session-a"] as const
+    const keyB = ["connector-messages", SELF, "session-b"] as const
+
+    queue.enqueue([keyA, keyA, keyB])
+    await Promise.resolve()
+    expect(invalidate.mock.calls).toEqual([[keyA], [keyB]])
+
+    queue.enqueue([keyA, keyA])
+    expect(invalidate).toHaveBeenCalledTimes(2)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(invalidate).toHaveBeenCalledTimes(3)
+    expect(invalidate).toHaveBeenLastCalledWith(keyA)
+
+    resolvers.splice(0).forEach((resolve) => resolve())
+    queue.dispose()
   })
 })
 
@@ -591,6 +933,86 @@ describe("promptStatusThreadWaiting", () => {
   })
 })
 
+describe("workflowSuggestionFromChatEvent", () => {
+  const suggestion = {
+    version: 1,
+    status: "open",
+    stepCount: 14,
+    toolCount: 6,
+    integrations: ["github"],
+    title: "Weekly PR digest",
+    signature: "github__list_pull_requests",
+  }
+  const frame = (extra: Record<string, unknown> = {}) =>
+    event({
+      type: "workflow.suggestion",
+      topic: mainThreadTopic,
+      data: { pairId: "pair-1", suggestion },
+      ...extra,
+    })
+
+  it("reads the pair id and suggestion from the frame's data", () => {
+    expect(workflowSuggestionFromChatEvent(frame(), SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
+  it("keeps a frame that names this viewer as the author", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: SELF }), SELF)
+    ).not.toBeNull()
+  })
+
+  it("drops a frame for another member's turn on a shared thread", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ authorUID: OWNER }), SELF)
+    ).toBeNull()
+  })
+
+  it("drops other frame types and malformed payloads", () => {
+    expect(
+      workflowSuggestionFromChatEvent(frame({ type: "chat.usage" }), SELF)
+    ).toBeNull()
+    expect(
+      workflowSuggestionFromChatEvent(
+        frame({ data: { pairId: "pair-1", suggestion: { status: "open" } } }),
+        SELF
+      )
+    ).toBeNull()
+  })
+
+  // The judge decides after the turn: the frame comes on the author's user
+  // stream with no streamID or seq, keyed by the pair, maybe for a thread the
+  // viewer isn't looking at, and seconds after the turn's stream.done.
+  it("reads the after-turn frame from the author's user stream", () => {
+    const late = event({
+      type: "workflow.suggestion",
+      topic: `userstream:${SELF}`,
+      id: "pair-1",
+      threadID: "some-other-thread",
+      graphID: "",
+      authorUID: SELF,
+      data: { pairId: "pair-1", suggestion },
+    })
+    expect(late.streamID).toBe("")
+    expect(late.seq).toBe(0)
+    expect(workflowSuggestionFromChatEvent(late, SELF)).toEqual({
+      pairId: "pair-1",
+      suggestion,
+    })
+  })
+
+  it("is not a stream frame, so it is never suppressed as a local echo", () => {
+    expect(
+      planStreamEvent(frame(), {
+        isLocalEcho: () => true,
+        activeSessionId: MAIN_SESSION_ID,
+      })
+    ).toEqual({ kind: "none" })
+  })
+})
+
 describe("planStreamEvent", () => {
   // `idle`: no local pair, and the user is viewing a DIFFERENT (inactive)
   // thread than the frame's `main` session. Background frames still update
@@ -640,6 +1062,54 @@ describe("planStreamEvent", () => {
       phase: "start",
       content: "",
     })
+  })
+
+  it("carries a stream.start input list (text plus attachments) and drops malformed parts", () => {
+    const sourceContext = JSON.stringify({ v: 1, kind: "tool_round" })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          content: "what is in this?",
+          data: {
+            sourceContext,
+            input: [
+              { type: "text", content: "what is in this?" },
+              {
+                type: "image",
+                content: "https://signed/x.png",
+                storageKey: "uid/attachments/inference/ep/x.png",
+                originalFilename: "image-1.png",
+              },
+              { type: "image", content: "" },
+              { type: 42, content: "nope" },
+              "junk",
+            ],
+          },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "what is in this?",
+      identity: { streamID: undefined, turnID: undefined, sourceContext },
+      input: [
+        { type: "text", content: "what is in this?" },
+        {
+          type: "image",
+          content: "https://signed/x.png",
+          originalFilename: "image-1.png",
+        },
+      ],
+    })
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { content: "plain", data: { input: [] } }),
+        viewingMain
+      )
+    ).not.toHaveProperty("input")
   })
 
   it("reads stream.start prompt text and chat.content deltas from data payloads", () => {
@@ -784,10 +1254,60 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") }),
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error:
+            'stream error: POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 400 Bad Request',
+        }),
         idle
       )
-    ).toEqual({ kind: "rehydrate", graphId: "", sessionId: "t-1" })
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**Ditto couldn’t get a reply from Gemini.** Your message was sent and is still in this chat. Try another model, or review your Google AI connection in Settings → Usage.",
+    })
+  })
+
+  it("explains Google AI quota failures instead of blaming the saved key", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error:
+            'stream error: POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 429 Too Many Requests',
+        }),
+        idle
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**Gemini couldn’t reply because this Google AI project has reached a request or usage limit.** Your message was sent and is still in this chat. Wait for the quota to reset, choose another provider, or review the Google AI Studio key and billing in Settings → Usage.",
+    })
+  })
+
+  it("explains non-Google provider rate limits", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error: "provider failed: 429 rate limit exceeded",
+        }),
+        idle
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**The selected AI provider is limiting requests right now.** Your message was sent and is still in this chat. Try again later, choose another provider, or review its usage in Settings → Usage.",
+    })
   })
 
   it("still rehydrates a terminal frame even for the ACTIVE thread (no live stream kind)", () => {
@@ -796,11 +1316,163 @@ describe("planStreamEvent", () => {
       graphId: "",
       sessionId: MAIN_SESSION_ID,
     })
-    expect(planStreamEvent(mainStream("stream.error"), viewingMain)).toEqual({
+    expect(
+      planStreamEvent(
+        mainStream("stream.error", {
+          error: "provider request failed",
+        }),
+        viewingMain
+      )
+    ).toEqual({
       kind: "rehydrate",
       graphId: "",
       sessionId: MAIN_SESSION_ID,
+      errorMessage:
+        "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
     })
+  })
+
+  describe("stopped vs failed terminals (#2845)", () => {
+    const NO_PAIR_ERROR =
+      "response ended before a durable assistant message was created"
+    const stoppedTurns = new Set(["turn-stopped"])
+    const viewingMainWithStops = {
+      ...viewingMain,
+      wasStopRequested: (turnID: string | undefined) =>
+        !!turnID && stoppedTurns.has(turnID),
+    }
+
+    it("shows a stopped notice when a queued turn is canceled before its first token", () => {
+      // The per-turn SSE fallback reports a canceled row by status, which
+      // also covers a stop issued from another device.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-other-device",
+            status: "canceled",
+            error: "turn ended before streaming started",
+          }),
+          viewingMain
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+        identity: { turnID: "turn-other-device" },
+      })
+    })
+
+    it("shows a stopped notice when this device stopped a turn after partial output", () => {
+      // A stopped running turn ends in the same generic worker error as a
+      // failure; only the local stop request distinguishes it.
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-stopped",
+            streamID: "stream-1",
+            seq: 9,
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+    })
+
+    it("marks a stopped turn whose partial answer the backend saved (stream.done)", () => {
+      // A backend that persists the partial answer ends the stopped turn with
+      // stream.done + pairID rather than an error.
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-stopped",
+            data: { pairID: "pair-partial" },
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        kind: "rehydrate",
+        pairId: "pair-partial",
+        errorMessage: STOPPED_REPLY_MESSAGE,
+      })
+      expect(
+        planStreamEvent(
+          mainStream("stream.done", {
+            turnID: "turn-finished",
+            data: { pairID: "pair-full" },
+          }),
+          viewingMainWithStops
+        )
+      ).not.toHaveProperty("errorMessage")
+    })
+
+    it("keeps provider-failure guidance for a genuine upstream failure", () => {
+      for (const [turnID, error] of [
+        ["turn-failed", NO_PAIR_ERROR],
+        ["turn-failed", "provider failed: 429 rate limit exceeded"],
+      ]) {
+        const plan = planStreamEvent(
+          mainStream("stream.error", { turnID, error }),
+          viewingMainWithStops
+        )
+        expect(plan).toMatchObject({ kind: "rehydrate" })
+        expect(plan).not.toMatchObject({ errorMessage: STOPPED_REPLY_MESSAGE })
+      }
+      expect(
+        planStreamEvent(
+          mainStream("stream.error", {
+            turnID: "turn-failed",
+            error: NO_PAIR_ERROR,
+          }),
+          viewingMainWithStops
+        )
+      ).toMatchObject({
+        errorMessage:
+          "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
+      })
+    })
+  })
+
+  it("retains server origin when other stream identity fields are absent", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          messageOrigin: "mcp",
+          streamID: "",
+          messageID: "",
+          turnID: "",
+        }),
+        viewingMain
+      )
+    ).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+  })
+
+  it("carries only the server-owned origin on stream start", () => {
+    const plan = planStreamEvent(
+      mainStream("stream.start", {
+        messageOrigin: "mcp",
+        streamID: "mcp-stream",
+        messageID: "mcp-turn",
+      }),
+      viewingMain
+    )
+    expect(plan).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+    const forged = planStreamEvent(
+      mainStream("stream.start", {
+        metadata: { messageOrigin: "mcp", sentFrom: { surface: "mcp" } },
+      }),
+      viewingMain
+    )
+    expect(forged).not.toMatchObject({ identity: { messageOrigin: "mcp" } })
   })
 
   it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {
@@ -874,6 +1546,7 @@ describe("planStreamEvent", () => {
       ["image.completed", "image-completed"],
       ["artifact.present", "artifact-present"],
       ["prompt.moderation", "prompt-moderation"],
+      ["model.routing", "model-routing"],
     ] as const
     for (const [type, phase] of cases) {
       const data = { id: "tool-1" }
@@ -1312,10 +1985,10 @@ describe("applyQueueMessageEvent", () => {
     expect(state.runningCount).toBe(1)
   })
 
-  it("REMOVES the row on a terminal status", () => {
+  it("removes completed and canceled rows", () => {
     let state = applyQueueMessageEvent(undefined, "main", queued("a"))
     state = applyQueueMessageEvent(state, "main", queued("b"))
-    for (const status of ["completed", "failed", "canceled"]) {
+    for (const status of ["completed", "canceled"]) {
       const removed = applyQueueMessageEvent(
         state,
         "main",
@@ -1326,7 +1999,63 @@ describe("applyQueueMessageEvent", () => {
     }
   })
 
-  it("is a no-op removal when the terminal row was never queued", () => {
+  it("retains a failed row with its saved prompt and retry contract", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "do not lose this" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        error: "Your message is saved and can be retried.",
+        retryable: true,
+      })
+    )
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toEqual(
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "do not lose this",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("waits for the sanitized durable message after stream.error", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { content: "saved prompt" })
+    )
+    const unchanged = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "stream.error",
+        id: "a",
+        status: "failed",
+        error: "raw provider response",
+      })
+    )
+
+    expect(unchanged.items).toEqual(state.items)
+    expect(unchanged.items[0].status).toBe("queued")
+    expect(unchanged.items[0].error).not.toBe("raw provider response")
+  })
+
+  it("is a no-op removal when the completed row was never queued", () => {
     const state = applyQueueMessageEvent(
       undefined,
       "main",
@@ -1386,6 +2115,36 @@ describe("planQueueMessage", () => {
       )
     )
     expect(state.items).toEqual([])
+  })
+
+  it("plans a retained failed-row patch for a durable message frame", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "a", status: "queued", content: "saved" })
+    )
+    const patches = planQueueMessage(
+      event({
+        type: "message",
+        agentID: "main",
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([
+      expect.objectContaining({
+        id: "a",
+        status: "failed",
+        content: "saved",
+        code: "provider_insufficient_credits",
+        retryable: true,
+      }),
+    ])
   })
 
   it("marks a queued row running when its stream starts", () => {
@@ -1620,5 +2379,126 @@ describe("planQueueMessage", () => {
     expect(
       planQueueMessage(event({ type: "message", id: "a", status: "queued" }))
     ).toBeNull()
+  })
+})
+
+describe("connectorTypingEventNotices", () => {
+  const typingEvent = (data: unknown) =>
+    event({ type: "connector.typing", topic: userTopic(SELF), data })
+
+  it("reads the notices pushed for this user", () => {
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        provider: "telegram",
+        sessionIDs: ["external:telegram-1"],
+        typing: [
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            senderName: "Maya Chen",
+            action: "voice",
+            expiresInMs: 6000,
+          },
+        ],
+      }),
+      SELF
+    )
+    expect(notices).toHaveLength(1)
+    expect(notices[0]).toMatchObject({
+      sessionId: "external:telegram-1",
+      senderId: "11",
+      senderName: "Maya Chen",
+      action: "voice",
+    })
+  })
+
+  it("ignores events that are not this user's typing", () => {
+    expect(
+      connectorTypingEventNotices(
+        event({
+          type: "connector.typing",
+          topic: userTopic("someone-else"),
+          data: {
+            typing: [{ sessionId: "s", senderId: "1", action: "typing" }],
+          },
+        }),
+        SELF
+      )
+    ).toEqual([])
+    expect(
+      connectorTypingEventNotices(typingEvent({ messages: [] }), SELF)
+    ).toEqual([])
+    expect(connectorTypingEventNotices(typingEvent(null), SELF)).toEqual([])
+  })
+
+  it("drops malformed notices instead of the whole batch", () => {
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        typing: [
+          { sessionId: "", senderId: "1", action: "typing" },
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            action: "typing",
+          },
+          "not an object",
+        ],
+      }),
+      SELF
+    )
+    expect(notices.map((n) => n.senderId)).toEqual(["11"])
+  })
+
+  it("degrades an unknown action rather than dropping the typer", () => {
+    // A newer backend may report an action this build has never heard of; the
+    // person is still typing, which is the part that matters.
+    const notices = connectorTypingEventNotices(
+      typingEvent({
+        typing: [
+          {
+            sessionId: "external:telegram-1",
+            senderId: "11",
+            action: "juggling",
+          },
+        ],
+      }),
+      SELF
+    )
+    expect(notices[0]?.action).toBe("typing")
+  })
+})
+
+describe("provider authentication recovery", () => {
+  it("maps OpenRouter 401 to safe actionable copy instead of repeating credentials", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        error: "OpenRouter HTTP 401 unauthorized Bearer secret-example-token",
+      })
+    )
+    expect(text).toContain("OpenRouter rejected the API key")
+    expect(text).toContain("Agents & AI → Models")
+    expect(text).not.toContain("secret-example-token")
+  })
+})
+
+describe("withStoppedNotice", () => {
+  const partial = [{ type: "text", content: "At dusk the garden seems" }]
+
+  it("rebuilds the stopped marker for a saved stopped turn", () => {
+    expect(withStoppedNotice(partial, true)).toEqual([
+      ...partial,
+      { type: "text", content: STOPPED_REPLY_MESSAGE },
+    ])
+  })
+
+  it("never duplicates the marker the live row already carries", () => {
+    const live = [...partial, { type: "text", content: STOPPED_REPLY_MESSAGE }]
+    expect(withStoppedNotice(live, true)).toBe(live)
+  })
+
+  it("leaves turns that were not stopped untouched", () => {
+    expect(withStoppedNotice(partial, false)).toBe(partial)
+    expect(withStoppedNotice(partial, undefined)).toBe(partial)
   })
 })

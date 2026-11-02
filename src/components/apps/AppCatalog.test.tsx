@@ -1,0 +1,2686 @@
+import { flush } from "solid-js"
+/// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
+import {
+  cleanup,
+  fireEvent,
+  render as renderSolid,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import AppCatalog from "./AppCatalog"
+import type { ComposioApp } from "@/api/composio"
+import type { NativeApp } from "@/api/nativeApps"
+import type { JSX } from "@solidjs/web"
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.recommendationsEnabled(),
+}))
+
+vi.mock("@/hooks/useAppRecommendations", () => ({
+  useAppRecommendations: (enabled: () => boolean) => {
+    mocks.suggestionsEnabled = enabled
+    return {
+      get data() {
+        return mocks.recommendations
+      },
+      isSuccess: true,
+      isPending: false,
+      get isError() {
+        return mocks.recommendationError
+      },
+      refetch: vi.fn(),
+    }
+  },
+}))
+
+vi.mock("@/hooks/useNativeApps", () => ({
+  useNativeApps: () => ({
+    get data() {
+      return { apps: mocks.ownedApps() }
+    },
+    isSuccess: true,
+    isPlaceholderData: false,
+    isPending: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+  useConnectNativeApp: () => ({
+    connect: (...args: unknown[]) => mocks.nativeConnect(...args),
+    busyApp: () => "",
+    checkApp: () => "",
+    isChecking: () => false,
+    isConnecting: () => false,
+  }),
+  useRefreshNativeApps: () => vi.fn(),
+  completeNativeAppCallback: vi.fn(),
+}))
+
+const mocks = vi.hoisted(() => ({
+  recommendationsEnabled: (() => true) as () => boolean,
+  suggestionsEnabled: (() => false) as () => boolean,
+  recommendationError: false,
+  recommendations: { apps: [] as ComposioApp[], basis: "personalized" },
+  ownedApps: (() => []) as () => NativeApp[],
+  nativeConnect: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  checkConnection: vi.fn(),
+  updateAlias: vi.fn(),
+  setDefault: vi.fn(),
+  setDefaultPending: undefined as
+    | undefined
+    | { slug: string; connectionId: string },
+  confirm: vi.fn(),
+  refetch: vi.fn(),
+  fetchNextPage: vi.fn(),
+  options: undefined as undefined | (() => Record<string, unknown>),
+  attentionOptions: undefined as undefined | (() => Record<string, unknown>),
+  filteredAttentionOptions: undefined as
+    | undefined
+    | (() => Record<string, unknown>),
+  catalogApps: undefined as ComposioApp[] | undefined,
+  catalogState: undefined as (() => ComposioApp[]) | undefined,
+  lookupApps: undefined as ComposioApp[] | undefined,
+  lookupState: undefined as (() => ComposioApp[]) | undefined,
+  lookupRefetch: vi.fn(),
+  attentionTotal: undefined as number | undefined,
+  catalogTotal: undefined as number | undefined,
+  issueApps: undefined as ComposioApp[] | undefined,
+  catalogUpdatedAt: 0,
+  issuesUpdatedAt: 0,
+  catalogHasNextPage: true,
+  issuesHaveNextPage: true,
+  attentionPending: false,
+  attentionError: false,
+  fetchNextAttentionPage: vi.fn(),
+}))
+
+const apps: ComposioApp[] = [
+  {
+    slug: "notebook_lm",
+    name: "NotebookLM",
+    description: "Search notebooks.",
+    categories: ["Productivity"],
+    toolCount: 11,
+    triggerCount: 0,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/notebook-lm.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "setup_required" as const,
+    maxConnections: 10,
+  },
+  {
+    slug: "calculator",
+    name: "Calculator",
+    description: "Evaluate mathematical expressions without an account.",
+    categories: ["Utilities"],
+    toolCount: 4,
+    triggerCount: 0,
+    authSchemes: [],
+    noAuth: true,
+    iconUrl: "https://assets.example.com/calculator.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "available" as const,
+    maxConnections: 10,
+  },
+  {
+    slug: "notion",
+    name: "Notion",
+    description: "Search and update pages.",
+    categories: ["Productivity"],
+    toolCount: 53,
+    triggerCount: 0,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/notion.png",
+    source: "composio" as const,
+    connections: [],
+    connectionStatus: "available" as const,
+    maxConnections: 10,
+  },
+  {
+    slug: "gmail",
+    name: "Gmail",
+    description: "Read and send email.",
+    categories: ["Communication"],
+    toolCount: 42,
+    triggerCount: 3,
+    authSchemes: ["OAUTH2"],
+    noAuth: false,
+    iconUrl: "https://assets.example.com/gmail.png",
+    source: "composio" as const,
+    connections: [
+      {
+        id: "ca-1",
+        status: "ACTIVE" as const,
+        alias: "omniaura.ai",
+        label: "Work",
+        identity: { email: "peyton@omniaura.ai", name: "Peyton Spencer" },
+      },
+    ],
+    connectionStatus: "connected" as const,
+    maxConnections: 10,
+  },
+]
+
+const issueApp = (
+  status: ComposioApp["connections"][number]["status"] = "EXPIRED"
+): ComposioApp => ({
+  ...apps[3],
+  slug: "slack",
+  name: "Slack",
+  description: "Search team messages.",
+  connections: [{ ...apps[3].connections[0], id: "ca-slack", status }],
+  connectionStatus: "needs_attention",
+})
+
+vi.mock("@/hooks/useComposioApps", () => ({
+  useComposioApps: (options: () => Record<string, unknown>) => {
+    // A lookup by slug (the ?connect= link) answers from its own list, so a
+    // test can make it disagree with whatever the search results show.
+    if ("slugs" in options())
+      return {
+        get data() {
+          const slugs = (options().slugs as string[] | undefined) ?? []
+          const source =
+            mocks.lookupState?.() ??
+            mocks.lookupApps ??
+            mocks.catalogApps ??
+            apps
+          return {
+            pages: [
+              {
+                apps: source.filter((app) => slugs.includes(app.slug)),
+                total: 0,
+                categories: [],
+              },
+            ],
+          }
+        },
+        refetch: mocks.lookupRefetch,
+        isPending: false,
+        isSuccess: true,
+        isPlaceholderData: false,
+        isError: false,
+        error: null,
+      }
+    const auxiliary = "enabled" in options()
+    const globalAttention = auxiliary && !("query" in options())
+    if (globalAttention) mocks.attentionOptions = options
+    else if (auxiliary) mocks.filteredAttentionOptions = options
+    else mocks.options = options
+    return {
+      get data() {
+        const current = options()
+        const query = String(current.query ?? "").toLocaleLowerCase()
+        const category = String(current.category ?? "")
+        const source = auxiliary
+          ? (mocks.issueApps ?? mocks.catalogApps ?? apps)
+          : (mocks.catalogState?.() ?? mocks.catalogApps ?? apps)
+        const entries = source.filter((app) => {
+          if (current.status && app.connectionStatus !== current.status)
+            return false
+          if (category && !app.categories.includes(category)) return false
+          return (
+            !query ||
+            `${app.name} ${app.description}`.toLocaleLowerCase().includes(query)
+          )
+        })
+        return {
+          pages: [
+            {
+              apps:
+                current.sort === "alphabetical"
+                  ? entries.toSorted((a, b) =>
+                      a.name
+                        .toLowerCase()
+                        .localeCompare(b.name.toLowerCase(), "en")
+                    )
+                  : entries,
+              total: globalAttention
+                ? (mocks.attentionTotal ?? entries.length)
+                : auxiliary
+                  ? entries.length
+                  : (mocks.catalogTotal ?? 1432),
+              categories: ["Communication", "Productivity"],
+            },
+          ],
+        }
+      },
+      get isPending() {
+        return globalAttention && mocks.attentionPending
+      },
+      get isSuccess() {
+        return (
+          !globalAttention || (!mocks.attentionPending && !mocks.attentionError)
+        )
+      },
+      isPlaceholderData: false,
+      get isError() {
+        return globalAttention && mocks.attentionError
+      },
+      get error() {
+        return globalAttention && mocks.attentionError
+          ? new Error("Connection statuses unavailable")
+          : null
+      },
+      get dataUpdatedAt() {
+        return auxiliary ? mocks.issuesUpdatedAt : mocks.catalogUpdatedAt
+      },
+      get hasNextPage() {
+        return globalAttention
+          ? false
+          : auxiliary
+            ? mocks.issuesHaveNextPage
+            : mocks.catalogHasNextPage
+      },
+      isFetchingNextPage: false,
+      refetch: mocks.refetch,
+      fetchNextPage: auxiliary
+        ? mocks.fetchNextAttentionPage
+        : mocks.fetchNextPage,
+    }
+  },
+  useConnectComposioApp: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.connect,
+  }),
+  useDisconnectComposioApp: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.disconnect,
+  }),
+  useCheckComposioConnection: () => ({
+    isPending: false,
+    isSuccess: false,
+    variables: undefined,
+    mutate: mocks.checkConnection,
+    reset: vi.fn(),
+  }),
+  useUpdateComposioConnectionAlias: () => ({
+    isPending: false,
+    variables: undefined,
+    mutate: mocks.updateAlias,
+  }),
+  useSetComposioDefaultConnection: () => ({
+    get isPending() {
+      return mocks.setDefaultPending !== undefined
+    },
+    get variables() {
+      return mocks.setDefaultPending
+    },
+    mutate: mocks.setDefault,
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "app-catalog-user" }) }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
+}))
+
+const render = (ui: () => JSX.Element) =>
+  renderSolid(() => <TestRouter routes={[{ path: "*", component: ui }]} />)
+
+describe("AppCatalog", () => {
+  beforeEach(() => {
+    mocks.recommendationsEnabled = () => true
+    mocks.recommendationError = false
+    mocks.recommendations = { apps: [], basis: "personalized" }
+    mocks.ownedApps = () => []
+    window.history.replaceState({}, "", "/settings/apps")
+    localStorage.clear()
+    mocks.connect.mockReset().mockResolvedValue({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca-test",
+    })
+    mocks.checkConnection.mockReset().mockResolvedValue(undefined)
+    mocks.disconnect.mockReset().mockResolvedValue(undefined)
+    mocks.updateAlias.mockReset().mockResolvedValue(undefined)
+    mocks.setDefault.mockReset().mockResolvedValue(undefined)
+    mocks.setDefaultPending = undefined
+    mocks.confirm.mockReset()
+    mocks.refetch.mockReset()
+    mocks.fetchNextPage.mockReset()
+    mocks.options = undefined
+    mocks.attentionOptions = undefined
+    mocks.filteredAttentionOptions = undefined
+    mocks.catalogApps = undefined
+    mocks.catalogState = undefined
+    mocks.lookupApps = undefined
+    mocks.lookupState = undefined
+    mocks.lookupRefetch.mockReset()
+    mocks.attentionTotal = undefined
+    mocks.catalogTotal = undefined
+    mocks.issueApps = undefined
+    mocks.catalogUpdatedAt = 0
+    mocks.issuesUpdatedAt = 0
+    mocks.catalogHasNextPage = false
+    mocks.issuesHaveNextPage = false
+    mocks.attentionPending = false
+    mocks.attentionError = false
+    mocks.fetchNextAttentionPage.mockReset()
+  })
+
+  afterEach(cleanup)
+
+  it("hides and stops suggestions when the feature grant is absent or revoked", () => {
+    const [granted, setGranted] = createSignal(false)
+    mocks.recommendationsEnabled = granted
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      screen.queryByRole("button", { name: "Suggested" })
+    ).not.toBeInTheDocument()
+    expect(mocks.suggestionsEnabled()).toBe(false)
+    setGranted(true)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    flush()
+    expect(mocks.suggestionsEnabled()).toBe(true)
+    setGranted(false)
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Suggested" })
+    ).not.toBeInTheDocument()
+    expect(mocks.suggestionsEnabled()).toBe(false)
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    setGranted(true)
+    flush()
+    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(mocks.suggestionsEnabled()).toBe(false)
+  })
+
+  it.each([false, true])(
+    "distinguishes empty suggestions from retrieval failure: %s",
+    (failed) => {
+      mocks.recommendationError = failed
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+      flush()
+      if (failed) {
+        expect(
+          screen.getByText("Suggestions couldn't load. Try All apps.")
+        ).toBeInTheDocument()
+        expect(
+          screen.queryByText(
+            "No suggestions match these filters. Try All apps."
+          )
+        ).not.toBeInTheDocument()
+      } else {
+        expect(
+          screen.getByText("No suggestions match these filters. Try All apps.")
+        ).toBeInTheDocument()
+      }
+    }
+  )
+
+  it("shows grounded suggestions in the same directory and only reviews on click", async () => {
+    const notion = apps.find((app) => app.slug === "notion")!
+    mocks.recommendations = {
+      apps: [{ ...notion, recommendationReason: "mentioned" }],
+      basis: "personalized",
+    }
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Suggested" }))
+    flush()
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+    expect(
+      screen.getByText("You mentioned this app in your memories.")
+    ).toBeInTheDocument()
+    expect(screen.getByText("1 app")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Load more" })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    expect(screen.getByRole("button", { name: "Suggested" })).toHaveAttribute(
+      "aria-pressed",
+      "false"
+    )
+  })
+
+  const classic = (): NativeApp => ({
+    id: "teamsnap",
+    name: "TeamSnap Classic",
+    description:
+      "The original TeamSnap app for schedules, rosters and discussions.",
+    version: "1",
+    source: "ditto",
+    enabled: true,
+    iconUrl: "",
+    categories: ["Sports"],
+    connectionStatus: "available",
+    statusUnavailable: false,
+    providers: [
+      { id: "teamsnap-native", authModel: "user_oauth", canConnect: true },
+    ],
+    connections: [],
+    capabilities: [],
+  })
+  it("reuses the existing chat row and management action for an agent connector", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram"
+    app.connectionStatus = "connected"
+    app.providers = [
+      {
+        id: "telegram-personal",
+        authModel: "chat_connection",
+        canConnect: false,
+      },
+    ]
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing personal chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) Telegram/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    flush()
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("keeps GroupMe OAuth account management in its single chat app entry", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    mocks.ownedApps = () => [app]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const buttons = await screen.findAllByRole("button", {
+      name: /(?:Open|Manage) GroupMe/,
+    })
+    expect(buttons).toHaveLength(1)
+    await fireEvent.click(buttons[0])
+    flush()
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+  })
+  it("keeps a connected GroupMe OAuth account visible before history import", async () => {
+    const app = classic()
+    app.id = "groupme"
+    app.name = "GroupMe"
+    app.connectionStatus = "connected"
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "groupme",
+            name: "GroupMe",
+            description: "Personal account and chat",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("button", { name: /(?:Open|Manage) GroupMe/ })
+    ).toBeVisible()
+    expect(screen.queryByText("GroupMe agent accounts")).toBeNull()
+  })
+  it.each([
+    ["connecting", true, "Connecting"],
+    ["connected", false, "Connected"],
+  ] as const)(
+    "shows GroupMe account status %s with enabled=%s",
+    async (connectionStatus, enabled, label) => {
+      const app = classic()
+      Object.assign(app, {
+        id: "groupme",
+        name: "GroupMe",
+        connectionStatus,
+        enabled,
+      })
+      mocks.ownedApps = () => [app]
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "groupme",
+              name: "GroupMe",
+              description: "Personal account and chat",
+              categories: ["Communication"],
+              connected: false,
+              status: "available",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      await fireEvent.click(screen.getByRole("button", { name: /^All apps$/ }))
+      flush()
+      const manage = await screen.findByRole("button", {
+        name: /(?:Open|Manage) GroupMe/,
+      })
+      const row = manage.closest<HTMLElement>(".settings-row")!
+      await waitFor(() => expect(within(row).getByText(label)).toBeVisible())
+      expect(within(row).queryByText("Needs attention")).toBeNull()
+    }
+  )
+  it("retains native management for mixed-provider apps beside the existing chat row", async () => {
+    const app = classic()
+    app.id = "telegram"
+    app.name = "Telegram agent accounts"
+    app.providers.push({
+      id: "shared-chat",
+      authModel: "chat_connection",
+      canConnect: false,
+    })
+    mocks.ownedApps = () => [app]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Existing chat",
+            categories: ["Communication"],
+            connected: true,
+            status: "connected",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    expect(
+      await screen.findByRole("button", {
+        name: "Open Telegram agent accounts",
+      })
+    ).toBeTruthy()
+  })
+  it("distinguishes Classic from a noninteractive ONE notice only in Browse/search", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    await screen.findByText("TeamSnap Classic")
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest(".settings-row") as HTMLElement
+    expect(row).toBeTruthy()
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(within(row).queryByRole("link")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    expect(
+      screen.getByRole("button", { name: "Open TeamSnap Classic" })
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).toBeNull()
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "TeamSnap ONE" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByText("TeamSnap Classic")).toBeNull()
+    )
+    expect(screen.getByText("TeamSnap ONE")).toBeTruthy()
+    await fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    expect(screen.queryByText("TeamSnap ONE")).toBeNull()
+  })
+  it("opens initial permissions before the single OAuth authorization", async () => {
+    const app = classic()
+    app.providers[0].supportedAccess = ["read", "read_write"]
+    mocks.ownedApps = () => [app]
+    mocks.nativeConnect.mockReset()
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    const row = (
+      await screen.findByRole("button", { name: "Open TeamSnap Classic" })
+    ).closest(".settings-row") as HTMLElement
+    await fireEvent.click(
+      within(row).getByRole("button", { name: /^Connect$/ })
+    )
+    flush()
+    const dialog = await screen.findByRole("dialog", {
+      name: "TeamSnap Classic",
+    })
+    expect(
+      (
+        within(dialog).getByRole("checkbox", {
+          name: /Write access/,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true)
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Connect TeamSnap Classic" })
+    )
+    flush()
+    expect(mocks.nativeConnect).toHaveBeenCalledOnce()
+    expect(mocks.nativeConnect).toHaveBeenCalledWith(
+      "teamsnap",
+      "teamsnap-native",
+      { access: "read_write" }
+    )
+  })
+  it("withdraws ONE discovery when the current user's Classic rollout is withdrawn", async () => {
+    const [apps, setApps] = createSignal([classic()])
+    mocks.ownedApps = apps
+    render(() => <AppCatalog connectionDirectory />)
+    await fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    await screen.findByText("TeamSnap ONE")
+    setApps([])
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+  })
+  it("renders ONE without a fake Manage or Connect action in the general catalog", async () => {
+    mocks.ownedApps = () => [classic()]
+    render(() => <AppCatalog />)
+    const one = await screen.findByText("TeamSnap ONE")
+    const row = one.closest("article") as HTMLElement
+    expect(within(row).getByText("Coming soon")).toBeTruthy()
+    expect(within(row).queryByRole("button")).toBeNull()
+    expect(row.querySelector("img")?.getAttribute("src")).toBe(
+      "/assets/integrations/teamsnap-icon.png"
+    )
+    const trigger = screen.getByRole("button", { name: "Connection status" })
+    fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(trigger)
+    flush()
+    const available = await screen.findByRole("menuitemradio", {
+      name: "Available",
+    })
+    fireEvent.pointerDown(available, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(available, { button: 0, pointerType: "mouse" })
+    fireEvent.click(available)
+    flush()
+    await waitFor(() => expect(screen.queryByText("TeamSnap ONE")).toBeNull())
+    expect(screen.getByText("TeamSnap Classic")).toBeTruthy()
+  })
+
+  it("labels paused native cleanup as Manage instead of reconnecting", async () => {
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "paused",
+            name: "Paused app",
+            description: "Integration paused",
+            categories: [],
+            connected: false,
+            status: "attention",
+            manageOnly: true,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Manage Paused app" })
+    expect(
+      within(button.closest(".settings-row") as HTMLElement).getAllByText(
+        "Manage"
+      ).length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Paused app" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(button)
+    flush()
+    expect(manage).toHaveBeenCalledOnce()
+  })
+
+  it("defaults to a dense list and persists the optional card view", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.getByRole("radio", { name: "List view" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    fireEvent.click(screen.getByRole("radio", { name: "Card view" }))
+    flush()
+    expect(localStorage.getItem("apps:catalog-view")).toBe("cards")
+  })
+
+  it("keeps featured, search, sort, status, and category server-driven", async () => {
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Featured" }))
+    flush()
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "calendar" },
+    })
+    flush()
+    const sortTrigger = screen.getByRole("button", { name: "Sort apps" })
+    fireEvent.pointerDown(sortTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(sortTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(sortTrigger)
+    flush()
+    const recentOption = await screen.findByRole("menuitemradio", {
+      name: "Recently updated",
+    })
+    fireEvent.pointerDown(recentOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(recentOption, { button: 0, pointerType: "mouse" })
+    fireEvent.click(recentOption)
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    )
+    const statusTrigger = screen.getByRole("button", {
+      name: "Connection status",
+    })
+    fireEvent.pointerDown(statusTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(statusTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(statusTrigger)
+    flush()
+    const connectedOption = await screen.findByRole("menuitemradio", {
+      name: "Connected",
+    })
+    fireEvent.pointerDown(connectedOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(connectedOption, { button: 0, pointerType: "mouse" })
+    fireEvent.click(connectedOption)
+    flush()
+    const categoryTrigger = await screen.findByRole("button", {
+      name: "App category",
+    })
+    fireEvent.pointerDown(categoryTrigger, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(categoryTrigger, { button: 0, pointerType: "mouse" })
+    fireEvent.click(categoryTrigger)
+    flush()
+    const productivityOption = await screen.findByRole("menuitemradio", {
+      name: "Productivity",
+    })
+    expect(productivityOption.querySelector("svg")).not.toBeNull()
+    fireEvent.pointerDown(productivityOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.pointerUp(productivityOption, {
+      button: 0,
+      pointerType: "mouse",
+    })
+    fireEvent.click(productivityOption)
+    flush()
+
+    await waitFor(() =>
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    )
+
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({
+        query: "calendar",
+        status: "connected",
+        category: "Productivity",
+        featured: true,
+        sort: "recently_updated",
+        limit: 50,
+      })
+    )
+
+    expect(screen.getByRole("button", { name: "Featured" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+
+    expect(
+      screen.queryByRole("combobox", { name: "App category" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("opens the hosted connect flow and confirms disconnects", async () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(async (_variables) => {
+      expect(open).toHaveBeenCalledWith(
+        "",
+        expect.stringMatching(/^ditto-composio-connect-.*-notion$/),
+        "popup,width=560,height=760"
+      )
+      return { redirectUrl: "https://connect.composio.dev/session" }
+    })
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /Connect$/ }))
+    flush()
+    await waitFor(() =>
+      expect(popup.location.href).toBe("https://connect.composio.dev/session")
+    )
+    expect(popup.opener).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Manage Gmail accounts" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("Work")).toBeInTheDocument()
+    expect(screen.getByText("p•••••@omniaura.ai")).toBeInTheDocument()
+    expect(screen.queryByText("peyton@omniaura.ai")).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reveal account email" })
+    )
+    flush()
+    expect(screen.getByText("peyton@omniaura.ai")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect/ }))
+    flush()
+    expect(mocks.confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Disconnect Work from Gmail?",
+        variant: "destructive",
+      })
+    )
+    open.mockRestore()
+  })
+
+  it.each([false, true])(
+    "reconnects the exact rejected Confluence account even at capacity (%s)",
+    (atLimit) => {
+      const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+      const previous = apps[gmailIndex]
+      apps[gmailIndex] = {
+        ...previous,
+        slug: "confluence",
+        name: "Confluence",
+        connectionStatus: "needs_attention",
+        maxConnections: atLimit ? 1 : 10,
+        connections: [
+          {
+            ...previous.connections[0],
+            status: "ACTIVE",
+            needsReconnect: true,
+            isDefault: true,
+          },
+        ],
+      }
+      try {
+        render(() => <AppCatalog />)
+        fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+        flush()
+        expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+        expect(screen.queryByText("Ready to use")).not.toBeInTheDocument()
+        expect(
+          screen.getByText(/Reconnect this account to restore access/)
+        ).toBeInTheDocument()
+        fireEvent.click(
+          screen.getByRole("button", { name: "Check connection" })
+        )
+        flush()
+        expect(mocks.checkConnection).toHaveBeenCalledWith({
+          slug: "confluence",
+          connectionId: previous.connections[0].id,
+        })
+        expect(
+          screen.getByRole("button", { name: "Reconnect Confluence" })
+        ).toBeInTheDocument()
+        const reconnect = screen.getByRole("button", {
+          name: "Reconnect Confluence",
+        })
+        expect(reconnect).not.toBeDisabled()
+        const open = vi.spyOn(window, "open").mockReturnValue({
+          closed: false,
+          close: vi.fn(),
+          location: { href: "about:blank" },
+        } as unknown as Window)
+        fireEvent.click(reconnect)
+        flush()
+        expect(mocks.connect).toHaveBeenCalledWith({
+          slug: "confluence",
+          connectionId: previous.connections[0].id,
+        })
+        open.mockRestore()
+        expect(mocks.disconnect).not.toHaveBeenCalled()
+      } finally {
+        apps[gmailIndex] = previous
+      }
+    }
+  )
+
+  it("retains reconnect tracking after apparent popup closure and ignores another account's completion", async () => {
+    const index = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[index]
+    apps[index] = {
+      ...previous,
+      slug: "confluence",
+      name: "Confluence",
+      connectionStatus: "needs_attention",
+      connections: [{ ...previous.connections[0], needsReconnect: true }],
+    }
+    const id = previous.connections[0].id
+    const popup = {
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockResolvedValue({
+      redirectUrl: "https://connect.composio.dev/link",
+      connectedAccountId: id,
+    })
+    const complete = (connectionId?: string) =>
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+          newValue: JSON.stringify({ connectionId }),
+        })
+      )
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reconnect Confluence" })
+      )
+      flush()
+      complete("ca-other")
+      complete()
+      expect(mocks.checkConnection).not.toHaveBeenCalled()
+      popup.closed = true
+      await waitFor(() =>
+        expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+      )
+      mocks.checkConnection.mockClear()
+      complete("ca-other")
+      expect(mocks.checkConnection).not.toHaveBeenCalled()
+      complete(id)
+      expect(mocks.checkConnection).toHaveBeenCalledWith({
+        slug: "confluence",
+        connectionId: id,
+      })
+    } finally {
+      apps[index] = previous
+      open.mockRestore()
+    }
+  })
+
+  it("explains expired account access without disguising a new connection as renewal", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [{ ...previous.connections[0], status: "EXPIRED" }],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(screen.getByText("Access expired")).toBeInTheDocument()
+      expect(
+        screen.getByText(/Restoring access to this saved connection/)
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /Reconnect/ })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Connect another account" })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Disconnect Work" })
+      ).toBeInTheDocument()
+      expect(mocks.connect).not.toHaveBeenCalled()
+      expect(mocks.disconnect).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Edit label" }))
+      flush()
+      expect(
+        screen.getByRole("textbox", { name: "Label for Gmail account" })
+      ).toHaveValue("Work")
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("marks the default account and lets another become default", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], isDefault: true },
+        {
+          id: "ca_personal",
+          status: "ACTIVE",
+          alias: "personal",
+          identity: { email: "peyton@gmail.com", name: "" },
+          isDefault: false,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(screen.getAllByText("Default")).toHaveLength(1)
+      // Touch and keyboard users get the explanation, not just a tooltip.
+      expect(
+        screen.getByText("Ditto uses this account unless you name another")
+      ).toHaveClass("sr-only")
+      expect(
+        screen.queryByRole("button", {
+          name: "Make Work the default account",
+        })
+      ).not.toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Make personal the default account",
+        })
+      )
+      flush()
+      expect(mocks.setDefault).toHaveBeenCalledWith({
+        slug: "gmail",
+        connectionId: "ca_personal",
+      })
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("allows one default change at a time per app", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], isDefault: true },
+        { id: "ca_second", status: "ACTIVE", alias: "second" },
+        { id: "ca_third", status: "ACTIVE", alias: "third" },
+      ],
+    }
+    mocks.setDefaultPending = { slug: "gmail", connectionId: "ca_second" }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(
+        screen.getByRole("button", { name: "Make third the default account" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeDisabled()
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("never badges an inactive account as the default", () => {
+    const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[gmailIndex]
+    apps[gmailIndex] = {
+      ...previous,
+      connections: [
+        { ...previous.connections[0], status: "EXPIRED", isDefault: true },
+        {
+          id: "ca_second",
+          status: "ACTIVE",
+          alias: "second",
+          isDefault: false,
+        },
+        {
+          id: "ca_third",
+          status: "ACTIVE",
+          alias: "third",
+          isDefault: false,
+        },
+      ],
+    }
+    try {
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(screen.queryByText("Default")).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "Make second the default account" })
+      ).toBeInTheDocument()
+    } finally {
+      apps[gmailIndex] = previous
+    }
+  })
+
+  it("hides default controls when only one account is connected", () => {
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    expect(screen.queryByText("Default")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /the default account/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("starts a second hosted connection with one click and no label gate", () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    expect(
+      screen.queryByPlaceholderText("Account label, e.g. Work")
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect another account" })
+    )
+    flush()
+
+    expect(mocks.connect).toHaveBeenCalledWith({ slug: "gmail" })
+    open.mockRestore()
+  })
+
+  it("offers legacy Google cleanup after a Google app connects", async () => {
+    const onComposioGoogleConnected = vi.fn()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(async () => ({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca-new",
+    }))
+
+    render(() => (
+      <AppCatalog onComposioGoogleConnected={onComposioGoogleConnected} />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect another account" })
+    )
+    flush()
+    await Promise.resolve()
+    window.dispatchEvent(
+      new StorageEvent("storage", {
+        key: "apps:composio-connection-complete",
+      })
+    )
+
+    expect(onComposioGoogleConnected).toHaveBeenCalledOnce()
+    open.mockRestore()
+  })
+
+  it("closes the hosted callback window and notifies the opener", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/settings/apps?composio_connection=complete"
+    )
+    const close = vi.spyOn(window, "close").mockImplementation(() => undefined)
+
+    render(() => <AppCatalog />)
+
+    // The opener is told synchronously; closing waits on the bundle runner,
+    // which has to decide whether this window still owes another hosted flow.
+    expect(
+      localStorage.getItem("apps:composio-connection-complete")
+    ).not.toBeNull()
+    expect(window.location.search).toBe("")
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(mocks.refetch).toHaveBeenCalled()
+    close.mockRestore()
+  })
+
+  it("does not start a mutation when the popup is blocked", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+
+    expect(mocks.connect).not.toHaveBeenCalled()
+    open.mockRestore()
+  })
+
+  it("closes the reserved popup when the connection request fails", async () => {
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(async () => {
+      throw new Error("Connection failed")
+    })
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+
+    await waitFor(() => expect(popup.close).toHaveBeenCalledOnce())
+    open.mockRestore()
+  })
+
+  it("preserves a connection when its popup closes without a completion event", async () => {
+    vi.useFakeTimers()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(async () => ({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca-pending",
+    }))
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+    await Promise.resolve()
+    popup.closed = true
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    open.mockRestore()
+    vi.useRealTimers()
+  })
+
+  it("preserves a connection completed before its popup closes", async () => {
+    vi.useFakeTimers()
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    mocks.connect.mockImplementation(async () => ({
+      redirectUrl: "https://connect.composio.dev/session",
+      connectedAccountId: "ca-active",
+    }))
+    render(() => <AppCatalog />)
+
+    fireEvent.click(screen.getByRole("button", { name: /^Connect$/ }))
+    flush()
+    await Promise.resolve()
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    await Promise.resolve()
+    popup.closed = true
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    open.mockRestore()
+    vi.useRealTimers()
+  })
+
+  it("shows no-auth toolkits as ready without an action", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.queryByText("Ready · no setup")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Enable Calculator/i })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("never shows apps that require Ditto-side provider setup", () => {
+    render(() => <AppCatalog />)
+
+    expect(screen.queryByText("NotebookLM")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Connect NotebookLM/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it("pins native integrations into the catalog without a separate vendor section", () => {
+    render(() => (
+      <AppCatalog
+        nativeApps={[
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description:
+              "Connect your personal WhatsApp chats to Ditto memory.",
+            categories: ["communication"],
+            logoKey: "whatsapp",
+            connected: false,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    const rows = screen.getAllByRole("article")
+    expect(within(rows[0]).getByText("WhatsApp")).toBeInTheDocument()
+    expect(screen.queryByText("Built by Ditto")).not.toBeInTheDocument()
+    expect(screen.getByText("1433 apps")).toBeInTheDocument()
+  })
+
+  it("deduplicates category casing while filtering native and catalog connections together", async () => {
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: [" communication "],
+            connected: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /^App category:/ }))
+    flush()
+    const filters = within(
+      await screen.findByRole("group", { name: "Category choices" })
+    )
+    expect(
+      filters.getAllByRole("button", { name: /^communication$/i })
+    ).toHaveLength(1)
+    await fireEvent.click(
+      filters.getByRole("button", { name: "Communication" })
+    )
+    flush()
+    expect(mocks.options?.()).toMatchObject({ category: "Communication" })
+    expect(screen.getByText("Telegram", { exact: true })).toBeVisible()
+    expect(screen.getByText("Gmail", { exact: true })).toBeVisible()
+  })
+
+  it("loads the next server page on demand", () => {
+    mocks.catalogHasNextPage = true
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    flush()
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+  })
+  it("opens the connection directory on all apps with working native details", () => {
+    const manage = vi.fn()
+    localStorage.setItem("apps:catalog-view", "cards")
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: manage,
+          },
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Code access expired",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByText("Gmail", { exact: true })).toBeInTheDocument()
+    expect(screen.queryByText("Notion", { exact: true })).toBeInTheDocument()
+    expect(screen.getByText("GitHub", { exact: true })).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole("button", { name: "Reconnect GitHub" })
+        .closest(".connection-row")
+    ).toHaveTextContent("Code access expired")
+    expect(
+      screen.queryByRole("radio", { name: "Card view" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Open Telegram" }))
+    flush()
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.options?.()).toMatchObject({
+      status: undefined,
+      sort: "popular",
+    })
+  })
+
+  it("opens catalog accounts from a directory row and keeps revoke behind confirmation", () => {
+    render(() => <AppCatalog connectionDirectory />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Gmail" }))
+    flush()
+    const dialog = screen.getByRole("dialog")
+    expect(
+      within(dialog).getByRole("heading", { name: "Manage Gmail accounts" })
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText("Work")).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole("button", { name: /Disconnect/ }))
+    flush()
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+  })
+
+  it("connects from an available directory row without adding actions to no-auth tools", () => {
+    const open = vi.spyOn(window, "open").mockReturnValue({
+      location: { href: "" },
+      opener: null,
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window)
+    render(() => <AppCatalog connectionDirectory />)
+
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    expect(screen.getByText(/No sign-in required/)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /(?:Open|Connect) Calculator/ })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    flush()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toHaveTextContent("What this connection adds")
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Notion" }))
+    flush()
+    expect(mocks.connect).toHaveBeenCalledWith({ slug: "notion" })
+    open.mockRestore()
+  })
+
+  it("opens a chat suggestion for Composio WhatsApp Business without managing personal WhatsApp", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=whatsapp&connectSource=composio"
+    )
+    mocks.lookupApps = [
+      {
+        ...apps.find((app) => app.slug === "notion")!,
+        slug: "whatsapp",
+        name: "WhatsApp Business",
+        description: "Business messaging",
+      },
+    ]
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending
+        nativeApps={[
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description: "Personal chat",
+            categories: ["Communication"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    expect(
+      await screen.findByRole("region", {
+        name: "Review WhatsApp Business connection",
+      })
+    ).toBeVisible()
+    expect(manage).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connection details" })
+    )
+    flush()
+    await waitFor(() => expect(window.location.search).toBe(""))
+  })
+
+  it("opens the real native GitHub manager from a chat suggestion", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=github&connectSource=ditto"
+    )
+    const manage = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "__github",
+            name: "GitHub",
+            description: "Repositories",
+            categories: ["Developer tools"],
+            connected: false,
+            onManage: manage,
+          },
+        ]}
+      />
+    ))
+    await waitFor(() => expect(manage).toHaveBeenCalledTimes(1))
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    expect(
+      screen.queryByTestId("connector-deep-link-status")
+    ).not.toBeInTheDocument()
+  })
+
+  it("does not route a missing native suggestion to a provider mirror", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=ditto"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("connector-deep-link-status")
+      ).toHaveTextContent("isn't available")
+    )
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("rejects an unknown chat suggestion source without starting authorization", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections/apps?connect=notion&connectSource=unknown"
+    )
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByTestId("connector-deep-link-status")).toHaveTextContent(
+      "Check the connection link"
+    )
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("waits for native entries and opens GroupMe through its normal management action", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=groupme&tab=x")
+    const [pending, setPending] = createSignal(true)
+    const [open, setOpen] = createSignal<string>()
+    const manage = vi.fn(() => setOpen("groupme"))
+    const entry = {
+      slug: "groupme",
+      name: "GroupMe",
+      description: "Chat",
+      categories: ["Communication"],
+      connected: false,
+      onManage: manage,
+    }
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativePending={pending()}
+        nativeApps={pending() ? [] : [entry]}
+        openNativeAppId={open()}
+        onCloseNativeApp={() => setOpen(undefined)}
+      />
+    ))
+    expect(screen.getByTestId("connector-deep-link-status")).toHaveTextContent(
+      "Loading connection"
+    )
+    expect(manage).not.toHaveBeenCalled()
+    setPending(false)
+    await waitFor(() => expect(manage).toHaveBeenCalledOnce())
+    expect(window.location.search).toBe("?connect=groupme&tab=x")
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    setOpen(undefined)
+    await waitFor(() => expect(window.location.search).toBe("?tab=x"))
+    expect(manage).toHaveBeenCalledOnce()
+  })
+
+  it("follows same-surface links and browser Back/Forward without leaving a stale dialog", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=groupme")
+    const [open, setOpen] = createSignal<string>()
+    const entries = ["groupme", "telegram"].map((slug) => ({
+      slug,
+      name: slug,
+      description: "Chat",
+      categories: ["Communication"],
+      connected: true,
+      onManage: () => setOpen(slug),
+    }))
+    render(() => (
+      <>
+        <a href="/settings/apps?connect=telegram">Choose Telegram</a>
+        <output data-testid="open-app">{open()}</output>
+        <AppCatalog
+          connectionDirectory
+          nativeApps={entries}
+          openNativeAppId={open()}
+          onCloseNativeApp={() => setOpen(undefined)}
+        />
+      </>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("groupme")
+    )
+    fireEvent.click(screen.getByRole("link", { name: "Choose Telegram" }))
+    flush()
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("telegram")
+    )
+    window.history.back()
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("groupme")
+    )
+    window.history.forward()
+    await waitFor(() =>
+      expect(screen.getByTestId("open-app")).toHaveTextContent("telegram")
+    )
+  })
+
+  it.each(["", "&connectSource=ditto"])(
+    "offers retry when native connection lookup fails %s",
+    async (source) => {
+      window.history.replaceState(
+        {},
+        "",
+        "/settings/apps?connect=groupme" + source
+      )
+      const retry = vi.fn()
+      render(() => (
+        <AppCatalog connectionDirectory nativeError onRetryNative={retry} />
+      ))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Couldn't load this connection"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+      flush()
+      expect(retry).toHaveBeenCalledOnce()
+      expect(window.location.search).toBe("?connect=groupme" + source)
+    }
+  )
+
+  it("does not open an unavailable native connector or start OAuth", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=teamsnap-one")
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    expect(mocks.nativeConnect).not.toHaveBeenCalled()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("shows malformed identifiers clearly", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=%3Cbad%3E")
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Check the connection link"
+    )
+  })
+
+  it("keeps connected management independent of catalog search results", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=notion")
+    mocks.lookupApps = apps.map((app) =>
+      app.slug === "notion"
+        ? ({
+            ...app,
+            connectionStatus: "connected",
+            connections: [
+              { id: "notion-1", status: "ACTIVE", isDefault: true },
+            ],
+          } as ComposioApp)
+        : app
+    )
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("matches directory management for an expired saved account", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    mocks.lookupApps = [
+      {
+        ...notion,
+        connectionStatus: "needs_attention",
+        connections: [
+          { id: "expired-account", status: "EXPIRED", alias: "Saved account" },
+        ],
+      } as ComposioApp,
+    ]
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(screen.getByText("Access expired")).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Connect another account" })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Disconnect Saved account" })
+    ).toBeVisible()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("switches a requested setup panel to management after connection completion", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const [lookup, setLookup] = createSignal([notion])
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(
+      await screen.findByRole("region", { name: "Review Notion connection" })
+    ).toBeVisible()
+    mocks.lookupRefetch.mockImplementation(() =>
+      setLookup([
+        {
+          ...notion,
+          connectionStatus: "connected",
+          connections: [
+            { id: "new-account", status: "ACTIVE", label: "New account" },
+          ],
+        } as ComposioApp,
+      ])
+    )
+    await Promise.resolve()
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    expect(
+      await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).toBeNull()
+    expect(screen.getByText("New account")).toBeVisible()
+    expect(notion.connections).toHaveLength(0)
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("keeps an unsaved account label through an equal lookup refresh", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const connected = {
+      ...notion,
+      connectionStatus: "connected",
+      connections: [
+        { id: "notion-1", status: "ACTIVE", label: "Saved account" },
+      ],
+    } as ComposioApp
+    const [lookup, setLookup] = createSignal([connected])
+    const [catalog, setCatalog] = createSignal<ComposioApp[]>([])
+    mocks.catalogState = catalog
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(await screen.findByRole("button", { name: "Edit label" }))
+    flush()
+    const input = screen.getByRole("textbox", {
+      name: "Label for Notion account",
+    })
+    input.focus()
+    fireEvent.input(input, { target: { value: "Unsaved draft" } })
+    flush()
+    setLookup([structuredClone(connected)])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Label for Notion account" })
+      ).toBe(input)
+    )
+    setCatalog([structuredClone(connected)])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Label for Notion account" })
+      ).toBe(input)
+    )
+    expect(input).toHaveValue("Unsaved draft")
+    expect(document.activeElement).toBe(input)
+  })
+
+  it("refreshes a deep-linked account manager when the catalog does not contain its app", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = apps.find((app) => app.slug === "notion")!
+    const connection = {
+      id: "notion-1",
+      status: "ACTIVE",
+      isDefault: true,
+      alias: "Old account",
+    }
+    const [lookup, setLookup] = createSignal<ComposioApp[]>([
+      {
+        ...notion,
+        connectionStatus: "connected",
+        connections: [connection],
+      } as ComposioApp,
+    ])
+    mocks.lookupState = lookup
+    mocks.catalogApps = []
+    render(() => <AppCatalog connectionDirectory />)
+    expect(await screen.findByText("Old account")).toBeVisible()
+    mocks.lookupRefetch.mockImplementation(() => {
+      setLookup([
+        {
+          ...notion,
+          connectionStatus: "connected",
+          connections: [{ ...connection, alias: "Renamed account" }],
+        } as ComposioApp,
+      ])
+    })
+    await Promise.resolve()
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    expect(mocks.lookupRefetch).toHaveBeenCalledOnce()
+    await waitFor(() =>
+      expect(screen.getByText("Renamed account")).toBeVisible()
+    )
+    expect(screen.queryByText("Old account")).toBeNull()
+    setLookup([])
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    expect(
+      screen.queryByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeNull()
+    expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("opens the requested app's connection panel from a ?connect= link", async () => {
+    // The Router sends a member here when an endpoint needs their own Jira.
+    // It must land on that app's panel, browsing, without starting the hosted
+    // flow: the popup needs the person's own click.
+    window.history.replaceState({}, "", "/settings/apps?connect=notion&tab=x")
+    const open = vi.spyOn(window, "open").mockReturnValue({
+      location: { href: "" },
+      opener: null,
+      closed: false,
+      close: vi.fn(),
+    } as unknown as Window)
+    render(() => <AppCatalog connectionDirectory />)
+
+    const review = await screen.findByRole(
+      "region",
+      { name: "Review Notion connection" },
+      { timeout: 2000 }
+    )
+    expect(review).toHaveTextContent("What this connection adds")
+    expect(mocks.connect).not.toHaveBeenCalled()
+    expect(window.location.search).toBe("?connect=notion&tab=x")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connection details" })
+    )
+    flush()
+    await waitFor(() => expect(window.location.search).toBe("?tab=x"))
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    flush()
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue to Notion" }))
+    flush()
+    expect(mocks.connect).toHaveBeenCalledWith({ slug: "notion" })
+    open.mockRestore()
+  })
+
+  it("opens a ?connect= app by slug before the search results show it", async () => {
+    // Between the debounced search changing and its fetch starting, the
+    // results still describe the previous search. The panel must not depend
+    // on them: here they never contain Notion, while the slug lookup does.
+    window.history.replaceState({}, "", "/settings/apps?connect=notion")
+    mocks.lookupApps = apps
+    mocks.catalogApps = apps.filter((app) => app.slug !== "notion")
+    render(() => <AppCatalog connectionDirectory />)
+
+    expect(
+      await screen.findByRole(
+        "region",
+        { name: "Review Notion connection" },
+        { timeout: 2000 }
+      )
+    ).toHaveTextContent("What this connection adds")
+    expect(window.location.search).toBe("?connect=notion")
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("stops waiting for a ?connect= app the catalog does not have", async () => {
+    window.history.replaceState({}, "", "/settings/apps?connect=jira")
+    render(() => <AppCatalog connectionDirectory />)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This connection isn't available for your account"
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Browse Apps & services" })
+    )
+    flush()
+    await waitFor(() => expect(window.location.search).toBe(""))
+    expect(screen.getByRole("searchbox")).toHaveValue("")
+    expect(
+      screen.queryByRole("region", { name: /^Review .* connection$/ })
+    ).not.toBeInTheDocument()
+    expect(mocks.connect).not.toHaveBeenCalled()
+  })
+
+  it("browses available services and limits attention to reported connection problems", () => {
+    const change = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        onDirectoryViewChange={change}
+        nativeApps={[
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Reconnect your account",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: vi.fn(),
+          },
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Connect your chats",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "All apps" }))
+    flush()
+    expect(screen.getByText("Notion", { exact: true })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Telegram" })
+    ).toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({ status: undefined })
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention (1)" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Reconnect GitHub" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Telegram" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Gmail", { exact: true })).not.toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({ status: "needs_attention" })
+    expect(change.mock.calls.map(([value]) => value)).toEqual([
+      "browse",
+      "attention",
+    ])
+  })
+
+  it("searches native and catalog connections together without moving search focus", async () => {
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+          {
+            slug: "slack",
+            name: "Slack",
+            description: "Team chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    const search = screen.getByRole("searchbox", {
+      name: "Search connections",
+    })
+    search.focus()
+    fireEvent.input(search, { target: { value: "telegram" } })
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "telegram" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Open Telegram" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Slack" })
+    ).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(search)
+  })
+
+  it("shows native search matches past the catalog cursor without loading another page", async () => {
+    mocks.catalogApps = [apps[2]]
+    mocks.catalogHasNextPage = true
+    const { container } = render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "zulip",
+            name: "Zulip",
+            description: "Search native messages",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    // Native entries are unranked and remain available after provider results.
+    expect(screen.getByText("Zulip", { exact: true })).toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      {
+        target: { value: "search" },
+      }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "search" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Open Zulip" })
+    ).toBeInTheDocument()
+    expect(
+      [...container.querySelectorAll(".settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Notion", "Zulip"])
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("preserves provider popularity when a display name is rewritten", () => {
+    const whatsapp = { ...apps[2], slug: "whatsapp", name: "WhatsApp" }
+    mocks.catalogApps = [whatsapp]
+    mocks.catalogHasNextPage = true
+    const first = render(() => <AppCatalog connectionDirectory />)
+    // A display-name rewrite must not hold or reorder a popular provider.
+    expect(
+      screen.queryByRole("button", { name: "Connect WhatsApp Business" })
+    ).toBeInTheDocument()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+    first.unmount()
+    mocks.catalogApps = [
+      whatsapp,
+      {
+        ...apps[2],
+        slug: "whatsapp-automations",
+        name: "WhatsApp Automations",
+      },
+    ]
+    mocks.catalogHasNextPage = false
+    const last = render(() => <AppCatalog connectionDirectory />)
+    expect(
+      [...last.container.querySelectorAll(".settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["WhatsApp Business", "WhatsApp Automations"])
+  })
+
+  it("preserves the provider issue order when display names are rewritten", () => {
+    const whatsapp = { ...issueApp(), slug: "whatsapp", name: "WhatsApp" }
+    mocks.catalogApps = [apps[3]]
+    mocks.issueApps = [whatsapp]
+    mocks.issuesHaveNextPage = true
+    const first = render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: /^Connected$/ }))
+    flush()
+    expect(
+      screen.queryByRole("button", {
+        name: "Review WhatsApp Business connection",
+      })
+    ).toBeInTheDocument()
+    expect(mocks.fetchNextAttentionPage).not.toHaveBeenCalled()
+    first.unmount()
+    mocks.issueApps = [
+      whatsapp,
+      {
+        ...issueApp(),
+        slug: "whatsapp-automations",
+        name: "WhatsApp Automations",
+      },
+    ]
+    mocks.issuesHaveNextPage = false
+    const last = render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: /^Connected$/ }))
+    flush()
+    expect(
+      [...last.container.querySelectorAll(".settings-row-title")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["WhatsApp Business", "WhatsApp Automations", "Gmail"])
+  })
+
+  it("does not announce healthy connections while their status is unavailable or loading", () => {
+    mocks.catalogApps = []
+    const result = render(() => <AppCatalog connectionDirectory nativeError />)
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("Some connection statuses are unavailable")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Your loaded connections have no reported issues.")
+    ).not.toBeInTheDocument()
+    result.unmount()
+    render(() => <AppCatalog connectionDirectory nativePending />)
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("status", { name: "Loading connections" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("No connections need attention")
+    ).not.toBeInTheDocument()
+  })
+  it("hides Needs attention when there are no known issues and disables its query outside the directory", () => {
+    const catalog = render(() => <AppCatalog />)
+    expect(mocks.attentionOptions?.()).toMatchObject({ enabled: false })
+    catalog.unmount()
+
+    render(() => <AppCatalog connectionDirectory />)
+    expect(mocks.attentionOptions?.()).toMatchObject({
+      enabled: true,
+      status: "needs_attention",
+    })
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "All apps" })).toBeInTheDocument()
+  })
+
+  it("includes healthy and problem connections in Connected while excluding unconnected services", () => {
+    const issue = issueApp()
+    issue.connections.push({
+      ...issue.connections[0],
+      id: "ca-slack-second",
+      status: "REVOKED",
+    })
+    mocks.catalogApps = [...apps, issue]
+    const reconnect = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Code access expired",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: reconnect,
+          },
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+          {
+            slug: "whatsapp",
+            name: "WhatsApp",
+            description: "Connect your chats",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Open Gmail" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Telegram" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Review Slack connection" })
+    ).toBeInTheDocument()
+    const nativeIssue = screen.getByRole("button", {
+      name: "Reconnect GitHub",
+    })
+    expect(nativeIssue.closest(".connection-row")).toHaveTextContent(
+      "Code access expired"
+    )
+    expect(nativeIssue.closest(".connection-row")).toHaveTextContent(
+      "Reconnect"
+    )
+    fireEvent.click(nativeIssue)
+    flush()
+    expect(reconnect).toHaveBeenCalledOnce()
+    expect(
+      screen.getByRole("button", { name: "Needs attention (2)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Notion", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("Calculator", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("WhatsApp", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({ status: "connected" })
+    expect(mocks.filteredAttentionOptions?.()).toMatchObject({
+      enabled: true,
+      status: "needs_attention",
+      query: "",
+    })
+  })
+
+  it("keeps the global issue total independent of loaded rows, search, and category", async () => {
+    mocks.catalogApps = [...apps, issueApp()]
+    mocks.attentionTotal = 27
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Code access expired",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Needs attention (28)" })
+    ).toBeInTheDocument()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "gmail" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "gmail" })
+    )
+    expect(
+      screen.queryByRole("button", { name: "Review Slack connection" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect GitHub" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Needs attention (28)" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /^App category:/ }))
+    flush()
+    fireEvent.click(
+      within(
+        await screen.findByRole("group", { name: "Category choices" })
+      ).getByRole("button", { name: "Productivity" })
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ category: "Productivity" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Needs attention (28)" })
+    ).toBeInTheDocument()
+    expect(mocks.filteredAttentionOptions?.()).toMatchObject({
+      query: "gmail",
+      category: "Productivity",
+    })
+    expect(mocks.attentionOptions?.()).toMatchObject({
+      status: "needs_attention",
+      enabled: true,
+    })
+    expect(mocks.attentionOptions?.().query ?? "").toBe("")
+    expect(mocks.attentionOptions?.().category ?? "").toBe("")
+  })
+
+  it.each([
+    ["EXPIRED", "Sign-in expired."],
+    ["REVOKED", "Access was revoked."],
+    ["INACTIVE", "Connection is inactive."],
+    ["FAILED", "Connection failed."],
+  ] as const)(
+    "explains %s access and opens account review without starting OAuth",
+    (status, reason) => {
+      mocks.catalogApps = [issueApp(status)]
+      render(() => <AppCatalog connectionDirectory />)
+      const review = screen.getByRole("button", {
+        name: "Review Slack connection",
+      })
+      expect(review.closest(".connection-row")).toHaveTextContent(reason)
+      expect(review.closest(".connection-row")).toHaveTextContent(
+        "Review connection"
+      )
+      fireEvent.click(review)
+      flush()
+      expect(
+        screen.getByRole("heading", { name: "Manage Slack accounts" })
+      ).toBeInTheDocument()
+      expect(mocks.connect).not.toHaveBeenCalled()
+      expect(mocks.disconnect).not.toHaveBeenCalled()
+      expect(
+        screen.queryByRole("region", { name: "Review Slack connection" })
+      ).not.toBeInTheDocument()
+    }
+  )
+
+  it("does not count a native aggregate twice when its issue is counted by the catalog", () => {
+    mocks.catalogApps = [issueApp()]
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "google",
+            name: "Google",
+            description: "Reconnect your Google account",
+            categories: ["Productivity"],
+            connected: false,
+            status: "attention",
+            attentionCountedInCatalog: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Needs attention (1)" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Needs attention (2)" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("returns to Connected when the last known native issue resolves", async () => {
+    const [hasIssue, setHasIssue] = createSignal(true)
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={
+          hasIssue()
+            ? [
+                {
+                  slug: "github-native",
+                  name: "GitHub",
+                  description: "Code access expired",
+                  categories: ["Developer tools"],
+                  connected: false,
+                  status: "attention",
+                  onManage: vi.fn(),
+                },
+              ]
+            : []
+        }
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention (1)" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Needs attention (1)" })
+    ).toHaveAttribute("aria-pressed", "true")
+    setHasIssue(false)
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Connected" })).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+    )
+    expect(
+      screen.queryByRole("button", { name: /^Needs attention/ })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Gmail" })
+    ).toBeInTheDocument()
+  })
+
+  it.each(["pending", "error"] as const)(
+    "does not claim healthy connections when the global issue count is %s",
+    (state) => {
+      mocks.attentionPending = state === "pending"
+      mocks.attentionError = state === "error"
+      render(() => <AppCatalog connectionDirectory />)
+      expect(
+        screen.queryByRole("button", { name: /^Needs attention/ })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("No connections need attention")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText("Your loaded connections have no reported issues.")
+      ).not.toBeInTheDocument()
+    }
+  )
+  it.each([
+    [100, 200, "Review Slack connection"],
+    [200, 100, "Open Slack"],
+    [0, 0, "Review Slack connection"],
+  ] as const)(
+    "uses the newest status and counts overlapping rows once (healthy %i, issue %i)",
+    (healthyAt, issueAt, actionLabel) => {
+      const issue = issueApp()
+      mocks.catalogApps = [
+        {
+          ...issue,
+          connectionStatus: "connected",
+          connections: [{ ...issue.connections[0], status: "ACTIVE" }],
+        },
+      ]
+      mocks.issueApps = [issue]
+      mocks.catalogTotal = 1
+      mocks.catalogUpdatedAt = healthyAt
+      mocks.issuesUpdatedAt = issueAt
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+      flush()
+      expect(
+        screen.getByRole("button", { name: actionLabel })
+      ).toBeInTheDocument()
+      expect(screen.getAllByText("Slack", { exact: true })).toHaveLength(1)
+      expect(screen.getByText("1 app")).toBeInTheDocument()
+      if (healthyAt > issueAt) {
+        expect(
+          screen.queryByRole("button", { name: "Review Slack connection" })
+        ).not.toBeInTheDocument()
+        expect(screen.queryByText("Sign-in expired.")).not.toBeInTheDocument()
+      } else {
+        expect(
+          screen.queryByRole("button", { name: "Open Slack" })
+        ).not.toBeInTheDocument()
+        expect(screen.getByText("Sign-in expired.")).toBeInTheDocument()
+      }
+    }
+  )
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])(
+    "loads only remaining Connected pages (healthy %s, issues %s)",
+    (healthyMore, issuesMore) => {
+      mocks.catalogHasNextPage = healthyMore
+      mocks.issuesHaveNextPage = issuesMore
+      mocks.catalogApps = [...apps, issueApp()]
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+      flush()
+      if (!healthyMore && !issuesMore) {
+        expect(
+          screen.queryByRole("button", { name: "Load more" })
+        ).not.toBeInTheDocument()
+        return
+      }
+      fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+      flush()
+      expect(mocks.fetchNextPage).toHaveBeenCalledTimes(healthyMore ? 1 : 0)
+      expect(mocks.fetchNextAttentionPage).toHaveBeenCalledTimes(
+        issuesMore ? 1 : 0
+      )
+    }
+  )
+  it("toggles Connected off and searches all apps without losing the query", async () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "Notion" } }
+    )
+    flush()
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({
+        query: "Notion",
+        status: "connected",
+        sort: "popular",
+      })
+    )
+    expect(
+      screen.queryByRole("button", { name: "Connect Notion" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Search all apps" }))
+    flush()
+    expect(
+      screen.getByRole("searchbox", { name: "Search connections" })
+    ).toHaveValue("Notion")
+    expect(
+      screen.getByRole("button", { name: "Connect Notion" })
+    ).toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({
+      query: "Notion",
+      status: undefined,
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connected" }))
+    flush()
+    expect(screen.getByRole("button", { name: "All apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+})

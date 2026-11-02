@@ -1,3 +1,5 @@
+import { stepDescription } from "@/components/recipes/stepDescription"
+import { goalWithInputLabels } from "@/components/workflows/workflowInputs"
 import {
   CheckCircle2,
   Circle,
@@ -5,6 +7,7 @@ import {
   Code2,
   GitBranch,
   Layers,
+  MessageCircleQuestion,
   Plus,
   Sparkles,
   Workflow,
@@ -17,7 +20,7 @@ import {
   createSignal,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
@@ -118,6 +121,7 @@ const KIND_ACCENT: Record<NodeKind, string> = {
   router: "hsl(38 92% 55%)",
   fanout: "hsl(271 70% 62%)",
   subrecipe: "hsl(199 89% 55%)",
+  ask: "hsl(330 70% 60%)",
 }
 const KIND_LABEL: Record<NodeKind, string> = {
   agentic: msg("AI"),
@@ -125,6 +129,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   router: msg("Route"),
   fanout: msg("Fan out"),
   subrecipe: msg("Sub-workflow"),
+  ask: msg("Question"),
 }
 const KIND_ICON: Record<
   NodeKind,
@@ -135,6 +140,7 @@ const KIND_ICON: Record<
   router: GitBranch,
   fanout: Layers,
   subrecipe: Workflow,
+  ask: MessageCircleQuestion,
 }
 
 const EDGE_KIND_LABEL: Record<EdgeKind, string> = {
@@ -364,8 +370,9 @@ export const RecipeCanvas: Component<{
   // the (aria-hidden) SVG edge layer.
   const connectionsText = (key: string): string => {
     const nameOf = (k: string) => vmByKey().get(k)?.name || k
-    const outs = props.edges.filter((e) => e.from === key)
-    const ins = props.edges.filter((e) => e.to === key)
+    // The drawn edges, so a linear workflow's implicit spine counts too.
+    const outs = renderEdges().filter((e) => e.from === key)
+    const ins = renderEdges().filter((e) => e.to === key)
     const parts: string[] = []
     for (const e of outs) {
       const verbTemplate =
@@ -386,7 +393,9 @@ export const RecipeCanvas: Component<{
     }
     for (const e of ins)
       parts.push(t(msg("follows {{name}}"), { name: nameOf(e.from) }))
-    return parts.length ? parts.join("; ") : t(msg("not yet connected"))
+    if (parts.length) return parts.join("; ")
+    // A lone step has nothing to connect to; "not yet connected" read as a fault.
+    return props.nodes.length > 1 ? t(msg("not yet connected")) : ""
   }
 
   // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
@@ -872,15 +881,17 @@ export const RecipeCanvas: Component<{
                   return (
                     <div
                       aria-hidden="true"
-                      class="pointer-events-none absolute z-[8] max-w-[9.5rem] break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm"
-                      classList={{
-                        // Loop labels sit at the bend in the left gutter and are
-                        // left-aligned so they read outward into open space;
-                        // in-gap labels are centered on the edge midpoint.
-                        "-translate-y-1/2 text-left": m().loop,
-                        "-translate-x-1/2 -translate-y-1/2 text-center":
-                          !m().loop,
-                      }}
+                      class={[
+                        "pointer-events-none absolute z-[8] max-w-[9.5rem] break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm",
+                        {
+                          // Loop labels sit at the bend in the left gutter and are
+                          // left-aligned so they read outward into open space;
+                          // in-gap labels are centered on the edge midpoint.
+                          "-translate-y-1/2 text-left": m().loop,
+                          "-translate-x-1/2 -translate-y-1/2 text-center":
+                            !m().loop,
+                        },
+                      ]}
                       style={{
                         left: `${m().x}px`,
                         top: `${m().y + labelDY(e())}px`,
@@ -1017,25 +1028,27 @@ export const RecipeCanvas: Component<{
                       tabindex={rovingKey() === key ? 0 : -1}
                       aria-describedby={`rc-desc-${key}`}
                       aria-current={st() === "active" ? "step" : undefined}
-                      class="group/node absolute flex flex-col overflow-hidden rounded-xl border bg-background text-left shadow-sm transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      classList={{
-                        "border-primary ring-2 ring-ring":
-                          props.selectedKey === key,
-                        "border-border": props.selectedKey !== key,
-                        "border-primary/70": hoverTarget() === key,
-                        "!border-emerald-500": st() === "done",
-                        "!border-destructive": st() === "failed",
-                        "!border-primary shadow-lg": st() === "active",
-                        "opacity-60": st() === "pending",
-                        "z-30 opacity-50 shadow-xl": reorderKey() === key,
-                        // Highlight the row being joined during a parallel drag.
-                        "!border-primary ring-2 ring-primary/50":
-                          parallelTarget() === key,
-                        "cursor-grab":
-                          !props.readOnly &&
-                          model().order.length > 1 &&
-                          (!!props.onReorder || !!props.onMakeParallel),
-                      }}
+                      class={[
+                        "group/node absolute flex flex-col overflow-hidden rounded-xl border bg-background text-left shadow-sm transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        {
+                          "border-primary ring-2 ring-ring":
+                            props.selectedKey === key,
+                          "border-border": props.selectedKey !== key,
+                          "border-primary/70": hoverTarget() === key,
+                          "!border-emerald-500": st() === "done",
+                          "!border-destructive": st() === "failed",
+                          "!border-primary shadow-lg": st() === "active",
+                          "opacity-60": st() === "pending",
+                          "z-30 opacity-50 shadow-xl": reorderKey() === key,
+                          // Highlight the row being joined during a parallel drag.
+                          "!border-primary ring-2 ring-primary/50":
+                            parallelTarget() === key,
+                          "cursor-grab":
+                            !props.readOnly &&
+                            model().order.length > 1 &&
+                            (!!props.onReorder || !!props.onMakeParallel),
+                        },
+                      ]}
                       style={{
                         left: `${p().x}px`,
                         top: `${p().y}px`,
@@ -1062,10 +1075,16 @@ export const RecipeCanvas: Component<{
                     >
                       {/* SR-only wiring description (aria-describedby target). */}
                       <span id={`rc-desc-${key}`} class="sr-only">
-                        {`${t(msg("{{kind}} step. {{connections}}."), {
-                          kind: t(KIND_LABEL[node().kind]),
-                          connections: connectionsText(key),
-                        })}${
+                        {`${
+                          connectionsText(key)
+                            ? t(msg("{{kind}} step. {{connections}}."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                                connections: connectionsText(key),
+                              })
+                            : t(msg("{{kind}} step."), {
+                                kind: t(KIND_LABEL[node().kind]),
+                              })
+                        }${
                           st() !== "idle"
                             ? ` ${t(msg("Status: {{status}}."), {
                                 status: t(
@@ -1089,8 +1108,10 @@ export const RecipeCanvas: Component<{
                         </span>
                       </Show>
                       <div
-                        class="flex flex-col gap-0.5 py-2 pl-3.5 pr-3"
-                        classList={{ "py-1.5": props.density === "compact" }}
+                        class={[
+                          "flex flex-col gap-0.5 py-2 pl-3.5 pr-3",
+                          { "py-1.5": props.density === "compact" },
+                        ]}
                       >
                         <div class="flex items-center gap-1.5">
                           <span
@@ -1113,13 +1134,16 @@ export const RecipeCanvas: Component<{
                               const Icon = meta().icon
                               return (
                                 <span
-                                  class="flex items-center"
-                                  classList={{
-                                    "text-emerald-500": st() === "done",
-                                    "text-destructive": st() === "failed",
-                                    "text-primary": st() === "active",
-                                    "text-muted-foreground": st() === "pending",
-                                  }}
+                                  class={[
+                                    "flex items-center",
+                                    {
+                                      "text-emerald-500": st() === "done",
+                                      "text-destructive": st() === "failed",
+                                      "text-primary": st() === "active",
+                                      "text-muted-foreground":
+                                        st() === "pending",
+                                    },
+                                  ]}
                                   role="img"
                                   aria-label={t(meta().label)}
                                   title={t(meta().label)}
@@ -1148,13 +1172,13 @@ export const RecipeCanvas: Component<{
                         <Show
                           when={
                             props.density !== "compact" &&
-                            (node().outputKey ||
+                            ((!props.readOnly && node().outputKey) ||
                               node().ifLabel ||
                               node().perItem)
                           }
                         >
                           <div class="mt-0.5 flex flex-wrap gap-1">
-                            <Show when={node().outputKey}>
+                            <Show when={!props.readOnly && node().outputKey}>
                               <span class="rounded bg-emerald-500/15 px-1.5 font-mono text-[10px] text-emerald-700 dark:text-emerald-400">
                                 → {node().outputKey}
                               </span>
@@ -1196,13 +1220,15 @@ export const RecipeCanvas: Component<{
                                   <For each={shown()}>
                                     {(k) => (
                                       <span
-                                        class="rounded px-1 font-mono text-[9.5px]"
-                                        classList={{
-                                          "bg-sky-500/20 text-sky-700 dark:text-sky-300":
-                                            reads().has(k),
-                                          "bg-muted/70 text-muted-foreground":
-                                            !reads().has(k),
-                                        }}
+                                        class={[
+                                          "rounded px-1 font-mono text-[9.5px]",
+                                          {
+                                            "bg-sky-500/20 text-sky-700 dark:text-sky-300":
+                                              reads().has(k),
+                                            "bg-muted/70 text-muted-foreground":
+                                              !reads().has(k),
+                                          },
+                                        ]}
                                         title={
                                           reads().has(k)
                                             ? t(msg("reads {{key}}"), {
@@ -1252,11 +1278,13 @@ export const RecipeCanvas: Component<{
                 const key = p().key
                 return (
                   <div
-                    class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-all duration-150 group-hover/canvas:opacity-100 hover:scale-150 hover:!bg-primary hover:shadow-md pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
-                    classList={{
-                      "!opacity-100":
-                        dragFrom() === key || props.selectedKey === key,
-                    }}
+                    class={[
+                      "absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-all duration-150 group-hover/canvas:opacity-100 hover:scale-150 hover:!bg-primary hover:shadow-md pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100",
+                      {
+                        "!opacity-100":
+                          dragFrom() === key || props.selectedKey === key,
+                      },
+                    ]}
                     style={{
                       // Nudged left of center so it clears the "+" click target.
                       left: `${p().x + p().w / 2 - 16}px`,
@@ -1406,20 +1434,25 @@ function stepConditionLabel(c: StepCondition | null | undefined): string {
 type TranslateFn = ReturnType<typeof useT>
 
 // recipeStepSummary is the one-line description shown on a node card.
-function recipeStepSummary(s: RecipeStep, t: TranslateFn): string {
+function recipeStepSummary(
+  s: RecipeStep,
+  t: TranslateFn,
+  inputs: Recipe["inputSchema"] = []
+): string {
   switch (s.kind) {
     case "agentic":
-      return s.goal
+      // Input references read as the input's name, not code.
+      return goalWithInputLabels(stepDescription(s, t), inputs)
     case "script":
-      return s.script.split("\n").find((l) => l.trim()) ?? s.script
+      return stepDescription(s, t)
     case "router":
       return t(msg("Routes to the branches below"))
     case "fanout":
       return s.control?.subGoal || t(msg("Runs a sub-goal over each item"))
     case "subrecipe":
       return s.control?.recipeId
-        ? t(msg("Calls recipe {{id}}"), { id: s.control.recipeId })
-        : t(msg("Calls another recipe"))
+        ? t(msg("Runs workflow {{id}}"), { id: s.control.recipeId })
+        : t(msg("Runs another workflow"))
     default:
       return ""
   }
@@ -1436,7 +1469,7 @@ export function recipeToCanvasNodes(
     key: s.id,
     kind: s.kind,
     name: s.name || t(msg("Untitled step")),
-    summary: recipeStepSummary(s, t),
+    summary: recipeStepSummary(s, t, recipe.inputSchema),
     outputKey: s.outputKey || undefined,
     ifLabel: stepConditionLabel(s.condition) || undefined,
     perItem: s.kind === "fanout",
@@ -1530,7 +1563,7 @@ const ConnectPopover: Component<{
   const onDocPointer = (e: PointerEvent) => {
     if (ref && !ref.contains(e.target as Node)) props.onCancel()
   }
-  onMount(() => {
+  onSettled(() => {
     document.addEventListener("pointerdown", onDocPointer)
     queueMicrotask(() =>
       ref?.querySelector<HTMLElement>("button, input, select")?.focus()

@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import StorageTabContent from "./StorageTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   status: null as unknown,
@@ -21,6 +23,7 @@ const bucket = (overrides: Record<string, unknown> = {}) => ({
   name: "first-test-bucket",
   enabled: true,
   default: true,
+  credentialState: "ready",
   keyHint: "hip_1234",
   bucket: "first-test-bucket",
   endpoint: "https://s3.hippius.com",
@@ -36,8 +39,20 @@ const status = (buckets = [bucket()]) => ({
   defaultBucketID:
     (buckets.find((item) => item.default)?.id as string | undefined) ?? "",
   buckets,
+  credentialState: buckets.some(
+    (item) => item.credentialState === "reconnect_required"
+  )
+    ? "reconnect_required"
+    : "ready",
   updatedAt: new Date("2026-06-29T18:00:00Z"),
 })
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "storage-test" }) }),
+}))
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ getQueryData: () => mocks.status }),
+}))
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -58,7 +73,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: mocks.toastSuccess,
     error: mocks.toastError,
@@ -89,8 +104,19 @@ vi.mock("@/components/ui/switch", () => ({
   ),
 }))
 
+// An API without the teleport routes: the mirror switch stays hidden.
+vi.mock("@/hooks/useTeleport", () => ({
+  useTeleportTargets: () => ({
+    isSuccess: false,
+    isPending: false,
+    isError: true,
+  }),
+}))
+
 vi.mock("@/hooks/useHippiusStorage", () => ({
+  hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
+    isSuccess: true,
     isLoading: false,
     isPending: false,
     isError: false,
@@ -101,19 +127,19 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
   }),
   useSaveHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.saveMutateAsync,
+    mutate: mocks.saveMutateAsync,
   }),
   useToggleHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.toggleMutateAsync,
+    mutate: mocks.toggleMutateAsync,
   }),
   useDeleteHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.deleteMutateAsync,
+    mutate: mocks.deleteMutateAsync,
   }),
   useTestHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.testMutateAsync,
+    mutate: mocks.testMutateAsync,
   }),
 }))
 
@@ -134,7 +160,11 @@ describe("StorageTabContent", () => {
   it("can disable the only configured bucket from the bucket list", async () => {
     render(() => <StorageTabContent />)
 
+    expect(
+      screen.queryByLabelText("Teleport mirror for first-test-bucket")
+    ).toBeNull()
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -150,6 +180,7 @@ describe("StorageTabContent", () => {
     fireEvent.click(
       screen.getByLabelText("Default for new files for first-test-bucket")
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -163,11 +194,41 @@ describe("StorageTabContent", () => {
     render(() => <StorageTabContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Remove all" }))
+    flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
     await waitFor(() =>
       expect(mocks.deleteMutateAsync).toHaveBeenCalledWith(undefined)
     )
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps recovery controls available when the stored token cannot decrypt", async () => {
+    mocks.status = status([bucket({ credentialState: "reconnect_required" })])
+    render(() => <StorageTabContent />)
+
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Test" })).toBeDisabled()
+    expect(
+      screen.getByLabelText("Default for new files for first-test-bucket")
+    ).toBeDisabled()
+
+    fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
+        id: "bucket-1",
+        enabled: false,
+      })
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }))
+    flush()
+    expect(
+      screen.getByText(
+        "Re-enter both keys to reconnect this bucket in the current environment."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
   })
 })

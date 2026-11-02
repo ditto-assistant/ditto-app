@@ -1,27 +1,34 @@
-import {
-  CalendarClock,
-  ChevronRight,
-  Pause,
-  Play,
-  Plus,
-  Trash2,
-} from "lucide-solid"
+import { queryData } from "@/lib/queryData"
+import { SkillImportPanel } from "./SkillImportPanel"
+import type { SkillImportSeed } from "./skillImport"
+import { useStartGuide } from "./startGuide"
+import { toolActionTitle } from "@/components/recipes/stepDescription"
+import { AlertTriangle, CalendarClock, ChevronRight } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
+  snapshot,
+  untrack,
 } from "solid-js"
-import type { Automation, AutomationWriteSpec } from "@/api/automations"
+import type {
+  Automation,
+  AutomationRun,
+  AutomationWriteSpec,
+} from "@/api/automations"
 import {
+  type InputParam,
   PERSONAL_MAIN_RECIPE_KG_ID,
   type Recipe,
   type RecipeWriteSpec,
+  type WorkflowPlan,
 } from "@/api/recipes"
-import { Button } from "@/components/ui/button"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   useAutomationsList,
@@ -32,6 +39,7 @@ import {
 } from "@/hooks/useAutomations"
 import {
   useDeleteRecipe,
+  usePendingRecipeActions,
   useRecipe,
   useRecipesList,
   useRunRecipeNow,
@@ -40,16 +48,64 @@ import { AutomationDetail } from "@/components/automations/AutomationDetail"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import {
   fmtCost,
+  fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
-import { formatCron } from "@/components/automations/cronFormat"
+import { cronError, formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
-import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
+import {
+  lastRunFoundNothing,
+  needsApproval,
+  runStateForAutomation,
+  runStateForRecipe,
+  type WorkflowRunState,
+} from "./workflowRunState"
+import { attentionFor } from "./workflowAttention"
+import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
+import {
+  buildWorkflowRows,
+  dispatchRecipeRun,
+  type WorkflowRow,
+} from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
-import type { WorkflowTemplate } from "./workflowTemplates"
+import { templateEditorSeed, type WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
+import {
+  automationSchedule,
+  automationToSpec,
+  type EditorSchedule,
+  recipeToWriteSpec,
+  simpleSeedSteps,
+} from "./workflowEditSeed"
+import {
+  consumeWorkflowTarget,
+  pendingWorkflowTarget,
+} from "./workflowNavigation"
+import type { SimpleSeedStep } from "./simpleStepSpec"
+import type { PendingWorkflowDraft } from "./workflowDraft"
+import { SuggestedWorkflows } from "./SuggestedWorkflows"
+import {
+  ActionRow,
+  DeleteAction,
+  PrimaryAction,
+  SecondaryAction,
+  viewStack,
+} from "./WorkflowActions"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useWorkflowRecommendations } from "@/hooks/useWorkflowRecommendations"
+import { markRecommendationsSeen } from "@/lib/workflowRecommendations"
+import { applyWorkflowSuggestion } from "@/lib/workflowSuggestions"
+import { setWorkflowSuggestionStatus } from "@/api/workflowSuggestions"
+import { setWorkflowRecommendationStatus } from "@/api/workflowRecommendations"
+import { retainedQueryData } from "./retainedQueryData"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { scrollPageToTop } from "@/lib/scroll-reset-guard"
+import { toast } from "@/lib/toast"
+import "./workflows-surface.css"
 
 /**
  * WorkflowsSurface is the unified management surface for "Workflows" — a
@@ -69,7 +125,45 @@ const WorkflowsSurface: Component = () => {
   const t = useT()
   const automationsQ = useAutomationsList()
   const recipesQ = useRecipesList()
+  // Parked runs are the reason this surface exists in its current form: a
+  // scheduled workflow can suspend for approval at any time, with nobody
+  // watching, so the banner has to appear on its own.
+  const approvalsInbox = usePendingRecipeActions()
   const tools = useAutomationTools()
+  const { user: authUser } = useAuth()
+  const queryClient = useQueryClient()
+  const surfaces = useSurfaceCoordinator()
+
+  // Opening this page is what clears the nav's quiet suggestion count: every
+  // open suggestion loaded while it is up counts as seen.
+  const recommendations = useWorkflowRecommendations()
+  createEffect(
+    () => ({
+      uid: authUser()?.uid,
+      ids: recommendations.loaded()
+        ? recommendations.recommendations().map((r) => r.id)
+        : null,
+    }),
+    ({ uid, ids }) => {
+      if (uid && ids) markRecommendationsSeen(uid, ids)
+    }
+  )
+  // A suggestion the chat home's starter prompt asked to bring into view.
+  const [focusRecommendation, setFocusRecommendation] = createSignal<
+    string | null
+  >(null)
+  // The suggestion that starter prompt led to: a draft made from it started
+  // there, which the draft and created events record.
+  const [starterRecommendation, setStarterRecommendation] = createSignal<
+    string | null
+  >(null)
+
+  const retained = <D,>(query: Parameters<typeof retainedQueryData<D>>[1]) =>
+    retainedQueryData(() => authUser()?.uid, query)
+  const automationsData = retained(automationsQ)
+  const recipesData = retained(recipesQ)
+  const approvalsData = retained(approvalsInbox.query)
+  const toolsData = retained(tools)
 
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
@@ -82,29 +176,94 @@ const WorkflowsSurface: Component = () => {
 
   // Per-user automation cap (live automations only). Shown so the limit is
   // visible before create starts failing.
-  const cap = createMemo(() =>
-    tools.isPending ? 0 : (tools.data?.limits?.maxAutomationsPerUser ?? 0)
-  )
-  const activeAutomations = createMemo(() =>
-    automationsQ.isPending
-      ? 0
-      : (automationsQ.data?.automations ?? []).filter(
-          (a) => a.status === "active"
-        ).length
+  const cap = createMemo(() => toolsData()?.limits?.maxAutomationsPerUser ?? 0)
+  const activeAutomations = createMemo(
+    () =>
+      (automationsData()?.automations ?? []).filter(
+        (a) => a.status === "active"
+      ).length
   )
 
-  // Merged, deduplicated rows. Guard on BOTH queries (Solid Query: never read
-  // .data while pending). A scheduled recipe collapses into its automation row.
+  // Keep one wrapper per logical workflow. buildWorkflowRows necessarily makes
+  // fresh join objects after each successful wire response; stable wrappers let
+  // Solid's keyed <For> preserve a focused row while their reactive source is
+  // updated in place.
+  const rowCache = new Map<string, { row: WorkflowRow }>()
+  let rowCacheUID = authUser()?.uid
+  const stableRow = (next: WorkflowRow): WorkflowRow => {
+    const id = next.kind === "automation" ? next.automation.id : next.recipe.id
+    const key = `${next.kind}:${id}`
+    const cached = rowCache.get(key)
+    if (cached) return cached.row
+    const source = () =>
+      joinedRows().find(
+        (row) => row.kind === next.kind && row.id === next.id
+      ) ?? next
+    const row =
+      next.kind === "automation"
+        ? ({
+            kind: "automation",
+            id: next.id,
+            get updatedAt() {
+              return source().updatedAt
+            },
+            get automation() {
+              const value = source()
+              return value.kind === "automation"
+                ? value.automation
+                : next.automation
+            },
+            get recipe() {
+              const value = source()
+              return value.kind === "automation" ? value.recipe : undefined
+            },
+          } as WorkflowRow)
+        : ({
+            kind: "recipe",
+            id: next.id,
+            get updatedAt() {
+              return source().updatedAt
+            },
+            get recipe() {
+              const value = source()
+              return value.kind === "recipe" ? value.recipe : next.recipe
+            },
+          } as WorkflowRow)
+    rowCache.set(key, { row })
+    return row
+  }
+
+  // Merged, deduplicated rows. A scheduled recipe collapses into its automation
+  // row, and the retained inputs keep this computation out of reset suspense.
+  const joinedRows = createMemo(() =>
+    buildWorkflowRows(
+      automationsData()?.automations ?? [],
+      recipesData()?.recipes ?? []
+    )
+  )
   const rows = createMemo<WorkflowRow[]>(() => {
-    const automations = automationsQ.isSuccess
-      ? automationsQ.data.automations
-      : []
-    const recipes = recipesQ.isSuccess ? recipesQ.data.recipes : []
-    return buildWorkflowRows(automations, recipes)
+    const nextUID = authUser()?.uid
+    if (nextUID !== rowCacheUID) {
+      rowCacheUID = nextUID
+      rowCache.clear()
+    }
+    const next = joinedRows().map(stableRow)
+    const live = new Set(
+      next.map((row) =>
+        row.kind === "automation"
+          ? `automation:${row.automation.id}`
+          : `recipe:${row.recipe.id}`
+      )
+    )
+    for (const key of rowCache.keys()) if (!live.has(key)) rowCache.delete(key)
+    return next
   })
 
-  const listPending = () => automationsQ.isPending || recipesQ.isPending
-  const listError = () => automationsQ.isError || recipesQ.isError
+  const listPending = () =>
+    automationsData() === undefined || recipesData() === undefined
+  const listError = () =>
+    (automationsData() === undefined && automationsQ.isError) ||
+    (recipesData() === undefined && recipesQ.isError)
   const isEmpty = () => !listError() && !listPending() && rows().length === 0
 
   // Selection lives in the URL. ?a= (automation) and ?r= (recipe) use distinct
@@ -127,27 +286,139 @@ const WorkflowsSurface: Component = () => {
       { r: id ?? undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  // Moving between the list, a workflow's page and a run is a page change:
+  // start each at the top. Otherwise opening a run from a long page, or the new
+  // workflow after scrolling the editor, lands mid-page with its header hidden.
+  // The scroller may be an ancestor (Settings' panel), whose reset guard would
+  // otherwise put the old offset back once the taller list mounts again;
+  // scrollPageToTop tells it this one is intended.
+  const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
+
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
+  // inbox). Both params are required: ?run= alone is read as an automation run,
+  // so the recipe id is what makes an inbox row addressable at all.
+  const openRecipeRun = (recipeId: string, runId: string) =>
+    setParams({ r: recipeId, a: undefined, run: runId }, { replace: true })
+  // A scheduled workflow's run. AutomationRunDetail follows a multi-step
+  // workflow's dispatch through to the run that does the work.
+  const openAutomationRun = (automationId: string, runId: string) =>
+    setParams({ a: automationId, r: undefined, run: runId }, { replace: true })
+
+  // Run now lands on the live run rather than leaving the person on the list
+  // with only a toast: watching it work is the point of pressing it.
+  const startGuide = useStartGuide()
+  const startRecipeRun = (id: string) => {
+    // A guide runs as a conversation: starting it opens the chat on it.
+    const guide = (recipesData()?.recipes ?? []).find(
+      (r) => r.id === id && r.runsInChat
+    )
+    if (guide) {
+      startGuide(guide.name)
+      return
+    }
+    void runRecipe
+      .mutate({ id, kgId: PERSONAL_MAIN_RECIPE_KG_ID })
+      .then((run) => openRecipeRun(id, run.id))
+      .catch(() => {})
+  }
+  const startAutomationRun = (a: Automation) =>
+    runAutomation
+      .mutate(a.id)
+      .then((run: AutomationRun) => {
+        // A multi-step workflow's trigger may already name the run it started;
+        // open that directly. Otherwise the trigger's run view follows it.
+        if (run.recipeRunId && a.recipeId)
+          openRecipeRun(a.recipeId, run.recipeRunId)
+        else openAutomationRun(a.id, run.id)
+      })
+      .catch(() => {})
+
+  // A surface outside this page (an in-chat workflow card) asked to open a
+  // workflow or one of its runs, or ("Save as workflow") a drafted one.
+  createEffect(pendingWorkflowTarget, (target) => {
+    if (!target) return
+    consumeWorkflowTarget()
+    closeEditor()
+    if (target.fixRecipeId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      fixWorkflow(target.fixRecipeId)
+      return
+    }
+    if (target.recommendationId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      setFocusRecommendation(target.recommendationId)
+      if (target.fromStarter) setStarterRecommendation(target.recommendationId)
+      return
+    }
+    if (target.draft) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      openDraft(target.draft)
+      return
+    }
+    if (target.draftRecipeId) {
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      setWantedDraft(target.draftRecipeId)
+      return
+    }
+    setParams(
+      {
+        a: target.automationId || undefined,
+        r: target.automationId ? undefined : target.recipeId || undefined,
+        run: target.runId || undefined,
+      },
+      { replace: true }
+    )
+  })
 
   // Creation AND editing both happen on one page: the WorkflowEditor (name +
   // inline steps + optional schedule + an in-place graph editor for branches).
   // "New workflow" opens it blank; a template or an existing workflow seeds it.
   // There is no separate editor route — the single page is the only editor.
-  type EditorSchedule = {
-    runMode: "manual" | "once" | "cron"
-    cronExpr?: string
-    runAt?: string
-    timezone?: string
-  }
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
-    steps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+    // Carries each step's identity and the settings the simple editor does not
+    // expose, so a save preserves them instead of recreating the step.
+    steps?: SimpleSeedStep[]
+    // A simple-editor workflow's declared inputs, saved back as given.
+    inputs?: InputParam[]
+    // Its description, which the simple editor does not show: saved back as
+    // loaded (or as drafted) rather than cleared.
+    description?: string
+    // The plan a saved workflow's steps were assembled from, when it has one.
+    plan?: WorkflowPlan
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
     advancedSpec?: RecipeWriteSpec
     schedule?: EditorSchedule
+    // The workflow is a guide (runs as a conversation in a chat).
+    runsInChat?: boolean
+    // Drafted from a chat ("Save as workflow"): linked back to it on create.
+    source?: PendingWorkflowDraft["source"]
+    toolsNotInTrace?: string[]
+    // Opened from a chat: the page is for reviewing that draft, so no
+    // template gallery above it.
+    fromChat?: boolean
+    // Where the draft was started and the offer it answers (on Create).
+    origin?: PendingWorkflowDraft["origin"]
+    // The draft row it is already kept as.
+    draftId?: string
+    // "Fix it": open asking what should change, already filled in.
+    revisePrompt?: string
     existing?: {
       automationId?: string
       recipeId?: string
@@ -156,144 +427,229 @@ const WorkflowsSurface: Component = () => {
     n: number
   } | null>(null)
   let seedNonce = 0
-
-  // A live recipe's full graph → a write spec the editor's inline graph editor
-  // seeds from (step keys = ids so edges round-trip through an edit unchanged).
-  const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
-    name: r.name,
-    description: r.description,
-    steps: r.steps.map((s) => ({
-      name: s.name,
-      key: s.id,
-      kind: s.kind,
-      goal: s.goal,
-      script: s.script,
-      model: s.model,
-      allowedTools: s.allowedTools,
-      autoApproveTools: s.autoApproveTools,
-      inputMapping: s.inputMapping,
-      outputKey: s.outputKey,
-      control: s.control,
-      condition: s.condition,
-      onError: s.onError,
-    })),
-    edges: r.edges.map((e) => ({
-      from: e.fromStepId,
-      to: e.toStepId,
-      kind: e.kind,
-      guard: e.guard,
-      ordinal: e.ordinal,
-      maxIterations: e.maxIterations,
-    })),
-    inputSchema: r.inputSchema,
-  })
+  createEffect(
+    () => [
+      selectedAutomationId(),
+      selectedRecipeId(),
+      selectedRunId(),
+      creatingNew(),
+      editorSeed()?.n,
+    ],
+    (_, previous) => {
+      if (previous !== undefined) scrollPageToTop(scrollRoot())
+    }
+  )
 
   // Editing a multi-step workflow needs the recipe's steps (the list omits step
   // bodies), so we fetch them, then seed the editor — unless the flow branches
   // (has edges or control nodes), in which case it opens the advanced canvas.
   const [editLoad, setEditLoad] = createSignal<{
+    rowKey: string
+    userId: string | undefined
     automationId?: string
     keepAutomation?: AutomationWriteSpec
     recipeId: string
     name: string
     schedule: EditorSchedule
+    revisePrompt?: string
   } | null>(null)
+  const rowKey = (row: WorkflowRow) =>
+    row.kind === "automation"
+      ? `automation:${row.automation.id}`
+      : `recipe:${row.recipe.id}`
+  createEffect(
+    () => authUser()?.uid,
+    (_, previous) => {
+      if (previous === undefined) return
+      setEditLoad(null)
+      setCreatingNew(false)
+      setEditorSeed(null)
+    }
+  )
 
-  // The existing schedule row's full spec, so a simple-editor save preserves its
-  // budget/tools/limits (fields the editor doesn't surface).
-  const automationToSpec = (a: Automation): AutomationWriteSpec => ({
-    name: a.name,
-    description: a.description,
-    triggerType: a.triggerType,
-    cronExpr: a.cronExpr,
-    timezone: a.timezone,
-    runAt: a.runAt,
-    executionMode: a.executionMode,
-    goal: a.goal,
-    script: a.script,
-    recipeId: a.recipeId,
-    model: a.model,
-    allowedTools: a.allowedTools,
-    autoApproveTools: a.autoApproveTools,
-    maxCostMillicents: a.maxCostMillicents,
-    timeoutSeconds: a.timeoutSeconds,
-    maxToolCalls: a.maxToolCalls,
-    maxTurns: a.maxTurns,
-    budgetMillicents: a.budgetMillicents,
-    maxRuns: a.maxRuns,
-    disableOnFailureCount: a.disableOnFailureCount,
-    startAt: a.startAt,
-    expiresAt: a.expiresAt,
-    concurrencyPolicy: a.concurrencyPolicy,
-  })
   const editRecipeQ = useRecipe(() => editLoad()?.recipeId)
-  createEffect(() => {
-    const el = editLoad()
-    if (!el || !editRecipeQ.isSuccess) return
-    const r = editRecipeQ.data
-    if (!r || r.id !== el.recipeId) return
-    const linear =
-      (r.edges?.length ?? 0) === 0 &&
-      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
-    setEditLoad(null)
-    if (!linear) {
-      // Branches/loops → open the editor straight into its inline graph editor.
+  createEffect(
+    () => ({
+      el: editLoad(),
+      uid: authUser()?.uid,
+      recipe: editRecipeQ.isSuccess
+        ? snapshot(queryData(editRecipeQ))
+        : undefined,
+    }),
+    ({ el, uid, recipe: r }) => {
+      if (!el || el.userId !== uid) return
+      if (!r || r.id !== el.recipeId) return
+      // A draft has no schedule of its own yet: the one its request asked for
+      // is in the plan it was built from, so reopening the draft keeps it.
+      const planCron = r.plan?.cron
+      const schedule: EditorSchedule | undefined =
+        r.status === "draft" &&
+        !el.automationId &&
+        el.schedule?.runMode === "manual" &&
+        typeof planCron === "string" &&
+        planCron !== "" &&
+        !cronError(planCron)
+          ? { runMode: "cron", cronExpr: planCron }
+          : el.schedule
+      const steps = simpleSeedSteps(r)
+      setEditLoad(null)
+      if (!steps) {
+        // Branches/loops → open the editor straight into its inline graph editor.
+        setEditorSeed({
+          name: el.name,
+          runsInChat: r.runsInChat === true,
+          advancedSpec: recipeToWriteSpec(r),
+          schedule,
+          revisePrompt: el.revisePrompt,
+          existing: {
+            automationId: el.automationId,
+            recipeId: el.recipeId,
+            keepAutomation: el.keepAutomation,
+            draft: r.status === "draft",
+          },
+          n: ++seedNonce,
+        })
+        setCreatingNew(true)
+        return
+      }
       setEditorSeed({
         name: el.name,
-        advancedSpec: recipeToWriteSpec(r),
-        schedule: el.schedule,
+        // A guide stays a guide: the editor saves this flag every time, so a
+        // seed without it would turn the guide into an ordinary workflow.
+        runsInChat: r.runsInChat === true,
+        steps,
+        description: r.description,
+        plan: r.plan ?? undefined,
+        inputs: r.inputSchema,
+        schedule,
+        revisePrompt: el.revisePrompt,
         existing: {
           automationId: el.automationId,
           recipeId: el.recipeId,
           keepAutomation: el.keepAutomation,
+          draft: r.status === "draft",
         },
         n: ++seedNonce,
       })
       setCreatingNew(true)
-      return
     }
-    setEditorSeed({
-      name: el.name,
-      steps: r.steps.map((s) => ({
-        type: s.kind === "script" ? "script" : "agentic",
-        goal: s.goal,
-        script: s.script,
-      })),
-      schedule: el.schedule,
-      existing: {
-        automationId: el.automationId,
-        recipeId: el.recipeId,
-        keepAutomation: el.keepAutomation,
-      },
-      n: ++seedNonce,
-    })
-    setCreatingNew(true)
-  })
-
-  // <input type=datetime-local> local wall-clock from an ISO string.
-  const toLocalInput = (iso?: string | null): string => {
-    if (!iso) return ""
-    const d = new Date(iso)
-    const pad = (n: number) => String(n).padStart(2, "0")
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-  }
-  const automationSchedule = (a: Automation): EditorSchedule =>
-    a.triggerType === "cron"
-      ? { runMode: "cron", cronExpr: a.cronExpr, timezone: a.timezone }
-      : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
+  )
 
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
-  const editWorkflow = (row: WorkflowRow) => {
+  // The pencil on a scheduled workflow's own page: the workflow editor, as
+  // from the list. Only for a workflow the editor can open (one backed by a
+  // recipe); a legacy single-step automation keeps its own form.
+  const editSelectedAutomation = () => {
+    const a = selectedAutomation()
+    if (!a || a.executionMode !== "recipe" || !a.recipeId) return undefined
+    return () =>
+      editWorkflow({
+        kind: "automation",
+        id: a.id,
+        updatedAt: a.updatedAt,
+        automation: a,
+      })
+  }
+  // A kept draft to open in the editor: the link in a "draft ready"
+  // notification, as ?draft=<id> in the address or handed over in the app.
+  // It waits for the list, since the draft may have been made a moment ago.
+  const [handedDraft, setHandedDraft] = createSignal<string | null>(null)
+  const setWantedDraft = setHandedDraft
+  const wantedDraft = () =>
+    handedDraft() ?? (typeof params.draft === "string" ? params.draft : null)
+  // The list on screen may predate the draft (it was made seconds ago, on
+  // this device or another). A miss asks once for a fresh list and waits for
+  // it; the link is only given up on when the fresh list lacks it too.
+  let refetchedFor: string | null = null
+  const [freshFor, setFreshFor] = createSignal<string | null>(null)
+  createEffect(
+    () => ({
+      id: wantedDraft(),
+      failed: listError(),
+      ready: !!recipesData(),
+      currentRows: rows(),
+      fresh: freshFor(),
+    }),
+    ({ id, failed, ready, currentRows, fresh }) => {
+      if (!id) return
+      // The list failed to load: say so and let the link go, as a pending fix
+      // does, rather than hold it with nothing on the page to explain why. The
+      // notification is still there to follow again.
+      if (failed) {
+        untrack(() => {
+          refetchedFor = null
+          setFreshFor(null)
+          setHandedDraft(null)
+          if (typeof params.draft === "string")
+            setParams({ draft: undefined }, { replace: true })
+        })
+        toast.error(t(msg("Couldn't load your workflows. Try again.")))
+        return
+      }
+      if (!ready) return
+      const row = currentRows.find(
+        (candidate) => candidate.kind === "recipe" && candidate.recipe.id === id
+      )
+      if (!row) {
+        if (refetchedFor !== id) {
+          refetchedFor = id
+          // Only a list that really came back fresh can say the draft is
+          // gone. A refetch that failed keeps the old list, and reading that
+          // as "deleted" would be wrong: it is a load error, and says so.
+          void recipesQ
+            .refetch()
+            .then((result) => {
+              if (result.isError) throw result.error
+              setFreshFor(id)
+            })
+            .catch(() => {
+              refetchedFor = null
+              setFreshFor(null)
+              setHandedDraft(null)
+              if (typeof params.draft === "string")
+                setParams({ draft: undefined }, { replace: true })
+              toast.error(t(msg("Couldn't load your workflows. Try again.")))
+            })
+          return
+        }
+        if (fresh !== id) return
+      }
+      untrack(() => {
+        refetchedFor = null
+        setFreshFor(null)
+        setHandedDraft(null)
+        if (typeof params.draft === "string")
+          setParams({ draft: undefined }, { replace: true })
+        // Deleted since: say so, as a pending fix does for a workflow that
+        // is gone, instead of landing on the list with no explanation.
+        if (!row || row.kind !== "recipe") {
+          toast.error(t(msg("That workflow isn't in your list anymore.")))
+          return
+        }
+        // Created since: its page is where it lives now.
+        if (row.recipe.status === "draft") editWorkflow(row)
+        else openRecipe(id)
+      })
+    }
+  )
+
+  function editWorkflow(row: WorkflowRow, revisePrompt?: string) {
+    // Every selection supersedes the previous fetch, including legacy rows
+    // that seed synchronously and never need a recipe request of their own.
+    setEditLoad(null)
     if (row.kind === "automation") {
       const a = row.automation
       if (a.executionMode === "recipe" && a.recipeId) {
         setEditLoad({
+          rowKey: rowKey(row),
+          userId: authUser()?.uid,
           automationId: a.id,
           keepAutomation: automationToSpec(a),
           recipeId: a.recipeId,
           name: a.name,
           schedule: automationSchedule(a),
+          revisePrompt,
         })
       } else {
         setEditorSeed({
@@ -305,6 +661,7 @@ const WorkflowsSurface: Component = () => {
               script: a.script,
             },
           ],
+          description: a.description,
           schedule: automationSchedule(a),
           existing: { automationId: a.id, keepAutomation: automationToSpec(a) },
           n: ++seedNonce,
@@ -313,12 +670,67 @@ const WorkflowsSurface: Component = () => {
       }
     } else {
       setEditLoad({
+        rowKey: rowKey(row),
+        userId: authUser()?.uid,
         recipeId: row.recipe.id,
         name: row.recipe.name,
         schedule: { runMode: "manual" },
+        revisePrompt,
       })
     }
   }
+
+  // "Fix it" on a run that found nothing: the workflow's editor, asking what
+  // should change, already filled in. Its row (and so its schedule) is
+  // needed first, so a fix asked for before the list has loaded waits for it.
+  const [pendingFix, setPendingFix] = createSignal<{
+    recipeId: string
+    ask?: string
+  } | null>(null)
+  // `ask`: what to ask for instead (a first-run check that fell short).
+  const fixWorkflow = (recipeId: string, ask?: string) =>
+    setPendingFix({ recipeId, ask })
+  createEffect(
+    () => ({
+      fix: pendingFix(),
+      failed: listError(),
+      pending: listPending(),
+      currentRows: rows(),
+    }),
+    ({ fix, failed, pending, currentRows }) => {
+      if (!fix) return
+      // The list failed to load: it stays "pending" with no data, so say so
+      // here rather than hold the tap until someone retries the list.
+      if (failed) {
+        setPendingFix(null)
+        toast.error(t(msg("Couldn't load your workflows. Try again.")))
+        return
+      }
+      if (pending) return
+      const { recipeId, ask } = fix
+      setPendingFix(null)
+      const row = currentRows.find((r) =>
+        r.kind === "automation"
+          ? r.automation.executionMode === "recipe" &&
+            r.automation.recipeId === recipeId
+          : r.recipe.id === recipeId
+      )
+      if (!row) {
+        // The list settled without this workflow (deleted elsewhere): say so
+        // rather than drop the tap.
+        toast.error(t(msg("That workflow isn't in your list anymore.")))
+        return
+      }
+      setParams(
+        { a: undefined, r: undefined, run: undefined },
+        { replace: true }
+      )
+      editWorkflow(
+        row,
+        ask || t(msg("The last run found nothing. Make it find results."))
+      )
+    }
+  )
   // "View runs" from the editor → the detail view (run history) for that row.
   const viewRunsFor = (existing?: {
     automationId?: string
@@ -329,68 +741,146 @@ const WorkflowsSurface: Component = () => {
     else if (existing?.recipeId) openRecipe(existing.recipeId)
   }
 
+  // A workflow drafted outside this page (a chat turn's "Save as workflow"):
+  // open the editor on it, unsaved, exactly as "Describe it" would fill it.
+  const openDraft = (pending: PendingWorkflowDraft) => {
+    setEditLoad(null)
+    const { draft } = pending
+    setEditorSeed({
+      name: draft.name,
+      ...(draft.needsGraph
+        ? { advancedSpec: draft.spec }
+        : {
+            steps: draft.steps,
+            inputs: draft.spec.inputSchema,
+            description: draft.spec.description,
+          }),
+      source: pending.source,
+      toolsNotInTrace: pending.toolsNotInTrace,
+      // The chat said how often: "When it runs" starts there. With no
+      // suggestion it stays "Only when I start it", whatever the name says.
+      ...(pending.suggestedSchedule
+        ? {
+            schedule: {
+              runMode: "cron" as const,
+              cronExpr: pending.suggestedSchedule.cron,
+              // "" → the editor fills in this browser's timezone.
+              timezone: pending.suggestedSchedule.timezone,
+              suggestedNote: pending.suggestedSchedule.note,
+            },
+          }
+        : {}),
+      fromChat: true,
+      origin: pending.origin,
+      draftId: pending.draftId,
+      n: ++seedNonce,
+    })
+    setCreatingNew(true)
+  }
+
+  // The workflow a draft became now exists. Only now is the offer it came
+  // from accepted: opening the draft never was an answer, so cancelling the
+  // review leaves the chip or the suggested workflow where it was.
+  const acceptOrigin = (origin: PendingWorkflowDraft["origin"]) => {
+    const uid = authUser()?.uid
+    if (!uid || !origin) return
+    if (origin.suggestionPairId)
+      void setWorkflowSuggestionStatus(
+        uid,
+        origin.suggestionPairId,
+        "accepted"
+      ).then((res) => {
+        // A failed record leaves the offer open, which is what the server
+        // still says.
+        if (res.ok && authUser()?.uid === uid)
+          applyWorkflowSuggestion(queryClient, res.ok)
+      })
+    if (origin.recommendationId) {
+      const id = origin.recommendationId
+      recommendations.forget(id)
+      void setWorkflowRecommendationStatus(uid, id, "accepted").then((res) => {
+        if (!res.err) return
+        // Not recorded: it comes back on the next load, which is honest.
+        console.warn("[workflow-recommendations] status not recorded", res.err)
+        recommendations.refresh()
+      })
+    }
+  }
+
   const openNew = () => {
+    setEditLoad(null)
     setEditorSeed(null)
     setCreatingNew(true)
   }
   const closeEditor = () => {
+    setEditLoad(null)
     setCreatingNew(false)
     setEditorSeed(null)
   }
-  // A one-step ("simple") template seeds the editor's step list. A multi-step
-  // ("graph") template is inherently a graph (branches/loops), so it opens the
-  // editor straight into its inline graph editor, pre-built.
-  const pickTemplate = (t: WorkflowTemplate) => {
-    if (t.kind === "graph") {
-      setEditorSeed({
-        name: t.spec.name,
-        advancedSpec: t.spec,
-        n: ++seedNonce,
-      })
+  // A template seeds the editor with its steps and, when it has one, the plan
+  // they were assembled from, so it opens on its outline (templateEditorSeed).
+  const [editorAnchor, setEditorAnchor] = createSignal<HTMLDivElement>()
+  // Picking a template replaces the blank editor (and the starters under it)
+  // with the template's. Bring its top into view so the pick visibly did
+  // something.
+  const revealEditor = () =>
+    requestAnimationFrame(() =>
+      editorAnchor()?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
+  // An imported skill opens like a picked template: a fresh editor on the
+  // draft, nothing saved until Create.
+  const openImportedSkill = (seed: SkillImportSeed) =>
+    runAfterSurfaceLeave(() => {
+      setEditLoad(null)
+      setEditorSeed({ ...seed, n: ++seedNonce })
       setCreatingNew(true)
-    } else {
-      setEditorSeed({
-        name: t.spec.name,
-        steps: [
-          {
-            type: t.spec.executionMode === "script" ? "script" : "agentic",
-            goal: t.spec.goal,
-            script: t.spec.script,
-          },
-        ],
-        n: ++seedNonce,
-      })
-      setCreatingNew(true)
-    }
-  }
+      revealEditor()
+    })
 
-  // Hold the last known selection across refetch blips so an open detail never
-  // unmounts mid-view because a background refetch briefly lacks the row.
-  let lastAutomation: Automation | null = null
+  const pickTemplate = (t: WorkflowTemplate) =>
+    runAfterSurfaceLeave(() => {
+      setEditLoad(null)
+      setEditorSeed({ ...templateEditorSeed(t), n: ++seedNonce })
+      setCreatingNew(true)
+      revealEditor()
+    })
+
+  // After Create, open the new workflow's page (its runs and Run now) rather
+  // than dropping the person back on the list to hunt for it. The list refetch
+  // races the navigation, so hold a short "Opening…" state until it lands.
+  const [openingCreated, setOpeningCreated] = createSignal(false)
+  const afterSave = (saved: { recipeId: string; automationId?: string }) => {
+    const created = !editorSeed()?.existing
+    const refetched = Promise.allSettled([
+      automationsQ.refetch(),
+      recipesQ.refetch(),
+    ])
+    if (!created) return
+    setOpeningCreated(true)
+    if (saved.automationId) openAutomation(saved.automationId)
+    else openRecipe(saved.recipeId)
+    void refetched.then(() => {
+      setOpeningCreated(false)
+      // The selection effect resets scroll when ?r=/?a= changes, but the page
+      // itself only renders once the list lands, after the router's transition
+      // — by then the editor's scroll offset had come back. Start the new page
+      // at its title once it has actually painted.
+      requestAnimationFrame(() => scrollPageToTop(scrollRoot()))
+    })
+  }
+  onCleanup(() => setOpeningCreated(false))
+
+  // Selection derives from the retained, UID-scoped projections. They already
+  // bridge same-user resets and clear immediately across account boundaries.
   const selectedAutomation = createMemo(() => {
     const id = selectedAutomationId()
-    if (!id) {
-      lastAutomation = null
-      return null
-    }
-    const found = automationsQ.isPending
-      ? undefined
-      : automationsQ.data?.automations.find((x) => x.id === id)
-    if (found) lastAutomation = found
-    return lastAutomation
+    if (!id) return null
+    return automationsData()?.automations.find((x) => x.id === id) ?? null
   })
-  let lastRecipe: Recipe | null = null
   const selectedRecipe = createMemo(() => {
     const id = selectedRecipeId()
-    if (!id) {
-      lastRecipe = null
-      return null
-    }
-    const found = recipesQ.isPending
-      ? undefined
-      : recipesQ.data?.recipes.find((x) => x.id === id)
-    if (found) lastRecipe = found
-    return lastRecipe
+    if (!id) return null
+    return recipesData()?.recipes.find((x) => x.id === id) ?? null
   })
 
   // --- facet chips ---
@@ -423,7 +913,8 @@ const WorkflowsSurface: Component = () => {
           max: a.maxRuns,
         })
       )
-    else if (a.runCount > 0)
+    else if (a.runCount === 1) parts.push(t(msg("1 run")))
+    else if (a.runCount > 1)
       parts.push(t(msg("{{count}} runs"), { count: a.runCount }))
     if (a.expiresAt)
       parts.push(
@@ -441,7 +932,10 @@ const WorkflowsSurface: Component = () => {
       data-main-surface="workflows"
     >
       <div class="main-surface-body">
-        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div
+          ref={setScrollRoot}
+          class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6"
+        >
           <div class="mx-auto max-w-4xl">
             {/* Single-page creation takes precedence over everything. */}
             <Show
@@ -464,50 +958,72 @@ const WorkflowsSurface: Component = () => {
                         <RecipeRunDetail
                           runId={selectedRunId() as string}
                           onBack={() => openRun(null)}
+                          onFix={fixWorkflow}
+                          onOpenRun={openRun}
                         />
                       </Show>
                     }
                   >
                     <Show
-                      when={!selectedAutomation() && !selectedRecipe()}
+                      when={
+                        !selectedAutomation() &&
+                        !selectedRecipe() &&
+                        !(
+                          openingCreated() &&
+                          (selectedAutomationId() || selectedRecipeId())
+                        )
+                      }
                       fallback={
                         <Show
-                          when={selectedRecipe()}
+                          when={selectedAutomation() || selectedRecipe()}
                           fallback={
-                            <AutomationDetail
-                              automation={selectedAutomation() as Automation}
-                              onBack={() => openAutomation(null)}
-                              onSelectRun={openRun}
-                              onDeleted={() => openAutomation(null)}
-                              writable={isWritable()}
-                            />
+                            <p
+                              role="status"
+                              class="text-sm text-muted-foreground"
+                            >
+                              <T>Opening workflow…</T>
+                            </p>
                           }
                         >
-                          <RecipeDetail
-                            recipe={selectedRecipe() as Recipe}
-                            onBack={() => openRecipe(null)}
-                            onSelectRun={openRun}
-                            onDeleted={() => openRecipe(null)}
-                          />
+                          <Show
+                            when={selectedRecipe()}
+                            fallback={
+                              <AutomationDetail
+                                automation={selectedAutomation() as Automation}
+                                onBack={() => openAutomation(null)}
+                                onSelectRun={openRun}
+                                onDeleted={() => openAutomation(null)}
+                                writable={isWritable()}
+                                onEdit={editSelectedAutomation()}
+                              />
+                            }
+                          >
+                            <RecipeDetail
+                              recipe={selectedRecipe() as Recipe}
+                              onBack={() => openRecipe(null)}
+                              onSelectRun={openRun}
+                              onDeleted={() => openRecipe(null)}
+                            />
+                          </Show>
                         </Show>
                       }
                     >
-                      <div class="flex flex-col gap-4">
+                      <div class={viewStack}>
                         <div class="flex items-start justify-between gap-3">
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
                               <T>
-                                Workflows are units of work Ditto runs for you —
-                                a quick goal, a deterministic script, or a
-                                multi-step flow — one time or on a schedule.
-                                Build one here, or ask in chat: "every morning,
-                                summarize what I saved yesterday." Destructive
-                                actions wait for your approval unless
-                                pre-authorized.
+                                Work Ditto does for you — run it anytime, or on
+                                a schedule.
                               </T>
                             </p>
-                            <Show when={cap() > 0 && activeAutomations() > 0}>
-                              <p class="mt-1 text-xs text-muted-foreground/70">
+                            {/* Only worth reading when the limit is close. */}
+                            <Show
+                              when={
+                                cap() > 0 && activeAutomations() >= cap() * 0.8
+                              }
+                            >
+                              <p class="mt-1 text-xs text-muted-foreground">
                                 <T>
                                   <Var>{activeAutomations()}</Var> of{" "}
                                   <Var>{cap()}</Var> scheduled workflows used
@@ -516,33 +1032,124 @@ const WorkflowsSurface: Component = () => {
                             </Show>
                           </div>
                           <Show when={!isEmpty()}>
-                            <Button
-                              size="sm"
-                              class="shrink-0"
-                              onClick={openNew}
-                            >
-                              <Plus size={15} /> <T>New</T>
-                            </Button>
+                            <PrimaryAction class="shrink-0" onClick={openNew}>
+                              <T>New workflow</T>
+                            </PrimaryAction>
                           </Show>
                         </div>
+
+                        <Show when={(approvalsData()?.actions.length ?? 0) > 0}>
+                          <div class="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+                            <AlertTriangle
+                              size={15}
+                              class="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400"
+                            />
+                            <div class="min-w-0">
+                              <p class="font-medium text-amber-700 dark:text-amber-300">
+                                <Show
+                                  when={
+                                    (approvalsData()?.actions.length ?? 0) > 1
+                                  }
+                                  fallback={
+                                    <T>
+                                      A workflow is waiting for your approval
+                                    </T>
+                                  }
+                                >
+                                  <T>
+                                    <Var>
+                                      {String(approvalsData()?.actions.length)}
+                                    </Var>{" "}
+                                    workflow actions are waiting for your
+                                    approval
+                                  </T>
+                                </Show>
+                              </p>
+                              <p class="mt-0.5 text-xs text-muted-foreground">
+                                <T>
+                                  These runs are paused and will not continue
+                                  until you approve or reject them.
+                                </T>
+                              </p>
+                              <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                                <For
+                                  each={approvalsData()?.actions.slice(0, 6)}
+                                >
+                                  {(a) => (
+                                    <li>
+                                      <button
+                                        type="button"
+                                        class="rounded-md border border-amber-500/40 bg-background/60 px-2 py-0.5 text-xs! text-amber-700 hover:bg-amber-500/10 dark:text-amber-300"
+                                        title={a.toolName}
+                                        disabled={!a.recipeId}
+                                        onClick={() =>
+                                          openRecipeRun(
+                                            a.recipeId,
+                                            a.recipeRunId
+                                          )
+                                        }
+                                      >
+                                        {toolActionTitle(a.toolName, t)}
+                                      </button>
+                                    </li>
+                                  )}
+                                </For>
+                                <Show
+                                  when={
+                                    (approvalsData()?.actions.length ?? 0) > 6
+                                  }
+                                >
+                                  <li class="self-center text-xs text-muted-foreground">
+                                    <T>
+                                      +
+                                      <Var>
+                                        {String(
+                                          (approvalsData()?.actions.length ??
+                                            0) - 6
+                                        )}
+                                      </Var>{" "}
+                                      more
+                                    </T>
+                                  </li>
+                                </Show>
+                              </ul>
+                            </div>
+                          </div>
+                        </Show>
+
+                        <SuggestedWorkflows
+                          onDraft={(pending) => {
+                            setParams(
+                              { a: undefined, r: undefined, run: undefined },
+                              { replace: true }
+                            )
+                            openDraft(pending)
+                          }}
+                          onOpenChat={(sessionId) =>
+                            runAfterSurfaceLeave(() =>
+                              surfaces.openThread(sessionId)
+                            )
+                          }
+                          focusId={focusRecommendation}
+                          starterId={starterRecommendation}
+                          onFocused={() => setFocusRecommendation(null)}
+                        />
 
                         <Show
                           when={!listError()}
                           fallback={
-                            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                            <div class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
                               <span>
                                 <T>Couldn't load workflows.</T>
                               </span>
-                              <Button
-                                size="sm"
-                                variant="outline"
+                              <SecondaryAction
                                 onClick={() => {
                                   automationsQ.refetch()
                                   recipesQ.refetch()
                                 }}
                               >
                                 <T>Retry</T>
-                              </Button>
+                              </SecondaryAction>
                             </div>
                           }
                         >
@@ -557,7 +1164,7 @@ const WorkflowsSurface: Component = () => {
                             <Show
                               when={rows().length > 0}
                               fallback={
-                                <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
+                                <div class="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border p-8 text-center">
                                   <CalendarClock class="h-7 w-7 text-muted-foreground" />
                                   <p class="text-sm text-muted-foreground">
                                     <T>
@@ -567,52 +1174,125 @@ const WorkflowsSurface: Component = () => {
                                       yesterday."
                                     </T>
                                   </p>
-                                  <Button onClick={openNew}>
-                                    <Plus size={15} /> <T>New workflow</T>
-                                  </Button>
+                                  <PrimaryAction onClick={openNew}>
+                                    <T>New workflow</T>
+                                  </PrimaryAction>
                                 </div>
                               }
                             >
-                              <div class="flex flex-col gap-2">
+                              <div class="flex flex-col">
                                 <For each={rows()}>
                                   {(row) => (
-                                    <Show
-                                      when={row.kind === "automation"}
-                                      fallback={
-                                        <RecipeRow
-                                          recipe={
-                                            (row as { recipe: Recipe }).recipe
-                                          }
-                                          onOpen={() => editWorkflow(row)}
-                                          onRun={(id) =>
-                                            runRecipe.mutate({
-                                              id,
-                                              kgId: PERSONAL_MAIN_RECIPE_KG_ID,
-                                            })
-                                          }
-                                          onDelete={(id) =>
-                                            delRecipe.mutate(id)
-                                          }
-                                        />
+                                    <div
+                                      aria-busy={
+                                        editLoad()?.rowKey === rowKey(row) &&
+                                        editRecipeQ.isFetching
+                                          ? "true"
+                                          : "false"
                                       }
                                     >
-                                      <AutomationRow
-                                        automation={
-                                          (row as { automation: Automation })
-                                            .automation
+                                      <Show
+                                        when={row.kind === "automation"}
+                                        fallback={
+                                          <RecipeRow
+                                            recipe={
+                                              (row as { recipe: Recipe }).recipe
+                                            }
+                                            onOpen={() =>
+                                              openRecipe(
+                                                (row as { recipe: Recipe })
+                                                  .recipe.id
+                                              )
+                                            }
+                                            onConfigure={() =>
+                                              editWorkflow(row)
+                                            }
+                                            onCollectInputs={openRecipe}
+                                            onRun={startRecipeRun}
+                                            onDelete={(id) =>
+                                              delRecipe.mutate(id)
+                                            }
+                                          />
                                         }
-                                        scheduleLabel={scheduleLabel}
-                                        usage={automationUsage}
-                                        onOpen={() => editWorkflow(row)}
-                                        onRun={(id) => runAutomation.mutate(id)}
-                                        onToggle={(id, enabled) =>
-                                          setEnabled.mutate({ id, enabled })
+                                      >
+                                        <AutomationRow
+                                          automation={
+                                            (row as { automation: Automation })
+                                              .automation
+                                          }
+                                          recipe={
+                                            (row as { recipe?: Recipe }).recipe
+                                          }
+                                          scheduleLabel={scheduleLabel}
+                                          usage={automationUsage}
+                                          onOpen={() =>
+                                            openAutomation(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation.id
+                                            )
+                                          }
+                                          onConfigure={() => editWorkflow(row)}
+                                          onRun={() =>
+                                            startAutomationRun(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation
+                                            )
+                                          }
+                                          onToggle={(id, enabled) =>
+                                            setEnabled.mutate({ id, enabled })
+                                          }
+                                          onDelete={(id) =>
+                                            delAutomation.mutate(id)
+                                          }
+                                        />
+                                      </Show>
+                                      <Show
+                                        when={
+                                          editLoad()?.rowKey === rowKey(row)
                                         }
-                                        onDelete={(id) =>
-                                          delAutomation.mutate(id)
-                                        }
-                                      />
-                                    </Show>
+                                      >
+                                        <div class="mt-1 flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                                          <Show
+                                            when={editRecipeQ.isError}
+                                            fallback={
+                                              <span
+                                                role="status"
+                                                class="text-muted-foreground"
+                                              >
+                                                <T>Loading workflow…</T>
+                                              </span>
+                                            }
+                                          >
+                                            <span
+                                              role="alert"
+                                              class="text-[var(--app-danger,var(--destructive))]"
+                                            >
+                                              <T>
+                                                Couldn't open this workflow.
+                                              </T>
+                                            </span>
+                                            <SecondaryAction
+                                              onClick={() =>
+                                                void editRecipeQ.refetch()
+                                              }
+                                            >
+                                              <T>Retry opening workflow</T>
+                                            </SecondaryAction>
+                                          </Show>
+                                          <SecondaryAction
+                                            onClick={() => setEditLoad(null)}
+                                          >
+                                            <T>Cancel opening</T>
+                                          </SecondaryAction>
+                                        </div>
+                                      </Show>
+                                    </div>
                                   )}
                                 </For>
                               </div>
@@ -625,24 +1305,40 @@ const WorkflowsSurface: Component = () => {
                 </>
               }
             >
-              {/* Single-page workflow editor. The template gallery seeds it;
-                  graph templates open its inline graph editor. */}
-              <div class="flex flex-col gap-4">
-                <WorkflowTemplateGallery onPick={pickTemplate} />
+              {/* Single-page workflow editor. A new, still blank one offers
+                  the starter templates under "describe it"; picking one
+                  re-seeds the editor with it. */}
+              <div class={viewStack}>
+                {/* Takes no room of its own above the editor. */}
+                <div ref={setEditorAnchor} class="-mb-6 scroll-mt-4" />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
                 <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
                   <WorkflowEditor
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
+                    seedInputs={editorSeed()?.inputs}
+                    seedDescription={editorSeed()?.description}
+                    seedPlan={editorSeed()?.plan}
                     seedAdvancedSpec={editorSeed()?.advancedSpec}
+                    starters={() => (
+                      <>
+                        <WorkflowTemplateGallery onPick={pickTemplate} />
+                        <SkillImportPanel onOpen={openImportedSkill} />
+                      </>
+                    )}
                     seedSchedule={editorSeed()?.schedule}
+                    seedRunsInChat={editorSeed()?.runsInChat}
                     existing={editorSeed()?.existing}
+                    source={editorSeed()?.source}
+                    toolsNotInTrace={editorSeed()?.toolsNotInTrace}
+                    fromChat={editorSeed()?.fromChat}
+                    entry={editorSeed()?.origin?.entry}
+                    seedDraftId={editorSeed()?.draftId}
+                    onCreated={() => acceptOrigin(editorSeed()?.origin)}
+                    revisePrompt={editorSeed()?.revisePrompt}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
-                    onSaved={() => {
-                      automationsQ.refetch()
-                      recipesQ.refetch()
-                    }}
+                    onSaved={afterSave}
                   />
                 </Show>
               </div>
@@ -656,37 +1352,116 @@ const WorkflowsSurface: Component = () => {
 
 // --- row components (kept local; each mirrors its source surface's row) ---
 
-const StructureChip: Component<{ label: string }> = (props) => (
-  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-    {props.label}
-  </span>
+// How much the workflow does, in steps. The list omits a scheduled workflow's
+// steps until its recipe loads, so an unknown count shows nothing rather than a
+// guess ("multi-step" on a one-step workflow was exactly such a guess).
+const StructureChip: Component<{ steps?: number }> = (props) => (
+  <Show when={props.steps}>
+    {(n) => (
+      <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+        <Plural n={n()} one="{n} step" other="{n} steps" />
+      </span>
+    )}
+  </Show>
 )
 
+// Editing is its own action: opening a row shows the workflow's page (its runs
+// and Run now), which is what a person looking for their workflow wants.
+const ConfigureButton: Component<{ onClick: () => void }> = (props) => {
+  const t = useT()
+  return (
+    <SecondaryAction
+      title={t(msg("Edit workflow"))}
+      aria-label={t(msg("Edit workflow"))}
+      onClick={() => props.onClick()}
+    >
+      <T>Edit</T>
+    </SecondaryAction>
+  )
+}
+
 const DraftChip: Component = () => (
-  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+  <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
     <T>Draft</T>
   </span>
 )
 
+/**
+ * NeedsApprovalChip marks a workflow whose run is blocked on the user. It is
+ * deliberately the loudest thing on the row: a parked run makes no progress
+ * until someone acts, and hundreds sat unnoticed because nothing said so.
+ */
+const NeedsApprovalChip: Component<{ count: number }> = (props) => (
+  <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
+    <Show when={props.count > 0} fallback={<T>Needs you</T>}>
+      <T>
+        <Var>{String(props.count)}</Var> need you
+      </T>
+    </Show>
+  </span>
+)
+
+function validRunDate(value: string | null): string {
+  if (!value) return ""
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? "" : fmtShortDateTime(value)
+}
+
+// "Last run · Completed · date", or, when it finished with nothing to show,
+// "Last run found nothing", never "Completed". Stated plainly, with no
+// warning mark: the list can't tell a first run from a quiet week, and the
+// run's own page (and the first-run alert) say when something is wrong.
+const LastRunLine: Component<{ state: WorkflowRunState }> = (props) => (
+  <div class="workflow-directory-result">
+    <Show
+      when={lastRunFoundNothing(props.state)}
+      fallback={
+        <>
+          <span>
+            <T>Last run</T>
+          </span>
+          <StatusBadge status={props.state.status} />
+        </>
+      }
+    >
+      <span data-run-outcome="empty">
+        <T>Last run found nothing</T>
+      </span>
+    </Show>
+    <Show when={validRunDate(props.state.lastRunAt)}>
+      {(date) => <time datetime={props.state.lastRunAt!}>{date()}</time>}
+    </Show>
+  </div>
+)
+
 const AutomationRow: Component<{
   automation: Automation
+  recipe?: Recipe
   scheduleLabel: (a: Automation) => string
   usage: (a: Automation) => string
   onOpen: () => void
+  onConfigure: () => void
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
   onDelete: (id: string) => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  const { showConfirmationDialog } = useConfirmationDialog()
+  // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
+  // the automation row is only the ~25ms dispatch and always reads "completed".
+  const runState = () => runStateForAutomation(props.automation, props.recipe)
   return (
-    <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
+    <div class="workflow-directory-row">
       <button
         type="button"
-        class="min-w-0 flex-1 text-left"
-        onClick={props.onOpen}
+        class="workflow-directory-open min-w-0 flex-1 text-left"
+        // A draft has no page yet: opening it means continuing to edit it.
+        onClick={() =>
+          a().status === "draft" ? props.onConfigure() : props.onOpen()
+        }
       >
-        <div class="flex items-center gap-2">
+        <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
             {a().name || <T>Untitled draft</T>}
@@ -695,21 +1470,32 @@ const AutomationRow: Component<{
             <DraftChip />
           </Show>
           <StructureChip
-            label={
+            steps={
               a().executionMode === "recipe"
-                ? t(msg("multi-step"))
-                : t(msg("simple"))
+                ? props.recipe?.steps.length
+                : // A goal or a script on its own is one step.
+                  1
             }
           />
-          <Show when={a().status !== "draft" && !a().enabled}>
+          <Show when={needsApproval(runState())}>
+            <NeedsApprovalChip count={runState().pendingActions} />
+          </Show>
+          {/* A system pause names its reason; the plain chip is for a pause the
+              owner chose. Showing both would say "paused" twice. */}
+          <WorkflowAttentionChip automation={a()} />
+          <Show
+            when={a().status !== "draft" && !a().enabled && !attentionFor(a())}
+          >
             <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               <T>paused</T>
             </span>
           </Show>
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
-        <Show when={a().description}>
-          <p class="text-sm text-muted-foreground">{a().description}</p>
+        <Show when={a().description || a().goal}>
+          <p class="workflow-directory-purpose text-sm text-muted-foreground">
+            {a().description || a().goal}
+          </p>
         </Show>
         <Show
           when={a().status === "draft"}
@@ -720,17 +1506,12 @@ const AutomationRow: Component<{
                 <Show when={a().nextRunAt && a().enabled}>
                   <T>
                     {" "}
-                    · next{" "}
-                    <Var>
-                      {new Date(a().nextRunAt as string).toLocaleString()}
-                    </Var>
+                    · next <Var>{fmtShortDateTime(a().nextRunAt)}</Var>
                   </T>
                 </Show>
               </p>
-              <Show when={a().lastRunStatus}>
-                <div class="mt-1">
-                  <StatusBadge status={a().lastRunStatus} />
-                </div>
+              <Show when={runState().status}>
+                <LastRunLine state={runState()} />
               </Show>
               <Show when={props.usage(a())}>
                 <p class="mt-0.5 text-xs text-muted-foreground">
@@ -745,23 +1526,23 @@ const AutomationRow: Component<{
           </p>
         </Show>
       </button>
-      <div class="flex shrink-0 gap-1">
+      <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show when={a().status !== "draft"}>
-          <Button
-            size="sm"
-            variant="ghost"
+          <SecondaryAction
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
             onClick={() => props.onRun(a().id)}
           >
-            <Play size={15} />
-          </Button>
+            <T>Run now</T>
+          </SecondaryAction>
           {/* One-time workflows fire once — pause/resume is meaningless. */}
           <Show when={a().triggerType !== "once"}>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
+            <SecondaryAction
+              title={
+                a().enabled
+                  ? t(msg("Pause workflow"))
+                  : t(msg("Resume workflow"))
+              }
               aria-label={
                 a().enabled
                   ? t(msg("Pause workflow"))
@@ -769,15 +1550,14 @@ const AutomationRow: Component<{
               }
               onClick={() => props.onToggle(a().id, !a().enabled)}
             >
-              <Show when={a().enabled} fallback={<Play size={15} />}>
-                <Pause size={15} />
+              <Show when={a().enabled} fallback={<T>Resume</T>}>
+                <T>Pause</T>
               </Show>
-            </Button>
+            </SecondaryAction>
           </Show>
         </Show>
-        <Button
-          size="sm"
-          variant="ghost"
+        <ConfigureButton onClick={props.onConfigure} />
+        <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
             a().status === "draft"
@@ -789,13 +1569,17 @@ const AutomationRow: Component<{
               a().status === "draft"
                 ? t(msg("this draft"))
                 : t(msg('workflow "{{name}}"'), { name: a().name })
-            if (confirm(t(msg("Delete {{label}}?"), { label })))
-              props.onDelete(a().id)
+            const id = a().id
+            showConfirmationDialog({
+              title: t(msg("Delete workflow")),
+              content: t(msg("Delete {{label}}?"), { label }),
+              confirmLabel: t(msg("Delete")),
+              variant: "destructive",
+              onConfirm: () => props.onDelete(id),
+            })
           }}
-        >
-          <Trash2 size={15} class="text-destructive" />
-        </Button>
-      </div>
+        />
+      </ActionRow>
     </div>
   )
 }
@@ -803,19 +1587,28 @@ const AutomationRow: Component<{
 const RecipeRow: Component<{
   recipe: Recipe
   onOpen: () => void
+  onConfigure: () => void
+  onCollectInputs: (id: string) => void
   onRun: (id: string) => void
   onDelete: (id: string) => void
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe
+  const { showConfirmationDialog } = useConfirmationDialog()
+  // A standalone recipe rendered NO status at all, so one parked on approval
+  // looked identical to an idle one.
+  const recipeRunState = () => runStateForRecipe(props.recipe)
   return (
-    <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
+    <div class="workflow-directory-row">
       <button
         type="button"
-        class="min-w-0 flex-1 text-left"
-        onClick={props.onOpen}
+        class="workflow-directory-open min-w-0 flex-1 text-left"
+        // A draft has no page yet: opening it means continuing to edit it.
+        onClick={() =>
+          r().status === "draft" ? props.onConfigure() : props.onOpen()
+        }
       >
-        <div class="flex items-center gap-2">
+        <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
             {r().name || <T>Untitled draft</T>}
@@ -823,38 +1616,47 @@ const RecipeRow: Component<{
           <Show when={r().status === "draft"}>
             <DraftChip />
           </Show>
-          <StructureChip label={t(msg("multi-step"))} />
+          <StructureChip steps={r().steps.length} />
+          <Show when={needsApproval(recipeRunState())}>
+            <NeedsApprovalChip count={recipeRunState().pendingActions} />
+          </Show>
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
         <Show when={r().description}>
-          <p class="text-sm text-muted-foreground">{r().description}</p>
+          <p class="workflow-directory-purpose text-sm text-muted-foreground">
+            {r().description}
+          </p>
         </Show>
         <p class="mt-0.5 text-xs text-muted-foreground">
           {r().status === "draft" ? (
             <T>Continue editing</T>
           ) : (
             <>
-              <T>Run on demand ·</T>{" "}
-              <Plural n={r().steps.length} one="{n} step" other="{n} steps" />
+              <T>Runs when you start it</T>
             </>
           )}
         </p>
+        <Show when={recipeRunState().status}>
+          <LastRunLine state={recipeRunState()} />
+        </Show>
       </button>
-      <div class="flex shrink-0 gap-1">
+      <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
         <Show when={r().status !== "draft"}>
-          <Button
-            size="sm"
-            variant="ghost"
+          <SecondaryAction
             title={t(msg("Run now"))}
             aria-label={t(msg("Run now"))}
-            onClick={() => props.onRun(r().id)}
+            onClick={() =>
+              dispatchRecipeRun(r(), {
+                run: props.onRun,
+                collectInputs: props.onCollectInputs,
+              })
+            }
           >
-            <Play size={15} />
-          </Button>
+            <T>Run now</T>
+          </SecondaryAction>
         </Show>
-        <Button
-          size="sm"
-          variant="ghost"
+        <ConfigureButton onClick={props.onConfigure} />
+        <DeleteAction
           title={t(msg("Delete"))}
           aria-label={
             r().status === "draft"
@@ -863,13 +1665,17 @@ const RecipeRow: Component<{
           }
           onClick={() => {
             const label = r().name || t(msg("this draft"))
-            if (confirm(t(msg("Delete {{label}}?"), { label })))
-              props.onDelete(r().id)
+            const id = r().id
+            showConfirmationDialog({
+              title: t(msg("Delete workflow")),
+              content: t(msg("Delete {{label}}?"), { label }),
+              confirmLabel: t(msg("Delete")),
+              variant: "destructive",
+              onConfirm: () => props.onDelete(id),
+            })
           }}
-        >
-          <Trash2 size={15} class="text-destructive" />
-        </Button>
-      </div>
+        />
+      </ActionRow>
     </div>
   )
 }

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.7 -1.5 76 76" role="img" aria-labelledby="title desc">
+  <title id="title">Ditto is thinking</title>
+  <desc id="desc">The two square dots in the Ditto glyph trade places in an orbit.</desc>
+  <style>
+    .d1,.d2{transform-box:fill-box;transform-origin:center}.d1{animation:down 1.4s ease-in-out infinite}.d2{animation:up 1.4s ease-in-out infinite}@keyframes down{0%,14%{transform:translate(0,0)}38%{transform:translate(7px,10.8px)}62%,100%{transform:translate(0,21.5px)}}@keyframes up{0%,14%{transform:translate(0,0)}38%{transform:translate(-7px,-10.8px)}62%,100%{transform:translate(0,-21.5px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <rect class="d1" x="0" y="19.045" width="12.712" height="12.712" fill="#111111"/>
+  <rect class="d2" x="0" y="40.572" width="12.712" height="12.712" fill="#111111"/>
+  <path d="M 17.85 6.49 H 36.11 A 30 30 0 0 1 36.11 66.54 H 17.85" fill="none" stroke="#111111" stroke-linecap="butt" stroke-width="13"/>
+</svg>

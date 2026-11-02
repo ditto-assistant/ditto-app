@@ -1,22 +1,18 @@
-import { createContext, createEffect, type JSX, useContext } from "solid-js"
-import { toast } from "sonner-solid"
+import { createContext, createEffect, useContext } from "solid-js"
+import { toast } from "@/lib/toast"
 import { fetchSingleMemory } from "@/api/getSingleMemory"
 import {
   useAgentArtifactsInfinite,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
-import {
-  requestArtifactWorkspaceMode,
-  setRightSidebarOpen,
-} from "@/hooks/useArtifactViewer"
+import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { withScrollPreservation } from "@/lib/scroll-preservation"
+import type { JSX } from "@solidjs/web"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -25,7 +21,7 @@ interface BookmarkContextType {
   toggleBookmark: (pairId: string) => Promise<void>
 }
 
-const BookmarkContext = createContext<BookmarkContextType>()
+const BookmarkContext = createContext<BookmarkContextType | null>(null)
 
 /**
  * Provides a single shared bookmark query + mutations for the entire app.
@@ -44,16 +40,17 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const createArtifact = useCreateAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
   const modal = useModal()
-  const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
+  /**
+   * Bookmarks have no home in the V2 Folders surface — every V2 file category
+   * filters them out — so the saved-conversation library is still the legacy
+   * artifact browser. What this must NOT do is what it used to: above 1280px
+   * it flipped `rightSidebarOpen`, a signal nothing has rendered since
+   * `DesktopLayout` was removed, so "View Library" silently did nothing on a
+   * desktop window.
+   */
   const openBookmarksLibrary = () => {
-    if (isWidescreen()) {
-      requestArtifactWorkspaceMode("bookmarks")
-      withScrollPreservation(() => {
-        setRightSidebarOpen(true)
-      })
-      return
-    }
+    requestArtifactWorkspaceMode("bookmarks")
     modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
   }
 
@@ -66,10 +63,15 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
 
-  createEffect(() => {
-    if (!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage) return
-    void artifactsQuery.fetchNextPage()
-  })
+  createEffect(
+    () =>
+      !artifactsQuery.isPending &&
+      artifactsQuery.hasNextPage &&
+      !artifactsQuery.isFetchingNextPage,
+    (fetchNext) => {
+      if (fetchNext) void artifactsQuery.fetchNextPage()
+    }
+  )
 
   const bookmarkConversationId = (artifact: {
     metadata?: Record<string, unknown>
@@ -119,27 +121,21 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         const userMessage = extractText(pair.input)
         const assistantMessage = extractText(pair.output)
 
-        createArtifact.mutate(
-          {
-            agentId: agentId(),
-            artifactType: "bookmark",
-            conversationId: pairId,
-            userMessage,
-            assistantMessage,
-            title: userMessage || assistantMessage || "Saved conversation",
-            metadata: { source: "ditto-app" },
+        await createArtifact.mutate({
+          agentId: agentId(),
+          artifactType: "bookmark",
+          conversationId: pairId,
+          userMessage,
+          assistantMessage,
+          title: userMessage || assistantMessage || "Saved conversation",
+          metadata: { source: "ditto-app" },
+        })
+        toast.success(t(msg("Saved to artifacts")), {
+          action: {
+            label: t(msg("View Library")),
+            onClick: openBookmarksLibrary,
           },
-          {
-            onSuccess: () => {
-              toast.success(t(msg("Saved to artifacts")), {
-                action: {
-                  label: t(msg("View Library")),
-                  onClick: openBookmarksLibrary,
-                },
-              })
-            },
-          }
-        )
+        })
       } catch (error) {
         console.error("Failed to bookmark:", error)
         toast.error(t(msg("Failed to bookmark conversation")))
@@ -148,9 +144,9 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   return (
-    <BookmarkContext.Provider value={{ isBookmarked, toggleBookmark }}>
+    <BookmarkContext value={{ isBookmarked, toggleBookmark }}>
       {props.children}
-    </BookmarkContext.Provider>
+    </BookmarkContext>
   )
 }
 

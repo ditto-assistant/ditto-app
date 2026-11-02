@@ -1,9 +1,9 @@
-import { ArrowRight } from "lucide-solid"
+import { ArrowRight } from "@/components/shell/AppIcons"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"
+import AgentConnectionsCard from "@/components/agents/AgentConnectionsCard"
 import AgentAccountsManager from "@/components/modals/Settings/AgentAccountsManager"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   mainSurface,
   returnFromSettings,
@@ -14,6 +14,10 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import {
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 
 type AgentIntegrationLink = {
   href?: string
@@ -104,7 +108,7 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
   return (
     <a
       href={props.link.href ?? "#"}
-      class="group flex items-center gap-3 rounded-lg border bg-background/70 p-4 transition-colors hover:bg-muted"
+      class="settings-row group transition-colors hover:bg-muted/60"
       onClick={handleClick}
     >
       <IntegrationIcon link={props.link} />
@@ -122,29 +126,24 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 }
 
 const AgentIntegrationsTabContent: Component = () => (
-  <div class="space-y-4 p-4">
+  <SettingsPage>
+    <AgentConnectionsCard />
     <AgentAccountsManager />
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <T>Agent integrations</T>
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <p class="text-sm text-muted-foreground">
-          <T>
-            Connect Ditto memory to agent tools. OpenClaw and Hermes use API
-            keys through the Ditto CLI; MCP clients use the MCP server.
-          </T>
-        </p>
-        <div class="grid gap-3 lg:grid-cols-3">
-          <For each={integrationLinks}>
-            {(link) => <AgentIntegrationCard link={link} />}
-          </For>
-        </div>
-      </CardContent>
-    </Card>
-  </div>
+    <SettingsGroup
+      title={<T>Agent integrations</T>}
+      description={
+        <T>
+          Connect Ditto memory to agent tools. OpenClaw and Hermes use API keys
+          through the Ditto CLI; MCP clients use the MCP server.
+        </T>
+      }
+      labelledBy="agent-integrations-heading"
+    >
+      <For each={integrationLinks}>
+        {(link) => <AgentIntegrationCard link={link} />}
+      </For>
+    </SettingsGroup>
+  </SettingsPage>
 )
 
 export default AgentIntegrationsTabContent

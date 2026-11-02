@@ -1,42 +1,54 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Check,
-  ChevronDown,
   ExternalLink,
   Key,
+  Link2,
   Plus,
   Server,
   Trash2,
+  Unlink,
   X,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
-  createMemo,
+  createEffect,
   createSignal,
   For,
   Match,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js"
+import { toast } from "@/lib/toast"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import {
   useCreateMCPServer,
   useDeleteMCPServer,
+  useDisconnectMCPServerOAuth,
   useMCPServersList,
   useMCPServerTools,
+  useStartMCPServerOAuth,
   useUpdateMCPServer,
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -54,77 +66,151 @@ const ServerRow: Component<{
   onDelete: (id: string) => void
   onToggleEnabled: (server: MCPServer) => void
   onToggleExpand: (id: string) => void
+  onConnectOAuth: (id: string) => void
+  onDisconnectOAuth: (id: string) => void
+  isConnecting: boolean
   isExpanded: boolean
 }> = (props) => {
   const t = useT()
-  const toolsQuery = createMemo(() => {
-    if (props.isExpanded && props.server.enabled) {
-      return useMCPServerTools(props.server.id)
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const toolsQuery = useMCPServerTools(
+    props.server.id,
+    () => props.isExpanded && props.server.enabled
+  )
+  const [toolRecords, setToolRecords] = createStore<{
+    items: Array<{ name: string; description?: string }>
+  }>({ items: [] })
+  const [toolsResolved, setToolsResolved] = createSignal(false)
+  const tools = () => toolRecords.items
+  let toolsUID = auth.user()?.uid
+
+  // Query resets clear TanStack's data while refetching. Keep this row's
+  // resolved tool records until the same account receives a settled result.
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      props.server.id,
+      toolsQuery.dataUpdatedAt,
+      toolsQuery.error,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void toolsQuery.dataUpdatedAt
+      const error = toolsQuery.error
+      if (
+        !uid ||
+        uid !== toolsUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        toolsUID = uid
+        setToolRecords((state) => {
+          state.items = []
+        })
+        setToolsResolved(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{
+        tools: Array<{ name: string; description?: string }>
+      }>(["mcpServerTools", props.server.id, uid])
+      if (next !== undefined) {
+        setToolRecords((state) => {
+          reconcile(next.tools, (item) => item.name)(state.items)
+        })
+        setToolsResolved(true)
+      }
     }
-    return null
-  })
+  )
 
   const configSummary = () => {
     return props.server.config.url || t(msg("No URL configured"))
   }
 
+  const isOAuth = () => props.server.config.auth_type === "oauth"
+  const oauthStatus = () => props.server.oauth_status ?? "not_connected"
+  const oauthStatusLabel = () => {
+    switch (oauthStatus()) {
+      case "connected":
+        return "OAuth · Connected"
+      case "expired":
+        return "OAuth · Expired"
+      default:
+        return "OAuth · Not connected"
+    }
+  }
+
   return (
-    <div class="rounded-lg border bg-card">
-      <div class="flex items-center justify-between p-4">
-        <button
-          class="flex-1 flex items-start gap-3 text-left"
-          onClick={() => props.onToggleExpand(props.server.id)}
-        >
-          <div
-            class={cn(
-              "h-8 w-8 rounded-full flex items-center justify-center flex-shrink-0",
-              props.server.enabled ? "bg-green-500/10" : "bg-muted"
-            )}
-          >
-            <Server
+    <SettingsDisclosure
+      open={props.isExpanded}
+      onOpenChange={() => props.onToggleExpand(props.server.id)}
+      label={t(
+        props.isExpanded
+          ? msg("Collapse details for {{name}}")
+          : msg("Expand details for {{name}}"),
+        { name: props.server.name }
+      )}
+      title={
+        <span class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="truncate">{props.server.name}</span>
+          <Show when={!props.server.enabled}>
+            <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+              <T>Disabled</T>
+            </span>
+          </Show>
+          <Show when={isOAuth()}>
+            <span
               class={cn(
-                "h-4 w-4",
-                props.server.enabled
-                  ? "text-green-500"
-                  : "text-muted-foreground"
+                "whitespace-nowrap rounded px-1.5 py-0.5 text-xs",
+                oauthStatus() === "connected"
+                  ? "bg-foreground/8 text-foreground"
+                  : "bg-muted text-muted-foreground"
               )}
-            />
-          </div>
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2">
-              <span class="text-sm font-medium truncate">
-                {props.server.name}
-              </span>
-              <Show when={!props.server.enabled}>
-                <span class="text-xs px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
-                  <T>Disabled</T>
-                </span>
-              </Show>
-            </div>
-            <div class="text-xs text-muted-foreground mt-1 truncate">
-              {configSummary()}
-            </div>
-            <Show when={props.server.description}>
-              <div class="text-xs text-muted-foreground mt-1">
-                {props.server.description}
-              </div>
-            </Show>
-          </div>
-          <ChevronDown
-            class={cn(
-              "h-4 w-4 text-muted-foreground transition-transform flex-shrink-0",
-              props.isExpanded && "rotate-180"
-            )}
-          />
-        </button>
-        <div class="flex items-center gap-1 ml-2">
+            >
+              {oauthStatusLabel()}
+            </span>
+          </Show>
+        </span>
+      }
+      description={
+        <span class="flex min-w-0 flex-col gap-1">
+          <span class="truncate">{configSummary()}</span>
+          <Show when={props.server.description}>
+            <span>{props.server.description}</span>
+          </Show>
+        </span>
+      }
+      icon={
+        <Server
+          class={cn(
+            "h-4 w-4",
+            props.server.enabled ? "text-foreground" : "text-muted-foreground"
+          )}
+        />
+      }
+      action={
+        <span class="flex items-center gap-1">
+          <Show when={isOAuth() && oauthStatus() !== "connected"}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 px-2 text-primary"
+              onClick={() => props.onConnectOAuth(props.server.id)}
+              disabled={props.isConnecting}
+              aria-label="Connect via OAuth"
+            >
+              <Link2 class="h-4 w-4 mr-1" />
+              Connect
+            </Button>
+          </Show>
           <Button
             variant="ghost"
             size="sm"
             class={cn(
-              "h-8 w-8 p-0",
+              "h-11 w-11 p-0",
               props.server.enabled
-                ? "text-green-500 hover:text-green-600"
+                ? "text-foreground hover:text-foreground/75"
                 : "text-muted-foreground hover:text-foreground"
             )}
             onClick={() => props.onToggleEnabled(props.server)}
@@ -141,7 +227,7 @@ const ServerRow: Component<{
           <Button
             variant="ghost"
             size="sm"
-            class="h-8 w-8 p-0"
+            class="h-11 w-11 p-0"
             onClick={() => props.onEdit(props.server)}
             aria-label={t(msg("Edit server"))}
           >
@@ -150,97 +236,115 @@ const ServerRow: Component<{
           <Button
             variant="ghost"
             size="sm"
-            class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+            class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
             onClick={() => props.onDelete(props.server.id)}
             aria-label={t(msg("Delete server"))}
           >
             <Trash2 class="h-4 w-4" />
           </Button>
+        </span>
+      }
+      contentClass="space-y-2 bg-muted/30 p-4"
+    >
+      <div class="text-xs space-y-1">
+        <div class="flex justify-between">
+          <span class="text-muted-foreground">
+            <T>Created:</T>
+          </span>
+          <span>{formatDate(props.server.created_at)}</span>
         </div>
-      </div>
-
-      <Show when={props.isExpanded}>
-        <div class="border-t px-4 py-3 space-y-2 bg-muted/30">
-          <div class="text-xs space-y-1">
+        <Show when={props.server.last_used_at}>
+          {(lastUsed) => (
             <div class="flex justify-between">
               <span class="text-muted-foreground">
-                <T>Created:</T>
+                <T>Last Used:</T>
               </span>
-              <span>{formatDate(props.server.created_at)}</span>
+              <span>{formatDate(lastUsed())}</span>
             </div>
-            <Show when={props.server.last_used_at}>
-              {(lastUsed) => (
-                <div class="flex justify-between">
-                  <span class="text-muted-foreground">
-                    <T>Last Used:</T>
-                  </span>
-                  <span>{formatDate(lastUsed())}</span>
-                </div>
-              )}
+          )}
+        </Show>
+      </div>
+
+      <Show when={isOAuth()}>
+        <div class="flex items-center justify-between">
+          <span class="text-xs text-muted-foreground">OAuth connection</span>
+          <div class="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2 text-xs"
+              onClick={() => props.onConnectOAuth(props.server.id)}
+              disabled={props.isConnecting}
+            >
+              <Link2 class="h-3.5 w-3.5 mr-1" />
+              {oauthStatus() === "connected" ? "Reconnect" : "Connect"}
+            </Button>
+            <Show when={oauthStatus() !== "not_connected"}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                onClick={() => props.onDisconnectOAuth(props.server.id)}
+              >
+                <Unlink class="h-3.5 w-3.5 mr-1" />
+                Disconnect
+              </Button>
             </Show>
           </div>
-
-          <Show when={props.server.enabled && toolsQuery()}>
-            {(query) => (
-              <div class="mt-3">
-                <div class="text-xs font-medium mb-1">
-                  <T>Available Tools:</T>
-                </div>
-                <Switch>
-                  <Match when={query().isLoading || query().isPending}>
-                    <Skeleton class="h-8 w-full" />
-                  </Match>
-                  <Match when={query().error}>
-                    <div class="text-xs text-destructive">
-                      <T>Failed to load tools</T>
-                    </div>
-                  </Match>
-                  <Match
-                    when={
-                      !query().isLoading &&
-                      !query().isPending &&
-                      query().data?.tools
-                    }
-                  >
-                    {(tools) => (
-                      <Show
-                        when={tools().length > 0}
-                        fallback={
-                          <div class="text-xs text-muted-foreground">
-                            <T>No tools available</T>
-                          </div>
-                        }
-                      >
-                        <div class="space-y-1">
-                          <For each={tools()}>
-                            {(tool) => (
-                              <div class="text-xs bg-background rounded px-2 py-1">
-                                <div class="font-mono">{tool.name}</div>
-                                <Show when={tool.description}>
-                                  <div class="text-muted-foreground mt-0.5">
-                                    {tool.description}
-                                  </div>
-                                </Show>
-                              </div>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                    )}
-                  </Match>
-                </Switch>
-              </div>
-            )}
-          </Show>
         </div>
       </Show>
-    </div>
+
+      <Show when={props.server.enabled}>
+        <div class="mt-3">
+          <div class="text-xs font-medium mb-1">
+            <T>Available Tools:</T>
+          </div>
+          <Switch>
+            <Match when={toolsQuery.isPending && !toolsResolved()}>
+              <Skeleton class="h-8 w-full" />
+            </Match>
+            <Match when={toolsQuery.error && !toolsResolved()}>
+              <div class="text-xs text-destructive">
+                <T>Failed to load tools</T>
+              </div>
+            </Match>
+            <Match when={toolsResolved()}>
+              <Show
+                when={tools().length > 0}
+                fallback={
+                  <div class="text-xs text-muted-foreground">
+                    <T>No tools available</T>
+                  </div>
+                }
+              >
+                <div class="space-y-1">
+                  <For each={tools()}>
+                    {(tool) => (
+                      <div class="text-xs bg-background rounded px-2 py-1">
+                        <div class="font-mono">{tool.name}</div>
+                        <Show when={tool.description}>
+                          <div class="text-muted-foreground mt-0.5">
+                            {tool.description}
+                          </div>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+        </div>
+      </Show>
+    </SettingsDisclosure>
   )
 }
 
-type AuthType = "bearer" | "x-api-key" | "custom"
+type AuthType = "bearer" | "x-api-key" | "custom" | "oauth"
 
-function detectAuthType(headers?: Record<string, string>): AuthType {
+function detectAuthType(config?: MCPServer["config"]): AuthType {
+  if (config?.auth_type === "oauth") return "oauth"
+  const headers = config?.headers
   if (!headers) return "bearer"
   const keys = Object.keys(headers)
   if (keys.length === 0) return "bearer"
@@ -285,7 +389,7 @@ const ServerForm: Component<{
 }> = (props) => {
   const t = useT()
   const existingHeaders = props.server?.config.headers
-  const detectedAuth = detectAuthType(existingHeaders)
+  const detectedAuth = detectAuthType(props.server?.config)
 
   const [name, setName] = createSignal(props.server?.name || "")
   const [description, setDescription] = createSignal(
@@ -340,6 +444,7 @@ const ServerForm: Component<{
       return
     }
 
+    const isOAuth = authType() === "oauth"
     const request: CreateMCPServerRequest = {
       name: name().trim(),
       description: description().trim() || undefined,
@@ -347,7 +452,8 @@ const ServerForm: Component<{
       enabled: enabled(),
       config: {
         url: url().trim(),
-        headers,
+        headers: isOAuth ? undefined : headers,
+        auth_type: isOAuth ? "oauth" : undefined,
       },
     }
 
@@ -394,42 +500,50 @@ const ServerForm: Component<{
         />
       </div>
 
-      <div class="space-y-2">
-        <label class="text-sm font-medium">
+      <fieldset class="space-y-2">
+        <legend class="text-sm font-medium">
           <T>Authentication</T>
-        </label>
-        <div class="flex gap-2">
-          <Button
-            type="button"
-            variant={authType() === "bearer" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAuthType("bearer")}
-            class="flex-1"
+        </legend>
+        <div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <For
+            each={[
+              { id: "bearer" as const, label: "Bearer" },
+              { id: "x-api-key" as const, label: "X-API-Key" },
+              { id: "custom" as const, label: t(msg("Custom")) },
+              { id: "oauth" as const, label: "OAuth" },
+            ]}
           >
-            <Key class="h-3.5 w-3.5 mr-1" />
-            Bearer
-          </Button>
-          <Button
-            type="button"
-            variant={authType() === "x-api-key" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAuthType("x-api-key")}
-            class="flex-1"
-          >
-            <Key class="h-3.5 w-3.5 mr-1" />
-            X-API-Key
-          </Button>
-          <Button
-            type="button"
-            variant={authType() === "custom" ? "default" : "outline"}
-            size="sm"
-            onClick={() => setAuthType("custom")}
-            class="flex-1"
-          >
-            <T>Custom</T>
-          </Button>
+            {(option) => (
+              <label
+                class={cn(
+                  "flex min-h-11 cursor-pointer items-center justify-center gap-1.5 rounded-md border px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring",
+                  authType() === option.id
+                    ? "border-foreground bg-foreground text-background"
+                    : "border-border bg-background text-foreground hover:bg-muted"
+                )}
+              >
+                <input
+                  type="radio"
+                  name="mcp-authentication"
+                  value={option.id}
+                  class="sr-only"
+                  checked={authType() === option.id}
+                  onChange={() => setAuthType(option.id)}
+                />
+                <Show when={option.id !== "custom"}>
+                  <Show
+                    when={option.id === "oauth"}
+                    fallback={<Key class="h-3.5 w-3.5" aria-hidden="true" />}
+                  >
+                    <Link2 class="h-3.5 w-3.5" aria-hidden="true" />
+                  </Show>
+                </Show>
+                {option.label}
+              </label>
+            )}
+          </For>
         </div>
-      </div>
+      </fieldset>
 
       <Switch>
         <Match when={authType() === "bearer"}>
@@ -463,6 +577,15 @@ const ServerForm: Component<{
             />
             <p class="text-xs text-muted-foreground">
               <T>Sent as:</T> X-API-Key: &lt;key&gt;
+            </p>
+          </div>
+        </Match>
+        <Match when={authType() === "oauth"}>
+          <div class="space-y-2">
+            <p class="text-xs text-muted-foreground">
+              Ditto will connect to this server using its OAuth sign-in flow.
+              After saving, click <span class="font-medium">Connect</span> to
+              authorize Ditto in a new window. No API key needed.
             </p>
           </div>
         </Match>
@@ -516,10 +639,13 @@ const ServerForm: Component<{
 const MCPServersTabContent: Component = () => {
   const t = useT()
   const auth = useAuth()
+  const queryClient = useQueryClient()
   const serversQuery = useMCPServersList()
   const createServerMutation = useCreateMCPServer()
   const updateServerMutation = useUpdateMCPServer()
   const deleteServerMutation = useDeleteMCPServer()
+  const startOAuthMutation = useStartMCPServerOAuth()
+  const disconnectOAuthMutation = useDisconnectMCPServerOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [showCreateForm, setShowCreateForm] = createSignal(false)
@@ -527,19 +653,156 @@ const MCPServersTabContent: Component = () => {
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null
   )
+  const [serverRecords, setServerRecords] = createStore<{
+    items: MCPServer[]
+  }>({ items: [] })
+  const [serversResolved, setServersResolved] = createSignal(false)
+  const servers = () => serverRecords.items
+  let serversUID = auth.user()?.uid
 
-  const servers = () =>
-    serversQuery.isLoading || serversQuery.isPending
-      ? []
-      : serversQuery.data?.servers || []
+  // Keep the mounted rows and their expanded editor stable through warm query
+  // resets. Read the exact authenticated cache in an effect, never from a
+  // render-time projection that turns pending data into an empty list.
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      serversQuery.dataUpdatedAt,
+      serversQuery.error,
+      expandedServerId(),
+      editingServer()?.id,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void serversQuery.dataUpdatedAt
+      const error = serversQuery.error
+      if (
+        !uid ||
+        uid !== serversUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        serversUID = uid
+        setServerRecords((state) => {
+          state.items = []
+        })
+        setServersResolved(false)
+        setExpandedServerId(null)
+        setEditingServer(null)
+        setShowCreateForm(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
+        "mcpServers",
+        uid,
+      ])
+      if (next === undefined) return
+      setServerRecords((state) => {
+        reconcile(next.servers, (item) => item.id)(state.items)
+      })
+      setServersResolved(true)
+      if (
+        expandedServerId() &&
+        !next.servers.some((server) => server.id === expandedServerId())
+      )
+        setExpandedServerId(null)
+      const editingID = editingServer()?.id
+      if (editingID && !next.servers.some((server) => server.id === editingID))
+        setEditingServer(null)
+    }
+  )
+  const oauthPopups = new Map<
+    Window,
+    ReturnType<typeof setInterval> | undefined
+  >()
 
-  const handleCreateServer = async (request: CreateMCPServerRequest) => {
+  const refetchServers = () => {
+    queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+  }
+
+  // The OAuth callback page posts a completion hint from the popup.
+  onSettled(() => {
+    const oauthCallbackOrigin = new URL(getAPIBaseURL(), window.location.href)
+      .origin
+    const handler = (event: MessageEvent) => {
+      if (event.origin !== oauthCallbackOrigin) return
+      const popup = event.source as Window | null
+      if (!popup || !oauthPopups.has(popup)) return
+      if (event.data?.type !== "ditto-mcp-oauth") return
+      const timer = oauthPopups.get(popup)
+      if (timer) clearInterval(timer)
+      oauthPopups.delete(popup)
+      refetchServers()
+      if (event.data.success) {
+        toast.success("MCP server connected")
+      }
+    }
+    window.addEventListener("message", handler)
+    return () => {
+      window.removeEventListener("message", handler)
+      for (const timer of oauthPopups.values()) {
+        if (timer) clearInterval(timer)
+      }
+      oauthPopups.clear()
+    }
+  })
+
+  // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
+  // popup when the triggering user gesture already happened (popup blockers
+  // only allow window.open synchronously within a gesture).
+  const connectOAuth = async (serverId: string, existingPopup?: Window) => {
+    const popup =
+      existingPopup ??
+      window.open("about:blank", "_blank", "width=600,height=720")
+    if (popup) oauthPopups.set(popup, undefined)
     try {
-      track("mcp_servers", { action: "create" })
-      await createServerMutation.mutateAsync(request)
-      setShowCreateForm(false)
+      track("mcp_servers", { action: "oauth_start" })
+      const result = await startOAuthMutation.mutate(serverId)
+      if (popup && !popup.closed) {
+        popup.location.href = result.authorization_url
+      } else {
+        window.location.assign(result.authorization_url)
+      }
+      if (popup) {
+        // Fallback for browsers/flows where the postMessage hint never
+        // arrives: refetch once the popup closes.
+        const timer = setInterval(() => {
+          if (popup.closed) {
+            clearInterval(timer)
+            oauthPopups.delete(popup)
+            refetchServers()
+          }
+        }, 1000)
+        oauthPopups.set(popup, timer)
+      }
     } catch {
       // Error handled by mutation hook
+      popup?.close()
+    }
+  }
+
+  const handleDisconnectOAuth = (serverId: string) => {
+    track("mcp_servers", { action: "oauth_disconnect" })
+    disconnectOAuthMutation.mutate(serverId)
+  }
+
+  const handleCreateServer = async (request: CreateMCPServerRequest) => {
+    const isOAuth = request.config.auth_type === "oauth"
+    // Open the popup inside the submit gesture so it isn't blocked.
+    const popup = isOAuth
+      ? (window.open("about:blank", "_blank", "width=600,height=720") ??
+        undefined)
+      : undefined
+    try {
+      track("mcp_servers", { action: "create" })
+      const created = await createServerMutation.mutate(request)
+      setShowCreateForm(false)
+      if (isOAuth) {
+        await connectOAuth(created.id, popup)
+      }
+    } catch {
+      // Error handled by mutation hook
+      popup?.close()
     }
   }
 
@@ -549,7 +812,7 @@ const MCPServersTabContent: Component = () => {
 
     try {
       track("mcp_servers", { action: "update" })
-      await updateServerMutation.mutateAsync({
+      await updateServerMutation.mutate({
         id: server.id,
         request,
       })
@@ -593,140 +856,127 @@ const MCPServersTabContent: Component = () => {
 
   return (
     <Switch>
-      <Match when={auth.isLoading() || serversQuery.isLoading}>
-        <div class="p-4 space-y-6">
-          <Card>
-            <CardHeader>
-              <Skeleton class="h-6 w-32" />
-            </CardHeader>
-            <CardContent class="space-y-4">
-              <Skeleton class="h-12 w-full" />
-              <Skeleton class="h-12 w-full" />
-            </CardContent>
-          </Card>
-        </div>
+      <Match when={auth.isLoading()}>
+        <SettingsGroup
+          title={<Skeleton class="h-6 w-32" />}
+          bodyClass="space-y-4 p-4"
+        >
+          <Skeleton class="h-12 w-full" />
+          <Skeleton class="h-12 w-full" />
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <div class="p-4">
-          <T>Please log in to manage your MCP servers.</T>
-        </div>
+        <SettingsGroup title={<T>Connected servers</T>}>
+          <SettingsEmpty
+            icon={<Server class="h-5 w-5" />}
+            title={<T>Sign in required</T>}
+            description={<T>Please log in to manage your MCP servers.</T>}
+          />
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6">
-          {/* Info Section */}
-          <Card>
-            <CardHeader>
-              <CardTitle>
-                <T>MCP Servers</T>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p class="text-sm text-muted-foreground">
-                <T>
-                  Connect to 3rd party MCP servers to extend Ditto's
-                  capabilities. MCP servers provide additional tools and
-                  resources that Ditto can use in conversations.
-                </T>
-              </p>
-            </CardContent>
-          </Card>
-
+        <div class="space-y-6">
           {/* Create/Edit Form */}
           <Show when={showCreateForm() || editingServer()}>
-            <Card>
-              <CardHeader>
-                <CardTitle class="text-base">
-                  <Show when={editingServer()} fallback={<T>Create Server</T>}>
-                    <T>Edit Server</T>
-                  </Show>
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <ServerForm
-                  server={editingServer() || undefined}
-                  onSubmit={
-                    editingServer() ? handleUpdateServer : handleCreateServer
-                  }
-                  onCancel={() => {
-                    setShowCreateForm(false)
-                    setEditingServer(null)
-                  }}
-                  isLoading={
-                    createServerMutation.isPending ||
-                    updateServerMutation.isPending
-                  }
-                />
-              </CardContent>
-            </Card>
+            <SettingsGroup
+              title={
+                <Show when={editingServer()} fallback={<T>Create Server</T>}>
+                  <T>Edit Server</T>
+                </Show>
+              }
+              bodyClass="p-4"
+            >
+              <ServerForm
+                server={editingServer() || undefined}
+                onSubmit={
+                  editingServer() ? handleUpdateServer : handleCreateServer
+                }
+                onCancel={() => {
+                  setShowCreateForm(false)
+                  setEditingServer(null)
+                }}
+                isLoading={
+                  createServerMutation.isPending ||
+                  updateServerMutation.isPending
+                }
+              />
+            </SettingsGroup>
           </Show>
 
           {/* Servers List */}
-          <Card>
-            <CardHeader>
-              <div class="flex items-center justify-between">
-                <CardTitle class="text-base">
-                  <T>Connected Servers</T>
-                </CardTitle>
-                <Show when={!showCreateForm() && !editingServer()}>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setShowCreateForm(true)}
-                  >
-                    <Plus class="h-4 w-4 mr-1" />
-                    <T>Add Server</T>
-                  </Button>
+          <SettingsGroup
+            title={<T>Connected servers</T>}
+            description={
+              <T>
+                Connect to 3rd party MCP servers to extend Ditto's capabilities.
+                MCP servers provide additional tools and resources that Ditto
+                can use in conversations.
+              </T>
+            }
+            action={
+              <Show when={!showCreateForm() && !editingServer()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowCreateForm(true)}
+                >
+                  <Plus class="h-4 w-4 mr-1" />
+                  <T>Add Server</T>
+                </Button>
+              </Show>
+            }
+          >
+            <Switch>
+              <Match when={serversQuery.isPending && !serversResolved()}>
+                <div class="space-y-2">
+                  <Skeleton class="h-12 w-full" />
+                  <Skeleton class="h-12 w-full" />
+                </div>
+              </Match>
+              <Match when={serversQuery.isError && !serversResolved()}>
+                <ErrorState
+                  title={t(msg("Couldn't load MCP servers"))}
+                  message={
+                    serversQuery.error?.message ||
+                    t(msg("Something went wrong while loading your servers."))
+                  }
+                  onRetry={() => serversQuery.refetch()}
+                />
+              </Match>
+              <Match when={true}>
+                <Show
+                  when={servers().length > 0}
+                  fallback={
+                    <Show when={!showCreateForm() && !editingServer()}>
+                      <SettingsEmpty
+                        icon={<Server class="h-5 w-5" />}
+                        title={<T>No MCP servers configured</T>}
+                        description={
+                          <T>Add a server to extend Ditto's capabilities</T>
+                        }
+                      />
+                    </Show>
+                  }
+                >
+                  <For each={servers()}>
+                    {(server) => (
+                      <ServerRow
+                        server={server}
+                        onEdit={setEditingServer}
+                        onDelete={handleDeleteServer}
+                        onToggleEnabled={handleToggleEnabled}
+                        onToggleExpand={handleToggleExpand}
+                        onConnectOAuth={connectOAuth}
+                        onDisconnectOAuth={handleDisconnectOAuth}
+                        isConnecting={startOAuthMutation.isPending}
+                        isExpanded={expandedServerId() === server.id}
+                      />
+                    )}
+                  </For>
                 </Show>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <Switch>
-                <Match when={serversQuery.isError && servers().length === 0}>
-                  <ErrorState
-                    title={t(msg("Couldn't load MCP servers"))}
-                    message={
-                      serversQuery.error?.message ||
-                      t(msg("Something went wrong while loading your servers."))
-                    }
-                    onRetry={() => serversQuery.refetch()}
-                  />
-                </Match>
-                <Match when={true}>
-                  <Show
-                    when={servers().length > 0}
-                    fallback={
-                      <Show when={!showCreateForm() && !editingServer()}>
-                        <div class="text-center py-8 text-sm text-muted-foreground">
-                          <Server class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                          <p>
-                            <T>No MCP servers configured</T>
-                          </p>
-                          <p class="text-xs mt-1">
-                            <T>Add a server to extend Ditto's capabilities</T>
-                          </p>
-                        </div>
-                      </Show>
-                    }
-                  >
-                    <div class="space-y-2">
-                      <For each={servers()}>
-                        {(server) => (
-                          <ServerRow
-                            server={server}
-                            onEdit={setEditingServer}
-                            onDelete={handleDeleteServer}
-                            onToggleEnabled={handleToggleEnabled}
-                            onToggleExpand={handleToggleExpand}
-                            isExpanded={expandedServerId() === server.id}
-                          />
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                </Match>
-              </Switch>
-            </CardContent>
-          </Card>
+              </Match>
+            </Switch>
+          </SettingsGroup>
         </div>
       </Match>
     </Switch>

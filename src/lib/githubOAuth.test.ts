@@ -32,6 +32,7 @@ describe("githubOAuth helpers", () => {
   })
 
   it("only allows callback returns to trusted Ditto origins", () => {
+    expect(isAllowedGitHubReturnOrigin("https://v2.heyditto.ai")).toBe(true)
     expect(
       isAllowedGitHubReturnOrigin("https://ditto-app-dev--preview.web.app")
     ).toBe(true)

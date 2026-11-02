@@ -5,8 +5,6 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
-  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -112,13 +110,14 @@ export const CodeModeValidator: Component<{
 
   // Debounced auto-validation as the user edits.
   createEffect(
-    on(
-      () => props.script,
-      () => {
-        const t = setTimeout(runValidation, 800)
-        onCleanup(() => clearTimeout(t))
+    () => props.script,
+    () => {
+      const timer = setTimeout(runValidation, 800)
+      return () => {
+        clearTimeout(timer)
+        ++gen
       }
-    )
+    }
   )
 
   return (
@@ -273,17 +272,30 @@ function clientSideIssues(script: string, t: TranslateFn): CodeModeIssue[] {
 // `tools.call("server__x")` references whose resolved name isn't in the
 // catalog, returning a warning per distinct unknown name. `mcp` is an alias for
 // `tools`, so both prefixes are scanned.
-function unknownToolIssues(
+export function unknownToolIssues(
   script: string,
   known: Set<string>,
   t: TranslateFn
 ): CodeModeIssue[] {
   const unknown = new Set<string>()
+  // A script may use a tool only when it's there, checking first with
+  // `typeof tools.x === "function"` or a has("x") helper (templates do this
+  // for optional apps like Slack delivery). A guarded name isn't a mistake.
+  const guarded = new Set<string>()
+  for (const m of script.matchAll(
+    /\btypeof\s+(?:tools|mcp)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?/g
+  ))
+    guarded.add(m[2] ? `${m[1]}__${m[2]}` : m[1])
+  for (const m of script.matchAll(/\bhas\(\s*["'`]([^"'`]+)["'`]\s*\)/g))
+    guarded.add(m[1])
+  const flag = (name: string) => {
+    if (!guarded.has(name)) unknown.add(name)
+  }
 
   // tools.call("name", …) / mcp.call("name", …) — explicit raw name.
   const callRe = /\b(?:tools|mcp)\.call\(\s*["'`]([^"'`]+)["'`]/g
   for (const m of script.matchAll(callRe)) {
-    if (!known.has(m[1])) unknown.add(m[1])
+    if (!known.has(m[1])) flag(m[1])
   }
 
   // MCP server namespaces, derived from catalog names like "github__create_issue"
@@ -302,10 +314,10 @@ function unknownToolIssues(
     if (m[2]) {
       // tools.<server>.<method> resolves to the catalog name "<server>__<method>".
       const name = `${first}__${m[2]}`
-      if (!known.has(name)) unknown.add(name)
+      if (!known.has(name)) flag(name)
     } else if (!known.has(first) && !servers.has(first)) {
       // Bare tools.<x>: fine if it's a built-in tool name or a server namespace.
-      unknown.add(first)
+      flag(first)
     }
   }
 

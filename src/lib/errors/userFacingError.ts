@@ -1,0 +1,792 @@
+import { msg, type TranslateFn } from "@/i18n"
+import {
+  AuthRequiredError,
+  DittoHTTPError,
+  getErrorCode,
+  getErrorStatus,
+  isProviderKeyUndecryptableError,
+  isUsageAccessError,
+  ResponseValidationError,
+} from "@/types/errors"
+
+/**
+ * What the person can do about an error. Mirrors go-kit errs `Action` — the
+ * backend sends it as `action` in the error body; when it doesn't, it is
+ * inferred from the code and status here.
+ */
+export type UserErrorAction =
+  | "retry"
+  | "wait"
+  | "sign_in"
+  | "fix_input"
+  | "upgrade"
+  | "add_credits"
+  | "reconnect"
+  | "update_settings"
+  | "request_access"
+  | "contact_support"
+
+/**
+ * The only shape an error should take on its way to the screen.
+ *
+ * `title` and `message` are written for the person, never taken from the
+ * error: backend text, stack traces, provider bodies and zod issues stay in
+ * `technical`, which is only ever copied (with the reference) or sent to the
+ * feedback agent — never rendered. `action` is the thing the person can do,
+ * and is the first button. When there is nothing to do, `reportable` is true
+ * and the surface offers "Send feedback" instead.
+ */
+export type UserFacingError = {
+  title: string
+  message: string
+  action?: UserErrorAction
+  retryable: boolean
+  /** Nothing the user can do fixes it; offer to report it. */
+  reportable: boolean
+  code?: string
+  status?: number
+  /** The backend `ref` (request id). Finds the log line and error_events row. */
+  referenceId?: string
+  /** Raw detail for the report/copy payload. Never render this. */
+  technical: string
+}
+
+export type UserFacingErrorOptions = {
+  /** What failed, in the user's words: "Couldn't rename the chat". Becomes the title. */
+  operation?: string
+}
+
+const identity: TranslateFn = (key, params) =>
+  params
+    ? key.replace(/\{\{(\w+)\}\}/g, (m, n: string) =>
+        n in params ? String(params[n]) : m
+      )
+    : key
+
+// A workflow the backend won't save as written (see workflowInvalidReason).
+const WORKFLOW_INVALID_CODE = "workflow_invalid"
+
+const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
+  "retry",
+  "wait",
+  "sign_in",
+  "fix_input",
+  "upgrade",
+  "add_credits",
+  "reconnect",
+  "update_settings",
+  "request_access",
+  "contact_support",
+])
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined
+}
+
+function payloadOf(error: unknown): Record<string, unknown> | undefined {
+  if (error instanceof DittoHTTPError) return asRecord(error.payload)
+  return asRecord(error)
+}
+
+/** The backend reference for an error, from its body or Request-Id header. */
+export function getErrorReference(error: unknown): string | undefined {
+  if (error instanceof DittoHTTPError && error.referenceId) {
+    return error.referenceId
+  }
+  const payload = payloadOf(error)
+  const ref = payload?.ref ?? payload?.referenceId
+  if (typeof ref === "string" && ref) return ref
+  if (error instanceof Error && error.cause) {
+    return getErrorReference(error.cause)
+  }
+  return undefined
+}
+
+function backendAction(error: unknown): UserErrorAction | undefined {
+  const action = payloadOf(error)?.action
+  return typeof action === "string" && ACTIONS.has(action)
+    ? (action as UserErrorAction)
+    : undefined
+}
+
+function backendRetryable(error: unknown): boolean | undefined {
+  const retryable = payloadOf(error)?.retryable
+  return typeof retryable === "boolean" ? retryable : undefined
+}
+
+function technicalOf(error: unknown): string {
+  if (error instanceof DittoHTTPError) {
+    return [error.name, error.status, error.message, error.bodyText]
+      .filter((part) => part !== undefined && part !== "")
+      .join(" · ")
+  }
+  if (error instanceof Error) return `${error.name}: ${error.message}`
+  try {
+    return typeof error === "string" ? error : JSON.stringify(error)
+  } catch {
+    return String(error)
+  }
+}
+
+function isOffline(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return true
+  }
+  // fetch rejects with a TypeError, but several layers (LLM.ts, the queue
+  // transport) rethrow it as a plain Error with the same text.
+  return (
+    error instanceof Error &&
+    /failed to fetch|networkerror|load failed|network request failed/i.test(
+      error.message
+    )
+  )
+}
+
+function isTimeout(error: unknown): boolean {
+  return (
+    (error instanceof DOMException && error.name === "TimeoutError") ||
+    (error instanceof Error && /timed? ?out/i.test(error.message))
+  )
+}
+
+type Verdict = Omit<
+  UserFacingError,
+  "code" | "status" | "referenceId" | "technical"
+>
+
+/**
+ * Turn anything thrown into copy a person can act on. Classification reads the
+ * backend's machine fields (`code`, `action`, `retryable`, status) — never its
+ * message text.
+ */
+export function toUserFacingError(
+  error: unknown,
+  t: TranslateFn = identity,
+  options: UserFacingErrorOptions = {}
+): UserFacingError {
+  // WebSocket errors carry the same machine fields without an HTTP wrapper.
+  const payload = payloadOf(error)
+  const status =
+    getErrorStatus(error) ??
+    (typeof payload?.status === "number" ? payload.status : undefined)
+  const code = getErrorCode(error)
+  const verdict = classify(error, status, code, t)
+  const action = backendAction(error) ?? verdict.action
+  const retryable = backendRetryable(error) ?? verdict.retryable
+  return {
+    ...verdict,
+    title: options.operation ?? verdict.title,
+    action,
+    retryable,
+    reportable: verdict.reportable && !isUserFixable(action),
+    code,
+    status,
+    referenceId: getErrorReference(error),
+    technical: technicalOf(error),
+  }
+}
+
+function isUserFixable(action: UserErrorAction | undefined): boolean {
+  return (
+    action === "sign_in" ||
+    action === "fix_input" ||
+    action === "upgrade" ||
+    action === "add_credits" ||
+    action === "reconnect" ||
+    action === "update_settings" ||
+    action === "request_access"
+  )
+}
+
+function classify(
+  error: unknown,
+  status: number | undefined,
+  code: string | undefined,
+  t: TranslateFn
+): Verdict {
+  if (error instanceof AuthRequiredError || status === 401) {
+    return {
+      title: t(msg("You're signed out")),
+      message: t(msg("Sign in again to continue.")),
+      action: "sign_in",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (
+    status === 402 ||
+    isUsageAccessError(error) ||
+    code === "payment_required" ||
+    code === "provider_insufficient_credits"
+  ) {
+    return {
+      title: t(msg("You're out of credits")),
+      message: t(msg("Add credits or connect your own API key to keep going.")),
+      action: "add_credits",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (
+    isProviderKeyUndecryptableError(error) ||
+    code === "provider_key_undecryptable" ||
+    code === "provider_authentication_failed"
+  ) {
+    return {
+      title: t(msg("Your saved API key needs attention")),
+      message: t(msg("Re-enter the key in Settings to continue.")),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "provider_base_url_lookup_unavailable") {
+    return {
+      title: t(msg("Couldn't check the provider URL")),
+      message: t(
+        msg(
+          "The provider URL could not be checked right now. Try saving again."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "provider_base_url_invalid") {
+    return {
+      title: t(msg("Check the provider URL")),
+      message: t(
+        msg(
+          "Enter a public HTTP or HTTPS base URL without credentials, a query, or a fragment. Local and private addresses are not supported."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "handle_required") {
+    return {
+      title: t(msg("Claim a Ditto handle first")),
+      message: t(
+        msg(
+          "Links show your Ditto handle. Claim one in Settings, then try again."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // Handle refusals (PUT /api/v4/users/{uid}/username). The message is a full
+  // sentence so the handle field can show it inline (handleRefusalMessage).
+  if (code === "username_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_invalid") {
+    return {
+      title: t(msg("Check your handle")),
+      message: t(msg("Use 3-20 letters, numbers, or underscores.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "username_cooldown") {
+    return {
+      title: t(msg("You can't change your handle yet")),
+      message: t(msg("You can change your handle once every 30 days.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  const connect = connectRefusal(error, code, t)
+  if (connect) return connect
+  if (code === "generation_failed" || code === "response_not_saved") {
+    return {
+      title: t(msg("Ditto couldn't respond")),
+      message: t(
+        msg(
+          "Your message is saved. Try again, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "invalid_prompt") {
+    return {
+      title: t(msg("Ditto couldn't process this message")),
+      message: t(
+        msg(
+          "Your message is saved. Try rewording it or removing an attachment."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: true,
+    }
+  }
+  // Workflow approvals. Each says what happened to the action, because the
+  // next thing the person needs to know is whether it is still waiting.
+  if (code === "workflow_action_not_run") {
+    return {
+      title: t(msg("The action didn't run")),
+      message: t(
+        msg(
+          "It's still waiting for your approval. Try again in a moment, or send feedback if it keeps happening."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "workflow_run_ended") {
+    return {
+      title: t(msg("This workflow run already ended")),
+      message: t(
+        msg(
+          "Its action can't be applied anymore. Reject it to clear it, or start a new run."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "workflow_action_resolve_failed") {
+    return {
+      title: t(msg("Your decision may not have been saved")),
+      message: t(
+        msg(
+          "Refresh to see whether it went through before trying again. If it keeps happening, send feedback."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  // Moving a conversation to a new chat. Each refusal says why and, where
+  // there is one, what makes it possible.
+  if (code === "move_busy") {
+    return {
+      title: t(msg("Ditto is still replying")),
+      message: t(msg("Move the conversation once the reply has finished.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "move_summarized") {
+    return {
+      title: t(msg("This conversation can't be moved anymore")),
+      message: t(msg("Ditto has already summarized this part of the chat.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_nothing_before") {
+    return {
+      title: t(msg("This is already the start of the chat")),
+      message: t(msg("There's nothing earlier here to separate it from.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_not_found") {
+    return {
+      title: t(msg("That message isn't in this chat anymore")),
+      message: t(msg("It may have been moved or deleted.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_forbidden") {
+    return {
+      title: t(msg("You can't move these messages")),
+      message: t(
+        msg("Only the people who wrote them, or a workspace admin, can.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_no_origin") {
+    return {
+      title: t(msg("This chat wasn't moved from anywhere")),
+      message: t(msg("There's no earlier chat to put it back in.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "move_origin_gone") {
+    return {
+      title: t(msg("The chat this came from is gone")),
+      message: t(
+        msg("It was archived or deleted, so this conversation stays here.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A workflow the backend won't save as written. The surface that saved it
+  // shows the backend's reason inline (workflowInvalidReason); this is the
+  // fallback everywhere else.
+  if (code === WORKFLOW_INVALID_CODE) {
+    return {
+      title: t(msg("This workflow needs a change")),
+      message: t(msg("Check its steps, then try again.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "workspace_access_revoked" || status === 403) {
+    return {
+      title: t(msg("You don't have access to this")),
+      message: t(
+        msg("Ask the owner for access, or send feedback if this looks wrong.")
+      ),
+      action: "request_access",
+      retryable: false,
+      reportable: true,
+    }
+  }
+  if (isOffline(error)) {
+    return {
+      title: t(msg("You're offline")),
+      message: t(msg("Check your connection and try again.")),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (
+    status === 429 ||
+    code === "rate_limited" ||
+    code === "provider_rate_limited" ||
+    code === "upstream_rate_limited"
+  ) {
+    return {
+      title: t(msg("Too many requests right now")),
+      message: t(msg("Wait a few seconds, then try again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (isTimeout(error) || status === 504 || code === "provider_timeout") {
+    return {
+      title: t(msg("That took too long")),
+      message: t(msg("Nothing was lost. Try again in a moment.")),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (
+    status === 502 ||
+    status === 503 ||
+    code === "provider_unavailable" ||
+    code === "upstream_unavailable" ||
+    code === "upstream_error"
+  ) {
+    return {
+      title: t(msg("A service Ditto depends on is having trouble")),
+      message: t(msg("Try again in a moment.")),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (status === 404 || code === "not_found") {
+    return {
+      title: t(msg("We couldn't find that")),
+      message: t(msg("It may have been moved or deleted.")),
+      retryable: false,
+      reportable: true,
+    }
+  }
+  if (status === 409 || code === "conflict") {
+    return {
+      title: t(msg("That changed while you were working")),
+      message: t(msg("Refresh and try again.")),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (status === 413 || code === "too_large") {
+    return {
+      title: t(msg("That's too large")),
+      message: t(msg("Try a smaller file or a shorter message.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  const fields = asRecord(payloadOf(error)?.fields)
+  if (fields && Object.keys(fields).length > 0) {
+    return {
+      title: t(msg("Some details need another look")),
+      message: t(msg("Check the highlighted fields and try again.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (error instanceof ResponseValidationError) {
+    return {
+      title: t(msg("Ditto sent back something unexpected")),
+      message: t(
+        msg(
+          "This may clear up after the app updates. If it keeps happening, send feedback."
+        )
+      ),
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (status !== undefined && status >= 400 && status < 500) {
+    return {
+      title: t(msg("That request didn't go through")),
+      message: t(msg("Try again. If it keeps happening, send feedback.")),
+      retryable: true,
+      reportable: true,
+    }
+  }
+  if (code === "live_connection_failed") {
+    return {
+      title: t(msg("Live Mode disconnected")),
+      message: t(
+        msg(
+          "The connection couldn’t continue. Automatic retries have stopped. Try again when you’re ready."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
+  return {
+    title: t(msg("Something went wrong on our side")),
+    message: t(
+      msg(
+        "It's been logged. Try again, or send feedback so the team can look into it."
+      )
+    ),
+    action: "retry",
+    retryable: true,
+    reportable: true,
+  }
+}
+
+/** Connecting a chat app: refusals the person can act on (DITTO-1965). */
+function connectRefusal(
+  error: unknown,
+  code: string | undefined,
+  t: TranslateFn
+): Verdict | undefined {
+  switch (code) {
+    case "telegram_phone_invalid":
+      return {
+        title: t(msg("Check the phone number")),
+        message: t(
+          msg(
+            "Telegram didn't accept that number. Check it, including the country code."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_phone_banned":
+      return {
+        title: t(msg("Telegram won't sign in this number")),
+        message: t(
+          msg(
+            "Contact Telegram support about this number, or connect a different one."
+          )
+        ),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_rate_limited": {
+      const minutes = retryAfterMinutes(error)
+      return {
+        title: t(msg("Telegram is limiting login attempts")),
+        message:
+          minutes === undefined
+            ? t(msg("Wait a while, then try again."))
+            : minutes === 1
+              ? t(msg("Try again in 1 minute."))
+              : t(msg("Try again in {{minutes}} minutes."), { minutes }),
+        action: "wait",
+        retryable: true,
+        reportable: false,
+      }
+    }
+    case "telegram_code_invalid":
+      return {
+        title: t(msg("That code didn't work")),
+        message: t(msg("Check the code Telegram sent and enter it again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_code_expired":
+      return {
+        title: t(msg("That code expired")),
+        message: t(msg("Start connecting again to get a new code.")),
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_password_invalid":
+      return {
+        title: t(msg("That password didn't work")),
+        message: t(
+          msg(
+            "Check your Telegram two-step verification password and try again."
+          )
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "telegram_no_account":
+      return {
+        title: t(msg("No Telegram account for this number")),
+        message: t(
+          msg("Create an account in the Telegram app, then connect it here.")
+        ),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    case "connect_session_expired":
+      return {
+        title: t(msg("This sign-in expired")),
+        message: t(msg("Start connecting again.")),
+        retryable: false,
+        reportable: false,
+      }
+    case CONNECTOR_ACTION_REQUIRED_CODE: {
+      // The backend writes this message for the person (chatconnect's
+      // user-actionable errors, e.g. "add a login email in Telegram first"),
+      // so it is shown as-is when it reads like one sentence.
+      const reason = connectorActionReason(error)
+      return {
+        title: t(msg("This connection needs a change")),
+        message:
+          reason ?? t(msg("Check the details you entered and try again.")),
+        action: "fix_input",
+        retryable: false,
+        reportable: false,
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+const CONNECTOR_ACTION_REQUIRED_CODE = "connector_action_required"
+
+function retryAfterMinutes(error: unknown): number | undefined {
+  const ms = payloadOf(error)?.retryAfterMs
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) {
+    return undefined
+  }
+  return Math.max(1, Math.ceil(ms / 60_000))
+}
+
+/**
+ * The backend's own copy for a `connector_action_required` error. Like
+ * workflowInvalidReason, it is one of the few backend messages rendered as-is:
+ * the backend only sends it for errors marked safe for people to read.
+ */
+export function connectorActionReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== CONNECTOR_ACTION_REQUIRED_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
+}
+
+const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  "username_reserved",
+  "username_taken",
+  "username_invalid",
+  "username_cooldown",
+])
+
+/**
+ * The app's copy for a handle the backend refused, for the handle field to
+ * show inline. Picked from the error's `code`, never its text. Anything else
+ * (network, server fault) returns undefined and goes through notifyError.
+ */
+export function handleRefusalMessage(
+  error: unknown,
+  t: TranslateFn = identity
+): string | undefined {
+  const code = getErrorCode(error)
+  if (!code || !HANDLE_REFUSAL_CODES.has(code)) return undefined
+  return toUserFacingError(error, t).message
+}
+
+/**
+ * The backend's reason a workflow can't be saved, for the editor to show next
+ * to its save button. This is the one backend message rendered as-is: for
+ * `workflow_invalid` the backend writes `message` for the person ("Step 2 reads
+ * web pages without asking; allow it or remove the call"). Any other error, or
+ * one without a usable message, returns undefined and goes through
+ * toUserFacingError / notifyError as usual.
+ */
+export function workflowInvalidReason(error: unknown): string | undefined {
+  if (getErrorCode(error) !== WORKFLOW_INVALID_CODE) return undefined
+  const message = payloadOf(error)?.message
+  if (typeof message !== "string") return undefined
+  const reason = message.trim()
+  // A person-readable sentence, not a dump: one line, a sane length.
+  if (!reason || reason.length > 400 || /[\r\n]/.test(reason)) return undefined
+  return reason
+}
+
+/**
+ * Plain-text details for "Copy details" and for the feedback prompt: the
+ * reference first, because that is what the team looks up.
+ */
+export function formatErrorDetails(
+  error: UserFacingError,
+  context: { where?: string; when?: Date } = {}
+): string {
+  const lines = [
+    error.referenceId ? `Reference: ${error.referenceId}` : undefined,
+    `Error: ${error.title}`,
+    error.code ? `Code: ${error.code}` : undefined,
+    error.status ? `Status: ${error.status}` : undefined,
+    context.where ? `Where: ${context.where}` : undefined,
+    `When: ${(context.when ?? new Date()).toISOString()}`,
+  ]
+  return lines.filter(Boolean).join("\n")
+}

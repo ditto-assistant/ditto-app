@@ -1,11 +1,12 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  mutate: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
 }))
@@ -15,12 +16,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
+  useDeleteRecipe: () => ({ mutate: vi.fn(), isPending: false }),
+  useRecipesList: () => ({ isSuccess: true, data: undefined }),
   useCreateRecipe: () => ({
     isPending: false,
-    mutateAsync: mocks.mutateAsync,
+    mutate: mocks.mutate,
   }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({
+    get isSuccess() {
+      return mocks.byKeyData !== undefined
+    },
     get data() {
       return mocks.byKeyData
     },
@@ -28,13 +35,18 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.byKeyPending
     },
   }),
+  useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
   RecipeForm: () => null,
 }))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -73,12 +85,13 @@ const proposal = {
 
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    __resetSupersededProposals()
+    mocks.mutate.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
   })
 
-  it("renders the Create workflow button before the proposal is applied", () => {
+  it("renders the Save workflow button before the proposal is applied", () => {
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
@@ -86,22 +99,23 @@ describe("RecipeApprovalCard self-heal", () => {
     )
 
     expect(
-      screen.getByRole("button", { name: /create workflow/i })
+      screen.getByRole("button", { name: /save workflow/i })
     ).toBeInTheDocument()
   })
 
   it("stamps the idempotency key on the complete recipe spec", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "recipe-1" })
+    mocks.mutate.mockResolvedValue({ id: "recipe-1" })
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
+    fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(mocks.mutateAsync.mock.calls[0][0]).toEqual({
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0]).toEqual({
       ...proposal.spec,
       idempotencyKey: "call-1",
     })
@@ -115,9 +129,9 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
 
-    expect(screen.getByText(/workflow created/i)).toBeInTheDocument()
+    expect(screen.getByText(/workflow saved/i)).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: /create workflow/i })
+      screen.queryByRole("button", { name: /save workflow/i })
     ).not.toBeInTheDocument()
   })
 })

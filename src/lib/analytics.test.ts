@@ -327,3 +327,32 @@ describe("analytics", () => {
     })
   })
 })
+
+describe("track resilience", () => {
+  beforeEach(() => {
+    vi.resetModules()
+    delete window.plausible
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    delete window.plausible
+  })
+
+  /**
+   * track() is called from inside error-boundary fallbacks, including the
+   * app-root one. A throw from the third-party `window.plausible` there would
+   * escape the outermost boundary — a white screen caused by the very
+   * telemetry meant to make white screens visible. A dropped event is always
+   * the better trade.
+   */
+  it("never throws when the analytics script does", async () => {
+    vi.stubEnv("MODE", "production")
+    const { track } = await import("./analytics")
+    window.plausible = (() => {
+      throw new Error("plausible blew up")
+    }) as unknown as typeof window.plausible
+
+    expect(() => track("error", { component: "AppRoot" })).not.toThrow()
+  })
+})

@@ -1,25 +1,511 @@
 .model-card {
-  /* Custom hover animations can go here if Tailwind isn't enough */
+  min-width: 0;
+  width: 100%;
+  height: 100%;
 }
 
-@keyframes music-bar {
-  0% {
-    height: 20%;
+.model-family-row {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid var(--app-line, var(--border));
+  border-radius: 0;
+  background: transparent;
+  color: var(--app-ink, var(--foreground));
+  transition: background-color 120ms ease-out;
+}
+
+.model-family-row[data-selected="true"] {
+  background: color-mix(
+    in oklch,
+    var(--app-ink, var(--foreground)) 5%,
+    transparent
+  );
+}
+
+.model-family-row[data-keyboard-highlighted="true"] {
+  outline: 2px solid var(--app-ink, var(--foreground));
+  outline-offset: -2px;
+}
+
+.model-family-row[data-presentation="card"] {
+  height: 100%;
+  border: 1px solid var(--app-line, var(--border));
+  border-radius: 16px;
+}
+
+.model-family-row[data-presentation="card"] .model-family-main {
+  position: relative;
+  padding-right: 0;
+}
+
+.model-family-row[data-presentation="card"] .model-family-select {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 16px;
+  border-radius: 15px;
+}
+
+.model-family-row[data-presentation="card"] .model-family-provider-icon {
+  align-self: flex-start;
+}
+
+.model-family-row[data-presentation="card"] .model-family-state {
+  position: absolute;
+  top: 26px;
+  left: 68px;
+}
+
+.model-family-row[data-presentation="card"]
+  .model-family-main
+  > .model-family-secondary-action {
+  position: absolute;
+  top: 14px;
+  right: 56px;
+}
+
+.model-family-row[data-presentation="card"]
+  .model-family-main
+  > .model-family-secondary-action:last-child {
+  right: 12px;
+}
+
+.model-family-row[data-presentation="card"] .model-family-options {
+  padding: 0 16px 16px;
+}
+
+.model-family-main {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding-right: 4px;
+}
+
+.model-family-select {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  border: 0;
+  border-radius: 0;
+  padding: 12px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-family-provider-icon {
+  display: flex;
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 9px;
+  border-radius: 12px;
+  background: var(--app-raised, var(--muted));
+  color: var(--app-ink, var(--foreground));
+}
+
+.model-family-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.model-family-name {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.model-family-recommendation,
+.model-family-cost-warning {
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.model-family-recommendation {
+  color: var(--app-muted, var(--muted-foreground));
+}
+
+.model-family-cost-warning {
+  color: var(--app-danger, var(--destructive));
+}
+
+.model-family-subtitle,
+.model-family-metadata {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 0;
+  margin-top: 3px;
+  color: var(--app-muted, var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.model-family-subtitle > span,
+.model-family-metadata > span {
+  overflow-wrap: anywhere;
+}
+
+.model-family-subtitle > span + span::before,
+.model-family-metadata > span + span::before {
+  content: "·";
+  padding-inline: 6px;
+}
+
+.model-family-secondary-action {
+  display: inline-flex;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--app-muted, var(--muted-foreground));
+  cursor: pointer;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.model-family-options {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 12px 64px;
+}
+
+.model-family-option {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out;
+}
+
+.model-family-reasoning {
+  gap: 4px 8px;
+}
+
+.model-family-select:focus-visible,
+.model-family-secondary-action:focus-visible,
+.model-family-option:focus-visible {
+  outline: 2px solid var(--app-ink, var(--foreground));
+  outline-offset: -2px;
+}
+
+@media (hover: hover) {
+  .model-family-row:hover {
+    background: color-mix(
+      in oklch,
+      var(--app-ink, var(--foreground)) 3%,
+      transparent
+    );
   }
-  50% {
-    height: 100%;
-  }
-  100% {
-    height: 20%;
+
+  .model-family-secondary-action:hover {
+    color: var(--app-ink, var(--foreground));
+    background: var(--app-raised, var(--muted));
   }
 }
 
-.animate-music-bar-1 {
-  animation: music-bar 1s ease-in-out infinite;
+@media (max-width: 640px) {
+  .model-family-options {
+    padding-left: 12px;
+  }
+
+  .model-family-option {
+    min-height: 44px;
+  }
 }
-.animate-music-bar-2 {
-  animation: music-bar 1.2s ease-in-out infinite 0.1s;
+
+@media (prefers-reduced-motion: reduce) {
+  .model-family-row,
+  .model-family-secondary-action,
+  .model-family-option {
+    transition: none;
+  }
 }
-.animate-music-bar-3 {
-  animation: music-bar 0.8s ease-in-out infinite 0.2s;
+
+/* Catalog-only layout overrides keep the composer picker unchanged. */
+[data-model-browser] .model-family-row .model-family-main {
+  position: relative;
+  padding-right: 184px;
+}
+[data-model-browser]
+  .model-family-row
+  .model-family-main
+  > .model-family-secondary-action {
+  position: absolute;
+  top: 14px;
+  right: 140px;
+}
+[data-model-browser]
+  .model-family-row
+  .model-family-main
+  > .model-family-secondary-action:nth-last-child(2) {
+  right: 44px;
+}
+[data-model-browser]
+  .model-family-row
+  .model-family-main
+  > .model-family-secondary-action:last-child {
+  right: 0;
+}
+[data-model-browser] .model-family-select {
+  min-height: 84px;
+}
+[data-model-browser] .model-family-option {
+  font-size: 14px !important;
+  line-height: 20px;
+  border-radius: 8px;
+  min-height: 36px;
+  padding: 6px 10px;
+}
+[data-model-browser] .model-family-provider-icon {
+  background: transparent;
+  border-radius: 50%;
+  padding: 6px;
+}
+[data-model-browser] .model-family-metadata {
+  font-size: 13px;
+  gap: 2px 0;
+}
+[data-model-browser]
+  .model-family-row[data-presentation="card"]
+  .model-family-main {
+  padding-right: 0;
+  padding-top: 42px;
+}
+[data-model-browser]
+  .model-family-row[data-presentation="card"]
+  .model-family-state {
+  top: 64px;
+}
+.model-browser-collections {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+}
+.model-browser-collections [role="group"] > button {
+  min-height: 44px;
+  padding: 10px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+}
+.model-browser-collections [role="group"] > button[aria-pressed="true"] {
+  color: var(--foreground);
+  border-bottom-color: var(--foreground);
+}
+.model-browser-collections button:focus-visible,
+.model-browser-sort select:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.model-browser-sort {
+  margin-left: auto;
+}
+.model-browser-sort select {
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  padding: 8px;
+  font-size: 14px;
+}
+.model-comparison-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 14px;
+  line-height: 20px;
+}
+.model-comparison-table th,
+.model-comparison-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.model-comparison-table th {
+  font-weight: 600;
+}
+.model-comparison-table tbody th {
+  color: var(--muted-foreground);
+  min-width: 140px;
+}
+.model-comparison-table td {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .model-browser-collections {
+    padding: 0 12px;
+    gap: 0;
+  }
+  .model-browser-collections [role="group"] {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .model-browser-sort {
+    margin-left: 0;
+  }
+  [data-model-browser] .model-family-row .model-family-main {
+    padding-right: 0;
+    padding-bottom: 36px;
+  }
+  [data-model-browser]
+    .model-family-row
+    .model-family-main
+    > .model-family-secondary-action {
+    top: auto;
+    bottom: 0;
+  }
+  [data-model-browser]
+    .model-family-row[data-presentation="card"]
+    .model-family-main {
+    padding-top: 0;
+  }
+  [data-model-browser]
+    .model-family-row[data-presentation="card"]
+    .model-family-state {
+    top: 26px;
+  }
+  [data-model-browser] .model-family-option {
+    min-height: 44px;
+  }
+}
+
+[data-model-browser] .model-family-name {
+  font-size: 16px;
+}
+[data-model-browser] .model-family-recommendation,
+[data-model-browser] .model-family-cost-warning,
+[data-model-browser] .model-family-subtitle {
+  font-size: 13px;
+}
+[data-model-browser]
+  .model-family-row
+  .model-family-main
+  > .model-family-compare {
+  width: 96px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+[data-model-browser] .model-family-compare[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+[data-model-browser] .model-family-compare:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+[data-model-browser] .model-family-cost {
+  margin-inline-start: auto;
+  padding-inline-start: 12px;
+  font-variant-numeric: tabular-nums;
+}
+[data-model-browser] .model-family-cost::before {
+  content: none;
+}
+@media (max-width: 640px) {
+  [data-model-browser] .model-family-cost {
+    flex-basis: 100%;
+    padding-inline-start: 0;
+    margin-inline-start: 0;
+  }
+}
+
+/* On a phone, search, catalog and filters share one row. Secondary view and
+   sort controls remain available in the named Options and Filters panels. */
+.model-browser-mobile-view {
+  display: none;
+}
+@media (max-width: 640px) {
+  [data-model-browser] .model-browser-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
+    gap: 8px;
+  }
+  .model-browser-search-controls,
+  .model-browser-catalog-controls {
+    display: contents;
+  }
+  [data-model-browser] .model-browser-catalog-trigger,
+  [data-model-browser] .model-browser-filter-trigger {
+    width: 44px;
+    min-width: 44px;
+    padding-inline: 0;
+    justify-content: center;
+  }
+  .model-browser-catalog-name,
+  .model-browser-catalog-chevron,
+  .model-browser-filter-label,
+  .model-browser-view-controls,
+  .model-browser-collections > .model-browser-sort {
+    display: none;
+  }
+  .model-browser-mobile-view {
+    display: block;
+  }
+  .model-browser-collections [role="group"] > button {
+    padding-inline: 10px;
+  }
+}
+
+/* One modal scroll area on mobile, with dismiss/apply controls always visible.
+   The desktop catalog retains its existing inline filter sidebar. */
+[data-slot="dialog-content"].model-filter-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 680px);
+  max-width: 100%;
+  height: min(88dvh, 900px);
+  max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
+  inset-block-start: auto;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  inset-inline-end: 0;
+  margin-inline: auto;
+  translate: none;
+  transform: none;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px 18px 0 0;
+}
+[data-slot="dialog-content"].model-filter-sheet button {
+  min-height: 44px;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="dialog-content"].model-filter-sheet {
+    animation: none;
+    transition: none;
+  }
 }

@@ -1,6 +1,286 @@
 @import "../styles/variables.css";
 @import "../styles/animations.css";
 
+/* Both destinations reserve the same dock, so switching composers never
+   moves the shared destination control or swaps its buttons under a pointer.
+   Keep unused dock height outside the visible native composer. */
+.product-shell .has-inline-connector .connector-composer-dock,
+.product-shell
+  .has-inline-connector
+  > .mobile-command-region:not(.is-composer-hidden) {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: var(--connector-composer-space, 86px);
+  padding-bottom: calc(
+    var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
+  );
+  box-sizing: border-box;
+}
+
+.product-shell .has-inline-connector .connector-composer-dock {
+  padding-bottom: 0;
+}
+
+.product-shell .has-inline-connector .connector-composer {
+  padding-bottom: calc(
+    var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
+  );
+}
+
+.product-shell .has-inline-connector {
+  --connector-dock-overlap: 0px;
+}
+
+.product-shell .has-inline-connector .connector-composer-dock,
+.product-shell
+  .has-inline-connector
+  > .mobile-command-region:not(.is-composer-hidden) {
+  margin-top: calc(-1 * var(--connector-dock-overlap));
+}
+
+/* Private controls occupy the transparent overlap. Keep the final message
+   scrollable above those controls. */
+.product-shell
+  .has-inline-connector.is-private-connector
+  .connector-chat-scroll {
+  padding-bottom: calc(16px + var(--connector-dock-overlap));
+}
+
+.connector-destination-shelf {
+  position: absolute;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  max-width: calc(100% - 40px);
+  left: 20px;
+  right: 20px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    visibility 0s linear 120ms;
+}
+
+@supports selector(:has(*)) {
+  .connector-destination-shelf {
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+.chat-feed-container:has(
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within,
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
+  )
+  .connector-destination-shelf {
+  opacity: 1;
+  visibility: visible;
+  /* Reveal is immediate so Tab can land on a choice; hiding waits for the fade. */
+  transition-delay: 0s;
+}
+
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within,
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
+    )
+  )
+  .connector-composer-dock,
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within,
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
+    )
+  )
+  > .mobile-command-region:not(.is-composer-hidden) {
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  /* min-height: 0 lets a flex item shrink below its content; keep the idle
+     private caption and input inside the region instead of over the transcript. */
+  flex-shrink: 0;
+}
+
+/* The idle native field must collapse with its dock. The focused selector
+   below restores the destination shelf reserve. */
+.chat-feed-container.has-inline-connector:not(
+    :has(
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
+      .connector-destination-shelf:focus-within,
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
+    )
+  )
+  .connector-composer {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* Both focused destinations need the private context row's full dock. A
+   focused/open Memory control retains that dock while the reader inspects it. */
+.product-shell
+  .chat-feed-container.has-inline-connector:has(
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within,
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
+  )
+  :is(
+    .connector-composer-dock,
+    .mobile-command-region:not(.is-composer-hidden)
+  ),
+.product-shell:has(
+    .workspace-trigger:focus,
+    .header-memory-drawer[data-active="true"]
+  )
+  .has-inline-connector
+  :is(
+    .connector-composer-dock,
+    .mobile-command-region:not(.is-composer-hidden)
+  ) {
+  min-height: max(var(--connector-composer-space, 86px), 188px);
+}
+
+.product-shell
+  .chat-feed-container.has-inline-connector:has(
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
+    .connector-destination-shelf:focus-within,
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
+  ),
+.product-shell:has(
+    .workspace-trigger:focus,
+    .header-memory-drawer[data-active="true"]
+  )
+  .has-inline-connector {
+  --connector-dock-overlap: max(
+    0px,
+    calc(
+      max(var(--connector-composer-space, 86px), 188px) -
+        var(--connector-native-natural-space, 121px)
+    )
+  );
+}
+
+/* The idle caption is a measured row above the private input. It must not
+   consume the destination shelf or change the documented focused dock. */
+.connector-private-context-label {
+  position: static;
+  display: block;
+  max-width: 100%;
+  margin-bottom: 6px;
+  pointer-events: none;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The context chips take this same row once the private composer is active.
+   Keep the shelf's width stable while removing the label from hit testing. */
+.has-inline-connector:has(.composer-context-panel[data-active="true"])
+  .connector-private-context-label {
+  display: none;
+}
+
+.connector-destination-shelf .connector-mode-option[aria-pressed] {
+  order: 0;
+  pointer-events: auto;
+}
+
+@media (max-width: 1023px) {
+  .product-shell
+    .has-inline-connector
+    > .mobile-command-region:not(.is-composer-hidden) {
+    padding-inline: 13px;
+  }
+
+  /* ChatFeed measures each destination's actual controls. Do not pin the
+     connected composer to the private composer's expanded-context height. */
+}
+
+@media (min-width: 1024px) {
+  /* Match the native composer card's vertical footprint and command rail.
+     The private composer otherwise gives the transcript a different viewport
+     and grows 80px wider when the destination changes. */
+  .product-shell .has-inline-connector .connector-composer-dock,
+  .product-shell
+    .has-inline-connector
+    > .mobile-command-region:not(.is-composer-hidden) {
+    margin-top: calc(
+      8px + var(--app-command-inset) - var(--connector-dock-overlap)
+    );
+  }
+
+  .product-shell .has-inline-connector .composer-form-body,
+  html:not(.dark) .product-shell .has-inline-connector .composer-form-body {
+    width: min(calc(100% - 24px), var(--app-command-rail-max)) !important;
+  }
+
+  .has-inline-connector .connector-destination-shelf {
+    left: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
+    right: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
+  }
+
+  .product-shell .has-inline-connector .connector-composer {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding-inline: 0;
+  }
+
+  .product-shell .has-inline-connector .composer-frame {
+    border: 1px solid var(--app-line) !important;
+    border-radius: 28px;
+    padding: 5px 7px !important;
+    background: var(--app-surface) !important;
+    box-shadow: none !important;
+  }
+
+  .product-shell .has-inline-connector .composer-frame:focus-within {
+    border-color: var(--app-line) !important;
+  }
+
+  /* Private Ditto controls share the card's upper edge with the context or
+     history shelf. The connector frame's border shorthand and rounded corners
+     must not redraw a second top edge through that shelf, including on focus. */
+  .product-shell
+    .has-inline-connector
+    .composer-frame.composer-form-body:is(
+      [data-v2-composer-layout="context"],
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
+    ) {
+    border-top-color: transparent !important;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+
+  .product-shell
+    .has-inline-connector
+    .composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
+    row-gap: 0;
+  }
+}
+
 .chat-feed-container {
   display: flex;
   flex-direction: column;
@@ -18,6 +298,70 @@
     var(--gradient-start-color),
     var(--gradient-end-color)
   );
+}
+
+.connector-ditto-context {
+  z-index: 2;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: min(calc(100% - 24px), 66rem);
+  margin: 10px auto 0;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 24%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 6%, var(--card));
+  box-shadow: var(--shadow-surface);
+}
+
+.connector-ditto-context-back,
+.connector-ditto-context-avatar {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+}
+
+.connector-ditto-context-back {
+  border: 0;
+  background: var(--muted);
+  color: var(--foreground);
+  cursor: pointer;
+}
+
+.connector-ditto-context-back:hover {
+  background: color-mix(in srgb, var(--primary) 12%, var(--muted));
+}
+
+.connector-ditto-context-back:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.connector-ditto-context-avatar {
+  background: color-mix(in srgb, var(--primary) 12%, var(--card));
+  color: var(--primary);
+}
+
+.connector-ditto-context-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.connector-ditto-context-copy strong {
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.connector-ditto-context-copy span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 1.35;
 }
 
 /* Non-iOS specific styles */
@@ -62,7 +406,7 @@
   background-color: var(--primary);
   color: var(--primary-foreground);
   border-radius: 9999px;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   z-index: 21; /* Above sticky SendMessage (z-20) */
   cursor: pointer;
   opacity: 0.9;
@@ -79,7 +423,6 @@
   gap: 4px;
   overflow: hidden;
   transition:
-    width 0.28s cubic-bezier(0.34, 1.3, 0.64, 1),
     opacity 0.2s,
     transform 0.2s !important;
 }
@@ -102,57 +445,15 @@
   transform: translateX(-50%) scale(0.95);
 }
 
-/* While a reply streams below the fold, the circular jump button grows into a
-   horizontal pill containing a prominent typing indicator + the chevron, so a
-   scrolled-away reader can see a response is in progress out of view. */
+/* While a reply streams below the fold the jump button stays fully opaque so a
+   scrolled-away reader can still see it, but it remains a plain circle — no
+   typing indicator. */
 .follow-button--streaming {
   opacity: 1;
-  width: 58px;
-  padding: 0 9px !important;
-}
-
-.widescreen-chat-content .messages-container .follow-button--streaming {
-  width: 58px;
 }
 
 .follow-button:hover.follow-button--streaming {
   transform: translateX(-50%) scale(1.03);
-}
-
-/* Typing dots inside the streaming pill */
-.follow-button-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.follow-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 9999px;
-  background-color: currentColor;
-  animation: follow-dot-bounce 1.1s infinite ease-in-out both;
-}
-
-.follow-dot:nth-child(2) {
-  animation-delay: 0.16s;
-}
-
-.follow-dot:nth-child(3) {
-  animation-delay: 0.32s;
-}
-
-@keyframes follow-dot-bounce {
-  0%,
-  72%,
-  100% {
-    transform: translateY(0);
-    opacity: 0.45;
-  }
-  36% {
-    transform: translateY(-3px);
-    opacity: 1;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -160,10 +461,6 @@
     transition:
       opacity 0.2s,
       transform 0.2s !important;
-  }
-  .follow-dot {
-    animation: none;
-    opacity: 0.8;
   }
 }
 
@@ -218,6 +515,29 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   border-radius: 6px;
 }
 
+/* Ditto's reply to a newly connected app opens with this marker in place of
+   a user bubble: the prompt was an app event, not something they typed. */
+.app-connected-marker {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 4px 0 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.app-connected-marker svg {
+  flex-shrink: 0;
+  color: var(--status-positive);
+}
+
 .message-pair {
   display: flex;
   flex-direction: column;
@@ -243,7 +563,7 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   font-weight: 500;
   line-height: 1.25rem;
   cursor: pointer;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   min-width: 44px;
   min-height: 44px;
   transition:
@@ -432,6 +752,14 @@ body.kb-open .home-compose-shell .composer-form-body {
   padding: 14px 16px;
 }
 
+.composer-mention-overlay {
+  padding: 10px 48px 10px 12px;
+}
+
+.home-compose-shell .composer-mention-overlay {
+  padding: 14px 16px;
+}
+
 .home-compose-shell textarea::placeholder {
   color: var(--foreground);
   opacity: 0.86;
@@ -497,6 +825,10 @@ body.kb-open .messages-container.home-surface-active .new-chat-content {
 
   .home-compose-shell textarea {
     min-height: 82px;
+    padding: 16px 18px;
+  }
+
+  .home-compose-shell .composer-mention-overlay {
     padding: 16px 18px;
   }
 }
@@ -940,7 +1272,7 @@ body.platform-native .settings-apps-content {
   border-radius: 12px;
   border: none;
   background: var(--card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   color: var(--foreground);
   font-size: 0.9rem;
   font-weight: 500;
@@ -963,7 +1295,7 @@ body.platform-native .settings-apps-content {
 
 .onboarding-starter-btn:active {
   transform: translateY(0);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Memory Passport import card — secondary action on the onboarding screen.

@@ -1,6 +1,7 @@
-import { createMemo, createSignal } from "solid-js"
+import { createEffect, createSignal } from "solid-js"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { notify } from "@/lib/notify"
 import {
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   generateInsight,
@@ -161,24 +162,38 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
       })
 
       const final = await pollUntilSettled(pending.id)
+      // Generation runs for minutes. By the time it settles the user has
+      // usually moved on, so these outcomes go to the inbox as well as the
+      // toast — "both", not "toast": if they ARE still watching, the toast is
+      // still the fastest way to tell them.
       if (!final) {
-        toast.error(
-          t(
-            msg(
-              "Insights are taking longer than expected — check back shortly."
-            )
-          )
-        )
+        notify({
+          id: `insight:${pending.id}:slow`,
+          kind: "memory",
+          surface: "both",
+          severity: "warning",
+          title: t(msg("Insights are taking longer than expected")),
+          body: t(msg("Check back shortly.")),
+        })
         return pending
       }
       if (final.status === "failed") {
-        toast.error(
-          final.error
-            ? t(msg("Couldn't generate insights: {{error}}."), {
-                error: final.error,
-              })
-            : t(msg("Couldn't generate insights. Try again."))
-        )
+        notify({
+          id: `insight:${final.id}:failed`,
+          kind: "memory",
+          surface: "both",
+          severity: "critical",
+          title: t(msg("Couldn't generate insights")),
+          body: final.error ?? t(msg("Try again.")),
+        })
+      } else {
+        notify({
+          id: `insight:${final.id}:ready`,
+          kind: "memory",
+          surface: "both",
+          title: t(msg("Your insight report is ready")),
+          body: t(msg("Open Memories to read it.")),
+        })
       }
       queryClient.setQueryData(insightQueryKey(uid, kg), final)
       queryClient.invalidateQueries({
@@ -193,16 +208,60 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     }
   }
 
-  // Guard .data behind pending checks so reading `report()` inside a Suspense
-  // boundary can't suspend the surrounding tree while the fetch is unresolved.
-  const report = createMemo(() =>
-    query.isLoading || query.isPending ? null : (query.data ?? null)
+  // Keep a completed report mounted while its query resets in the background.
+  // Read the exact cache scope so a re-keyed observer cannot leak the old report.
+  const [report, setReport] = createSignal<InsightReport | null>(null)
+  const [reportResolved, setReportResolved] = createSignal(false)
+  let reportScope = ""
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      const kg = activeKgID()
+      const scope = JSON.stringify([uid, kg])
+      void query.dataUpdatedAt
+      return {
+        uid,
+        kg,
+        scope,
+        error: query.error,
+        next:
+          uid && kg !== undefined
+            ? queryClient.getQueryData<InsightReport | null>(
+                insightQueryKey(uid, kg)
+              )
+            : undefined,
+      }
+    },
+    ({ uid, kg, scope, error, next }) => {
+      if (
+        scope !== reportScope ||
+        !uid ||
+        kg === undefined ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        reportScope = scope
+        setReport(null)
+        setReportResolved(false)
+        if (
+          !uid ||
+          kg === undefined ||
+          hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403)
+        )
+          return
+      }
+      if (next !== undefined) {
+        setReport(next)
+        setReportResolved(true)
+      }
+    }
   )
 
   return {
     report,
-    isLoading: () => query.isLoading || query.isPending,
-    isFetching: () => query.isFetching,
+    isLoading: () => !reportResolved() && query.isPending,
+    isFetching: () => !query.isPending && query.isFetching,
     error: () => query.error,
     generating,
     generate,

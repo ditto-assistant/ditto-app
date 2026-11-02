@@ -8,10 +8,14 @@
  * - Client verbs: subscribe / enqueue / claim / update / status
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
  *   queue.messages.snapshot / message / stream.start / chat.content /
- *   chat.usage /
+ *   chat.usage / workflow.suggestion /
  *   reasoning.content / reasoning.complete / stream.done / stream.error /
- *   prompt.status / sync.required / error
- * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
+ *   prompt.status / compaction.status / connector.messages.updated /
+ *   connector.threads.updated / sync.required / error
+ * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"; the server
+ *   also always keeps "userstream:<uid>" (every turn stream the user may see,
+ *   plus after-turn frames such as workflow.suggestion, which carry no
+ *   streamID/seq and are delivered as they arrive)
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
  *
@@ -79,6 +83,8 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.start",
   "chat.content",
   "chat.usage",
+  "workflow.suggestion",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -89,11 +95,17 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "model.routing",
   "pair.created",
   "stream.done",
   "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "compaction.status",
+  "connector.messages.updated",
+  "connector.threads.updated",
+  "connector.connection.updated",
+  "connector.typing",
   "command.ack",
   "command.nack",
   "resume.miss",
@@ -127,18 +139,38 @@ export const ChatSocketEventSchema = z.object({
   protocolVersion: z.number().optional(),
   capabilities: z.array(z.string()).optional(),
   agentID: z.string().optional().default(""),
+  // First-class agent that owns the frame's thread (chat_agents.id). `agentID`
+  // stays the thread id for routing/dedup; this is the agent-level key.
+  chatAgentID: z.string().optional(),
   authorUID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),
+  messageOrigin: z.literal("mcp").optional().catch(undefined),
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),
   code: z.string().optional(),
+  // Error reference (backend request id / error_events.ref) for failures.
+  ref: z.string().optional(),
   retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
+  failedAt: z.string().optional(),
 })
+
+/**
+ * The agent a frame belongs to for agent-level bookkeeping (sidebar folders,
+ * per-agent indicators): the first-class agent id when the backend sends it,
+ * else the thread id (which is its own agent's main thread on older backends).
+ */
+export function chatEventAgentKey(event: {
+  chatAgentID?: string
+  agentID?: string
+  threadID?: string
+}): string {
+  return event.chatAgentID || event.agentID || event.threadID || ""
+}
 
 export const ChatHistorySchema = z.object({
   items: z.array(ChatSocketEventSchema),
@@ -147,6 +179,7 @@ export const ChatHistorySchema = z.object({
 export const ChatQueueSummarySchema = z.object({
   graphID: z.string().optional().default(""),
   agentID: z.string(),
+  chatAgentID: z.string().optional(),
   agentTitle: z.string().optional().default(""),
   queuedCount: z.number().optional().default(0),
   runningCount: z.number().optional().default(0),
@@ -166,12 +199,18 @@ const ChatSocketTicketSchema = z.object({
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
+export const CHAT_FAILED_TURN_RETRY_CAPABILITY = "failed_turn_retry_v1"
 export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
+export const CONNECTOR_MESSAGE_EVENTS_CAPABILITY = "connector_message_events_v1"
+/** `turn.steer`: end the running turn at its next tool call, then run this queued message next. */
+export const CHAT_QUEUE_STEER_CAPABILITY = "queue_steer_inline_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
+  "turn.retry",
   "turn.cancel",
   "turn.promote",
+  "turn.steer",
   "turn.reorder",
   "queue.pause",
   "turn.edit.begin",
@@ -269,6 +308,11 @@ const [chatSocketRoutesAvailable, setChatSocketRoutesAvailable] =
 export { chatSocketRoutesAvailable }
 
 const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
+const [chatSocketCapabilities, setChatSocketCapabilitiesSignal] = createSignal<
+  readonly string[]
+>([])
+const [connectorProjectionRevision, setConnectorProjectionRevision] =
+  createSignal(0)
 
 /**
  * True while the app-session chat socket is OPEN. Published by
@@ -278,11 +322,27 @@ const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
  * the safe fallback, so nothing regresses before the provider mounts or in
  * tests that render a hook in isolation.
  */
-export { chatSocketConnected }
+export {
+  chatSocketCapabilities,
+  chatSocketConnected,
+  connectorProjectionRevision,
+}
 
 /** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
 export function publishChatSocketConnected(connected: boolean) {
   setChatSocketConnectedSignal(connected)
+}
+
+/** Publish negotiated socket capabilities for hooks outside the provider. */
+export function publishChatSocketCapabilities(capabilities: readonly string[]) {
+  setChatSocketCapabilitiesSignal(
+    [...new Set(capabilities.filter(Boolean))].sort()
+  )
+}
+
+/** Notify non-query connector settings resources that durable rows changed. */
+export function publishConnectorProjectionUpdated() {
+  setConnectorProjectionRevision((revision) => revision + 1)
 }
 
 function isMissingRouteFallback(error: unknown): boolean {
@@ -520,6 +580,17 @@ const MINT_TICKET_TIMEOUT_MS = 30_000
 
 class ChatSocketUnavailableError extends Error {}
 
+function simulatorRealSocketRequested(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (new URLSearchParams(window.location.search).get("simWs") === "1")
+      return true
+    return window.localStorage?.getItem("ditto-simulator-real-ws") === "1"
+  } catch {
+    return false
+  }
+}
+
 interface PendingChatCommand {
   resolve: (event: ChatSocketEvent) => void
   reject: (error: Error) => void
@@ -533,12 +604,40 @@ interface ChatStreamSequenceState {
   terminal: boolean
   graphID: string
   threadID: string
+  /** The queue turn this stream answers, to match its `message` frames. */
+  turnID: string
+}
+
+/**
+ * How long a queue row's `message completed` frame waits for its stream's
+ * terminal frame before it is delivered anyway. After a reconnect the server
+ * replays the user topic (which carries the completion) before the thread
+ * topic and the resume reply (which carry the missed answer text and
+ * `stream.done`); those follow within a few hundred milliseconds.
+ */
+export const CHAT_COMPLETION_REPLAY_GRACE_MS = 2_500
+
+function isStreamTerminalType(type: string): boolean {
+  return (
+    type === "stream.done" ||
+    type === "stream.chat.done" ||
+    type === "stream.error"
+  )
+}
+
+interface DeferredQueueCompletion {
+  events: ChatSocketEvent[]
+  timer: ReturnType<typeof setTimeout>
 }
 
 export function createChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
-  if (import.meta.env.VITE_SIMULATOR) {
+  // Simulator builds use a local stub client unless the real transport is
+  // requested (`?simWs=1` or localStorage "ditto-simulator-real-ws"), in which
+  // case the real client below dials the in-page scenario simulator's
+  // ditto-agent-chat server (src/devtools/scenarios/agentChat.ts).
+  if (import.meta.env.VITE_SIMULATOR && !simulatorRealSocketRequested()) {
     return createSimulatorChatSocketClient(options)
   }
 
@@ -572,6 +671,7 @@ export function createChatSocketClient(
   const pendingCommands = new Map<string, PendingChatCommand>()
   const turnEventFallbacks = new Map<string, AbortController>()
   const streamSequences = new Map<string, ChatStreamSequenceState>()
+  const deferredCompletions = new Map<string, DeferredQueueCompletion>()
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
   const capabilityListeners = new Set<
     (capabilities: readonly string[]) => void
@@ -634,6 +734,7 @@ export function createChatSocketClient(
         graphID: event.graphID,
         threadID:
           event.threadID || parseThreadTopic(event.topic)?.threadID || "",
+        turnID: event.turnID || event.messageID || "",
       }
       streamSequences.set(event.streamID, state)
       // Bound completed-stream dedupe state for long-running app sessions.
@@ -644,8 +745,59 @@ export function createChatSocketClient(
     } else {
       if (!state.graphID && event.graphID) state.graphID = event.graphID
       if (!state.threadID && event.threadID) state.threadID = event.threadID
+      if (!state.turnID) state.turnID = event.turnID || event.messageID || ""
     }
     return state
+  }
+
+  // DITTO-2041: a queue row's `message completed` that arrives while its
+  // stream is still open means the stream frames between the client's last
+  // seq and `stream.done` are still to come (on a reconnect the server
+  // replays the user topic first). Delivered now, listeners take it for a
+  // lost `stream.done`: they finalize from the partial answer and refetch.
+  // Hold it until the stream's terminal frame is delivered, a resume.miss
+  // says the frames are gone, or the grace period ends — and ask for the
+  // missing frames in case no resume is already on its way.
+  function deferQueueCompletion(event: ChatSocketEvent): boolean {
+    if (event.type !== "message" || event.status !== "completed") return false
+    const turnID = event.turnID || event.messageID || event.id
+    if (!turnID) return false
+    let streamID = ""
+    for (const [id, state] of streamSequences) {
+      // Keep the newest: a retried turn can leave an older open stream.
+      if (!state.terminal && state.turnID === turnID) streamID = id
+    }
+    if (!streamID) return false
+    const deferred = deferredCompletions.get(streamID)
+    if (deferred) {
+      deferred.events.push(event)
+      return true
+    }
+    deferredCompletions.set(streamID, {
+      events: [event],
+      timer: setTimeout(
+        () => releaseQueueCompletions(streamID),
+        CHAT_COMPLETION_REPLAY_GRACE_MS
+      ),
+    })
+    const state = streamSequences.get(streamID)
+    if (state) requestStreamResume(streamID, state)
+    return true
+  }
+
+  function releaseQueueCompletions(streamID: string) {
+    const deferred = deferredCompletions.get(streamID)
+    if (!deferred) return
+    deferredCompletions.delete(streamID)
+    clearTimeout(deferred.timer)
+    for (const event of deferred.events) deliverServerEvent(event)
+  }
+
+  function clearDeferredCompletions() {
+    for (const deferred of deferredCompletions.values()) {
+      clearTimeout(deferred.timer)
+    }
+    deferredCompletions.clear()
   }
 
   function requestStreamResume(
@@ -674,7 +826,7 @@ export function createChatSocketClient(
       state.pending.delete(state.lastSeq + 1)
       state.lastSeq += 1
       ready.push(next)
-      if (next.type === "stream.done" || next.type === "stream.error") {
+      if (isStreamTerminalType(next.type)) {
         state.terminal = true
       }
       next = state.pending.get(state.lastSeq + 1)
@@ -959,9 +1111,10 @@ export function createChatSocketClient(
       ])
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
-      if (ticket.capabilities && ticket.capabilities.length > 0) {
-        setCapabilities(ticket.capabilities)
-      }
+      // Capabilities are negotiated per dial. Clear stale capabilities when
+      // reconnecting through an older backend that omits this field; the
+      // server's ready frame can still add capabilities after the socket opens.
+      setCapabilities(ticket.capabilities ?? [])
     } catch (error) {
       dialing = false
       if (!started || session !== mySession) return
@@ -1058,9 +1211,28 @@ export function createChatSocketClient(
         graphID: event.graphID || state?.graphID || "",
         threadID: event.threadID || state?.threadID || "",
       })
+      // The missed frames are gone; the completion is now the only signal.
+      releaseQueueCompletions(event.streamID)
       return
     }
-    for (const ready of orderedStreamEvents(event)) deliverServerEvent(ready)
+    if (deferQueueCompletion(event)) return
+    for (const ready of orderedStreamEvents(event)) {
+      deliverServerEvent(ready)
+      if (
+        ready.streamID &&
+        isStreamTerminalType(ready.type) &&
+        deferredCompletions.has(ready.streamID)
+      ) {
+        // Release in a later task, as a live completion arrives. A listener
+        // refetches the conversation on completion, and a refetch started in
+        // the same task as the terminal frame holds the whole render (the
+        // finished reply included) until that read returns.
+        const streamID = ready.streamID
+        const deferred = deferredCompletions.get(streamID)!
+        clearTimeout(deferred.timer)
+        deferred.timer = setTimeout(() => releaseQueueCompletions(streamID), 0)
+      }
+    }
   }
 
   function recordTransportCursor(event: ChatSocketEvent) {
@@ -1205,6 +1377,7 @@ export function createChatSocketClient(
       )
       for (const controller of turnEventFallbacks.values()) controller.abort()
       turnEventFallbacks.clear()
+      clearDeferredCompletions()
       pendingSends.length = 0
       activeStreams.clear()
       backgrounded = false
@@ -1315,6 +1488,20 @@ export function createChatSocketClient(
  * `subscribed` events, and emits a synthetic `message` echo for enqueues so
  * simulator flows can exercise the happy path.
  */
+/**
+ * Simulator only: the most recent stub client's `emit`, so
+ * `window.__dittoSimulator.emitChatFrame(...)` can inject a server frame
+ * (e.g. a `compaction.status`) into the live event listeners.
+ */
+let simulatorEmitFrame: ((partial: Record<string, unknown>) => void) | null =
+  null
+
+export function emitSimulatorChatFrame(partial: Record<string, unknown>) {
+  if (!import.meta.env.VITE_SIMULATOR || !simulatorEmitFrame) return false
+  simulatorEmitFrame(partial)
+  return true
+}
+
 function createSimulatorChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
@@ -1353,6 +1540,7 @@ function createSimulatorChatSocketClient(
       for (const listener of [...eventListeners]) listener(event)
     })
   }
+  simulatorEmitFrame = emit
 
   return {
     connect() {

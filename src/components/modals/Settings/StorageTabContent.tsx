@@ -1,6 +1,6 @@
+import { deepData, queryData } from "@/lib/queryData"
 import {
   ExternalLink,
-  HardDrive,
   Loader2,
   Pencil,
   Plus,
@@ -10,19 +10,21 @@ import {
   Trash2,
   Wifi,
   X,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  JSX,
   Match,
   Show,
   Switch as SolidSwitch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
+import { createStore, reconcile } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import {
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
@@ -30,11 +32,17 @@ import {
   type HippiusStorageSettingsInput,
   type HippiusStorageStatus,
   type HippiusStorageTestInput,
+  S3_STORAGE_DEFAULT_REGION,
+  storageProviderKindForEndpoint,
 } from "@/api/hippiusStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import {
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDeleteHippiusStorage,
@@ -43,8 +51,10 @@ import {
   useTestHippiusStorage,
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
+import { useTeleportTargets } from "@/hooks/useTeleport"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 const HIPPIUS_TOKEN_DOCS_URL =
   "https://docs.hippius.com/use/s3-token-management"
@@ -134,11 +144,16 @@ const BucketConnectionRow: Component<{
   onTest: () => void
   onToggle: (enabled: boolean) => void
   onDefaultToggle: (defaultSelected: boolean) => void
+  onTeleportMirrorToggle: (mirror: boolean) => void
+  /** Only when the API serves teleport; an older server ignores the flag. */
+  teleportMirrorAvailable: boolean
   onEdit: () => void
   onRemove: () => void
 }> = (props) => {
   const t = useT()
   const cardControlsDisabled = () => props.busy || props.editing
+  const reconnectRequired = () =>
+    props.bucket.credentialState === "reconnect_required"
 
   return (
     <div
@@ -157,7 +172,7 @@ const BucketConnectionRow: Component<{
           onClick={props.onSelect}
           disabled={props.editing}
           title={props.bucket.bucket}
-          aria-pressed={props.selected}
+          aria-pressed={props.selected ? "true" : "false"}
           aria-label={
             props.selected
               ? t(msg("Edit Hippius bucket {{bucket}}, selected"), {
@@ -178,6 +193,11 @@ const BucketConnectionRow: Component<{
                 <T>Default</T>
               </span>
             </Show>
+            <Show when={reconnectRequired()}>
+              <span class="inline-flex items-center rounded-full border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive">
+                Reconnect required
+              </span>
+            </Show>
           </div>
           <div class="mt-2 space-y-1 text-xs text-muted-foreground">
             <div class="truncate">{props.bucket.endpoint}</div>
@@ -193,7 +213,10 @@ const BucketConnectionRow: Component<{
         <Switch
           checked={props.bucket.enabled}
           onChange={props.onToggle}
-          disabled={cardControlsDisabled()}
+          disabled={
+            cardControlsDisabled() ||
+            (reconnectRequired() && !props.bucket.enabled)
+          }
           aria-label={t(msg("Enable {{bucket}}"), {
             bucket: props.bucket.bucket,
           })}
@@ -205,7 +228,7 @@ const BucketConnectionRow: Component<{
           <Switch
             checked={props.defaultSelected}
             onChange={props.onDefaultToggle}
-            disabled={cardControlsDisabled()}
+            disabled={cardControlsDisabled() || reconnectRequired()}
             aria-label={t(msg("Default for new files for {{bucket}}"), {
               bucket: props.bucket.bucket,
             })}
@@ -214,6 +237,26 @@ const BucketConnectionRow: Component<{
             <T>Default for new files</T>
           </span>
         </div>
+        <Show when={props.teleportMirrorAvailable}>
+          <div class="flex items-center gap-2">
+            <Switch
+              checked={!!props.bucket.teleportMirror}
+              onChange={props.onTeleportMirrorToggle}
+              disabled={cardControlsDisabled()}
+              aria-label={t(msg("Teleport mirror for {{bucket}}"), {
+                bucket: props.bucket.bucket,
+              })}
+            />
+            <span>
+              <T>Teleport mirror</T>
+            </span>
+          </div>
+        </Show>
+        <Show when={props.bucket.providerKind === "s3"}>
+          <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+            S3
+          </span>
+        </Show>
       </div>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -222,7 +265,7 @@ const BucketConnectionRow: Component<{
           variant="outline"
           size="sm"
           onClick={props.onTest}
-          disabled={cardControlsDisabled()}
+          disabled={cardControlsDisabled() || reconnectRequired()}
         >
           <Show
             when={!props.testing}
@@ -240,7 +283,9 @@ const BucketConnectionRow: Component<{
           disabled={cardControlsDisabled()}
         >
           <Pencil class="h-4 w-4" />
-          <T>Edit</T>
+          <Show when={reconnectRequired()} fallback={<T>Edit</T>}>
+            <T>Reconnect</T>
+          </Show>
         </Button>
         <Button
           type="button"
@@ -265,6 +310,7 @@ const StorageTabContent: Component = () => {
   const toggleMutation = useToggleHippiusStorage()
   const deleteMutation = useDeleteHippiusStorage()
   const testMutation = useTestHippiusStorage()
+  const teleportTargetsQuery = useTeleportTargets()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [accessKeyID, setAccessKeyID] = createSignal("")
@@ -284,12 +330,64 @@ const StorageTabContent: Component = () => {
   let addBucketButtonRef: HTMLButtonElement | undefined
   let lastFormTriggerElement: HTMLElement | undefined
 
-  const status = createMemo(() =>
-    statusQuery.isLoading || statusQuery.isPending
-      ? null
-      : (statusQuery.data ?? null)
+  const { user } = useAuth()
+  const [status, setStatus] = createSignal<HippiusStorageStatus | null>(null)
+  const [bucketRecords, setBucketRecords] = createStore<{
+    items: HippiusStorageBucket[]
+  }>({ items: [] })
+  const storageBuckets = () => bucketRecords.items
+  let statusUID = user()?.uid
+
+  // Retain the exact account's settled data. Warm resets must keep
+  // the editor mounted; settled responses still update and remove buckets.
+  createEffect(
+    () => ({
+      uid: user()?.uid,
+      next: user()?.uid ? deepData(queryData(statusQuery)) : undefined,
+      error: statusQuery.error,
+      editingID: editingBucketID(),
+    }),
+    ({ uid, next, error, editingID }) => {
+      if (
+        !uid ||
+        uid !== statusUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        statusUID = uid
+        setStatus(null)
+        setBucketRecords((state) => {
+          state.items = []
+        })
+        setIsAdding(false)
+        setEditingBucketID("")
+        setSelectedBucketID("")
+        setIsDirty(false)
+        setEnabled(true)
+        setMakeDefault(true)
+        setAccessKeyID("")
+        setSecretAccessKey("")
+        setBucket("")
+        setEndpoint(HIPPIUS_STORAGE_DEFAULT_ENDPOINT)
+        setRegion(HIPPIUS_STORAGE_DEFAULT_REGION)
+        setFieldErrors({})
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      if (next !== undefined) {
+        setStatus(next)
+        setBucketRecords((state) => {
+          reconcile(next.buckets, "id")(state.items)
+        })
+        if (editingID && !next.buckets.some((item) => item.id === editingID)) {
+          setEditingBucketID("")
+          setIsDirty(false)
+          setAccessKeyID("")
+          setSecretAccessKey("")
+        }
+      }
+    }
   )
-  const storageBuckets = createMemo(() => status()?.buckets ?? [])
   const defaultBucket = createMemo(
     () => storageBuckets().find((bucket) => bucket.default) ?? null
   )
@@ -305,21 +403,38 @@ const StorageTabContent: Component = () => {
       storageBuckets().find((bucket) => bucket.id === editingBucketID()) ?? null
   )
   const isEditing = createMemo(() => !!editingBucket())
+  const editingRequiresReconnect = createMemo(
+    () => editingBucket()?.credentialState === "reconnect_required"
+  )
   const formOpen = createMemo(() => isAdding() || isEditing())
-  const accessKeyDescription = createMemo(() =>
-    isEditing()
+  const accessKeyDescription = createMemo(() => {
+    if (editingRequiresReconnect()) {
+      return t(
+        msg(
+          "Required because the stored token was encrypted in a different environment."
+        )
+      )
+    }
+    return isEditing()
       ? t(msg("Leave both key fields blank to keep the stored token."))
       : ""
-  )
-  const secretKeyDescription = createMemo(() =>
-    isEditing()
+  })
+  const secretKeyDescription = createMemo(() => {
+    if (editingRequiresReconnect()) {
+      return t(
+        msg(
+          "Enter a new key pair. It will be encrypted for the current environment."
+        )
+      )
+    }
+    return isEditing()
       ? t(
           msg(
             "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
           )
         )
       : t(msg("The secret is encrypted by Ditto and never shown again."))
-  )
+  })
   const bucketDefaultSelected = (bucket: HippiusStorageBucket) => {
     const editing = editingBucket()
     if (!editing || !isDirty()) return bucket.default
@@ -332,19 +447,23 @@ const StorageTabContent: Component = () => {
     () => defaultBucket()?.id ?? firstBucket()?.id ?? ""
   )
 
-  createEffect(() => {
-    const buckets = storageBuckets()
-    if (!buckets.length) {
-      if (selectedBucketID()) setSelectedBucketID("")
-      return
+  createEffect(
+    () => ({
+      buckets: [...storageBuckets()],
+      currentID: selectedBucketID(),
+      nextID: selectedFallbackBucketID(),
+    }),
+    ({ buckets, currentID, nextID }) => {
+      if (!buckets.length) {
+        if (selectedBucketID()) setSelectedBucketID("")
+        return
+      }
+      if (currentID && buckets.some((bucket) => bucket.id === currentID)) {
+        return
+      }
+      if (currentID !== nextID) setSelectedBucketID(nextID)
     }
-    const currentID = selectedBucketID()
-    if (currentID && buckets.some((bucket) => bucket.id === currentID)) {
-      return
-    }
-    const nextID = selectedFallbackBucketID()
-    if (currentID !== nextID) setSelectedBucketID(nextID)
-  })
+  )
 
   const draftStatusSignature = (nextStatus: HippiusStorageStatus | null) =>
     (nextStatus?.buckets ?? [])
@@ -365,13 +484,18 @@ const StorageTabContent: Component = () => {
     lastDraftStatusSignature = draftStatusSignature(nextStatus)
   }
 
-  createEffect(() => {
-    const nextStatus = status()
-    if (isDirty() || editingBucketID() || isAdding()) return
-    const nextSignature = draftStatusSignature(nextStatus)
-    if (nextSignature === lastDraftStatusSignature) return
-    applyStatusToDraft(nextStatus)
-  })
+  createEffect(
+    () => ({
+      nextStatus: status(),
+      blocked: isDirty() || !!editingBucketID() || isAdding(),
+    }),
+    ({ nextStatus, blocked }) => {
+      if (blocked) return
+      const nextSignature = draftStatusSignature(nextStatus)
+      if (nextSignature === lastDraftStatusSignature) return
+      applyStatusToDraft(nextStatus)
+    }
+  )
 
   const clearFieldError = (field: StorageFieldName) => {
     setFieldErrors((current) => {
@@ -423,6 +547,7 @@ const StorageTabContent: Component = () => {
   const draftCanSave = () => {
     if (!bucket().trim()) return false
     if (isEditing()) {
+      if (editingRequiresReconnect()) return draftHasCredentialPair()
       return !draftHasAnyCredentials() || draftHasCredentialPair()
     }
     return draftHasCredentialPair()
@@ -447,7 +572,11 @@ const StorageTabContent: Component = () => {
   const draftTestInput = (): HippiusStorageTestInput | undefined => {
     if (formOpen()) {
       const editing = editingBucket()
-      if (editing && !draftHasAnyCredentials()) {
+      if (
+        editing &&
+        editing.credentialState !== "reconnect_required" &&
+        !draftHasAnyCredentials()
+      ) {
         return { kind: "stored", id: editing.id }
       }
       return { kind: "draft", settings: draftInput() }
@@ -461,24 +590,30 @@ const StorageTabContent: Component = () => {
     if (!bucket().trim()) {
       errors.bucket = t(msg("Bucket is required"))
     }
-    if (isEditing() && draftHasAnyCredentials() && !draftHasCredentialPair()) {
+    if (
+      isEditing() &&
+      (editingRequiresReconnect() || draftHasAnyCredentials()) &&
+      !draftHasCredentialPair()
+    ) {
       if (!accessKeyID().trim()) {
-        errors.accessKeyID = t(
-          msg("Access key ID is required when rotating a token")
-        )
+        errors.accessKeyID = editingRequiresReconnect()
+          ? t(msg("Access key ID is required to reconnect"))
+          : t(msg("Access key ID is required when rotating a token"))
       }
       if (!secretAccessKey().trim()) {
-        errors.secretAccessKey = t(
-          msg("Secret access key is required when rotating a token")
-        )
+        errors.secretAccessKey = editingRequiresReconnect()
+          ? t(msg("Secret access key is required to reconnect"))
+          : t(msg("Secret access key is required when rotating a token"))
       }
       applyFieldErrors(
         errors,
-        t(
-          msg(
-            "Enter both access key ID and secret access key, or leave both blank"
-          )
-        )
+        editingRequiresReconnect()
+          ? t(msg("Enter both keys to reconnect this bucket"))
+          : t(
+              msg(
+                "Enter both access key ID and secret access key, or leave both blank"
+              )
+            )
       )
       return false
     }
@@ -507,7 +642,11 @@ const StorageTabContent: Component = () => {
     if (!bucket().trim()) {
       errors.bucket = t(msg("Bucket is required"))
     }
-    if (!isEditing() || draftHasAnyCredentials()) {
+    if (
+      !isEditing() ||
+      editingRequiresReconnect() ||
+      draftHasAnyCredentials()
+    ) {
       if (!accessKeyID().trim()) {
         errors.accessKeyID = t(msg("Access key ID is required for a test"))
       }
@@ -530,7 +669,7 @@ const StorageTabContent: Component = () => {
     wasEditing: boolean
   ) => {
     try {
-      const nextStatus = await saveMutation.mutateAsync(input)
+      const nextStatus = await saveMutation.mutate(input)
       setIsAdding(false)
       setEditingBucketID("")
       setIsDirty(false)
@@ -582,7 +721,7 @@ const StorageTabContent: Component = () => {
     if (!validateDraftForTest()) return
 
     try {
-      await testMutation.mutateAsync(draftTestInput())
+      await testMutation.mutate(draftTestInput())
       toast.success(t(msg("Hippius connection verified")))
     } catch (error) {
       toast.error(
@@ -617,7 +756,7 @@ const StorageTabContent: Component = () => {
       variant: "destructive",
       onConfirm: async () => {
         try {
-          await deleteMutation.mutateAsync(undefined)
+          await deleteMutation.mutate(undefined)
           setIsAdding(false)
           setEditingBucketID("")
           setIsDirty(false)
@@ -638,7 +777,7 @@ const StorageTabContent: Component = () => {
 
   const handleTestBucket = async (bucketID: string) => {
     try {
-      await testMutation.mutateAsync({ kind: "stored", id: bucketID })
+      await testMutation.mutate({ kind: "stored", id: bucketID })
       toast.success(t(msg("Hippius connection verified")))
     } catch (error) {
       toast.error(
@@ -651,7 +790,7 @@ const StorageTabContent: Component = () => {
 
   const handleToggleBucket = async (bucketID: string, checked: boolean) => {
     try {
-      const nextStatus = await toggleMutation.mutateAsync({
+      const nextStatus = await toggleMutation.mutate({
         id: bucketID,
         enabled: checked,
       })
@@ -672,7 +811,7 @@ const StorageTabContent: Component = () => {
 
   const handleDefaultBucket = async (bucketID: string, checked: boolean) => {
     try {
-      const nextStatus = await toggleMutation.mutateAsync({
+      const nextStatus = await toggleMutation.mutate({
         id: bucketID,
         default: checked,
       })
@@ -681,6 +820,30 @@ const StorageTabContent: Component = () => {
         checked
           ? t(msg("Hippius bucket set as default"))
           : t(msg("New files will use Ditto-managed storage"))
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to update storage"))
+      )
+    }
+  }
+
+  const handleTeleportMirrorBucket = async (
+    bucketID: string,
+    checked: boolean
+  ) => {
+    try {
+      const nextStatus = await toggleMutation.mutate({
+        id: bucketID,
+        teleportMirror: checked,
+      })
+      applyStatusToDraft(nextStatus)
+      toast.success(
+        checked
+          ? t(msg("Bucket will mirror your teleport capsules"))
+          : t(msg("Bucket removed from teleport mirrors"))
       )
     } catch (error) {
       toast.error(
@@ -704,7 +867,7 @@ const StorageTabContent: Component = () => {
       variant: "destructive",
       onConfirm: async () => {
         try {
-          await deleteMutation.mutateAsync(bucket.id)
+          await deleteMutation.mutate(bucket.id)
           setIsAdding(false)
           if (editingBucketID() === bucket.id) {
             setEditingBucketID("")
@@ -769,35 +932,28 @@ const StorageTabContent: Component = () => {
   }
 
   return (
-    <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
-      <div class="rounded-lg border bg-card/80 p-5 shadow-sm">
-        <div class="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-          <div>
-            <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
-              <HardDrive class="h-5 w-5 text-primary" />
-              <T>Private storage</T>
-            </h2>
-            <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-              <T>
-                Store new uploads and generated files in your own Hippius S3
-                bucket, and access your existing files.
-              </T>
-            </p>
-          </div>
-        </div>
-      </div>
+    <SettingsPage class="storage-settings-page">
+      <SettingsIntro
+        title={<T>Storage destination</T>}
+        description={
+          <T>
+            Store new uploads and generated files in your own Hippius S3 bucket,
+            and access your existing files.
+          </T>
+        }
+      />
 
       <SolidSwitch>
-        <Match when={statusQuery.isLoading || statusQuery.isPending}>
-          <div class="grid gap-4 md:grid-cols-[320px_1fr]">
+        <Match when={!status() && statusQuery.isPending}>
+          <div class="grid border-b border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
             <Skeleton class="h-64 rounded-lg" />
             <Skeleton class="h-[520px] rounded-lg" />
           </div>
         </Match>
-        <Match when={statusQuery.isError}>
+        <Match when={!status() && statusQuery.isError}>
           <div
             role="alert"
-            class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground"
+            class="border-b border-border p-6 text-sm text-muted-foreground"
           >
             <p>
               <T>Couldn't load storage settings.</T>
@@ -815,8 +971,8 @@ const StorageTabContent: Component = () => {
         </Match>
         <Match when={true}>
           <div class="space-y-4">
-            <div class="grid gap-4 md:grid-cols-[320px_1fr]">
-              <section class="rounded-lg border bg-card/80 p-4 shadow-sm">
+            <div class="grid border-b border-border md:grid-cols-[320px_1fr] md:divide-x md:divide-border">
+              <section class="border-b border-border p-4 md:border-b-0">
                 <div class="flex items-center justify-between gap-3">
                   <div class="flex items-center gap-2 text-sm font-semibold">
                     <ShieldCheck class="h-4 w-4 text-primary" />
@@ -842,7 +998,7 @@ const StorageTabContent: Component = () => {
                     <div
                       role="status"
                       aria-live="polite"
-                      class="mt-4 rounded-md border bg-background/70 p-4 text-sm text-muted-foreground"
+                      class="mt-4 py-3 text-sm text-muted-foreground"
                     >
                       <T>No Hippius buckets connected.</T>
                     </div>
@@ -866,6 +1022,12 @@ const StorageTabContent: Component = () => {
                           onDefaultToggle={(checked) =>
                             handleDefaultBucket(item.id, checked)
                           }
+                          onTeleportMirrorToggle={(checked) =>
+                            handleTeleportMirrorBucket(item.id, checked)
+                          }
+                          teleportMirrorAvailable={
+                            teleportTargetsQuery.isSuccess
+                          }
                           onEdit={() => handleEditBucket(item)}
                           onRemove={() => handleRemoveBucket(item)}
                         />
@@ -876,7 +1038,7 @@ const StorageTabContent: Component = () => {
               </section>
 
               <form
-                class="rounded-lg border bg-card/80 p-4 shadow-sm"
+                class="p-4"
                 onSubmit={handleSave}
                 aria-labelledby="hippius-storage-form-title"
               >
@@ -890,7 +1052,12 @@ const StorageTabContent: Component = () => {
                         when={isEditing()}
                         fallback={<T>Add Hippius S3 bucket</T>}
                       >
-                        <T>Edit Hippius S3 bucket</T>
+                        <Show
+                          when={editingRequiresReconnect()}
+                          fallback={<T>Edit Hippius S3 bucket</T>}
+                        >
+                          <T>Reconnect Hippius S3 bucket</T>
+                        </Show>
                       </Show>
                     </h3>
                     <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
@@ -916,7 +1083,7 @@ const StorageTabContent: Component = () => {
                       href={HIPPIUS_TOKEN_DOCS_URL}
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                      class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                       aria-label={t(msg("Open Hippius S3 token documentation"))}
                     >
                       <ExternalLink class="h-4 w-4" />
@@ -943,6 +1110,15 @@ const StorageTabContent: Component = () => {
                     </div>
                   }
                 >
+                  <Show when={editingRequiresReconnect()}>
+                    <div
+                      role="alert"
+                      class="mt-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                    >
+                      Re-enter both keys to reconnect this bucket in the current
+                      environment.
+                    </div>
+                  </Show>
                   <div
                     class="grid gap-4 pt-4 sm:grid-cols-2"
                     role="region"
@@ -970,7 +1146,11 @@ const StorageTabContent: Component = () => {
                         placeholder={
                           isEditing() ? t(msg("Stored token")) : "hip_..."
                         }
-                        aria-invalid={!!fieldErrors().accessKeyID || undefined}
+                        aria-invalid={
+                          !!fieldErrors().accessKeyID || undefined
+                            ? "true"
+                            : "false"
+                        }
                         aria-describedby={storageFieldDescribedBy(
                           storageFieldIds.accessKeyID,
                           !!accessKeyDescription(),
@@ -1002,7 +1182,7 @@ const StorageTabContent: Component = () => {
                         value={secretAccessKey()}
                         placeholder={t(msg("Paste secret access key"))}
                         aria-invalid={
-                          !!fieldErrors().secretAccessKey || undefined
+                          fieldErrors().secretAccessKey ? "true" : undefined
                         }
                         aria-describedby={storageFieldDescribedBy(
                           storageFieldIds.secretAccessKey,
@@ -1031,7 +1211,9 @@ const StorageTabContent: Component = () => {
                         spellcheck={false}
                         value={bucket()}
                         placeholder="my-private-ditto-bucket"
-                        aria-invalid={!!fieldErrors().bucket || undefined}
+                        aria-invalid={
+                          !!fieldErrors().bucket || undefined ? "true" : "false"
+                        }
                         aria-describedby={storageFieldDescribedBy(
                           storageFieldIds.bucket,
                           false,
@@ -1048,6 +1230,20 @@ const StorageTabContent: Component = () => {
                     <StorageField
                       label={t(msg("Endpoint"))}
                       inputId={storageFieldIds.endpoint}
+                      description={
+                        storageProviderKindForEndpoint(endpoint()) === "s3"
+                          ? t(
+                              msg(
+                                "Any S3-compatible endpoint works: AWS S3, Cloudflare R2, MinIO, Backblaze S3. Region defaults to {{region}}."
+                              ),
+                              { region: S3_STORAGE_DEFAULT_REGION }
+                            )
+                          : t(
+                              msg(
+                                "Hippius by default. Paste another S3-compatible endpoint to use your own bucket."
+                              )
+                            )
+                      }
                     >
                       <Input
                         id={storageFieldIds.endpoint}
@@ -1077,7 +1273,11 @@ const StorageTabContent: Component = () => {
                         autocorrect="off"
                         spellcheck={false}
                         value={region()}
-                        placeholder={HIPPIUS_STORAGE_DEFAULT_REGION}
+                        placeholder={
+                          storageProviderKindForEndpoint(endpoint()) === "s3"
+                            ? S3_STORAGE_DEFAULT_REGION
+                            : HIPPIUS_STORAGE_DEFAULT_REGION
+                        }
                         onInput={(event) => {
                           markDirty()
                           setRegion(event.currentTarget.value)
@@ -1114,7 +1314,7 @@ const StorageTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                         onClick={handleTest}
-                        disabled={isBusy()}
+                        disabled={isBusy() || !canTest()}
                       >
                         <Show
                           when={!testMutation.isPending}
@@ -1137,7 +1337,11 @@ const StorageTabContent: Component = () => {
                           <T>Cancel Edit</T>
                         </Show>
                       </Button>
-                      <Button type="submit" size="sm" disabled={isBusy()}>
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={isBusy() || !draftCanSave()}
+                      >
                         <Show
                           when={!saveMutation.isPending}
                           fallback={<Loader2 class="h-4 w-4 animate-spin" />}
@@ -1161,7 +1365,7 @@ const StorageTabContent: Component = () => {
           </div>
         </Match>
       </SolidSwitch>
-    </div>
+    </SettingsPage>
   )
 }
 

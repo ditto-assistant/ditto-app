@@ -36,6 +36,9 @@ import { queryClient } from "@/lib/queryClient"
 // Guard against duplicate observers across HMR re-evaluations of this module.
 const INSTALLED_FLAG = "__dittoMainContentGuardInstalled"
 
+/** Reports are buffered here so a harness can read them after the fact. */
+const REPORT_BUFFER = "__dittoMainContentRemounts"
+
 // Removals of a #main-content younger than this are boot/transition churn
 // (measured ~135ms after page load in the simulator), not a regression.
 const STABLE_ATTACH_MS = 2000
@@ -72,6 +75,18 @@ export function installDevMainContentGuard(): void {
   )
     ? performance.now()
     : null
+  let pageIsUnloading = false
+
+  // Closing a Playwright page (or a real browser tab) tears down #root and
+  // removes #main-content by definition. That is not a Suspense remount. The
+  // pagehide signal lands before DOM teardown and is restored on a bfcache
+  // pageshow, so runtime removals remain observable without page-close noise.
+  window.addEventListener("pagehide", () => {
+    pageIsUnloading = true
+  })
+  window.addEventListener("pageshow", () => {
+    pageIsUnloading = false
+  })
 
   const containsMainContent = (node: Node): boolean => {
     if (node.nodeType !== Node.ELEMENT_NODE) return false
@@ -91,6 +106,7 @@ export function installDevMainContentGuard(): void {
       }
       for (const node of mutation.removedNodes) {
         if (!containsMainContent(node)) continue
+        if (pageIsUnloading) continue
         const attachedAt = mainContentAttachedAt
         mainContentAttachedAt = null
         // Boot/transition churn: the skeleton→content swap replaces a
@@ -101,15 +117,29 @@ export function installDevMainContentGuard(): void {
         ) {
           continue
         }
+        const report = {
+          pendingQueries: pendingQueryKeys(),
+          href: location.href,
+          timestamp: performance.now(),
+        }
+        // Also buffered on window: the console prints the key list as a
+        // collapsed array, which cannot be read from a harness or an
+        // automated browser session — the reason this regression went
+        // undiagnosed while being plainly reported.
+        const buffer = flagged as unknown as Record<string, unknown[]>
+        if (!Array.isArray(buffer[REPORT_BUFFER])) buffer[REPORT_BUFFER] = []
+        ;(buffer[REPORT_BUFFER] as unknown[]).push(report)
         console.error(
-          "[REGRESSION] #main-content remounted — a descendant suspended the app-wide Suspense boundary. " +
-            "Find the unguarded cold query .data read (or the query that re-keyed into pending) and guard it " +
-            "at the source or add the missing inner <Suspense>. See AGENTS.md.",
-          {
-            pendingQueries: pendingQueryKeys(),
-            href: location.href,
-            timestamp: performance.now(),
-          }
+          "[REGRESSION] #main-content remounted while the shell was settled. " +
+            "Two causes produce this, and the pending queries below only hint at which: " +
+            "(1) a descendant suspended the app-wide <Suspense> — find the unguarded cold " +
+            "query .data read (or one that re-keyed into pending), guard it at the source, or " +
+            "add the missing inner boundary; (2) a gate above the shell swapped it out with a " +
+            "plain <Show>/<Switch> — e.g. a region gate answering 'resolving' again after a " +
+            "query reset. A gate must latch its last known answer rather than fall back to " +
+            "its loading arm mid-session; untracking a .data read does nothing for that case. " +
+            "See AGENTS.md.",
+          report
         )
       }
     }

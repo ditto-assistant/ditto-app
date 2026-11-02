@@ -1,0 +1,83 @@
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--background);
+  color: var(--foreground);
+}
+.catalog-element-root.product-shell {
+  display: block;
+  min-height: 100dvh;
+  height: auto;
+  padding: 72px 48px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  overflow: visible;
+}
+.catalog-element-root > div {
+  max-width: 100%;
+}
+.catalog-asset {
+  min-height: calc(100dvh - 144px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.catalog-asset img {
+  max-width: 90%;
+  max-height: 650px;
+  object-fit: contain;
+}
+.catalog-asset > svg {
+  max-width: 600px;
+  max-height: 500px;
+}
+.catalog-font {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  justify-content: center;
+  min-height: 650px;
+  line-height: 1.7;
+}
+.catalog-context {
+  font: 12px system-ui;
+  color: var(--muted-foreground);
+  padding: 40px;
+  text-align: center;
+}
+.catalog-element-root video {
+  max-width: 100%;
+  max-height: 650px;
+}
+.catalog-element-root audio {
+  max-width: 100%;
+  width: 480px;
+}
+.catalog-icon {
+  color: var(--foreground);
+}
+@media (max-width: 767px) {
+  .catalog-element-root.product-shell {
+    padding: 32px 18px;
+  }
+  .catalog-asset {
+    min-height: calc(100dvh - 64px);
+  }
+  .catalog-asset img {
+    max-width: 100%;
+    max-height: 600px;
+  }
+  .catalog-font {
+    min-height: 600px;
+    word-break: break-word;
+  }
+  .catalog-element-root input,
+  .catalog-element-root textarea,
+  .catalog-element-root button {
+    min-height: 44px;
+  }
+}

@@ -1,34 +1,52 @@
-import { ArchiveRestore, LoaderCircle, Search, Trash2 } from "lucide-solid"
+import { queryData } from "@/lib/queryData"
+import {
+  ArchiveRestore,
+  LoaderCircle,
+  Search,
+  Trash2,
+} from "@/components/shell/AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js"
+import { toast } from "@/lib/toast"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
+import {
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { hasErrorStatus } from "@/types/errors"
 
 const ArchivedTabContent: Component = () => {
   const t = useT()
   const [search, setSearch] = createSignal("")
   const { updateThread, deleteThread } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () =>
+    activeGraph().ready ? activeGraph().kgID : undefined
+  const { user } = useAuth()
   // Write actions (unarchive / delete-forever) must only show on a graph the
   // caller can write to. The list itself stays browsable on a read-only /
   // subscribed graph; only the mutating controls hide.
@@ -46,19 +64,49 @@ const ArchivedTabContent: Component = () => {
     enabled: () => activeKgID() !== undefined,
     staleTime: 60 * 1000,
     // No `fallback` here: it would resolve failures as an empty list and mask
-    // errors (isError would never fire). The archivedSessions memo guards
-    // isPending before reading .data, so no suspense risk.
+    // errors (isError would never fire). Retained rows avoid reading data while
+    // pending and keep the settled list mounted during a same-scope reload.
   })
 
-  const archivedSessions = createMemo(() => {
-    if (archivedQuery.isLoading || archivedQuery.isPending) return []
-    return archivedQuery.data?.items ?? []
-  })
+  const [archivedSessions, setArchivedSessions] = createStore<Session[]>([])
+  let retainedScope: string | undefined
+
+  createEffect(
+    () => {
+      const data = queryData(archivedQuery)
+      return {
+        userID: user()?.uid,
+        graph: activeGraph(),
+        error: archivedQuery.error,
+        items: data?.items.map((session) => deep(session)),
+      }
+    },
+    ({ userID, graph, error, items }) => {
+      const scope =
+        userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
+
+      if (scope !== retainedScope) {
+        retainedScope = scope
+        setArchivedSessions(reconcile([], "id"))
+      }
+
+      if (
+        !scope ||
+        graph.status === "missing" ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setArchivedSessions(reconcile([], "id"))
+      } else if (items) {
+        setArchivedSessions(reconcile(items, "id"))
+      }
+    }
+  )
 
   const filteredSessions = createMemo(() => {
     const term = search().trim().toLowerCase()
-    if (!term) return archivedSessions()
-    return archivedSessions().filter((session) =>
+    if (!term) return archivedSessions
+    return archivedSessions.filter((session) =>
       session.title.toLowerCase().includes(term)
     )
   })
@@ -107,63 +155,78 @@ const ArchivedTabContent: Component = () => {
     })
 
   return (
-    <div class="space-y-4 p-4">
-      <Card>
-        <CardHeader>
-          <div class="flex items-center justify-between gap-3">
-            <CardTitle>
-              <T>Archived agents</T>
-            </CardTitle>
-            <Show when={archivedQuery.isFetching}>
-              <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
-            </Show>
-          </div>
-        </CardHeader>
-        <CardContent class="space-y-4">
-          <div class="relative">
-            <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={search()}
-              onInput={(event) => setSearch(event.currentTarget.value)}
-              class="pl-9"
-              placeholder={t(msg("Search archived agents"))}
-              aria-label={t(msg("Search archived agents"))}
-            />
-          </div>
+    <SettingsPage>
+      <SettingsGroup
+        title={<T>Archived agents</T>}
+        bodyClass="settings-composed-body"
+        action={
+          <Show when={!archivedQuery.isPending && archivedQuery.isFetching}>
+            <LoaderCircle class="h-4 w-4 animate-spin text-muted-foreground" />
+          </Show>
+        }
+      >
+        <div class="settings-toolbar relative">
+          <Search class="pointer-events-none absolute left-6 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search()}
+            onInput={(event) => setSearch(event.currentTarget.value)}
+            class="pl-9"
+            placeholder={t(msg("Search archived agents"))}
+            aria-label={t(msg("Search archived agents"))}
+          />
+        </div>
 
-          <Switch>
-            {/* Error state — gated on "nothing to show" so a failed background
+        <Switch>
+          {/* Error state — gated on "nothing to show" so a failed background
                 refetch keeps the last-known list on screen. */}
-            <Match
-              when={archivedQuery.isError && archivedSessions().length === 0}
+          <Match when={archivedQuery.isError && archivedSessions.length === 0}>
+            <ErrorState
+              title={t(msg("Couldn't load archived agents"))}
+              message={t(
+                msg(
+                  "Something went wrong fetching your archived agents. Check your connection and try again."
+                )
+              )}
+              onRetry={() => archivedQuery.refetch()}
+            />
+          </Match>
+          {/* Skeleton only while nothing is on screen yet — a background
+              refetch must not blank the settled list (#2623). */}
+          <Match
+            when={archivedSessions.length === 0 && archivedQuery.isPending}
+          >
+            <SettingsEmpty
+              icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
+              title={<T>Loading archived agents</T>}
+            />
+          </Match>
+          <Match when={archivedSessions.length === 0}>
+            <SettingsEmpty
+              icon={<ArchiveRestore class="h-5 w-5" />}
+              title={<T>No archived agents</T>}
+              description={
+                <T>
+                  Agents you archive will appear here. You can restore or
+                  permanently delete them.
+                </T>
+              }
+            />
+          </Match>
+          <Match when={true}>
+            <Show
+              when={filteredSessions().length > 0}
+              fallback={
+                <SettingsEmpty
+                  icon={<Search class="h-5 w-5" />}
+                  title={<T>No archived agents match this search</T>}
+                  description={<T>Try another name.</T>}
+                />
+              }
             >
-              <ErrorState
-                title={t(msg("Couldn't load archived agents"))}
-                message={t(
-                  msg(
-                    "Something went wrong fetching your archived agents. Check your connection and try again."
-                  )
-                )}
-                onRetry={() => archivedQuery.refetch()}
-              />
-            </Match>
-            <Match when={filteredSessions().length === 0}>
-              <div class="rounded-md border border-dashed border-border px-4 py-8 text-center">
-                <p class="text-sm text-muted-foreground">
-                  <Show
-                    when={search().trim()}
-                    fallback={<T>No archived agents</T>}
-                  >
-                    <T>No archived agents match this search</T>
-                  </Show>
-                </p>
-              </div>
-            </Match>
-            <Match when={true}>
-              <div class="divide-y divide-border rounded-md border bg-background">
+              <div>
                 <For each={filteredSessions()}>
                   {(session) => (
-                    <div class="flex items-center gap-3 px-3 py-2.5">
+                    <div class="settings-row">
                       <div class="min-w-0 flex-1">
                         <div class="truncate text-sm font-medium text-foreground">
                           {session.title || t(msg("Untitled Agent"))}
@@ -204,11 +267,11 @@ const ArchivedTabContent: Component = () => {
                   )}
                 </For>
               </div>
-            </Match>
-          </Switch>
-        </CardContent>
-      </Card>
-    </div>
+            </Show>
+          </Match>
+        </Switch>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

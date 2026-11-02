@@ -1,5 +1,5 @@
 import { registerPlugin } from "@capacitor/core"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { isNativePlatform } from "@/lib/platform"
 
 interface DittoAppSettingsPlugin {
@@ -12,7 +12,7 @@ const DittoAppSettings =
 function showSettingsFallback(): void {
   toast.error("Unable to open Settings", {
     description:
-      "Open Settings → Apps → Ditto to update camera or microphone access.",
+      "Open Settings → Apps → Ditto to update notification, camera, or microphone access.",
   })
 }
 

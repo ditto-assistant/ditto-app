@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   alias: "main",
   setAlias: vi.fn(),
   query: {
+    isSuccess: true,
+    isRefetchError: false,
     isLoading: false,
     isPending: false,
     data: { knowledgeGraphs: [] as Record<string, unknown>[] },
@@ -25,7 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/activeGraphParam", () => ({
   activeGraphAlias: () => mocks.alias,
-  setActiveGraphAlias: mocks.setAlias,
+  canonicalizeActiveGraphAlias: mocks.setAlias,
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
 }))
@@ -61,7 +63,7 @@ describe("useActiveGraphState", () => {
       alias: "main",
       kgID: "",
       status: "main",
-      label: "Main memory",
+      label: "Main Memory",
       canWrite: true,
       ready: true,
     })
@@ -81,6 +83,33 @@ describe("useActiveGraphState", () => {
     })
   })
 
+  it.each([false, true])(
+    "preserves a custom Main Space name (company main=%s)",
+    (isCompanyMain) => {
+      mocks.alias = "custom-space"
+      mocks.query.data = {
+        knowledgeGraphs: [
+          {
+            alias: "custom-space",
+            kgID: "app_custom_owner",
+            isMain: false,
+            isCompanyMain,
+            name: "Main Space",
+            canWrite: true,
+          },
+        ],
+      }
+      const { result } = renderHook(useActiveGraphState)
+
+      expect(result()).toMatchObject({
+        alias: "custom-space",
+        kgID: "app_custom_owner",
+        status: "resolved",
+        label: "Main Space",
+      })
+    }
+  )
+
   it("exposes no readable KG while a non-main alias is loading", () => {
     mocks.alias = "team-space"
     mocks.query.isPending = true
@@ -97,7 +126,7 @@ describe("useActiveGraphState", () => {
       alias: "removed-space",
       kgID: "",
       status: "missing",
-      label: "Unavailable workspace",
+      label: "Unavailable Space",
       canWrite: false,
       ready: false,
     })
@@ -185,7 +214,10 @@ describe("useActiveGraphState", () => {
       canWrite: true,
       ready: true,
     })
-    expect(mocks.setAlias).toHaveBeenCalledWith("omniaura/engineering")
+    expect(mocks.setAlias).toHaveBeenCalledWith(
+      "omniaura/engineering",
+      "omniaura/old-engineering"
+    )
   })
 
   it("refuses unresolved, invalid, and read-only artifact write targets", () => {
@@ -194,7 +226,7 @@ describe("useActiveGraphState", () => {
         alias: "slow",
         kgID: "",
         status: "loading" as const,
-        label: "Loading workspace…",
+        label: "Loading Space…",
         canWrite: false,
         ready: false,
       },
@@ -202,7 +234,7 @@ describe("useActiveGraphState", () => {
         alias: "missing",
         kgID: "",
         status: "missing" as const,
-        label: "Unavailable workspace",
+        label: "Unavailable Space",
         canWrite: false,
         ready: false,
       },

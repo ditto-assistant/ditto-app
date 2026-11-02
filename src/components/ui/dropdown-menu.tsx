@@ -1,24 +1,18 @@
 import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-menu"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { omit } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
+import type { ComponentProps } from "@solidjs/web"
 
-function DropdownMenu(props: {
-  children: JSX.Element
-  modal?: boolean
-  /**
-   * Popper placement, e.g. "top-end" for a trigger anchored to the bottom of
-   * the viewport. Lives on the root (not the content) in Kobalte.
-   */
-  placement?: ComponentProps<typeof DropdownMenuPrimitive>["placement"]
-}) {
-  return (
-    <DropdownMenuPrimitive modal={props.modal} placement={props.placement}>
-      {props.children}
-    </DropdownMenuPrimitive>
-  )
+/**
+ * Pass-through root. Kobalte takes popper `placement` here (not on the
+ * content), e.g. "top-end" for a trigger anchored to the bottom of the
+ * viewport, alongside controlled `open` / `onOpenChange`.
+ */
+function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
+  return <DropdownMenuPrimitive {...props} />
 }
 
 function DropdownMenuPortal(
@@ -30,7 +24,8 @@ function DropdownMenuPortal(
 function DropdownMenuTrigger(
   props: ComponentProps<typeof DropdownMenuPrimitive.Trigger>
 ) {
-  const [local, rest] = splitProps(props, ["children"])
+  const local = props
+  const rest = omit(props, "children")
   return (
     <DropdownMenuPrimitive.Trigger {...rest}>
       {local.children}
@@ -43,7 +38,8 @@ function DropdownMenuContent(
     gapSize?: number
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "gapSize", "children"])
+  const local = props
+  const rest = omit(props, "class", "gapSize", "children")
   return (
     // Mount into the interactive overlay root (not <body>) so the menu stays
     // clickable when opened above an open modal. Modals isolate the background
@@ -53,9 +49,10 @@ function DropdownMenuContent(
     // actions collapse into this menu (the inline buttons are desktop-only).
     <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
       <DropdownMenuPrimitive.Content
+        data-slot="dropdown-menu-content"
         gapSize={local.gapSize ?? 4}
         class={cn(
-          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-paper ring-1 ring-border p-1.5",
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
           local.class
         )}
         {...rest}
@@ -78,18 +75,14 @@ function DropdownMenuItem(
     variant?: "default" | "destructive"
   }
 ) {
-  const [local, rest] = splitProps(props, [
-    "class",
-    "inset",
-    "variant",
-    "children",
-  ])
+  const local = props
+  const rest = omit(props, "class", "inset", "variant", "children")
   return (
     <DropdownMenuPrimitive.Item
       data-inset={local.inset}
       data-variant={local.variant ?? "default"}
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 transition-colors",
+        "focus:bg-accent focus:text-accent-foreground data-[variant=destructive]:text-destructive data-[variant=destructive]:focus:bg-destructive/10 dark:data-[variant=destructive]:focus:bg-destructive/20 data-[variant=destructive]:focus:text-destructive data-[variant=destructive]:*:[svg]:!text-destructive [&_svg:not([class*='text-'])]:text-muted-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg px-2.5 py-2 text-sm font-medium [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[inset]:pl-8 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 transition-colors",
         local.class
       )}
       {...rest}
@@ -102,11 +95,12 @@ function DropdownMenuItem(
 function DropdownMenuCheckboxItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.CheckboxItem>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children", "checked"])
+  const local = props
+  const rest = omit(props, "class", "children", "checked")
   return (
     <DropdownMenuPrimitive.CheckboxItem
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         local.class
       )}
       checked={local.checked}
@@ -131,11 +125,12 @@ function DropdownMenuRadioGroup(
 function DropdownMenuRadioItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.RadioItem>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <DropdownMenuPrimitive.RadioItem
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 rounded-sm py-1.5 pr-2 pl-8 text-sm outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "focus:bg-accent focus:text-accent-foreground relative flex cursor-default items-center gap-2 min-h-9 rounded-lg py-2 pr-3 pl-8 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         local.class
       )}
       {...rest}
@@ -155,7 +150,8 @@ function DropdownMenuLabel(
     inset?: boolean
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "inset", "children"])
+  const local = props
+  const rest = omit(props, "class", "inset", "children")
   return (
     <DropdownMenuPrimitive.GroupLabel
       data-inset={local.inset}
@@ -173,7 +169,8 @@ function DropdownMenuLabel(
 function DropdownMenuSeparator(
   props: ComponentProps<typeof DropdownMenuPrimitive.Separator>
 ) {
-  const [local, rest] = splitProps(props, ["class"])
+  const local = props
+  const rest = omit(props, "class")
   return (
     <DropdownMenuPrimitive.Separator
       class={cn("bg-border/40 -mx-1.5 my-1.5 h-px", local.class)}
@@ -183,7 +180,8 @@ function DropdownMenuSeparator(
 }
 
 function DropdownMenuShortcut(props: ComponentProps<"span">) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
     <span
       class={cn(
@@ -208,12 +206,13 @@ function DropdownMenuSubTrigger(
     inset?: boolean
   }
 ) {
-  const [local, rest] = splitProps(props, ["class", "inset", "children"])
+  const local = props
+  const rest = omit(props, "class", "inset", "children")
   return (
     <DropdownMenuPrimitive.SubTrigger
       data-inset={local.inset}
       class={cn(
-        "focus:bg-accent focus:text-accent-foreground data-[expanded]:bg-accent data-[expanded]:text-accent-foreground flex cursor-default items-center rounded-sm px-2 py-1.5 text-sm outline-hidden select-none data-[inset]:pl-8",
+        "focus:bg-accent focus:text-accent-foreground data-[expanded]:bg-accent data-[expanded]:text-accent-foreground flex cursor-default items-center gap-2 min-h-9 rounded-lg px-2.5 py-2 text-sm [@media(pointer:coarse)]:min-h-11 outline-hidden select-none data-[inset]:pl-8",
         local.class
       )}
       {...rest}
@@ -227,17 +226,25 @@ function DropdownMenuSubTrigger(
 function DropdownMenuSubContent(
   props: ComponentProps<typeof DropdownMenuPrimitive.SubContent>
 ) {
-  const [local, rest] = splitProps(props, ["class", "children"])
+  const local = props
+  const rest = omit(props, "class", "children")
   return (
-    <DropdownMenuPrimitive.SubContent
-      class={cn(
-        "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-paper ring-1 ring-border p-1.5",
-        local.class
-      )}
-      {...rest}
-    >
-      {local.children}
-    </DropdownMenuPrimitive.SubContent>
+    // Same portal as DropdownMenuContent, and for a second reason: the parent
+    // content is `overflow-x-hidden overflow-y-auto`, so a submenu rendered in
+    // place is clipped by it and positioned against that scroll box instead of
+    // the viewport. Left unportalled it lands off-screen next to a sidebar.
+    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
+      <DropdownMenuPrimitive.SubContent
+        data-slot="dropdown-menu-sub-content"
+        class={cn(
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 max-h-(--kb-popper-content-available-height) min-w-[min(12rem,calc(100vw-1rem))] max-w-[calc(100vw-1rem)] origin-(--kb-menu-content-transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          local.class
+        )}
+        {...rest}
+      >
+        {local.children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   )
 }
 

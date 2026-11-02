@@ -96,7 +96,7 @@ export const ArtifactDeleteApprovalCard: Component<{
   const onDelete = async () => {
     setOverride("deleting")
     try {
-      await mutation.mutateAsync({
+      await mutation.mutate({
         agentId: spec().agentId,
         artifactId: spec().artifactId,
         kg: scopedKg(),

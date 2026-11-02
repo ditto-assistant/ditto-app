@@ -1,21 +1,20 @@
-import { Bot, ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
+import { mcpHarnessIdentity } from "@/lib/mcpHarness"
+import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createMemo,
   createSignal,
   For,
-  mergeProps,
+  merge,
   Show,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
+import { conversationModel } from "@/components/shell/conversationContextData"
+import { AppMark } from "@/components/shell/Brand"
+import ActivitySummary from "@/components/shell/ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -27,26 +26,70 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { messageTokenUsage } from "@/lib/messageTokenUsage"
+import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
+import RecalledMemories from "./RecalledMemories"
+import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
+import ConnectorTranscript from "./ConnectorTranscript"
+import "./ConnectorTranscript.css"
+import {
+  parseConnectorSource,
+  parseTranscriptHeader,
+  type TranscriptMessage,
+} from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import InferenceTurnHeader from "./InferenceTurnHeader"
+import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
+import type { SaveAsWorkflowSource } from "./SaveAsWorkflowButton"
+import { assistantResponsePresentation } from "@/lib/assistantResponsePresentation"
+import "./ChatResponsePresentation.css"
+import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
+import {
+  genUICardTitleForUI,
+  reviveGenUICard,
+} from "@/components/shell/genUIDeckIndex"
+import {
+  type InferenceContext,
+  isStructuredKind,
+  prettyJSON,
+} from "@/lib/inferenceTrace"
 import SenderTag, {
   senderHue,
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
-import TypingIndicator from "./TypingIndicator"
+import type { JSX } from "@solidjs/web"
 
 interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageOrigin?: string
   isOptimistic?: boolean
+  /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
+   *  pending row the server already finished is optimistic (no durable id for
+   *  its actions) but no longer streaming. */
+  isStreaming?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
+  /** Server-stamped MCP attribution, separate from the caller source label. */
+  memoryMetadata?: Record<string, unknown>
+  // Provenance detail for the source; for chat connectors this is the channel
+  // or chat label, e.g. "#frontend".
+  sourceContext?: string
+  // Reading user's display name, used to right-align their own messages in an
+  // ingested transcript. Optional — absent just means every bubble is incoming.
+  ownerName?: string
+  /** Decoded memory imports retain their sender/body boundaries and raw parts. */
+  connectorMessages?: readonly TranscriptMessage[]
+  connectorAttachments?: ContentV2[]
   // Action visibility control
   hideActions?: {
     delete?: boolean
+    feedback?: boolean
   }
   /**
    * True only for the single latest user/assistant pair in the active thread
@@ -62,11 +105,22 @@ interface ChatMessageProps {
    * Renders the provenance banner variant and suppresses Edit.
    */
   isAgentSaved?: boolean
+  /**
+   * Provenance of a turn recorded through an inference endpoint (parsed from
+   * the pair's sourceContext). Renders the kind header, pretty JSON for
+   * structured outputs, and the system-prompt disclosure.
+   */
+  inference?: InferenceContext | null
   menuProps: {
     id: string
   }
   // Progressive image rendering (only for partial images during streaming)
   imagePartial?: string
+  /**
+   * What Auto chose for this streaming reply. While the reply starts it heads
+   * the reply as Ditto tuning the request, then collapses away.
+   */
+  autoDecision?: AutoDecision
   // v2 content arrays (already presigned by backend)
   inputParts?: ContentV2[]
   outputParts?: ContentV2[]
@@ -94,19 +148,33 @@ interface ChatMessageProps {
   kgID?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
+  /** Backroom-controlled Gen UI capability for tool-result presentation. */
+  genUIEnabled?: boolean
+  /**
+   * The saved turn a finalized assistant reply belongs to; offers "Save as
+   * workflow" on its Details row when the turn used tools.
+   */
+  saveAsWorkflow?: SaveAsWorkflowSource
+  /**
+   * Rendered under the reply, inside the row's column (so it follows the
+   * bubble's alignment on every layout): the end-of-turn workflow suggestion.
+   */
+  afterReply?: JSX.Element
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
   // SolidJS: Use mergeProps for defaults instead of destructuring
-  const props = mergeProps(
+  const props = merge(
     {
       isOptimistic: false,
       hideActions: {},
     },
     rawProps
   )
+  const isStreaming = () => props.isStreaming ?? props.isOptimistic
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
+  const responseModel = createMemo(() => conversationModel(props.outputParts))
   const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
   // Another member's user row in a shared-graph group chat (never self/Ditto —
   // the feed only sets senderTag for those rows, and we re-gate on isUser here).
@@ -118,6 +186,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const compose = useComposeContext()
 
   const onDelete = () => {
+    if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
     if (props.isOptimistic) return
     confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
@@ -127,13 +196,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // message from whichever representation is populated (v2 parts preferred,
   // legacy content as a fallback).
   const getMessageText = (): string => {
-    if (props.inputParts) {
+    if (props.inputParts && props.inputParts.length > 0) {
       return props.inputParts
         .filter((part) => part.type === "text")
         .map((part) => part.content)
         .join("")
     }
-    if (props.outputParts) {
+    if (props.outputParts && props.outputParts.length > 0) {
       return props.outputParts
         .filter((part) => part.type === "text")
         .map((part) => part.content)
@@ -202,23 +271,112 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
+  // Slack/Telegram/Discord ingest a whole group of platform messages as one
+  // pair. The assistant side is a transcript, so render it as bubbles rather
+  // than as a single markdown blob.
+  const connectorSource = createMemo(() =>
+    props.isUser ? null : parseConnectorSource(props.source)
+  )
+  // The connectors write a synthetic user-side header, `[slack · #frontend ·
+  // 2026-08-06 21:44]`. Presented as a channel chip rather than literal
+  // bracket text — it is provenance, not something anyone said.
+  const connectorHeader = createMemo(() => {
+    if (!props.isUser || !parseConnectorSource(props.source)) return null
+    const parts = props.inputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return parseTranscriptHeader(getMessageText())
+  })
+  // Only take over rendering when the payload is purely text. A connector pair
+  // that carries an image or tool part keeps the normal parts renderer.
+  const connectorTranscript = createMemo(() => {
+    const connector = connectorSource()
+    if (!connector) return null
+    if (props.connectorMessages) return connector
+    const parts = props.outputParts
+    if (parts && !parts.every((part) => part.type === "text")) return null
+    return connector
+  })
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const isOnboardingMessage = () =>
+    props.source === "onboarding" && !props.isUser
+  const isOnboardingCard = () =>
+    isOnboardingMessage() &&
+    Boolean(
+      props.outputParts?.some(
+        (part) =>
+          part.type === "tool_result" &&
+          part.toolCallResponse?.output.includes('"kind":"onboarding_setup"')
+      )
+    )
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
-  // "mcp" is the save_memory default when the client sent no name; anything
-  // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
-  const agentMemorySourceLabel = () =>
-    props.source && props.source !== "mcp" ? props.source : t(msg("an agent"))
+  const inference = () => props.inference ?? null
+  // Structured-output assistant rows (title prompts, JSON tool calls) render
+  // their payload as pretty-printed JSON instead of markdown prose.
+  const structuredOutput = createMemo(() => {
+    const ctx = inference()
+    if (!ctx || props.isUser || !isStructuredKind(ctx.kind)) return null
+    const text = (props.outputParts ?? [])
+      .filter((part) => part.type === "text")
+      .map((part) => part.content)
+      .join("")
+    return prettyJSON(text)
+  })
+  const agentMemorySourceLabel = () => {
+    const harness = mcpHarnessIdentity({
+      mcpHarness: props.memoryMetadata?._dittoMCPHarness,
+    })
+    if (harness) return harness.name
+    // Older records keep their reported source when no recorded client
+    // identity is available; this text does not establish a branded agent.
+    return props.source && props.source !== "mcp"
+      ? props.source
+      : t(msg("an agent"))
+  }
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
     hasAndroidExplicitContentSafety(
       props.isUser ? props.inputParts : props.outputParts
     )
+  // Text responses are rendered through MarkdownRenderer in every assistant
+  // presentation path (plain messages, multipart responses, transcripts and
+  // summaries). Deriving this capability from the reactive source avoids one
+  // MutationObserver per message row while excluding image/tool-only replies.
+  const hasCopyableRenderedMarkdown = createMemo(() => {
+    if (props.isUser || isAndroidExplicitContentHidden()) return false
+    const text =
+      props.outputParts && props.outputParts.length > 0
+        ? props.outputParts
+            .filter((part) => part.type === "text")
+            .map((part) => part.content)
+            .join("")
+        : (props.content ?? "")
+    return text.trim().length > 0
+  })
   const shouldShowPendingModerationSmoke = () =>
     !props.isUser &&
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
     (props.pendingModerationText?.length ?? 0) > 0
+  const responsePresentation = createMemo(() =>
+    assistantResponsePresentation({
+      parts: props.outputParts,
+      legacyText: props.content,
+      // A completed optimistic row is still hydrating its durable copy, so
+      // "No reply was saved" must wait for it.
+      isStreaming: !!props.isOptimistic,
+      isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
+    })
+  )
+  const showUnknownResponse = () =>
+    !props.isUser &&
+    !connectorSource() &&
+    !isOnboardingMessage() &&
+    !isArtifactEdit() &&
+    !isAndroidExplicitContentHidden() &&
+    !shouldShowPendingModerationSmoke() &&
+    responsePresentation().kind === "unknown" &&
+    (props.outputParts?.length ?? 0) > 0
   const [summaryOpen, setSummaryOpen] = createSignal(false)
   const pendingModerationLines = createMemo(() => {
     const runeCount = Array.from(props.pendingModerationText ?? "").length
@@ -233,17 +391,236 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     })
   })
 
+  // Which card this turn answered: the live-session record wins (it has the
+  // freshest copy), then the durable a2ui echo the backend stamps on the
+  // pair's first text part. An echo without display copy falls back to the
+  // card's title from loaded history, then to a generic label.
+  const pairProvenance = (): GenUIProvenance | undefined => {
+    const recorded = genUIProvenanceFor(props.menuProps.id)
+    if (recorded) return recorded
+    const echoed = props.inputParts?.find((part) => part.a2ui)?.a2ui
+    if (!echoed) return undefined
+    return {
+      uiId: echoed.uiId,
+      cardTitle:
+        echoed.cardTitle ||
+        genUICardTitleForUI(echoed.uiId) ||
+        "Answered a card",
+      actionLabel: echoed.actionLabel ?? "",
+    }
+  }
+
+  const usesCompactMessageMeta = () =>
+    !parseConnectorSource(props.source) &&
+    !senderIdentity() &&
+    !props.isAgentSaved &&
+    !props.inference &&
+    !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
+
+  const usesRendererFooter = () =>
+    !props.isUser &&
+    (props.outputParts?.length ?? 0) > 0 &&
+    !connectorTranscript() &&
+    !structuredOutput() &&
+    !isRealtimeSummary() &&
+    !isArtifactEdit() &&
+    (hasContent() || props.isOptimistic || showUnknownResponse())
+  const usageInMenu = () => !!usesRendererFooter() && !isOnboardingMessage()
+  const responseUsage = createMemo(() => messageTokenUsage(props.outputParts))
+  // The agent has started on the reply: anything beyond the memories Ditto
+  // recalled for it and its usage.
+  const agentStarted = createMemo(() =>
+    (props.outputParts ?? []).some(
+      (part) => part.type !== "seed_memories" && part.type !== "token_usage"
+    )
+  )
+  const MessageUtility = () => (
+    <div
+      class={cn(
+        "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
+        props.isUser ? "flex-row-reverse" : "flex-row",
+        usesCompactMessageMeta() && "is-compact-message-meta"
+      )}
+    >
+      {/* Avatar. Other-author rows (shared-graph group chat) get colored
+            initials — we don't have the author's photo, and showing the
+            VIEWER's avatar on someone else's message would be wrong. */}
+      <Show when={!connectorSource()}>
+        <div
+          class="shrink-0"
+          role="img"
+          aria-label={
+            !props.isUser
+              ? t(msg("Ditto assistant message"))
+              : senderIdentity()?.resolved
+                ? t(msg("Message from {{name}}"), {
+                    name: senderIdentity()!.label,
+                  })
+                : t(msg("User message"))
+          }
+        >
+          <Show
+            when={!props.isUser}
+            fallback={
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
+                <Show when={!senderIdentity()}>
+                  <Show when={!!props.userAvatarSrc}>
+                    <AvatarImage
+                      src={props.isUser ? avatar() : DITTO_AVATAR}
+                      alt={
+                        props.isUser
+                          ? t(msg("User Avatar"))
+                          : t(msg("Ditto Avatar"))
+                      }
+                      class="object-cover"
+                      draggable={false}
+                    />
+                  </Show>
+                </Show>
+                <AvatarFallback
+                  aria-hidden="true"
+                  class={
+                    senderIdentity() ? "sender-avatar-fallback" : undefined
+                  }
+                  style={
+                    senderIdentity()
+                      ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
+                      : undefined
+                  }
+                >
+                  {senderIdentity()
+                    ? senderInitials(senderIdentity()!)
+                    : props.isUser
+                      ? "U"
+                      : "AI"}
+                </AvatarFallback>
+              </Avatar>
+            }
+          >
+            <span class="message-glyph-avatar" aria-hidden="true">
+              <AppMark size={20} />
+            </span>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Unified flex container for both optimistic and non-optimistic states */}
+      <div
+        class={cn(
+          // min-w-0 so this wrapper can shrink below its content width on a
+          // narrow phone. Without it the automatic minimum size keeps the row
+          // at full content width and the action rail overhangs the viewport.
+          "chat-message-utility-content flex items-center gap-1.5 flex-1 min-w-0",
+          props.isUser ? "flex-row-reverse" : "flex-row"
+        )}
+      >
+        {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
+        <Show when={senderIdentity()}>
+          {(identity) => <SenderTag identity={identity()} />}
+        </Show>
+        {/* No `opacity-70` here. The row already renders in muted foreground;
+              dimming muted text a second time took the timestamp to 3.9:1,
+              under the 4.5:1 floor. Muted alone is the intended weight. */}
+        <Show when={!usesCompactMessageMeta()}>
+          <div class="chat-message-timestamp text-xs min-w-0 truncate">
+            {formatChatTimestamp(props.timestamp)}
+          </div>
+        </Show>
+
+        {/* A pending assistant reply renders no placeholder at all; the row
+              stays empty until the first token arrives. */}
+        <Show when={!(props.isOptimistic && !props.isUser)}>
+          <Show when={!isOnboardingMessage()}>
+            <MessageActions
+              isUser={props.isUser}
+              usage={usageInMenu() ? responseUsage() : undefined}
+              timestampLabel={formatChatTimestamp(props.timestamp)}
+              canCopy={
+                !isAndroidExplicitContentHidden() &&
+                getMessageText().trim().length > 0
+              }
+              canEvaluate={responsePresentation().hasVisibleOutput}
+              compact={!props.isUser}
+              compactUser={props.isUser && usesCompactMessageMeta()}
+              menuOnlyDocumentAction={usesCompactMessageMeta()}
+              modelLabel={
+                !props.isUser && usesCompactMessageMeta()
+                  ? (responseModel() ?? undefined)
+                  : undefined
+              }
+              canCopyUnformatted={hasCopyableRenderedMarkdown()}
+              copyUnformattedSource={getMessageText()}
+              saveResponseSource={
+                !connectorSource() && hasCopyableRenderedMarkdown()
+                  ? getMessageText()
+                  : undefined
+              }
+              pairID={props.menuProps.id}
+              kgID={props.kgID}
+              hideActions={props.hideActions}
+              isOptimistic={props.isOptimistic}
+              initialFeedbackType={props.feedbackType}
+              initialFeedbackComment={props.feedbackComment}
+              onCopy={async () => {
+                triggerHaptic(HapticPattern.Light)
+                if (isAndroidExplicitContentHidden()) return false
+
+                const textToCopy = getMessageText()
+
+                // Copy to clipboard - inline feedback handled by MessageActions.
+                // copyTextToClipboard falls back to execCommand on mobile
+                // WebViews where navigator.clipboard is unavailable (#1552).
+                if (textToCopy) {
+                  const success = await copyTextToClipboard(textToCopy)
+                  if (!success) {
+                    toast.error(t(msg("Failed to copy to clipboard")))
+                  }
+                  return success
+                }
+                return false
+              }}
+              onDelete={onDelete}
+              canDelete={canDelete()}
+              canEdit={canEdit()}
+              onEdit={onEdit}
+            />
+          </Show>
+        </Show>
+      </div>
+    </div>
+  )
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      class={cn(
-        "flex flex-col w-full", // stack each message
-        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
-      )}
+      class={[
+        cn(
+          "chat-message-row flex flex-col w-full", // stack each message
+          props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        ),
+        {
+          "is-user": props.isUser,
+          "has-other-author": !!senderIdentity(),
+          "has-compact-message-meta": usesCompactMessageMeta(),
+          "is-assistant": !props.isUser,
+          "is-agent-memory": isAgentMemory(),
+          "is-agent-message": props.isUser && props.messageOrigin === "mcp",
+          "is-onboarding-message": isOnboardingMessage(),
+          "is-onboarding-card": isOnboardingCard(),
+          "has-response-layout": !props.isUser && !connectorSource(),
+        },
+      ]}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
-      <Show when={hasContent() || props.isOptimistic}>
-        <div class="max-w-[95%] pt-2 overflow-visible relative">
+      <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
+        <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -252,16 +629,24 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 fallback={
                   <Card
                     class={cn(
-                      "py-0",
+                      "chat-message-card py-0",
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
                       isAgentMemory() &&
                         "bg-muted/40 border border-sky-200 dark:border-sky-900 text-foreground",
+                      inference()?.kind === "auto_review" &&
+                        "border border-amber-300/70 dark:border-amber-800",
+                      inference() &&
+                        isStructuredKind(inference()!.kind) &&
+                        "border border-violet-300/70 dark:border-violet-800",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <AgentMessageLabel />
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
@@ -279,6 +664,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         </span>
                       </div>
                     </Show>
+                    <Show when={inference()}>
+                      {(ctx) => (
+                        <InferenceTurnHeader
+                          context={ctx()}
+                          showSystemPrompt={props.isUser}
+                        />
+                      )}
+                    </Show>
                     <CardContent class="p-3 sm:p-4 relative">
                       {/* Message content with markdown rendering */}
                       <div
@@ -287,27 +680,137 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           props.isUser ? "chat-text-user" : "chat-text-agent"
                         )}
                       >
-                        {/* Show skeleton placeholder for optimistic messages without content */}
-                        <Show when={props.isOptimistic && !hasContent()}>
-                          <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
-                            <div class="h-3 bg-muted-foreground/20 rounded w-3/4"></div>
-                            <div class="h-3 bg-muted-foreground/20 rounded w-1/2"></div>
-                          </div>
+                        <Show when={showUnknownResponse()}>
+                          <p
+                            class="chat-response-unavailable"
+                            data-testid="response-outcome-unknown"
+                          >
+                            <T>No reply was saved.</T>
+                          </p>
                         </Show>
-
                         {/* Render v2 parts if provided (images/files already presigned) */}
                         <Show when={props.inputParts && props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.inputParts!}
-                            keyPrefix="in"
-                          />
+                          <Show
+                            when={connectorHeader()}
+                            fallback={
+                              <MessagePartsRenderer
+                                parts={props.inputParts!}
+                                keyPrefix="in"
+                                genUIEnabled={props.genUIEnabled}
+                              />
+                            }
+                          >
+                            {(header) => (
+                              <span class="connector-header-chip">
+                                <span class="connector-header-platform">
+                                  {header().platform}
+                                </span>
+                                <Show when={header().channel}>
+                                  <span class="connector-header-channel">
+                                    {header().channel}
+                                  </span>
+                                </Show>
+                                <Show when={header().timestamp}>
+                                  <span class="connector-header-time">
+                                    {header().timestamp}
+                                  </span>
+                                </Show>
+                              </span>
+                            )}
+                          </Show>
+                        </Show>
+                        {/* A turn born from a Gen UI card says so, and the
+                            chip walks back to that card (reviving it if it
+                            was dismissed). In-memory provenance: present for
+                            the live session; a backend echo on the pair is
+                            the durable half. */}
+                        <Show
+                          when={props.isUser ? pairProvenance() : undefined}
+                        >
+                          {(provenance) => (
+                            <button
+                              type="button"
+                              data-gen-ui-provenance
+                              onClick={() => reviveGenUICard(provenance().uiId)}
+                            >
+                              <span aria-hidden="true">▣</span>
+                              <span>{provenance().cardTitle}</span>
+                              <Show when={provenance().actionLabel}>
+                                <span>· {provenance().actionLabel}</span>
+                              </Show>
+                            </button>
+                          )}
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
-                          <MessagePartsRenderer
-                            parts={props.outputParts!}
-                            keyPrefix="out"
-                            streamingArgs={props.streamingArgs}
-                          />
+                          <Show
+                            when={connectorTranscript()}
+                            fallback={
+                              <Show
+                                when={structuredOutput()}
+                                fallback={
+                                  <MessagePartsRenderer
+                                    parts={props.outputParts!}
+                                    keyPrefix="out"
+                                    streamingArgs={props.streamingArgs}
+                                    genUIEnabled={props.genUIEnabled}
+                                    isMessageStreaming={isStreaming()}
+                                    compactAssistant
+                                    usageInMenu={usageInMenu()}
+                                    saveAsWorkflow={props.saveAsWorkflow}
+                                    // The start line while the reply starts
+                                    // (from before its first part), then
+                                    // what Ditto recalled, which stays.
+                                    header={
+                                      <>
+                                        <Show when={isStreaming()}>
+                                          <ReplyStartLine
+                                            decision={props.autoDecision}
+                                            started={agentStarted()}
+                                          />
+                                        </Show>
+                                        <RecalledMemories
+                                          parts={props.outputParts}
+                                          starting={!!isStreaming()}
+                                        />
+                                      </>
+                                    }
+                                    footer={
+                                      usesRendererFooter() ? (
+                                        <MessageUtility />
+                                      ) : undefined
+                                    }
+                                  />
+                                }
+                              >
+                                {(json) => (
+                                  <pre
+                                    class="not-prose overflow-x-auto rounded-md bg-muted/60 px-3 py-2 font-mono text-xs leading-relaxed"
+                                    data-testid="structured-output-json"
+                                  >
+                                    {json()}
+                                  </pre>
+                                )}
+                              </Show>
+                            }
+                          >
+                            {(connector) => (
+                              <>
+                                <ConnectorTranscript
+                                  content={getMessageText()}
+                                  messages={props.connectorMessages}
+                                  platform={connector().platform}
+                                  channel={props.sourceContext}
+                                  ownerName={props.ownerName}
+                                />
+                                <Show when={props.connectorAttachments?.length}>
+                                  <MessagePartsRenderer
+                                    parts={props.connectorAttachments!}
+                                    keyPrefix="connector-attachments"
+                                  />
+                                </Show>
+                              </>
+                            )}
+                          </Show>
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
                           <div
@@ -342,21 +845,38 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             )
                           }
                         >
-                          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                          <Show
+                            when={connectorSource()}
+                            fallback={
+                              <MarkdownRenderer math>
+                                {props.content}
+                              </MarkdownRenderer>
+                            }
+                          >
+                            {(connector) => (
+                              <ConnectorTranscript
+                                content={getMessageText()}
+                                messages={props.connectorMessages}
+                                platform={connector().platform}
+                                channel={props.sourceContext}
+                                ownerName={props.ownerName}
+                              />
+                            )}
+                          </Show>
                         </Show>
                       </div>
                     </CardContent>
                   </Card>
                 }
               >
-                {/* File edit bubble — violet card for both user and assistant */}
-                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
+                {/* File edit bubble — neutral in the monochrome product shell. */}
+                <div
+                  class="bg-muted rounded-md border border-border"
+                  data-chat-inline-card
+                >
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
-                    <Pencil
-                      size={14}
-                      class="text-violet-600 dark:text-violet-400"
-                    />
-                    <span class="text-xs font-medium text-violet-600 dark:text-violet-400">
+                    <Pencil size={14} class="text-muted-foreground" />
+                    <span class="text-xs font-medium text-muted-foreground">
                       {props.isUser ? (
                         <T>File edit request</T>
                       ) : (
@@ -366,7 +886,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </div>
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100 text-base",
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-foreground text-base",
                       props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
@@ -380,6 +900,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.inputParts!}
                         keyPrefix="in"
+                        genUIEnabled={props.genUIEnabled}
                       />
                     </Show>
                     <Show
@@ -392,6 +913,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        genUIEnabled={props.genUIEnabled}
+                        isMessageStreaming={isStreaming()}
                       />
                     </Show>
                     <Show
@@ -406,179 +929,59 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                     </Show>
                   </div>
                 </div>
               </Show>
             }
           >
-            {/* Collapsible voice session summary */}
-            <Collapsible open={summaryOpen()} onOpenChange={setSummaryOpen}>
-              <div class="bg-orange-50 dark:bg-orange-950/30 rounded-md border border-orange-200 dark:border-orange-800">
-                <CollapsibleTrigger asChild>
-                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors rounded-md">
-                    <Mic
-                      size={16}
-                      class="text-orange-600 dark:text-orange-400"
-                    />
-                    <span class="flex-1 text-sm font-medium text-orange-700 dark:text-orange-300">
-                      <T>Voice session summary</T>
-                    </span>
-                    <Show
-                      when={summaryOpen()}
-                      fallback={
-                        <ChevronRight
-                          size={16}
-                          class="text-orange-600 dark:text-orange-400"
-                        />
-                      }
-                    >
-                      <ChevronDown
-                        size={16}
-                        class="text-orange-600 dark:text-orange-400"
+            <ActivitySummary
+              open={summaryOpen()}
+              onOpenChange={setSummaryOpen}
+              title={t(msg("Voice session summary"))}
+              metadata={
+                props.isOptimistic
+                  ? t(msg("Finalizing"))
+                  : t(msg("Session complete"))
+              }
+            >
+              <div
+                class={cn(
+                  "prose dark:prose-invert max-w-none text-base",
+                  props.isUser ? "chat-text-user" : "chat-text-agent"
+                )}
+              >
+                <Show when={props.outputParts && props.outputParts.length > 0}>
+                  <MessagePartsRenderer
+                    parts={props.outputParts!}
+                    keyPrefix="out"
+                    genUIEnabled={props.genUIEnabled}
+                    isMessageStreaming={isStreaming()}
+                    compactAssistant
+                    header={
+                      <RecalledMemories
+                        parts={props.outputParts}
+                        starting={!!isStreaming()}
                       />
-                    </Show>
-                  </div>
-                </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3">
-                  <div
-                    class={cn(
-                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100 text-base",
-                      props.isUser ? "chat-text-user" : "chat-text-agent"
-                    )}
-                  >
-                    <Show
-                      when={props.outputParts && props.outputParts.length > 0}
-                    >
-                      <MessagePartsRenderer
-                        parts={props.outputParts!}
-                        keyPrefix="out"
-                      />
-                    </Show>
-                    <Show
-                      when={
-                        !(props.outputParts && props.outputParts.length > 0)
-                      }
-                    >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
-                    </Show>
-                  </div>
-                </CollapsibleContent>
+                    }
+                  />
+                </Show>
+                <Show
+                  when={!(props.outputParts && props.outputParts.length > 0)}
+                >
+                  <MarkdownRenderer math>{props.content}</MarkdownRenderer>
+                </Show>
               </div>
-            </Collapsible>
+            </ActivitySummary>
           </Show>
         </div>
       </Show>
 
-      {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
-      <div
-        class={cn(
-          "mt-1.5 mb-1.5 flex items-center gap-2 w-full",
-          props.isUser ? "flex-row-reverse" : "flex-row"
-        )}
-      >
-        {/* Avatar. Other-author rows (shared-graph group chat) get colored
-            initials — we don't have the author's photo, and showing the
-            VIEWER's avatar on someone else's message would be wrong. */}
-        <div
-          class="shrink-0"
-          role="img"
-          aria-label={
-            !props.isUser
-              ? t(msg("Ditto assistant message"))
-              : senderIdentity()?.resolved
-                ? t(msg("Message from {{name}}"), {
-                    name: senderIdentity()!.label,
-                  })
-                : t(msg("User message"))
-          }
-        >
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <Show when={!senderIdentity()}>
-              <AvatarImage
-                src={props.isUser ? avatar() : DITTO_AVATAR}
-                alt={
-                  props.isUser ? t(msg("User Avatar")) : t(msg("Ditto Avatar"))
-                }
-                class="object-cover"
-                draggable={false}
-              />
-            </Show>
-            <AvatarFallback
-              aria-hidden="true"
-              class={senderIdentity() ? "sender-avatar-fallback" : undefined}
-              style={
-                senderIdentity()
-                  ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
-                  : undefined
-              }
-            >
-              {senderIdentity()
-                ? senderInitials(senderIdentity()!)
-                : props.isUser
-                  ? "U"
-                  : "AI"}
-            </AvatarFallback>
-          </Avatar>
-        </div>
-
-        {/* Unified flex container for both optimistic and non-optimistic states */}
-        <div
-          class={cn(
-            "flex items-center gap-1.5 flex-1",
-            props.isUser ? "flex-row-reverse" : "flex-row"
-          )}
-        >
-          {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
-          <Show when={senderIdentity()}>
-            {(identity) => <SenderTag identity={identity()} />}
-          </Show>
-          <div class="text-xs opacity-70 shrink-0">
-            {formatChatTimestamp(props.timestamp)}
-          </div>
-
-          {/* Assistant optimistic: TypingIndicator, otherwise: MessageActions */}
-          <Show
-            when={props.isOptimistic && !props.isUser}
-            fallback={
-              <MessageActions
-                isUser={props.isUser}
-                pairID={props.menuProps.id}
-                kgID={props.kgID}
-                hideActions={props.hideActions}
-                isOptimistic={props.isOptimistic}
-                initialFeedbackType={props.feedbackType}
-                initialFeedbackComment={props.feedbackComment}
-                onCopy={async () => {
-                  triggerHaptic(HapticPattern.Light)
-                  if (isAndroidExplicitContentHidden()) return false
-
-                  const textToCopy = getMessageText()
-
-                  // Copy to clipboard - inline feedback handled by MessageActions.
-                  // copyTextToClipboard falls back to execCommand on mobile
-                  // WebViews where navigator.clipboard is unavailable (#1552).
-                  if (textToCopy) {
-                    const success = await copyTextToClipboard(textToCopy)
-                    if (!success) {
-                      toast.error(t(msg("Failed to copy to clipboard")))
-                    }
-                    return success
-                  }
-                  return false
-                }}
-                onDelete={onDelete}
-                canDelete={canDelete()}
-                canEdit={canEdit()}
-                onEdit={onEdit}
-              />
-            }
-          >
-            <TypingIndicator />
-          </Show>
-        </div>
-      </div>
+      <Show when={!usesRendererFooter()}>
+        <MessageUtility />
+      </Show>
+      {props.afterReply}
     </div>
   )
 }

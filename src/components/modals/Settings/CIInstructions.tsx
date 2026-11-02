@@ -1,4 +1,5 @@
-import { Check, Copy, Search } from "lucide-solid"
+import { queryData } from "@/lib/queryData"
+import { Check, Copy, Search } from "@/components/shell/AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { Button } from "@/components/ui/button"
@@ -78,10 +79,10 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   // claim screen / settings modal). Until it resolves, treat as not-connected
   // (falls through to the manual owner/repo input).
   const ghConnected = createMemo(
-    () => !ghStatus.isPending && !!ghStatus.data?.connected
+    () => !ghStatus.isPending && !!queryData(ghStatus)?.connected
   )
   const repoList = createMemo<GitHubRepo[]>(() =>
-    repos.isPending ? [] : (repos.data ?? [])
+    repos.isPending ? [] : (queryData(repos) ?? [])
   )
   const filteredRepos = createMemo(() => {
     const q = repoQuery().trim().toLowerCase()
@@ -126,7 +127,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
           {(p) => (
             <button
               type="button"
-              aria-pressed={platform() === p.id}
+              aria-pressed={platform() === p.id ? "true" : "false"}
               onClick={() => setPlatform(p.id)}
               class={cn(
                 "rounded border px-2.5 py-1 text-xs transition-colors",
@@ -188,7 +189,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
                 {(r) => (
                   <button
                     type="button"
-                    aria-pressed={repo() === r.fullName}
+                    aria-pressed={repo() === r.fullName ? "true" : "false"}
                     onClick={() => setRepo(r.fullName)}
                     class={cn(
                       "rounded border px-2 py-1 font-mono text-[11px] transition-colors",

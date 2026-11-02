@@ -18,21 +18,43 @@ describe("capability manifest", () => {
     expect(result.success).toBe(true)
   })
 
+  it("preserves qualification availability and real Settings gates", () => {
+    expect(getCapability("settings.dev")?.availability).toBe("internal")
+    expect(getCapability("integration.calendar")?.availability).toBe(
+      "conditional"
+    )
+    expect(getCapability("integration.calendar")?.requires).toContain(
+      "calendar-connected"
+    )
+    expect(getCapability("settings.apps")?.requiresAny).toEqual([
+      "feature:apps",
+      "feature:chat_connectors",
+    ])
+    expect(getCapability("settings.apps")?.availability).toBe("conditional")
+    expect(getCapability("settings.developer")).toBeUndefined()
+    expect(getCapability("settings.consoles")?.summary).toContain(
+      "admin.heyditto.ai"
+    )
+    expect(getCapability("action.workflow-from-chat")?.requires).toContain(
+      "feature:workflow_from_chat"
+    )
+  })
+
   it("has unique ids", () => {
     const ids = allCapabilities().map((c) => c.id)
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it("every settings-tab capability has a /settings/<tab> deep link", () => {
+  it("every configuration capability has a navigable canonical deep link", () => {
     for (const cap of allCapabilities()) {
       if (cap.kind === "settings-tab") {
-        expect(cap.deepLink).toMatch(/^\/settings\/[\w-]+$/)
+        expect(parseCapabilityDeepLink(cap.deepLink)?.type).toBe("settings-tab")
       }
     }
   })
 
   it("preserves source-language titles from localized Settings labels", () => {
-    expect(getCapability("settings.general")?.title).toBe("Account Controls")
+    expect(getCapability("settings.general")?.title).toBe("Profile")
     expect(getCapability("settings.storage")?.title).toBe("Private Storage")
     expect(getCapability("settings.about")?.title).toBe("About Ditto")
   })
@@ -88,7 +110,7 @@ describe("searchCapabilities", () => {
     expect(markupResults).toContain("about.pricing")
 
     const chargedResults = searchCapabilities(
-      "why did Ditto charge tokens with my provider key enabled"
+      "why did Ditto charge credits with my provider key enabled"
     )
     expect(chargedResults.map((capability) => capability.id)).toContain(
       "settings.usage"
@@ -129,6 +151,17 @@ describe("parseCapabilityDeepLink", () => {
     })
   })
 
+  it.each([
+    ["/ai/models", "models"],
+    ["/ai/router", "router"],
+    ["/connections/apps", "apps"],
+    ["/connections/mcp", "mcp"],
+    ["/friends", "friends"],
+    ["/chat/archive", "archived"],
+  ])("preserves navigation intent for %s", (path, tab) => {
+    expect(parseCapabilityDeepLink(path)).toEqual({ type: "settings-tab", tab })
+  })
+
   it("returns unknown for other paths", () => {
     expect(parseCapabilityDeepLink("/somewhere/else")).toEqual({
       type: "unknown",
@@ -138,5 +171,34 @@ describe("parseCapabilityDeepLink", () => {
 
   it("returns null for no link", () => {
     expect(parseCapabilityDeepLink(undefined)).toBeNull()
+  })
+  // Workflows: questions about the feature itself find the explainer, and a
+  // plural ("workflows") matches as well as the singular.
+  it("answers what workflows are and how to try one", () => {
+    expect(
+      searchCapabilities("what can workflows do")
+        .slice(0, 3)
+        .map((c) => c.id)
+    ).toContain("about.workflows")
+    expect(
+      searchCapabilities("try a workflow without sending").map((c) => c.id)
+    ).toContain("action.workflow-try")
+    expect(
+      searchCapabilities("why is my workflow waiting").map((c) => c.id)
+    ).toContain("about.workflow-approvals")
+  })
+
+  it("answers questions, running from a chat, guides and skill import", () => {
+    const ids = (query: string) => searchCapabilities(query).map((c) => c.id)
+    expect(ids("can a workflow ask me a question")).toContain(
+      "action.workflow-questions"
+    )
+    expect(ids("how do I run a workflow from a chat")).toContain(
+      "action.workflow-run-in-chat"
+    )
+    expect(ids("what is a guide")).toContain("about.workflow-guides")
+    expect(ids("can I import a Claude skill")).toContain(
+      "action.workflow-import-skill"
+    )
   })
 })

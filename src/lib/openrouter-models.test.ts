@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest"
 import type { LLMModel } from "@/api/services"
+import { LLMModelSchema } from "@/api/schemas/model"
+import { gmModelToLLMModel } from "@/lib/gm-models"
+import { providerModelToLLMModel } from "@/lib/provider-models"
 import {
   isOpenRouterRoutedModel,
   openRouterModelToLLMModel,
@@ -36,6 +39,38 @@ const baseModel: LLMModel = {
 }
 
 describe("OpenRouter model helpers", () => {
+  it.each([
+    ["OpenRouter", openRouterModelToLLMModel],
+    ["GM", gmModelToLLMModel],
+    [
+      "direct provider",
+      (model: Parameters<typeof openRouterModelToLLMModel>[0]) =>
+        providerModelToLLMModel(model, "google-ai"),
+    ],
+  ] as const)(
+    "preserves explicit input modalities through the %s catalog and schema",
+    (_name, convert) => {
+      const catalogModel = {
+        id: "google/gemini-test",
+        name: "Gemini test",
+        pricing: {},
+        free: false,
+        recommended: false,
+      }
+      expect(
+        LLMModelSchema.parse(
+          convert({
+            ...catalogModel,
+            inputModalities: ["text", "image", "video"],
+          })
+        ).inputModalities
+      ).toEqual(["text", "image", "video"])
+      expect(
+        LLMModelSchema.parse(convert(catalogModel)).inputModalities
+      ).toBeUndefined()
+    }
+  )
+
   it("does not require BYOK for OpenRouter catalog models", () => {
     const model = openRouterModelToLLMModel({
       id: "qwen/qwen3.6-flash",

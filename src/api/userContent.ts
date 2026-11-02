@@ -3,6 +3,7 @@ import type { User } from "firebase/auth"
 import { presignURLV2 } from "@/api/bucket"
 import { compressImage } from "@/lib/imageCompression"
 import {
+  fetchPresignedUpload,
   fetchWithDittoHeaders,
   fetchWithDittoHeadersForUser,
 } from "@/lib/fetch"
@@ -238,14 +239,17 @@ export async function uploadImage(
     }
 
     // Upload file to S3 using presigned URL
-    const uploadResponse = await fetch(presignedResponse.uploadURL, {
-      method: "PUT",
-      headers: {
-        "Content-Type": contentType,
-      },
-      body: file,
-      signal: options.signal,
-    })
+    const uploadResponse = await fetchPresignedUpload(
+      presignedResponse.uploadURL,
+      {
+        method: "PUT",
+        headers: {
+          "Content-Type": contentType,
+        },
+        body: file,
+        signal: options.signal,
+      }
+    )
     throwIfAborted()
 
     if (!uploadResponse.ok) {

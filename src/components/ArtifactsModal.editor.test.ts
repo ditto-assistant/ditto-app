@@ -19,14 +19,10 @@ import {
   canBeginHippiusPublish,
   classifyArtifactEditPlanRecovery,
   deployableArtifactProjectTarget,
-  editableElementToMarkdown,
   groupArtifactsByProject,
-  handleArtifactSaveShortcut,
   hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
-  insertMarkdownPaste,
   loadedQueryDataOrNull,
-  markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
   reconcileArtifactEditorRead,
@@ -40,6 +36,23 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+import {
+  artifactImageLinksFromMarkdown,
+  artifactImageSelector,
+  beginArtifactImageRequest,
+  clipboardHTMLHasImage,
+  editableElementToMarkdown,
+  editorDittoLinkButtonFromTarget,
+  getEditableMarkdownBlock,
+  handleArtifactSaveShortcut,
+  insertMarkdownPaste,
+  isValidArtifactID,
+  markdownEditorFocusClasses,
+  markdownToEditableHtml,
+  normalizeEditableMarkdownDOM,
+  orderedListStartFromMarker,
+  splitListAroundItem,
+} from "./artifacts/MarkdownWysiwygEditor"
 
 describe("DOCX task isolation", () => {
   it("binds activity to the selected document's own task", () => {
@@ -416,6 +429,79 @@ const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
 
 describe("Markdown editor paste", () => {
+  it("detects rich image paste so native HTML cannot insert an unserializable image", () => {
+    expect(clipboardHTMLHasImage('<p>Chart<img src="chart.png"></p>')).toBe(
+      true
+    )
+    expect(clipboardHTMLHasImage("<p>Plain rich text</p>")).toBe(false)
+  })
+
+  it("normalizes a native rich-link paste before serializing it", () => {
+    const host = loadIntoDom("Before")
+    const paragraph = host.firstElementChild
+    if (!paragraph) throw new Error("Expected a paragraph")
+    paragraph.innerHTML =
+      'Before <a href="https://example.com/docs"><strong>Docs</strong></a>'
+
+    normalizeEditableMarkdownDOM(host)
+
+    const anchor = host.querySelector("a")
+    expect(anchor?.dataset.markdownLink).toBe(
+      "[**Docs**](https://example.com/docs)"
+    )
+    expect(editableElementToMarkdown(host)).toBe(
+      "Before [**Docs**](https://example.com/docs)"
+    )
+  })
+
+  it("preserves root-level one-line paste after structured content", () => {
+    const host = loadIntoDom("# Existing heading")
+    host.append(document.createTextNode("Pasted line"))
+
+    normalizeEditableMarkdownDOM(host)
+
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "H1",
+      "P",
+    ])
+    expect(editableElementToMarkdown(host)).toBe(
+      "# Existing heading\nPasted line"
+    )
+  })
+
+  it("keeps a visible keyboard focus treatment on the editor", () => {
+    expect(markdownEditorFocusClasses).toContain("outline-none")
+    expect(markdownEditorFocusClasses).toContain("focus-visible:ring-2")
+    expect(markdownEditorFocusClasses).toContain("focus-visible:ring-ring")
+  })
+
+  it("strips active content from pasted Markdown before it reaches the DOM", () => {
+    const host = loadIntoDom("Start")
+    document.body.append(host)
+    const text = host.firstElementChild?.firstChild
+    if (!text) throw new Error("Expected editable text node")
+    const range = document.createRange()
+    range.setStart(text, text.textContent?.length ?? 0)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(
+      insertMarkdownPaste(
+        host,
+        '<span onclick="alert(1)">hi</span>\n\n<img src=x onerror="alert(1)">\n\n<script>alert(1)</script>'
+      )
+    ).toBe(true)
+    // Raw HTML in the Markdown is either escaped to text or allowlisted;
+    // nothing executable survives into the editor DOM.
+    expect(host.querySelector("script")).toBeNull()
+    expect(host.querySelector("img")).toBeNull()
+    expect(host.querySelector("[onclick],[onerror]")).toBeNull()
+    expect(host.textContent).toContain("hi")
+    host.remove()
+  })
+
   it("replaces a Cmd+A selection with parsed Markdown blocks", () => {
     const host = loadIntoDom("# Old title\n\nOld body")
     document.body.append(host)
@@ -478,6 +564,24 @@ describe("Markdown editor paste", () => {
     ])
     expect(host.firstElementChild?.textContent).toBe("Intro ")
     expect(host.lastElementChild?.textContent).toBe("tail")
+    host.remove()
+  })
+
+  it("handles selections with an endpoint on the editor root", () => {
+    const host = loadIntoDom("First\nSecond")
+    document.body.append(host)
+    const secondText = host.lastElementChild?.firstChild
+    if (!secondText) throw new Error("Expected second paragraph text")
+
+    const range = document.createRange()
+    range.setStart(host, 0)
+    range.setEnd(secondText, 3)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(insertMarkdownPaste(host, "## Inserted\n\n- one")).toBe(true)
+    expect(editableElementToMarkdown(host)).toBe("## Inserted\n\n- one\nond")
     host.remove()
   })
 })
@@ -881,6 +985,31 @@ describe("all-conversations artifact grouping", () => {
     )
   })
 
+  it.each(["isRepoArchive", "isRepoPlaceholder"])(
+    "retains a repository represented by one %s resource",
+    (kind) => {
+      const groups = groupArtifactsByProject([
+        artifact("managed-repository", {
+          path: "code-repositories/job/repo.zip",
+          metadata: {
+            projectDir: "repository",
+            projectType: "code",
+            [kind]: true,
+          },
+        }),
+        artifact("ordinary-note", {
+          path: "notes/note.md",
+          metadata: { projectDir: "notes" },
+        }),
+      ])
+      expect(groups).toHaveLength(1)
+      expect(groups[0]).toMatchObject({
+        projectDir: "repository",
+        fileCount: 1,
+      })
+    }
+  )
+
   it("scopes duplicate path checks to the target agent", () => {
     const artifacts = [
       artifact("agent-2-doc", {
@@ -1262,6 +1391,162 @@ describe("markdownToEditableHtml — blank line handling", () => {
   })
 })
 
+describe("markdownToEditableHtml — untouched structure fidelity", () => {
+  it("parses plus-prefixed unordered lists", () => {
+    const host = loadIntoDom("+ one\n+ two")
+
+    expect(host.querySelectorAll("ul > li")).toHaveLength(2)
+    expect(editableElementToMarkdown(host)).toBe("+ one\n+ two")
+  })
+
+  it("keeps mismatched table rows as literal Markdown", () => {
+    const source = "A | B\n--- | --- | ---"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("table")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("renders and preserves setext headings before thematic breaks", () => {
+    const source = "Release notes\n---"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("h2")?.textContent).toBe("Release notes")
+    expect(host.querySelector("hr")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves an ordered list start number when another block changes", () => {
+    const source = ["Intro", "", "7. Seventh", "8. Eighth"].join("\n")
+    const host = loadIntoDom(source)
+    const intro = host.querySelector("p")
+    if (!intro) throw new Error("Expected intro paragraph")
+    intro.textContent = "Updated intro"
+
+    expect(editableElementToMarkdown(host)).toBe(
+      ["Updated intro", "", "7. Seventh", "8. Eighth"].join("\n")
+    )
+  })
+
+  it("preserves table alignment markers when another block changes", () => {
+    const source = [
+      "| Left | Center | Right |",
+      "| :--- | :---: | ---: |",
+      "| A | B | C |",
+      "",
+      "Tail",
+    ].join("\n")
+    const host = loadIntoDom(source)
+    const tail = host.querySelector("p:last-child")
+    if (!tail) throw new Error("Expected tail paragraph")
+    tail.textContent = "Updated tail"
+
+    expect(editableElementToMarkdown(host)).toBe(
+      [
+        "| Left | Center | Right |",
+        "| :--- | :---: | ---: |",
+        "| A | B | C |",
+        "",
+        "Updated tail",
+      ].join("\n")
+    )
+  })
+
+  it("preserves escaped Markdown punctuation in table cells", () => {
+    const source = [
+      "| Literal | Pipe |",
+      "| --- | --- |",
+      "| \\*not emphasis\\* | escaped \\| pipe |",
+    ].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("tbody td")?.textContent).toBe("*not emphasis*")
+    expect(host.querySelector("tbody td strong, tbody td em")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves body cells beyond the original table header width", () => {
+    const source = ["| A | B |", "| --- | --- |", "| x | y | z |"].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelectorAll("thead th")).toHaveLength(3)
+    expect(host.querySelectorAll("tbody td")).toHaveLength(3)
+    expect(editableElementToMarkdown(host)).toContain("| x | y | z |")
+  })
+
+  it("indents continuation lines inside list items", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<ul><li>first<br>second</li></ul>"
+
+    expect(editableElementToMarkdown(host)).toBe("- first\n  second")
+  })
+
+  it("prefixes every blockquote continuation line", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<blockquote>first<br>second</blockquote>"
+
+    expect(editableElementToMarkdown(host)).toBe("> first\n> second")
+  })
+
+  it("preserves Markdown hard-break spaces in ordinary paragraphs", () => {
+    const source = "first  \nsecond"
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  it("splits a list around an empty middle item", () => {
+    const host = document.createElement("div")
+    host.innerHTML = "<ul><li>A</li><li><br></li><li>B</li></ul>"
+    const emptyItem = host.querySelectorAll<HTMLElement>("li")[1]
+    const paragraph = splitListAroundItem(emptyItem)
+    if (!paragraph) throw new Error("Expected the list to split")
+    paragraph.textContent = "between"
+
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "UL",
+      "P",
+      "UL",
+    ])
+    expect(editableElementToMarkdown(host)).toBe("- A\nbetween\n- B")
+  })
+
+  it("preserves ordered-list numbering when splitting a middle item", () => {
+    const host = document.createElement("div")
+    host.innerHTML = '<ol start="7"><li>A</li><li><br></li><li>B</li></ol>'
+    const emptyItem = host.querySelectorAll<HTMLElement>("li")[1]
+    const paragraph = splitListAroundItem(emptyItem)
+    if (!paragraph) throw new Error("Expected the list to split")
+    paragraph.textContent = "between"
+
+    expect(editableElementToMarkdown(host)).toBe("7. A\nbetween\n9. B")
+  })
+
+  it("reads non-default ordered-list shortcut markers", () => {
+    expect(orderedListStartFromMarker("7.")).toBe(7)
+    expect(orderedListStartFromMarker("7. ")).toBe(7)
+    expect(orderedListStartFromMarker("not a list")).toBeNull()
+  })
+
+  it("uses caller-provided localized labels in generated editor HTML", () => {
+    const html = markdownToEditableHtml(
+      [
+        "- [ ] Ship it",
+        "",
+        "![Chart](ditto://artifact/image-agent/image-id)",
+      ].join("\n"),
+      undefined,
+      {
+        toggleTask: "Aufgabe umschalten",
+        loadingImageArtifact: "Bildartefakt wird geladen",
+      }
+    )
+
+    expect(html).toContain('aria-label="Aufgabe umschalten"')
+    expect(html).toContain("Bildartefakt wird geladen")
+    expect(html).not.toContain('aria-label="Toggle task"')
+    expect(html).not.toContain("Loading image artifact")
+  })
+})
+
 describe("markdownToEditableHtml — ditto:// link rendering", () => {
   const subjectId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
   const subjectMd = `[**Spark Plan Subject**](ditto://subject/${subjectId})`
@@ -1314,6 +1599,70 @@ describe("markdownToEditableHtml — ditto:// link rendering", () => {
     expect(host.querySelector(".ditto-link-button")).toBeNull()
   })
 
+  it("renders titled Markdown links atomically and preserves their source", () => {
+    const source = '[Docs](https://example.com "Documentation")'
+    const host = loadIntoDom(source)
+    const anchor = host.querySelector<HTMLAnchorElement>(
+      "a[data-markdown-link]"
+    )
+
+    expect(anchor?.title).toBe("Documentation")
+    expect(anchor?.textContent).toBe("Docs")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("renders unsafe Markdown links as inert text", () => {
+    const host = loadIntoDom("[click](javascript:alert(1))")
+
+    expect(host.querySelector("a")).toBeNull()
+    expect(host.textContent).toBe("click")
+    expect(editableElementToMarkdown(host)).toBe("click")
+  })
+
+  it("preserves links with balanced parentheses in the URL", () => {
+    const source = "[API](https://example.com/call(foo))"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("a")?.getAttribute("href")).toBe(
+      "https://example.com/call(foo)"
+    )
+    expect(host.textContent).toBe("API")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("handles a long malformed link without catastrophic backtracking", () => {
+    const source = `[x](${"a".repeat(20_000)}`
+
+    expect(loadIntoDom(source).textContent).toBe(source)
+  })
+
+  it("does not confuse literal private-use text with protected HTML tokens", () => {
+    const literalToken = "\uE0000\uE001"
+    const source = `literal ${literalToken} [link](https://example.com)`
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe(`literal ${literalToken} link`)
+    expect(host.querySelector("a")?.textContent).toBe("link")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("renders escaped tildes literally and preserves their escapes", () => {
+    const source = "Keep \\~this\\~ literal"
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe("Keep ~this~ literal")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("finds a ditto link button when an SVG path is clicked", () => {
+    const button = document.createElement("button")
+    button.className = "ditto-link-button"
+    button.innerHTML = '<svg><path d="M0 0"></path></svg>'
+    const path = button.querySelector("path")
+
+    expect(editorDittoLinkButtonFromTarget(path)).toBe(button)
+  })
+
   it("round-trips a non-ditto link byte-for-byte via data-markdown-link", () => {
     const source =
       "See [the OpenAI page](https://openai.com/index/foo) for details."
@@ -1355,9 +1704,204 @@ describe("markdownToEditableHtml — code block handling", () => {
     expect(host.querySelector(".code-language-label")?.textContent).toBe("code")
     expect(editableElementToMarkdown(host)).toBe(source)
   })
+
+  it("round-trips an empty fenced code block without adding a blank line", () => {
+    const source = ["```", "```"].join("\n")
+
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  it("does not close a four-backtick block at an internal triple fence", () => {
+    const source = [
+      "````javascript",
+      "before",
+      "``` javascript",
+      "after",
+      "````",
+    ].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe(
+      "before\n``` javascript\nafter"
+    )
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves trailing spaces and blank lines inside fenced code", () => {
+    const source = ["```python", "continued  ", "", "", "```"].join("\n")
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  it("preserves the complete fenced-code info string", () => {
+    const source = ["```ruby startline=3", "puts :ok", "```"].join("\n")
+    const host = loadIntoDom(source)
+
+    expect(
+      host.querySelector<HTMLPreElement>("pre")?.dataset.markdownCodeLanguage
+    ).toBe("ruby startline=3")
+    expect(host.querySelector("code")?.className).toBe("language-ruby")
+    expect(host.querySelector(".code-language-label")?.textContent).toBe(
+      "ruby startline=3"
+    )
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("preserves literal non-breaking and zero-width spaces in fenced code", () => {
+    const source = ["```text", "left\u00a0right\u200b", "```"].join("\n")
+
+    expect(roundTrip(source)).toBe(source)
+  })
+
+  it("uses longer matching delimiters for inline code containing backticks", () => {
+    const source = "Use ``a`b`` here."
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe("a`b")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("does not expand escaped punctuation or links inside inline code", () => {
+    const source = "`\\* [x](https://example.com)`"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe(
+      "\\* [x](https://example.com)"
+    )
+    expect(host.querySelector("a")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps escaped backticks literal instead of creating inline code", () => {
+    const source = "Use \\`literal\\` here."
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps escaped link syntax literal", () => {
+    const source = "\\[docs](https://example.com)"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("a")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("keeps safe-looking HTML literal inside inline code", () => {
+    const source = "`<span>literal</span>`"
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("code")?.textContent).toBe("<span>literal</span>")
+    expect(host.querySelector("[data-markdown-styled-line]")).toBeNull()
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("selects the containing paragraph as the editable inline-code block", () => {
+    const host = loadIntoDom("Use `code` here.")
+    document.body.append(host)
+    const codeText = host.querySelector("code")?.firstChild
+    if (!codeText) throw new Error("Expected inline code text")
+    const range = document.createRange()
+    range.setStart(codeText, 1)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(getEditableMarkdownBlock(host)?.tagName).toBe("P")
+    host.remove()
+  })
+})
+
+describe("markdownToEditableHtml — artifact image hydration", () => {
+  it("accepts API-style string artifact IDs while rejecting path fragments", () => {
+    expect(isValidArtifactID("artifact-drive-rollout")).toBe(true)
+    expect(isValidArtifactID("folder/artifact-drive-rollout")).toBe(false)
+    expect(
+      artifactImageLinksFromMarkdown(
+        "![Chart](ditto://artifact/main/artifact-drive-rollout)"
+      )
+    ).toEqual([{ id: "artifact-drive-rollout", agentId: "main" }])
+  })
+
+  it("recognizes case-insensitive ditto artifact hosts", () => {
+    const artifactId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
+    const host = loadIntoDom(`![Chart](ditto://ARTIFACT/agent-1/${artifactId})`)
+
+    expect(host.querySelector("figure")?.dataset.artifactImagePending).toBe(
+      "true"
+    )
+    expect(
+      host.querySelectorAll('img[data-markdown-src^="ditto://artifact/" i]')
+    ).toHaveLength(1)
+  })
+
+  it("selects non-hierarchical ditto artifact images for hydration", () => {
+    const artifactId = "2fa8613f-4484-4750-a2e1-290e03a6286d"
+    const host = loadIntoDom(`![Chart](ditto:artifact/${artifactId})`)
+
+    expect(host.querySelectorAll(artifactImageSelector)).toHaveLength(1)
+  })
+
+  it("invalidates stale image requests for the same source", () => {
+    const root = document.createElement("div")
+    const image = document.createElement("img")
+    image.dataset.markdownSrc = "ditto://artifact/agent/artifact"
+    root.append(image)
+
+    const firstRequestIsCurrent = beginArtifactImageRequest(
+      root,
+      image,
+      image.dataset.markdownSrc
+    )
+    const secondRequestIsCurrent = beginArtifactImageRequest(
+      root,
+      image,
+      image.dataset.markdownSrc
+    )
+
+    expect(firstRequestIsCurrent()).toBe(false)
+    expect(secondRequestIsCurrent()).toBe(true)
+    image.dataset.markdownSrc = "ditto://artifact/agent/new-artifact"
+    expect(secondRequestIsCurrent()).toBe(false)
+  })
 })
 
 describe("markdownToEditableHtml — styled HTML handling", () => {
+  it("preserves a standalone explicit line break", () => {
+    expect(roundTrip("<br>")).toBe("<br>")
+  })
+
+  it("keeps trailing text on the same styled HTML line", () => {
+    const host = loadIntoDom('<span style="color:red">red</span> tail')
+    const serialized = editableElementToMarkdown(host)
+
+    expect(host.querySelector("span")?.textContent).toBe("red")
+    expect(serialized).toContain("</span> tail")
+    expect(serialized).not.toContain("</span>\ntail")
+  })
+
+  it("renders styled HTML that follows plain text on the same line", () => {
+    const source = 'text <span style="color: #ff0000">red</span>'
+    const host = loadIntoDom(source)
+
+    expect(host.querySelector("span")?.textContent).toBe("red")
+    expect(host.textContent).toBe("text red")
+    expect(editableElementToMarkdown(host)).toBe(source)
+  })
+
+  it("collects and preserves multiline safe HTML blocks", () => {
+    const source = ['<div style="color:red">', "text", "</div>"].join("\n")
+    const host = loadIntoDom(source)
+    const serialized = editableElementToMarkdown(host)
+
+    expect(host.querySelector(".markdown-html-block")?.textContent).toBe(
+      "\ntext\n"
+    )
+    expect(serialized).toContain("<div")
+    expect(serialized).toContain("\ntext\n</div>")
+  })
+
   it("renders escaped safe styled HTML instead of leaving literal tags visible", () => {
     const host = loadIntoDom(
       "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;&lt;b&gt;Legacy glow&lt;/b&gt;&lt;/div&gt;"
@@ -1396,39 +1940,130 @@ describe("markdownToEditableHtml — styled HTML handling", () => {
 })
 
 describe("markdownToEditableHtml — perf", () => {
-  it("loads a large document (~5k lines, mixed structure + ditto links) well under 1s", () => {
-    const section = [
-      "## Section heading",
-      "",
-      "Paragraph with **bold** and *italic* and a `code` span.",
-      "",
-      "- [**Subject Ref**](ditto://subject/uuid-aaaa-bbbb-cccc)",
-      "- [**Memory Ref**](ditto://memory/mem-xyz)",
-      "- Regular list item",
-      "",
-      "> Blockquote line.",
-      "",
-      "---",
-      "",
-    ].join("\n")
-    const source = section.repeat(400) // ~5k lines
-    expect(source.split("\n").length).toBeGreaterThan(4000)
+  const SECTION = [
+    "## Section heading",
+    "",
+    "Paragraph with **bold** and *italic* and a `code` span.",
+    "",
+    "- [**Subject Ref**](ditto://subject/uuid-aaaa-bbbb-cccc)",
+    "- [**Memory Ref**](ditto://memory/mem-xyz)",
+    "- Regular list item",
+    "",
+    "> Blockquote line.",
+    "",
+    "---",
+    "",
+  ].join("\n")
 
-    // Warm up V8 once so the assertion measures steady-state parse time
-    // rather than first-run JIT + module-load noise.
-    markdownToEditableHtml(source)
+  /**
+   * Best-of-N wall time for one parse.
+   *
+   * The MINIMUM, not the mean: interference (GC, CPU steal, a noisy shared
+   * runner) can only ever ADD time, so the fastest of several runs is both the
+   * closest estimate of the work itself and the statistic least able to
+   * manufacture a false failure.
+   */
+  const bestParseMs = (source: string, runs = 2): number => {
+    let best = Infinity
+    for (let i = 0; i < runs; i++) {
+      const start = performance.now()
+      markdownToEditableHtml(source)
+      best = Math.min(best, performance.now() - start)
+    }
+    return best
+  }
 
-    const start = performance.now()
+  it("handles long private-use placeholder runs without token collisions", () => {
+    const source = "\uE000".repeat(5_000)
+    const host = loadIntoDom(source)
+
+    expect(host.textContent).toBe(source)
+  })
+
+  it("handles many unmatched safe tags in one forward scan", () => {
+    const source = Array.from(
+      { length: 1_000 },
+      (_, index) => `<span>${index}`
+    ).join("\n")
     const html = markdownToEditableHtml(source)
-    const loadMs = performance.now() - start
 
-    // The parse is linear in source length; the new link regex is bounded
-    // and runs once per `[text](href)` match. The threshold catches
-    // catastrophic regressions (polynomial passes would push this into
-    // multi-second territory on 5k lines) without flaking on slow CI
-    // runners — measured ~90ms locally, ~205ms on GitHub Actions linux.
-    expect(loadMs).toBeLessThan(1000)
-    // Sanity: the output isn't trivially short.
-    expect(html.length).toBeGreaterThan(source.length)
+    expect(html.match(/data-markdown-styled-line/g)).toHaveLength(1_000)
+  })
+
+  /**
+   * Guards the property the parse actually has to keep: it is LINEAR in source
+   * length. A polynomial pass — the regression this exists to catch — pushes a
+   * large document into multi-second territory.
+   *
+   * It used to assert `loadMs < 1000` on ONE sample against a ~205ms CI
+   * baseline, and it flaked twice in a single day when a runner was slow enough
+   * to eat the margin. An absolute threshold conflates two different things —
+   * "the algorithm regressed" and "this machine is busy" — and only the first
+   * is a bug. No wall-clock number can separate them, so every threshold is
+   * either loose enough to miss real regressions or tight enough to flake.
+   *
+   * Comparing two sizes on the SAME machine cancels machine speed out: a slow
+   * runner makes both measurements slow and leaves their ratio alone.
+   *
+   * Every constant here was measured against the real parser, with an
+   * artificial quadratic pass injected to stand in for a regression:
+   *
+   *   sizes 2x apart:  linear 1.73-2.54    regression (ideal) 4.0
+   *   sizes 4x apart:  linear 3.25-4.70    regression 5.03-5.69
+   *   sizes 8x apart:  linear 5.92-10.60   regression 11.17-22.78
+   *
+   * At 2x and 4x the bands touch — the linear term dilutes the ratio, and a
+   * bound drawn there passes WITH the regression injected. 8x is the first
+   * separation with daylight.
+   *
+   * The explicit 30s timeout is part of the same fix. The first CI run of this
+   * change did not fail its assertion — it TIMED OUT at vitest's 5s default,
+   * which is the original flake wearing a different hat. A test whose job is to
+   * run a big parse several times has no business being bounded by a default
+   * meant for unit tests; that ceiling exists to stop a hang, not to measure.
+   *
+   * The bound is deliberately set for the catastrophic case this test was
+   * always about, not for a mild constant-factor slowdown: the old `< 1000ms`
+   * would not have caught one of those either (the injected regression above
+   * only reaches ~160ms). What is new is that the verdict no longer depends on
+   * how busy the machine is.
+   */
+  it("stays linear in document length rather than polynomial", () => {
+    const base = SECTION.repeat(125)
+    const octupled = SECTION.repeat(1000) // ~12k lines
+    expect(octupled.split("\n").length).toBeGreaterThan(4000)
+
+    // Warm up V8 so the measurements are steady-state parse time rather than
+    // first-run JIT and module-load noise.
+    markdownToEditableHtml(octupled)
+
+    const ratio = bestParseMs(octupled) / bestParseMs(base)
+
+    // Linear measured up to 10.60 across trials; a regression starts at
+    // 11.17 and a catastrophic one runs far higher. 16 clears the observed
+    // noise by ~50% and still fires long before "multi-second territory".
+    expect(ratio).toBeLessThan(16)
+
+    // Output correctness is machine-independent, so it is asserted flatly.
+    const html = markdownToEditableHtml(octupled)
+    expect(html.length).toBeGreaterThan(octupled.length)
+    expect(html).toContain("ditto://subject/uuid-aaaa-bbbb-cccc")
+  }, 30_000)
+})
+
+describe("Markdown editor tables", () => {
+  it("round-trips literal backslashes and escaped pipes in cells", () => {
+    const markdown = [
+      "| Path | Note |",
+      "| --- | --- |",
+      "| C:\\dir | a \\| b |",
+    ].join("\n")
+
+    const host = loadIntoDom(markdown)
+    const cells = Array.from(host.querySelectorAll("td"), (cell) =>
+      cell.textContent?.trim()
+    )
+    expect(cells).toEqual(["C:\\dir", "a | b"])
+    expect(editableElementToMarkdown(host)).toBe(markdown)
   })
 })

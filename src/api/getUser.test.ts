@@ -15,6 +15,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // ============================================================================
 
 import { getUser, UserSchema } from "./getUser"
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 
 // ============================================================================
 // Test Fixtures
@@ -44,10 +45,6 @@ function validUserData(overrides: Record<string, unknown> = {}) {
         imageGeneration: true,
         googleSearch: true,
         readLinks: false,
-      },
-      memory: {
-        shortTermMemoryCount: 10,
-        longTermMemoryChain: [5, 10, 20],
       },
       enterKeyBehavior: "send",
     },
@@ -82,7 +79,19 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
-      expect(result.preferences.reasoningEffort).toBe("medium")
+      expect(result.preferences.reasoningEffort).toBe("")
+    })
+
+    it("preserves explicit Auto reasoning and defaults missing reasoning to Auto", () => {
+      for (const effort of [undefined, ""]) {
+        const data = validUserData()
+        expect(
+          UserSchema.parse({
+            ...data,
+            preferences: { ...data.preferences, reasoningEffort: effort },
+          }).preferences.reasoningEffort
+        ).toBe("")
+      }
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {
@@ -307,6 +316,33 @@ describe("UserSchema", () => {
     })
   })
 
+  describe("appearance themes saved by v2", () => {
+    it.each(APPEARANCE_THEME_VALUES)(
+      "preserves a GPT-6 Luna profile palette %s",
+      (theme) => {
+        const data = validUserData()
+        data.preferences.preferredModels.mainModel = "openai/gpt-6-luna"
+        ;(data.preferences as Record<string, unknown>).appearance = { theme }
+
+        const result = UserSchema.parse(data)
+        expect(result.preferences.preferredModels.mainModel).toBe(
+          "openai/gpt-6-luna"
+        )
+        expect(result.preferences.appearance?.theme).toBe(theme)
+      }
+    )
+
+    it("uses the system theme for a future unknown preset", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).appearance = {
+        theme: "future-palette",
+      }
+      expect(UserSchema.parse(data).preferences.appearance?.theme).toBe(
+        "system"
+      )
+    })
+  })
+
   describe("preferences.enterKeyBehavior", () => {
     it("should accept 'send'", () => {
       const data = validUserData()
@@ -362,6 +398,35 @@ describe("UserSchema", () => {
       const data = validUserData()
       ;(data.preferences as Record<string, unknown>).voice = {
         readAloudVoice: 42,
+      }
+
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
+
+    it("should accept supported realtime model tiers", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "fast",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBe("fast")
+    })
+
+    it("should allow a missing realtime model for older profiles", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBeUndefined()
+    })
+
+    it("should reject an unknown realtime model tier", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "premium",
       }
 
       expect(() => UserSchema.parse(data)).toThrow()
@@ -447,46 +512,6 @@ describe("UserSchema", () => {
     it("should reject missing tool fields", () => {
       const data = validUserData()
       delete (data.preferences.tools as Record<string, unknown>).googleSearch
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-  })
-
-  describe("preferences.memory", () => {
-    it("should accept memory preferences with longTermMemoryChain", () => {
-      const result = UserSchema.parse(validUserData())
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([5, 10, 20])
-    })
-
-    it("should accept memory preferences without longTermMemoryChain (optional)", () => {
-      const data = validUserData()
-      delete (data.preferences.memory as Record<string, unknown>)
-        .longTermMemoryChain
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toBeUndefined()
-    })
-
-    it("should accept empty longTermMemoryChain array", () => {
-      const data = validUserData()
-      data.preferences.memory.longTermMemoryChain = []
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([])
-    })
-
-    it("should reject non-number shortTermMemoryCount", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).shortTermMemoryCount = "ten"
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-
-    it("should reject non-number array items in longTermMemoryChain", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).longTermMemoryChain = ["a", "b"]
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })

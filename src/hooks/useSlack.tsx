@@ -5,13 +5,9 @@ import {
   InAppBrowser,
   iOSViewStyle,
 } from "@capacitor/inappbrowser"
-import {
-  createMutation,
-  createQuery,
-  useQueryClient,
-} from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   deleteSlackInstall,
   exchangeSlackCode,
@@ -31,7 +27,7 @@ import {
 
 export function useSlackStatus() {
   const { user } = useAuth()
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["slack-status", user()?.uid],
     queryFn: () => getSlackStatus(user()!.uid),
     enabled: !!user()?.uid,
@@ -43,7 +39,7 @@ export function useUpdateSlackInstall() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (vars: { installId: string; patch: SlackInstallPatch }) =>
       updateSlackInstall(user()!.uid, vars.installId, vars.patch),
     // Patch the cached install in place from the server's response instead of

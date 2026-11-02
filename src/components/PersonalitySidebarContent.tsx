@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 /**
  * PersonalitySidebarContent - Personality content for the right-hand sidebar.
  * Renders the same content as PersonalityAssessmentOverlay but without the modal wrapper.
@@ -21,7 +22,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
@@ -178,13 +179,13 @@ export default function PersonalitySidebarContent() {
   const isSyncing = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return false
     return (
-      jobStatusQuery.data?.status.status === "processing" ||
-      jobStatusQuery.data?.status.status === "pending"
+      queryData(jobStatusQuery)?.status.status === "processing" ||
+      queryData(jobStatusQuery)?.status.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
     if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return null
-    return jobStatusQuery.data?.status.errorMessage || null
+    return queryData(jobStatusQuery)?.status.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
@@ -196,8 +197,8 @@ export default function PersonalitySidebarContent() {
       jobStatusQuery.isPending
     )
       return null
-    const lastSyncData = lastSyncQuery.data?.rateLimit
-    const jobStatusData = jobStatusQuery.data
+    const lastSyncData = queryData(lastSyncQuery)?.rateLimit
+    const jobStatusData = queryData(jobStatusQuery)
     const jobStatus = jobStatusData?.status
 
     if (!lastSyncData && !jobStatusData) return null
@@ -222,33 +223,37 @@ export default function PersonalitySidebarContent() {
   )
 
   // Handle sync completion
-  createEffect(() => {
-    if (jobStatusQuery.isPending) return
-    const jobData = jobStatusQuery.data?.status
-    if (!jobData) return
+  createEffect(
+    () => {
+      const status = queryData(jobStatusQuery)?.status
+      return status ? { ...status } : undefined
+    },
+    (jobData) => {
+      if (!jobData) return
 
-    const jobStateKey = [
-      jobData.status,
-      jobData.startedAt ?? "",
-      jobData.completedAt ?? "",
-      jobData.errorMessage ?? "",
-    ].join("|")
+      const jobStateKey = [
+        jobData.status,
+        jobData.startedAt ?? "",
+        jobData.completedAt ?? "",
+        jobData.errorMessage ?? "",
+      ].join("|")
 
-    if (jobStateKey === lastHandledJobState()) return
+      if (jobStateKey === lastHandledJobState()) return
 
-    if (jobData.status === "completed") {
-      setLastHandledJobState(jobStateKey)
-      personalityQuery.refetch()
-    } else if (jobData.status === "error") {
-      setLastHandledJobState(jobStateKey)
-      toast.error(
-        jobData.errorMessage ||
-          t(msg("Ditto couldn't update their understanding"))
-      )
-    } else {
-      setLastHandledJobState(null)
+      if (jobData.status === "completed") {
+        setLastHandledJobState(jobStateKey)
+        personalityQuery.refetch()
+      } else if (jobData.status === "error") {
+        setLastHandledJobState(jobStateKey)
+        toast.error(
+          jobData.errorMessage ||
+            t(msg("Ditto couldn't update their understanding"))
+        )
+      } else {
+        setLastHandledJobState(null)
+      }
     }
-  })
+  )
 
   const handleRefresh = () => {
     personalityQuery.refetch()
@@ -350,7 +355,7 @@ export default function PersonalitySidebarContent() {
             {/* Syncing indicator */}
             <Show when={isSyncing()}>
               <div class="mb-6">
-                <Card class="border-0 shadow-paper bg-card ring-1 ring-border overflow-hidden">
+                <Card class="border-0 shadow-surface bg-card ring-1 ring-border overflow-hidden">
                   <div class="h-1 w-full bg-[var(--construction-purple)] animate-pulse" />
                   <CardContent class="p-4">
                     <div class="flex items-center gap-4">
@@ -463,7 +468,7 @@ export default function PersonalitySidebarContent() {
                       return (
                         <Card
                           class={cn(
-                            "border-0 shadow-paper pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
+                            "border-0 shadow-surface pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-lg",
                             config?.bgColor
                           )}
                           onClick={() => setSelectedAssessment(assessment)}
@@ -622,7 +627,7 @@ export default function PersonalitySidebarContent() {
                       onClick={handleStartAssessment}
                       disabled={!lastSyncStatus()?.canSync}
                       class={cn(
-                        "w-full mt-6 py-5 rounded-xl border-none shadow-paper bg-card",
+                        "w-full mt-6 py-5 rounded-xl border-none shadow-surface bg-card",
                         "text-[var(--construction-purple-text)] font-bold tracking-tight",
                         "hover:-translate-y-0.5 hover:shadow-lg hover:bg-transparent transition-all"
                       )}

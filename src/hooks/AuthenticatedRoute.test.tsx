@@ -71,4 +71,40 @@ describe("AuthenticatedRoute", () => {
       )
     )
   })
+
+  it.each(["/connections/apps", "/settings/apps", "/connections"])(
+    "preserves connector selection through sign-in at %s",
+    async (pathname) => {
+      const search = "?connect=groupme&tab=x"
+      const destination = pathname + search
+      mocks.location = { pathname, search }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>Connection</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(destination)}`
+        )
+      )
+    }
+  )
+
+  it.each(["/settings/friends", "/settings/companies"])(
+    "returns signed-out invite recipients to %s after login",
+    async (pathname) => {
+      mocks.location = { pathname, search: "" }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>Invitation destination</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(pathname)}`
+        )
+      )
+    }
+  )
 })

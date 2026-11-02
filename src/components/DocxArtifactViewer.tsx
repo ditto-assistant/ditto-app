@@ -4,17 +4,19 @@ import {
   createSignal,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
 import { Button } from "@/components/ui/button"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { renderDocxPreview } from "@/lib/docxPreview"
+import { toast, type ToastId } from "@/lib/toast"
 import {
   DOCX_CONTENT_TYPE,
   DOCX_MAX_COMPRESSED_BYTES,
@@ -194,6 +196,7 @@ export default function DocxArtifactViewer(props: Props) {
   let previewFrame: HTMLIFrameElement | undefined
   let selectionDocument: Document | undefined
   let parseController: AbortController | undefined
+  let updateNotice: ToastId | undefined
 
   const emitSelection = () => {
     const selected = selectionDocument?.getSelection()?.toString().trim() ?? ""
@@ -213,10 +216,20 @@ export default function DocxArtifactViewer(props: Props) {
     document.addEventListener("keyup", emitSelection)
   }
 
-  const load = async () => {
+  const load = async (artifact = sourceArtifact(), kg = sourceKG()) => {
     const generation = ++loadGeneration
     parseController?.abort()
     parseController = new AbortController()
+    if (updateNotice !== undefined) toast.dismiss(updateNotice)
+    const notice = untrack(model)
+      ? toast.loading("Updating Word preview", {
+          description: artifact.originalFilename || artifact.title,
+          retention: "transient",
+          duration: Infinity,
+          dismissible: false,
+        })
+      : undefined
+    updateNotice = notice
     let timedOut = false
     const fetchTimeout = window.setTimeout(() => {
       timedOut = true
@@ -227,10 +240,10 @@ export default function DocxArtifactViewer(props: Props) {
     props.onSelectionChange?.("")
     try {
       const response = await fetchAgentArtifactContent(
-        sourceArtifact().agentId || "main",
-        sourceArtifact().id,
+        artifact.agentId || "main",
+        artifact.id,
         {
-          kg: sourceKG(),
+          kg,
           signal: parseController.signal,
         }
       )
@@ -308,6 +321,8 @@ export default function DocxArtifactViewer(props: Props) {
         setError(getErrorMessage(cause))
       }
     } finally {
+      if (notice !== undefined) toast.dismiss(notice)
+      if (updateNotice === notice) updateNotice = undefined
       window.clearTimeout(fetchTimeout)
       if (generation === loadGeneration) {
         setLoading(false)
@@ -316,17 +331,29 @@ export default function DocxArtifactViewer(props: Props) {
     }
   }
 
-  onMount(() => void load())
-  createEffect(() => {
-    const nextRevision = props.artifact.revision
-    const nextIdentity = contentIdentity()
-    if (nextRevision <= revision() && nextIdentity === loadedIdentity()) return
-    setSourceArtifact(props.artifact)
-    setSourceKG(graph().kgID)
-    setLoadedIdentity(nextIdentity)
-    setRevision(nextRevision)
+  onSettled(() => {
     void load()
   })
+  createEffect(
+    () => ({
+      artifact: props.artifact,
+      revision: props.artifact.revision,
+      identity: contentIdentity(),
+      kg: graph().kgID,
+    }),
+    ({ artifact, revision: nextRevision, identity, kg }) => {
+      if (
+        nextRevision <= untrack(revision) &&
+        identity === untrack(loadedIdentity)
+      )
+        return
+      setSourceArtifact(artifact)
+      setSourceKG(kg)
+      setLoadedIdentity(identity)
+      setRevision(nextRevision)
+      void load(artifact, kg)
+    }
+  )
 
   const sanitizePreview = (container: HTMLElement) => {
     container
@@ -356,80 +383,91 @@ export default function DocxArtifactViewer(props: Props) {
       })
   }
 
-  createEffect(() => {
-    const bytes = savedBytes()
-    previewFrameReady()
-    if (!bytes) return
-    const generation = ++previewGeneration
-    queueMicrotask(async () => {
-      const frameDocument = previewFrame?.contentDocument
-      if (!frameDocument || generation !== previewGeneration) return
-      setPreviewError("")
-      const nextBody = frameDocument.createElement("div")
-      const nextStyleHost = frameDocument.createElement("div")
-      nextStyleHost.dataset.docxPreview = "true"
-      try {
-        if (generation !== previewGeneration || !previewFrame?.contentDocument)
-          return
-        await renderDocxPreview(
-          new Blob([bytes.slice()], { type: DOCX_CONTENT_TYPE }),
-          nextBody,
-          nextStyleHost,
-          DOCX_PREVIEW_OPTIONS
-        )
-        if (
-          generation !== previewGeneration ||
-          !previewFrame?.contentDocument
-        ) {
+  createEffect(
+    () => [savedBytes(), previewFrameReady()] as const,
+    ([bytes]) => {
+      if (!bytes) return
+      const generation = ++previewGeneration
+      queueMicrotask(async () => {
+        const frameDocument = previewFrame?.contentDocument
+        if (!frameDocument || generation !== previewGeneration) return
+        setPreviewError("")
+        const nextBody = frameDocument.createElement("div")
+        const nextStyleHost = frameDocument.createElement("div")
+        nextStyleHost.dataset.docxPreview = "true"
+        try {
+          if (
+            generation !== previewGeneration ||
+            !previewFrame?.contentDocument
+          )
+            return
+          await renderDocxPreview(
+            new Blob([bytes.slice()], { type: DOCX_CONTENT_TYPE }),
+            nextBody,
+            nextStyleHost,
+            DOCX_PREVIEW_OPTIONS
+          )
+          if (
+            generation !== previewGeneration ||
+            !previewFrame?.contentDocument
+          ) {
+            revokePreviewBlobURLs(nextBody)
+            return
+          }
+          normalizeDocxPreviewListMarkerStyles(nextStyleHost)
+          restoreDocxPreviewLinkedParagraphStyles(nextStyleHost)
+          sanitizePreview(nextBody)
+
+          // Keep the last good revision visible while the replacement renders.
+          // Swapping the completed DOM and styles together avoids blanking the
+          // iframe during DOCX parsing/rendering (Solid's stale-while-refresh
+          // pattern rather than a loading branch that destroys the subtree).
+          detachSelectionListeners()
+          revokePreviewBlobURLs(frameDocument.body)
+          frameDocument.body.replaceChildren(...nextBody.childNodes)
+          frameDocument.head
+            .querySelectorAll("[data-docx-preview]")
+            .forEach((host) => host.remove())
+          frameDocument.head.append(nextStyleHost)
+          attachSelectionListeners(frameDocument)
+          previewFrame.style.height = `${Math.max(
+            320,
+            frameDocument.documentElement.scrollHeight
+          )}px`
+        } catch (cause) {
           revokePreviewBlobURLs(nextBody)
-          return
+          if (generation !== previewGeneration) return
+          console.error("Failed to render Word preview:", cause)
+          setPreviewError(getErrorMessage(cause))
         }
-        normalizeDocxPreviewListMarkerStyles(nextStyleHost)
-        restoreDocxPreviewLinkedParagraphStyles(nextStyleHost)
-        sanitizePreview(nextBody)
+      })
+    }
+  )
 
-        // Keep the last good revision visible while the replacement renders.
-        // Swapping the completed DOM and styles together avoids blanking the
-        // iframe during DOCX parsing/rendering (Solid's stale-while-refresh
-        // pattern rather than a loading branch that destroys the subtree).
-        detachSelectionListeners()
-        revokePreviewBlobURLs(frameDocument.body)
-        frameDocument.body.replaceChildren(...nextBody.childNodes)
-        frameDocument.head
-          .querySelectorAll("[data-docx-preview]")
-          .forEach((host) => host.remove())
-        frameDocument.head.append(nextStyleHost)
-        attachSelectionListeners(frameDocument)
-        previewFrame.style.height = `${Math.max(
-          320,
-          frameDocument.documentElement.scrollHeight
-        )}px`
-      } catch (cause) {
-        revokePreviewBlobURLs(nextBody)
-        if (generation !== previewGeneration) return
-        console.error("Failed to render Word preview:", cause)
-        setPreviewError(getErrorMessage(cause))
-      }
-    })
-  })
-
-  createEffect(() => {
-    const currentModel = model()
-    if (!currentModel) return
-    const dispose = registerDocxSession(sourceArtifact().id, {
+  createEffect(
+    () => ({
+      model: model(),
+      artifactID: sourceArtifact().id,
       revision: revision(),
-      plainText: currentModel.plainText,
-      paragraphs: Object.entries(paragraphRecord(currentModel)).map(
-        ([id, text]) => ({ id, text })
-      ),
-    })
-    onCleanup(dispose)
-  })
+    }),
+    ({ model: currentModel, artifactID, revision }) => {
+      if (!currentModel) return
+      return registerDocxSession(artifactID, {
+        revision,
+        plainText: currentModel.plainText,
+        paragraphs: Object.entries(paragraphRecord(currentModel)).map(
+          ([id, text]) => ({ id, text })
+        ),
+      })
+    }
+  )
 
   onCleanup(() => {
     loadGeneration += 1
     previewGeneration += 1
     parseController?.abort()
+    if (updateNotice !== undefined) toast.dismiss(updateNotice)
+    updateNotice = undefined
     detachSelectionListeners()
     props.onSelectionChange?.("")
     const frameDocument = previewFrame?.contentDocument
@@ -516,16 +554,6 @@ export default function DocxArtifactViewer(props: Props) {
               )}
             </Show>
             <div class="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5">
-              <Show when={loading()}>
-                <div
-                  class="pointer-events-none absolute right-3 top-3 z-10 flex w-fit items-center gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs text-muted-foreground shadow-sm"
-                  role="status"
-                  aria-live="polite"
-                >
-                  <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                  Updating Word preview
-                </div>
-              </Show>
               <Show when={error()}>
                 <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-200">
                   <AlertCircle class="h-4 w-4 shrink-0" />

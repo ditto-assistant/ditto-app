@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { type Accessor, createMemo } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { CompanyMember } from "@/api/companies"
@@ -5,6 +6,7 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useCompanyMembers } from "@/hooks/useCompanies"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   buildSenderResolver,
   findOwningCompanyId,
@@ -25,10 +27,9 @@ export type { SenderResolver } from "@/lib/senderTags"
 // then name/email); an unresolved uid still gets a deterministic colored-
 // initials chip so attribution never silently disappears.
 //
-// HOT PATH DOCTRINE: this mounts alongside ChatFeed, so every query .data read
-// below is guarded with isLoading||isPending (the #1845 suspense class) and the
-// underlying hooks all carry fallbacks. While anything is still loading the
-// resolver simply returns null (no tags yet) — never a suspended render.
+// This mounts alongside ChatFeed. Project query reads outside render tracking:
+// even guarded cached reads can register the enclosing Suspense and detach the
+// focused feed on a later refetch. Keep the existing loading/empty tag fallbacks.
 
 export function useSenderTagResolver(): Accessor<SenderResolver> {
   const { user } = useAuth()
@@ -37,30 +38,32 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
 
   // The active graph's accessible-list entry; null for main / while the list is
   // still loading (tags simply stay hidden until it resolves).
-  const activeEntry = createMemo<AccessibleKnowledgeGraph | null>(() => {
-    const alias = activeGraphAlias()
-    if (!alias || alias === "main") return null
-    if (
-      accessible.isLoading ||
-      accessible.isPending ||
-      accessible.status !== "success"
-    )
-      return null
-    const list = accessible.data?.knowledgeGraphs ?? []
-    const entry = list.find((g) => g.alias === alias) ?? null
-    return entry && !entry.isMain ? entry : null
-  })
+  const activeEntry = createQueryProjection<AccessibleKnowledgeGraph | null>(
+    () => {
+      const alias = activeGraphAlias()
+      if (!alias || alias === "main") return null
+      if (
+        accessible.isPending ||
+        accessible.isLoading ||
+        accessible.status !== "success"
+      )
+        return null
+      const list = queryData(accessible)?.knowledgeGraphs ?? []
+      const entry = list.find((g) => g.alias === alias) ?? null
+      return entry && !entry.isMain ? entry : null
+    }
+  )
 
-  const owningCompanyId = createMemo(() => {
+  const owningCompanyId = createQueryProjection(() => {
     const entry = activeEntry()
     if (!entry) return ""
     if (
-      companies.isLoading ||
       companies.isPending ||
+      companies.isLoading ||
       companies.status !== "success"
     )
       return ""
-    return findOwningCompanyId(entry, companies.data?.companies ?? [])
+    return findOwningCompanyId(entry, queryData(companies)?.companies ?? [])
   })
 
   // Shared feed = a non-main graph the user didn't create themselves, or one a
@@ -74,16 +77,18 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   // Roster of the owning company ("" disables the query via its enabled gate;
   // the hook has fallback: [] and its key/url follow companyId reactively).
   const members = useCompanyMembers(owningCompanyId)
-  const membersByUid = createMemo<ReadonlyMap<string, CompanyMember>>(() => {
+  const membersByUid = createQueryProjection<
+    ReadonlyMap<string, CompanyMember>
+  >(() => {
     if (
-      members.isLoading ||
       members.isPending ||
+      members.isLoading ||
       members.status !== "success"
     ) {
       return new Map<string, CompanyMember>()
     }
     const map = new Map<string, CompanyMember>()
-    for (const m of members.data?.members ?? []) {
+    for (const m of queryData(members)?.members ?? []) {
       if (m.userUid) map.set(m.userUid, m)
     }
     return map

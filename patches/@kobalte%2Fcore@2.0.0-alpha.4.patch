@@ -1,0 +1,189 @@
+diff --git a/dist/dismissable-layer/D_MF27Ne.jsx b/dist/dismissable-layer/D_MF27Ne.jsx
+index 47b820a29031ac3e8f18312aa9c6f1751dac7a7e..35bab39e877bee79c38328a9fb881204d02a5587 100644
+--- a/dist/dismissable-layer/D_MF27Ne.jsx
++++ b/dist/dismissable-layer/D_MF27Ne.jsx
+@@ -1,7 +1,7 @@
+ import { n as layerStack } from "../layer-stack/DUp9FXTP.jsx";
+-import { createContext, createEffect, createMemo, createSignal, omit, onSettled, untrack, useContext } from "solid-js";
++import { createContext, createEffect, createMemo, createSignal, omit, untrack, useContext } from "solid-js";
+ import { interactOutside } from "@solid-primitives/interaction";
+-import { createShortcut } from "@solid-primitives/keyboard";
++import { makeEventListener } from "@solid-primitives/event-listener";
+ //#region src/dismissable-layer/dismissable-layer-context.tsx
+ const DismissableLayerContext = createContext(null);
+ function useOptionalDismissableLayerContext() {
+@@ -50,7 +50,8 @@ function DismissableLayer(props) {
+ 		onPointerDownOutside,
+ 		onFocusOutside
+ 	});
+-	createShortcut(["Escape"], (e) => {
++	makeEventListener(document, "keydown", (e) => {
++		if (e.key !== "Escape" || e.repeat) return;
+ 		untrack(() => {
+ 			if (!e || !ref() || !layerStack.isTopMostLayer(ref())) return;
+ 			props.onEscapeKeyDown?.(e);
+@@ -59,23 +60,23 @@ function DismissableLayer(props) {
+ 				props.onDismiss();
+ 			}
+ 		});
+-	}, { preventDefault: false });
+-	onSettled(() => {
+-		if (!ref()) return;
++	});
++	createEffect(() => ref(), (node) => {
++		if (!node) return;
+ 		layerStack.addLayer({
+-			node: ref(),
++			node: node,
+ 			isPointerBlocking: isPointerBlocking(),
+ 			dismiss: props.onDismiss
+ 		});
+-		const unregisterFromParentLayer = parentContext?.registerNestedLayer(ref());
++		const unregisterFromParentLayer = parentContext?.registerNestedLayer(node);
+ 		layerStack.assignPointerEventToLayers();
+-		layerStack.disableBodyPointerEvents(ref());
++		layerStack.disableBodyPointerEvents(node);
+ 		return () => {
+-			if (!ref()) return;
+-			layerStack.removeLayer(ref());
++			if (!node) return;
++			layerStack.removeLayer(node);
+ 			unregisterFromParentLayer?.();
+ 			layerStack.assignPointerEventToLayers();
+-			layerStack.restoreBodyPointerEvents(ref());
++			layerStack.restoreBodyPointerEvents(node);
+ 		};
+ 	});
+ 	createEffect(() => ({
+diff --git a/dist/dismissable-layer/DoCcOu3x.js b/dist/dismissable-layer/DoCcOu3x.js
+index d34088dbe07ba312beace0885555547ac66669cf..74b54fbb2cd00f0bc80683ccb32d19682aadc40d 100644
+--- a/dist/dismissable-layer/DoCcOu3x.js
++++ b/dist/dismissable-layer/DoCcOu3x.js
+@@ -1,8 +1,8 @@
+ import { n as layerStack } from "../layer-stack/DUp9FXTP.js";
+ import { createComponent, insert, ref, spread, template } from "@solidjs/web";
+-import { createContext, createEffect, createMemo, createSignal, omit, onSettled, untrack, useContext } from "solid-js";
++import { createContext, createEffect, createMemo, createSignal, omit, untrack, useContext } from "solid-js";
+ import { interactOutside } from "@solid-primitives/interaction";
+-import { createShortcut } from "@solid-primitives/keyboard";
++import { makeEventListener } from "@solid-primitives/event-listener";
+ //#region src/dismissable-layer/dismissable-layer-context.tsx
+ const DismissableLayerContext = createContext(null);
+ function useOptionalDismissableLayerContext() {
+@@ -52,7 +52,8 @@ function DismissableLayer(props) {
+ 		onPointerDownOutside,
+ 		onFocusOutside
+ 	});
+-	createShortcut(["Escape"], (e) => {
++	makeEventListener(document, "keydown", (e) => {
++		if (e.key !== "Escape" || e.repeat) return;
+ 		untrack(() => {
+ 			if (!e || !ref$1() || !layerStack.isTopMostLayer(ref$1())) return;
+ 			props.onEscapeKeyDown?.(e);
+@@ -61,23 +62,23 @@ function DismissableLayer(props) {
+ 				props.onDismiss();
+ 			}
+ 		});
+-	}, { preventDefault: false });
+-	onSettled(() => {
+-		if (!ref$1()) return;
++	});
++	createEffect(() => ref$1(), (node) => {
++		if (!node) return;
+ 		layerStack.addLayer({
+-			node: ref$1(),
++			node: node,
+ 			isPointerBlocking: isPointerBlocking(),
+ 			dismiss: props.onDismiss
+ 		});
+-		const unregisterFromParentLayer = parentContext?.registerNestedLayer(ref$1());
++		const unregisterFromParentLayer = parentContext?.registerNestedLayer(node);
+ 		layerStack.assignPointerEventToLayers();
+-		layerStack.disableBodyPointerEvents(ref$1());
++		layerStack.disableBodyPointerEvents(node);
+ 		return () => {
+-			if (!ref$1()) return;
+-			layerStack.removeLayer(ref$1());
++			if (!node) return;
++			layerStack.removeLayer(node);
+ 			unregisterFromParentLayer?.();
+ 			layerStack.assignPointerEventToLayers();
+-			layerStack.restoreBodyPointerEvents(ref$1());
++			layerStack.restoreBodyPointerEvents(node);
+ 		};
+ 	});
+ 	createEffect(() => ({
+diff --git a/dist/dropdown-menu/CLkTeXkP.js b/dist/dropdown-menu/CLkTeXkP.js
+index c3de8936626f6c03d6623313c02c782370093081..4e0668d9bb137efb061d3e9156dc84c8ba8df153 100644
+--- a/dist/dropdown-menu/CLkTeXkP.js
++++ b/dist/dropdown-menu/CLkTeXkP.js
+@@ -15,7 +15,7 @@ function DropdownMenuContent(props) {
+ 	let hasInteractedOutside = false;
+ 	const onCloseAutoFocus = (e) => {
+ 		props.onCloseAutoFocus?.(e);
+-		if (!hasInteractedOutside) context.triggerRef()?.focus({ preventScroll: true });
++		if (!e.defaultPrevented && !hasInteractedOutside) context.triggerRef()?.focus({ preventScroll: true });
+ 		hasInteractedOutside = false;
+ 		e.preventDefault();
+ 	};
+diff --git a/dist/dropdown-menu/Cs-m3v05.jsx b/dist/dropdown-menu/Cs-m3v05.jsx
+index 48b314d9b41bb91b7beb710732a7c02275d6e55e..ecc1a293a9afc025b3b078e76b77eb8f1200bd8a 100644
+--- a/dist/dropdown-menu/Cs-m3v05.jsx
++++ b/dist/dropdown-menu/Cs-m3v05.jsx
+@@ -14,7 +14,7 @@ function DropdownMenuContent(props) {
+ 	let hasInteractedOutside = false;
+ 	const onCloseAutoFocus = (e) => {
+ 		props.onCloseAutoFocus?.(e);
+-		if (!hasInteractedOutside) context.triggerRef()?.focus({ preventScroll: true });
++		if (!e.defaultPrevented && !hasInteractedOutside) context.triggerRef()?.focus({ preventScroll: true });
+ 		hasInteractedOutside = false;
+ 		e.preventDefault();
+ 	};
+diff --git a/dist/menu-sub-trigger/BX4woq38.js b/dist/menu-sub-trigger/BX4woq38.js
+--- a/dist/menu-sub-trigger/BX4woq38.js
++++ b/dist/menu-sub-trigger/BX4woq38.js
+@@ -16,7 +16,7 @@
+ import { Show, createContext, createEffect, createMemo, createSignal, createUniqueId, merge, omit, onCleanup, untrack, useContext } from "solid-js";
+ import { createPresence } from "@solid-primitives/presence";
+ import { callHandler, composeEventHandlers, isPointInPolygon } from "@kobalte/utils";
+-import { createFocusTrap } from "@solid-primitives/focus";
++import { createFocusRestore, createFocusTrap } from "@solid-primitives/focus";
+ import { createHideOutside } from "@solid-primitives/interaction";
+ import { createPreventScroll } from "@solid-primitives/scroll";
+ //#region src/menubar/menubar-context.tsx
+@@ -636,6 +636,11 @@
+ 		},
+ 		onFinalFocus: mergedProps.onCloseAutoFocus
+ 	});
++	createFocusRestore({
++		element: ref,
++		enabled: () => !isRootModalContent() && context.isOpen(),
++		onFinalFocus: mergedProps.onCloseAutoFocus
++	});
+ 	const onKeyDown = (e) => {
+ 		if (!e.currentTarget.contains(e.target)) return;
+ 		if (e.key === "Tab" && context.isOpen()) e.preventDefault();
+diff --git a/dist/menu-sub-trigger/AffBpP9S.jsx b/dist/menu-sub-trigger/AffBpP9S.jsx
+--- a/dist/menu-sub-trigger/AffBpP9S.jsx
++++ b/dist/menu-sub-trigger/AffBpP9S.jsx
+@@ -16,7 +16,7 @@
+ import { createPresence } from "@solid-primitives/presence";
+ import { Portal, isServer } from "@solidjs/web";
+ import { callHandler, composeEventHandlers, isPointInPolygon } from "@kobalte/utils";
+-import { createFocusTrap } from "@solid-primitives/focus";
++import { createFocusRestore, createFocusTrap } from "@solid-primitives/focus";
+ import { createHideOutside } from "@solid-primitives/interaction";
+ import { createPreventScroll } from "@solid-primitives/scroll";
+ //#region src/menubar/menubar-context.tsx
+@@ -539,6 +539,11 @@
+ 		},
+ 		onFinalFocus: mergedProps.onCloseAutoFocus
+ 	});
++	createFocusRestore({
++		element: ref,
++		enabled: () => !isRootModalContent() && context.isOpen(),
++		onFinalFocus: mergedProps.onCloseAutoFocus
++	});
+ 	const onKeyDown = (e) => {
+ 		if (!e.currentTarget.contains(e.target)) return;
+ 		if (e.key === "Tab" && context.isOpen()) e.preventDefault();

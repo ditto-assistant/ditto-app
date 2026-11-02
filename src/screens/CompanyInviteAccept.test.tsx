@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
@@ -51,6 +52,9 @@ const mocks = vi.hoisted(() => ({
     valid: true,
   },
   companies: {
+    get isSuccess() {
+      return !this.isPending
+    },
     isLoading: false,
     isPending: false,
     data: { companies: [] } as { companies: Array<Record<string, string>> },
@@ -60,7 +64,7 @@ const mocks = vi.hoisted(() => ({
     isSuccess: false,
     isPending: false,
     error: null as unknown,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
     reset: vi.fn(),
   },
   invalidateQueries: vi.fn(),
@@ -135,7 +139,7 @@ describe("CompanyInviteAccept", () => {
     mocks.redeem.isSuccess = false
     mocks.redeem.isPending = false
     mocks.redeem.error = null
-    mocks.redeem.mutateAsync.mockResolvedValue({ companySlug: "acme" })
+    mocks.redeem.mutate.mockResolvedValue({ companySlug: "acme" })
     mocks.addAccount.mockResolvedValue(undefined)
     mocks.switchAccount.mockResolvedValue(undefined)
   })
@@ -151,7 +155,8 @@ describe("CompanyInviteAccept", () => {
     expect(screen.getByText("test@example.com")).toBeInTheDocument()
     expect(screen.getByText("T")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
 
     expect(
       screen.getByRole("button", { name: "Use Work User" })
@@ -160,7 +165,7 @@ describe("CompanyInviteAccept", () => {
       screen.queryByRole("button", { name: "Use Test User" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Use another account" })
+      screen.getByRole("button", { name: "Add account" })
     ).toBeInTheDocument()
   })
 
@@ -170,14 +175,16 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByText("This account cannot use the invite")
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
 
     await waitFor(() => {
       expect(mocks.switchAccount).toHaveBeenCalledWith("work")
     })
     expect(mocks.redeem.reset).toHaveBeenCalledOnce()
-    expect(mocks.redeem.mutateAsync).not.toHaveBeenCalled()
+    expect(mocks.redeem.mutate).not.toHaveBeenCalled()
     expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
@@ -187,8 +194,10 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByRole("button", { name: "Join Acme" })
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
-    fireEvent.click(screen.getByRole("button", { name: "Use another account" }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
 
     await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
     expect(mocks.navigate).toHaveBeenCalledWith(
@@ -207,8 +216,10 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     await screen.findByRole("button", { name: "Join Acme" })
-    fireEvent.click(screen.getByRole("button", { name: /Change/ }))
+    fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
 
     expect(
       await screen.findByText("Checking invitation and account")
@@ -216,9 +227,7 @@ describe("CompanyInviteAccept", () => {
     expect(
       screen.queryByRole("button", { name: "Join Acme" })
     ).not.toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Use another account" })
-    ).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add account" })).toBeDisabled()
 
     finishSwitch?.()
     await waitFor(() => {
@@ -279,9 +288,10 @@ describe("CompanyInviteAccept", () => {
     renderInvite()
 
     fireEvent.click(await screen.findByRole("button", { name: "Join Acme" }))
+    flush()
 
     await waitFor(() => {
-      expect(mocks.redeem.mutateAsync).toHaveBeenCalledWith("invite-token")
+      expect(mocks.redeem.mutate).toHaveBeenCalledWith("invite-token")
     })
     expect(mocks.navigate).toHaveBeenCalledWith("/?graph=acme")
   })

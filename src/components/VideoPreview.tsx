@@ -1,54 +1,117 @@
-import { createEffect, onCleanup, Show } from "solid-js"
-import { T } from "@/i18n"
-import { cn } from "@/lib/utils"
+import { Loader2, SwitchCamera } from "lucide-solid"
+import { createEffect, createSignal, For, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
+import { type LiveModeCameraDevice } from "@/hooks/useLiveModeCamera"
+import { msg, T, useT } from "@/i18n"
 
 interface VideoPreviewProps {
   cameraOn: boolean
+  cameraBusy: boolean
+  cameraAvailable: boolean
+  cameras: LiveModeCameraDevice[]
+  selectedCameraId: string
   getVideoElement: () => HTMLVideoElement | null
+  selectCamera: (deviceId: string) => void
+  flipCamera: () => void
 }
 
 export default function VideoPreview(props: VideoPreviewProps) {
-  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
-  let containerRef: HTMLDivElement | undefined
+  const t = useT()
+  // The conditional preview can mount after the stream is already ready.
+  // Ref assignment must retrigger attachment as well as stream replacement.
+  const [container, setContainer] = createSignal<HTMLDivElement>()
 
-  createEffect(() => {
-    if (!containerRef) return
-    const el = props.getVideoElement()
-    if (props.cameraOn && el) {
-      el.className = "w-36 h-28 object-cover"
-      el.style.transform = "scaleX(-1)"
-      containerRef.prepend(el)
-    }
-
-    onCleanup(() => {
-      if (el?.parentNode === containerRef) {
-        containerRef?.removeChild(el)
+  createEffect(
+    () => [props.getVideoElement(), container(), props.cameraOn] as const,
+    ([el, target, cameraOn]) => {
+      if (!target || !cameraOn || !el) return
+      // Neither crop nor mirror: this is the same complete image sent to Ditto.
+      el.className = "block h-full w-full object-contain"
+      el.style.transform = "none"
+      target.append(el)
+      return () => {
+        if (el.parentNode === target) target.removeChild(el)
       }
-    })
-  })
+    }
+  )
 
   return (
-    <div
-      class={cn(
-        "absolute bottom-28 left-4 z-10 transition-all duration-300",
-        props.cameraOn
-          ? "opacity-100 scale-100"
-          : "opacity-0 scale-95 pointer-events-none"
-      )}
-    >
-      <div
-        ref={containerRef}
-        class="relative rounded-2xl overflow-hidden border border-white/20 shadow-2xl bg-black"
+    <Show when={props.cameraOn}>
+      <section
+        aria-label={t(msg("Live camera preview"))}
+        class="w-full shrink-0 px-4 pb-3"
       >
-        <Show when={props.cameraOn}>
-          <div class="absolute top-1.5 right-1.5 flex items-center gap-1 bg-black/60 rounded-full px-1.5 py-0.5 z-10">
-            <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-            <span class="text-[9px] text-white/50">
-              <T>LIVE</T>
-            </span>
+        <div class="mx-auto w-full max-w-sm overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+          <div class="flex min-h-11 items-center justify-between gap-2 px-3">
+            <p class="flex items-center gap-2 text-xs font-medium text-foreground">
+              <span
+                class="h-2 w-2 shrink-0 rounded-full bg-emerald-500"
+                aria-hidden="true"
+              />
+              <span>
+                <T>What Ditto sees</T>
+                <Show when={!props.cameraAvailable && !props.cameraBusy}>
+                  <span
+                    class="block pt-0.5 text-[11px] font-normal text-muted-foreground"
+                    role="status"
+                  >
+                    <T>Sharing paused while reconnecting</T>
+                  </span>
+                </Show>
+              </span>
+            </p>
+            <Show when={props.cameras.length > 1}>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-11 w-11 shrink-0 sm:hidden"
+                onClick={props.flipCamera}
+                disabled={props.cameraBusy || !props.cameraAvailable}
+                aria-label={t(msg("Flip camera"))}
+              >
+                <SwitchCamera class="h-5 w-5" aria-hidden="true" />
+              </Button>
+              <label class="hidden min-w-0 max-w-[60%] sm:block">
+                <span class="sr-only">
+                  <T>Camera</T>
+                </span>
+                <select
+                  class="min-h-11 w-full rounded-md bg-transparent px-2 text-xs text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+                  value={props.selectedCameraId}
+                  onChange={(event) =>
+                    props.selectCamera(event.currentTarget.value)
+                  }
+                  disabled={props.cameraBusy || !props.cameraAvailable}
+                >
+                  <For each={props.cameras}>
+                    {(camera, index) => (
+                      <option
+                        value={camera.deviceId}
+                        selected={props.selectedCameraId === camera.deviceId}
+                      >
+                        {camera.label || `${t(msg("Camera"))} ${index() + 1}`}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
           </div>
-        </Show>
-      </div>
-    </div>
+          <div class="relative flex h-[min(22vh,10rem)] w-full items-center justify-center bg-black sm:h-[min(25vh,13rem)]">
+            {/* Keep the manually attached video outside the overlay's managed children. */}
+            <div ref={setContainer} class="h-full w-full" />
+            <Show when={props.cameraBusy}>
+              <div
+                class="absolute inset-0 z-10 flex items-center justify-center gap-2 bg-black/70 px-3 text-xs text-white"
+                role="status"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                <T>Starting camera…</T>
+              </div>
+            </Show>
+          </div>
+        </div>
+      </section>
+    </Show>
   )
 }

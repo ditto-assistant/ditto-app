@@ -5,9 +5,9 @@ import {
   InAppBrowser,
   iOSViewStyle,
 } from "@capacitor/inappbrowser"
-import { createQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   deleteDiscordInstall,
   exchangeDiscordCode,
@@ -24,7 +24,7 @@ import {
 
 export function useDiscordStatus() {
   const { user } = useAuth()
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["discord-status", user()?.uid],
     queryFn: () => getDiscordStatus(user()!.uid),
     enabled: !!user()?.uid,

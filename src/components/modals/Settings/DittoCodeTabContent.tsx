@@ -1,3 +1,6 @@
+import { useQueryClient } from "@tanstack/solid-query"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import {
   Check,
   ExternalLink,
@@ -7,22 +10,26 @@ import {
   Search,
   Star,
   Terminal,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  JSX,
+  lazy,
+  Loading,
   Show,
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import {
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -35,13 +42,29 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
+import type { JSX } from "@solidjs/web"
 
-// The backend default Ditto Code model (agentjobs.AgentModel) used when the
-// user has not selected one. Kept in sync with the backend constant.
-const DEFAULT_DITTO_CODE_MODEL = "moonshotai/kimi-k2.7-code"
+// Desktop-only panels; each renders only behind its Electron bridge gate, so
+// web and mobile builds never download them.
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopLocalTasks = lazy(
+  () => import("@/components/desktop/DesktopLocalTasks")
+)
+const DesktopCapabilities = lazy(
+  () => import("@/components/desktop/DesktopCapabilities")
+)
+const DesktopDevicesPanel = lazy(
+  () => import("@/components/desktop/DesktopDevicesPanel")
+)
+
+// The visible model id for the backend Ditto Code fallback
+// (agentjobs.AgentModel), used when the user has not selected one.
+const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6-sol"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
@@ -116,17 +139,11 @@ function isSelectedModel(model: LLMModel, selected: string): boolean {
   return selected === dittoCodeModelRef(model) || selected === model.name
 }
 
-function SettingsGroup(props: { title: string; children: JSX.Element }) {
-  return (
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        {props.title}
-      </h2>
-      <Card class="overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
-        <CardContent class="px-0">{props.children}</CardContent>
-      </Card>
-    </section>
-  )
+function DittoCodeSettingsGroup(props: {
+  title: string
+  children: JSX.Element
+}) {
+  return <SettingsGroup title={props.title}>{props.children}</SettingsGroup>
 }
 
 function SettingsSection(props: {
@@ -137,18 +154,14 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
-      <div class="flex items-start gap-3">
-        <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <Icon class="h-4 w-4" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
-          <p class="mt-0.5 text-sm text-muted-foreground">
-            {props.description}
-          </p>
-          <div class="mt-3">{props.children}</div>
-        </div>
+    <div class="settings-row settings-row-expanded">
+      <span class="settings-row-icon">
+        <Icon class="h-4 w-4" />
+      </span>
+      <div class="settings-row-content">
+        <h3 class="settings-row-title">{props.title}</h3>
+        <p class="settings-row-description">{props.description}</p>
+        <div class="settings-row-controls">{props.children}</div>
       </div>
     </div>
   )
@@ -177,15 +190,15 @@ function ModelRow(props: {
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "flex w-full shrink-0 flex-col items-stretch gap-1 rounded-md border px-3 py-2 text-left transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-3",
         props.selected
           ? "border-primary bg-primary/5 ring-1 ring-primary"
           : "border-border hover:border-border-strong hover:bg-muted/50"
       )}
     >
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-2">
-          <span class="truncate text-sm font-medium text-foreground">
+        <div class="flex min-w-0 flex-wrap items-center gap-2">
+          <span class="min-w-0 text-sm font-medium text-foreground sm:truncate">
             {props.model.displayName}
           </span>
           <Show when={isRecommendedPick(props.model)}>
@@ -205,7 +218,7 @@ function ModelRow(props: {
           : {props.model.name}
         </div>
       </div>
-      <span class="shrink-0 text-xs text-muted-foreground">
+      <span class="shrink-0 self-end text-xs text-muted-foreground sm:self-auto">
         {priceLabel(props.model)}
       </span>
     </button>
@@ -219,28 +232,72 @@ const DittoCodeTabContent: Component = () => {
   const keyStorageQuery = useUserKeyStorage()
   // BYO harnesses (#1962) are gated behind multi_harness. When off, the backend
   // forces every job to Ditto Code, so hide the default-harness picker entirely.
-  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
+  const featuresQuery = useFeatures()
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const [retainedKeys, setRetainedKeys] =
+    createSignal<typeof keyStorageQuery.data>()
+  const [multiHarness, setMultiHarness] = createSignal(false)
+  let retainedUID = user()?.uid
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      void keyStorageQuery.dataUpdatedAt
+      void featuresQuery.dataUpdatedAt
+      const denied =
+        hasErrorStatus(keyStorageQuery.error, 401) ||
+        hasErrorStatus(keyStorageQuery.error, 403) ||
+        hasErrorStatus(featuresQuery.error, 401) ||
+        hasErrorStatus(featuresQuery.error, 403)
+      const keys = uid
+        ? client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
+            "keyStorage",
+            uid,
+          ])
+        : undefined
+      const flags = uid
+        ? client.getQueryData<NonNullable<typeof featuresQuery.data>>([
+            "features",
+            uid,
+          ])
+        : undefined
+      return { uid, denied, keys, flags }
+    },
+    ({ uid, denied, keys, flags }) => {
+      if (!uid || uid !== retainedUID || denied) {
+        setRetainedKeys(undefined)
+        setMultiHarness(false)
+        setDraftInstructions(null)
+        setSearch("")
+      }
+      retainedUID = uid
+      if (!uid || denied) return
+      if (keys !== undefined) setRetainedKeys(() => keys)
+      if (flags !== undefined)
+        setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
+    }
+  )
   // Raw provider ids with an enabled key, to gate BYO harness selection
   // (harness.keyProvider is a raw provider id like "claude"/"openai"/"cursor").
   const enabledKeyProviders = createMemo(() => {
-    if (keyStorageQuery.isPending) return new Set<string>()
     const set = new Set<string>()
-    for (const k of keyStorageQuery.data?.keys ?? []) {
+    for (const k of retainedKeys()?.keys ?? []) {
       if (k.configured && k.enabled) set.add(k.provider)
     }
     return set
   })
   const [search, setSearch] = createSignal("")
 
-  createEffect(() => {
-    const q = search().trim()
-    const current = services.promptFilters()
-    if (current.search === q) return
-    services.setPromptFilters({
-      ...current,
-      search: q,
-    })
-  })
+  createEffect(
+    () => ({ q: search().trim(), current: services.promptFilters() }),
+    ({ q, current }) => {
+      if (current.search === q) return
+      services.setPromptFilters({
+        ...current,
+        search: q,
+      })
+    }
+  )
 
   const catalogOptions = createMemo(() => {
     const counts = new Map<ProviderCatalogID, number>()
@@ -249,9 +306,7 @@ const DittoCodeTabContent: Component = () => {
       const catalog = modelCatalog(model)
       counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
-    const keys = keyStorageQuery.isPending
-      ? undefined
-      : keyStorageQuery.data?.keys
+    const keys = retainedKeys()?.keys
     const enabled = new Set(
       userEnabledProviderCatalogs(keys)
         .filter((status) => status.enabled)
@@ -268,17 +323,22 @@ const DittoCodeTabContent: Component = () => {
     () => services.promptFilters().catalogProvider || "openrouter"
   )
 
-  createEffect(() => {
-    if (catalogOptions().some((option) => option.id === activeCatalog())) {
-      return
+  createEffect(
+    () => ({
+      valid: catalogOptions().some((option) => option.id === activeCatalog()),
+      current: services.promptFilters(),
+    }),
+    ({ valid, current }) => {
+      if (valid) {
+        return
+      }
+      services.setPromptFilters({
+        ...current,
+        catalogProvider: "openrouter",
+        vendor: null,
+      })
     }
-    const current = services.promptFilters()
-    services.setPromptFilters({
-      ...current,
-      catalogProvider: "openrouter",
-      vendor: null,
-    })
-  })
+  )
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
     const current = services.promptFilters()
@@ -348,9 +408,23 @@ const DittoCodeTabContent: Component = () => {
     draftInstructions() !== dittoCode.customInstructions
 
   return (
-    <div class="mx-auto w-full max-w-3xl p-4 md:p-6">
-      <div class="flex flex-col gap-5">
-        <SettingsGroup title={t(msg("Ditto Code"))}>
+    <SettingsPage>
+      <div class="settings-stack">
+        <Loading fallback={null}>
+          <Show when={window.dittoDesktop?.legacyImport}>
+            <DesktopLegacyImport />
+          </Show>
+          <Show when={window.dittoDesktop?.local}>
+            <DesktopLocalTasks />
+          </Show>
+          <Show when={window.dittoDesktop?.capabilities}>
+            <DesktopCapabilities />
+          </Show>
+          <Show when={window.dittoDesktop?.identity}>
+            <DesktopDevicesPanel />
+          </Show>
+        </Loading>
+        <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
               title={t(msg("Default harness"))}
@@ -418,7 +492,7 @@ const DittoCodeTabContent: Component = () => {
                                 href={h.keyDocsUrl!}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="rounded p-1 text-muted-foreground hover:text-foreground"
+                                class="inline-flex h-11 w-11 items-center justify-center rounded text-muted-foreground hover:text-foreground"
                                 title={t(msg("Get a {{label}} API key"), {
                                   label: h.label,
                                 })}
@@ -489,6 +563,7 @@ const DittoCodeTabContent: Component = () => {
                   value={search()}
                   onInput={(e) => setSearch(e.currentTarget.value)}
                   placeholder={t(msg("Search tool-capable models…"))}
+                  aria-label={t(msg("Search tool-capable models"))}
                   class="pl-9"
                 />
               </div>
@@ -570,8 +645,9 @@ const DittoCodeTabContent: Component = () => {
               <Textarea
                 value={instructionsValue()}
                 onInput={(e) => setDraftInstructions(e.currentTarget.value)}
-                maxLength={MAX_CUSTOM_INSTRUCTIONS}
+                maxlength={MAX_CUSTOM_INSTRUCTIONS}
                 rows={6}
+                aria-label={t(msg("Custom instructions"))}
                 placeholder={t(
                   msg(
                     "e.g. Always write tests. Prefer pnpm over npm. Keep commits small and descriptive."
@@ -616,9 +692,9 @@ const DittoCodeTabContent: Component = () => {
               </div>
             </div>
           </SettingsSection>
-        </SettingsGroup>
+        </DittoCodeSettingsGroup>
       </div>
-    </div>
+    </SettingsPage>
   )
 }
 

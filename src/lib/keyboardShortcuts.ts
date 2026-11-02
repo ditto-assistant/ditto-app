@@ -4,11 +4,13 @@ import { getPlatformInfo } from "@/lib/platform"
 export type KeyboardShortcutAction =
   | "show-shortcuts"
   | "quick-search"
+  | "search-chats"
   | "switch-workspace"
   | "open-settings"
   | "new-chat"
   | "switch-model"
   | "focus-chat-input"
+  | "toggle-live-mode"
 
 export type KeyboardShortcutGroup = "Navigation" | "Chat"
 
@@ -36,6 +38,13 @@ export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
     description: "Find conversations, settings, and actions.",
     group: "Navigation",
     defaultBinding: "Mod+K",
+  },
+  {
+    id: "search-chats",
+    label: "Search chats",
+    description: "Jump to the chat directory and search conversations.",
+    group: "Navigation",
+    defaultBinding: "Mod+Shift+F",
   },
   {
     id: "switch-workspace",
@@ -71,6 +80,13 @@ export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
     description: "Move focus back to the message composer.",
     group: "Chat",
     defaultBinding: "Alt+C",
+  },
+  {
+    id: "toggle-live-mode",
+    label: "Start or end live mode",
+    description: "Talk to Ditto by voice from anywhere in the app.",
+    group: "Chat",
+    defaultBinding: "Alt+L",
   },
   {
     id: "show-shortcuts",

@@ -1,6 +1,8 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
-import { Accessor, createEffect, createSignal, on, untrack } from "solid-js"
+import { toast } from "@/lib/toast"
+import { Accessor, createEffect, createSignal, untrack } from "solid-js"
 import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
@@ -13,12 +15,6 @@ const DEFAULT_VOICE = "en-US-Chirp3-HD-Charon"
 
 type VoicePreferenceMutation = {
   voice: string
-  requestId: number
-  userId: string | undefined
-}
-
-type VoicePreferenceMutationContext = {
-  previousUser: User | undefined
   requestId: number
   userId: string | undefined
 }
@@ -50,10 +46,6 @@ function persistSelectedVoice(voice: string) {
   setSelectedVoiceSignal(voice)
 }
 
-function isLatestVoicePreferenceRequest(requestId: number) {
-  return requestId === latestVoicePreferenceRequestId
-}
-
 export function useVoicePreference(): {
   voice: Accessor<string>
   setVoice: (voice: string) => void
@@ -64,98 +56,89 @@ export function useVoicePreference(): {
   const userQuery = useUser()
   const queryClient = useQueryClient()
 
+  const [preparing, setPreparing] = createSignal(0)
   createEffect(
-    on(
-      () =>
-        userQuery.isPending
-          ? undefined
-          : userQuery.data?.preferences?.voice?.readAloudVoice,
-      (serverVoice) => {
-        if (!serverVoice || serverVoice === untrack(selectedVoice)) return
-        persistSelectedVoice(serverVoice)
-      }
-    )
+    () =>
+      userQuery.isPending
+        ? undefined
+        : queryData(userQuery)?.preferences?.voice?.readAloudVoice,
+    (serverVoice) => {
+      if (
+        !serverVoice ||
+        untrack(preparing) > 0 ||
+        serverVoice === untrack(selectedVoice)
+      )
+        return
+      persistSelectedVoice(serverVoice)
+    }
   )
 
-  const mutation = useMutation<
-    User,
-    Error,
-    VoicePreferenceMutation,
-    VoicePreferenceMutationContext
-  >(() => ({
+  const mutation = useMutation(() => ({
     scope: { id: "voice-preference" },
-    mutationFn: ({ voice }) =>
-      updateUserPreferences({ voice: { readAloudVoice: voice } }),
-    onMutate: async ({ voice, requestId, userId }) => {
-      if (!userId) return { previousUser: undefined, requestId, userId }
-
-      await queryClient.cancelQueries({ queryKey: ["user", userId] })
-      const previousUser = queryClient.getQueryData<User>(["user", userId])
-
-      queryClient.setQueryData<User>(["user", userId], (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                voice: {
-                  ...current.preferences.voice,
-                  readAloudVoice: voice,
-                },
-              },
-            }
-          : current
-      )
-
-      return { previousUser, requestId, userId }
-    },
-    onSuccess: (updatedUser, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (!isLatestVoicePreferenceRequest(requestId)) return
-
-      const userId = context?.userId ?? variables.userId
-      if (!userId) return
-
-      queryClient.setQueryData<User>(["user", userId], (currentUser) =>
-        mergeUserProfileUpdate(currentUser, updatedUser)
-      )
-    },
-    onError: (error, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (!isLatestVoicePreferenceRequest(requestId)) {
-        console.error("Stale voice preference update error:", error)
-        return
-      }
-
-      const userId = context?.userId ?? variables.userId
-      if (context?.previousUser && userId) {
-        queryClient.setQueryData(["user", userId], context.previousUser)
-      }
-      console.error("Voice preference update error:", error)
-      toast.error(t(msg("Couldn't save voice preference")))
-    },
-    onSettled: (_updatedUser, _error, variables, context) => {
-      const requestId = context?.requestId ?? variables.requestId
-      if (!isLatestVoicePreferenceRequest(requestId)) return
-
-      const userId = context?.userId ?? variables.userId
-      if (userId) {
-        queryClient.invalidateQueries({ queryKey: ["user", userId] })
-      }
-    },
+    mutationFn: (variables: VoicePreferenceMutation) =>
+      updateUserPreferences({ voice: { readAloudVoice: variables.voice } }),
   }))
 
   function setVoice(voice: string) {
-    const requestId = latestVoicePreferenceRequestId + 1
-    latestVoicePreferenceRequestId = requestId
-
+    const requestId = ++latestVoicePreferenceRequestId
+    const userId = user()?.uid
+    const previousValue = untrack(selectedVoice)
     persistSelectedVoice(voice)
-    mutation.mutate({ voice, requestId, userId: user()?.uid })
+    setPreparing((count) => count + 1)
+    void (async () => {
+      if (userId)
+        await queryClient.cancelQueries({ queryKey: ["user", userId] })
+      const previousUser = userId
+        ? queryClient.getQueryData<User>(["user", userId])
+        : undefined
+      try {
+        const updatedUser = await optimisticMutate(
+          () => {
+            if (userId) {
+              queryClient.setQueryData<User>(["user", userId], (current) =>
+                current
+                  ? {
+                      ...current,
+                      preferences: {
+                        ...current.preferences,
+                        voice: {
+                          ...current.preferences.voice,
+                          readAloudVoice: voice,
+                        },
+                      },
+                    }
+                  : current
+              )
+            }
+            return () => {
+              if (requestId !== latestVoicePreferenceRequestId) return
+              if (previousUser && userId)
+                queryClient.setQueryData(["user", userId], previousUser)
+              persistSelectedVoice(previousValue)
+            }
+          },
+          () => mutation.mutate({ voice: voice, requestId, userId })
+        )
+        if (requestId !== latestVoicePreferenceRequestId || !userId) return
+        queryClient.setQueryData<User>(["user", userId], (current) =>
+          mergeUserProfileUpdate(current, updatedUser)
+        )
+      } catch (error) {
+        console.error("Voice preference update error:", error)
+        if (requestId === latestVoicePreferenceRequestId)
+          toast.error(t(msg("Couldn't save voice preference")))
+      } finally {
+        setPreparing((count) => count - 1)
+        if (requestId === latestVoicePreferenceRequestId && userId) {
+          void queryClient.invalidateQueries({ queryKey: ["user", userId] })
+        }
+      }
+    })()
   }
 
   return {
     voice: selectedVoice,
     setVoice,
-    isPending: () => mutation.isPending,
+    isPending: () => preparing() > 0 || mutation.isPending,
   }
 }

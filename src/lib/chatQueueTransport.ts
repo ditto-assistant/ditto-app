@@ -1,7 +1,9 @@
 import {
   cancelChatMessageREST,
   CHAT_COMMAND_CAPABILITY,
+  CHAT_FAILED_TURN_RETRY_CAPABILITY,
   CHAT_QUEUE_REORDER_CAPABILITY,
+  CHAT_QUEUE_STEER_CAPABILITY,
   type ChatCommandName,
   chatCommandResult,
   type ChatCommandResult,
@@ -73,6 +75,25 @@ function supportsQueueReorder(
   return (
     supportsCommandProtocol(client) &&
     !!client?.supports(CHAT_QUEUE_REORDER_CAPABILITY)
+  )
+}
+
+/** Whether the server can steer: end the running turn at its next tool call and run a queued message next. */
+export function supportsInlineSteer(
+  client: ChatSocketClient | null
+): client is ChatSocketClient {
+  return (
+    supportsCommandProtocol(client) &&
+    !!client?.supports(CHAT_QUEUE_STEER_CAPABILITY)
+  )
+}
+
+function supportsFailedTurnRetry(
+  client: ChatSocketClient | null
+): client is ChatSocketClient {
+  return (
+    supportsCommandProtocol(client) &&
+    !!client?.supports(CHAT_FAILED_TURN_RETRY_CAPABILITY)
   )
 }
 
@@ -250,6 +271,19 @@ export async function cancelChatQueueMessage(
   return { event, command: null, transport: "rest" }
 }
 
+export function retryChatQueueMessage(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  if (!supportsFailedTurnRetry(options.client)) {
+    return Promise.reject(
+      new Error("Retry is unavailable while chat reconnects.")
+    )
+  }
+  return executeQueueCommand(options.client, options, "turn.retry", {
+    turnID: options.messageID,
+  })
+}
+
 export async function claimChatQueueMessage({
   client,
   topic,
@@ -294,6 +328,25 @@ export async function steerChatQueueMessage(
 
   const event = await steerChatMessageREST(agentID, messageID, options.graphID)
   return { event, command: null, transport: "rest" }
+}
+
+/**
+ * Steer a queued message into the running turn: the agent receives it as a
+ * user message right after its next tool call finishes, without interrupting
+ * the turn. If the turn ends first, the message is already at the head of the
+ * queue and simply runs next.
+ */
+export function steerInlineChatQueueMessage(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  if (!supportsInlineSteer(options.client)) {
+    return Promise.reject(
+      new Error("Steering is unavailable while chat reconnects.")
+    )
+  }
+  return executeQueueCommand(options.client, options, "turn.steer", {
+    turnID: options.messageID,
+  })
 }
 
 export function pauseChatQueue(

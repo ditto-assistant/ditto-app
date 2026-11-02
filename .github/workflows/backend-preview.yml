@@ -1,0 +1,89 @@
+# Compatibility ingress for existing Actions-write cross-repository callers.
+# Only forwards data: actual provisioning lives in .depot/workflows/backend-preview.yml.
+name: Backend-only preview
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy or destroy the be-<backend_pr> lane
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+      backend_pr:
+        description: Backend PR number (ditto-assistant/backend)
+        type: string
+        required: true
+      branch:
+        description: Backend branch to build (required for deploy)
+        type: string
+        required: false
+      sha:
+        description: Backend commit to build (optional; defaults to the branch head)
+        type: string
+        required: false
+      preview_accounts:
+        description: The backend PR body's <!-- preview-accounts ... --> roster override block (optional)
+        type: string
+        required: false
+  repository_dispatch:
+    types: [backend-preview]
+
+permissions: {}
+
+env:
+  PREVIEW_ACTION: ${{ inputs.action || github.event.client_payload.action || 'deploy' }}
+  BACKEND_PR: ${{ inputs.backend_pr || github.event.client_payload.backend_pr }}
+  BACKEND_BRANCH: ${{ inputs.branch || github.event.client_payload.branch }}
+  BACKEND_SHA: ${{ inputs.sha || github.event.client_payload.sha }}
+  BACKEND_PREVIEW_ACCOUNTS: ${{ inputs.preview_accounts || github.event.client_payload.preview_accounts }}
+
+jobs:
+  reject-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Reject an unsupported dispatch ref
+        run: |
+          echo "Dispatch this preview workflow from main; no request was forwarded." >&2
+          exit 1
+  relay:
+    # Dispatch callers select main. No checkout or candidate code gets this token.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # GitHub requires this for repository_dispatch to this repo.
+    steps:
+      - name: Forward the request to Depot CI
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const action = process.env.PREVIEW_ACTION;
+            const kind = "backend";
+            const pr = process.env.BACKEND_PR;
+            if (!['deploy', 'destroy'].includes(action)) throw new Error('action must be deploy or destroy');
+            if (!/^[1-9][0-9]*$/.test(pr)) throw new Error(`${kind}_pr must be a positive integer`);
+            const branch = process.env.BACKEND_BRANCH || '';
+            const sha = process.env.BACKEND_SHA || '';
+            if (action === 'deploy' && !branch) throw new Error('branch is required for deploy');
+            if (action === 'deploy' && sha && !/^[0-9a-f]{7,40}$/.test(sha)) throw new Error('sha must be a hex commit id');
+            // The backend PR's roster override (DITTO-1535). Forwarded for both
+            // actions so teardown sweeps the handles minting used; the Depot
+            // job validates its contents before provisioning anything.
+            const previewAccounts = process.env.BACKEND_PREVIEW_ACCOUNTS || '';
+            if (previewAccounts.length > 16384) throw new Error('preview_accounts must be at most 16384 characters');
+            if (previewAccounts && !/^<!--\s*preview-accounts\b[\s\S]*-->$/i.test(previewAccounts)) throw new Error('preview_accounts must be one <!-- preview-accounts ... --> block');
+            const payload = {
+              action,
+              backend_pr: pr,
+              ...(action === 'deploy' ? { branch, sha } : {}),
+              ...(previewAccounts ? { preview_accounts: previewAccounts } : {}),
+            };
+            await github.rest.repos.createDispatchEvent({
+              ...context.repo,
+              event_type: `${kind}-preview-depot`,
+              client_payload: payload,
+            });
+            await core.summary.addRaw(`Queued ${action} for ${kind} PR #${pr}. Follow Depot CI on the ditto-app default branch; this relay does not prove deployment.`).write();

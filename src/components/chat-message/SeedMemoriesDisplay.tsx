@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-solid"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   ArrowDown,
   ArrowUp,
@@ -17,7 +17,7 @@ import {
   Search,
   Sparkles,
   Target,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createMemo,
@@ -27,7 +27,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import {
   Collapsible,
   CollapsibleContent,
@@ -35,8 +35,12 @@ import {
 } from "@/components/ui/collapsible"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { msg, T, useT, Var } from "@/i18n"
+import {
+  buildMemoryResultPreview,
+  formatMemoryDate,
+} from "./memory-result-preview"
 
-interface SeedMemory {
+export interface SeedMemory {
   pairID: string
   parent?: string
   preview?: string
@@ -73,7 +77,7 @@ interface SeedMemory {
   lexicalTerms?: number
 }
 
-interface RetrievalInfo {
+export interface RetrievalInfo {
   w1Similarity: number
   w2Recency: number
   w3Frequency: number
@@ -347,7 +351,7 @@ function MatchedSnippet(props: { snippet: string }) {
 
 /** Colored reason pill explaining why a memory was recalled */
 function ReasonTag(props: {
-  icon: LucideIcon
+  icon: DittoAppIcon
   label: string
   color: string
   bgColor: string
@@ -367,11 +371,16 @@ function ReasonTag(props: {
 function memoryReasonTags(
   node: MemoryNodeData,
   retrieval: RetrievalInfo | undefined
-): Array<{ icon: LucideIcon; label: string; color: string; bgColor: string }> {
+): Array<{
+  icon: DittoAppIcon
+  label: string
+  color: string
+  bgColor: string
+}> {
   if (!retrieval?.variant || retrieval.variant !== "v2") return []
 
   const tags: Array<{
-    icon: LucideIcon
+    icon: DittoAppIcon
     label: string
     color: string
     bgColor: string
@@ -473,6 +482,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   // would be tagged "Semantic", which says nothing.
   const sourceLabel = () =>
     props.retrieval?.hybrid ? node()?.retrievedBy : undefined
+  const preview = createMemo(() =>
+    buildMemoryResultPreview({ preview: node()?.preview })
+  )
+  const memoryDate = createMemo(() => formatMemoryDate(node()?.timestamp))
 
   const reasonTags = createMemo(() => {
     const n = node()
@@ -494,7 +507,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     ? t(msg("Collapse children"))
                     : t(msg("Expand children"))
                 }
-                aria-expanded={isNodeExpanded()}
+                aria-expanded={isNodeExpanded() ? "true" : "false"}
               >
                 <Show
                   when={isNodeExpanded()}
@@ -508,7 +521,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               <button
                 onClick={() => props.onViewMemory(props.pairID)}
                 disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                class="text-sm text-blue-600 dark:text-blue-400 underline hover:decoration-2 flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
                 aria-label={t(msg("View memory details"))}
               >
                 <Eye size={14} class="shrink-0" />
@@ -521,15 +534,13 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                         </span>
                       </Match>
                       <Match when={nodeData().preview}>
-                        <span class="truncate text-xs">
-                          {nodeData().preview}
+                        <span class="line-clamp-2 text-xs leading-5">
+                          {preview().title}
                         </span>
                       </Match>
                       <Match when={true}>
                         <span class="text-xs">
-                          <T>
-                            View Memory <Var>{props.pairID.slice(-8)}</Var>
-                          </T>
+                          <T>Past conversation</T>
                         </span>
                       </Match>
                     </Switch>
@@ -560,9 +571,9 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                       )}
                     </Show>
                   </div>
-                  <Show when={nodeData().timestamp}>
+                  <Show when={memoryDate()}>
                     <span class="text-xs text-muted-foreground">
-                      {nodeData().timestamp}
+                      {memoryDate()}
                     </span>
                   </Show>
                 </div>
@@ -672,7 +683,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   )
 }
 
-const intentMeta: Record<string, { label: string; icon: LucideIcon }> = {
+const intentMeta: Record<string, { label: string; icon: DittoAppIcon }> = {
   semantic: { label: msg("By meaning"), icon: Sparkles },
   topic_match: { label: msg("By topic"), icon: Target },
   temporal: { label: msg("By recency"), icon: Clock },
@@ -765,7 +776,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   })
 
   const toggleNodeExpansion = (pairID: string) => {
-    setExpandedNodes(pairID, (prev) => !prev)
+    setExpandedNodes((nodes) => {
+      nodes[pairID] = !nodes[pairID]
+    })
   }
 
   // Create accessor for memoryMap to pass to child components

@@ -1,6 +1,6 @@
 import { PlaneTakeoff, X } from "lucide-solid"
 import { createEffect, onCleanup, Show } from "solid-js"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -13,6 +13,7 @@ import {
 import { Textarea } from "@/components/ui/textarea"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { msg, T, useT } from "@/i18n"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 
@@ -74,6 +75,12 @@ export default function ComposeModal() {
     setMessage(e.currentTarget.value)
   }
 
+  // Apple platforms bind Home/End to document scrolling, so the keys page the
+  // surface behind this modal instead of moving the caret. Claim them here too.
+  const handleKeyDown = (e: KeyboardEvent) => {
+    handleLineBoundaryKeyDown(e)
+  }
+
   const handleFormSubmit = (e: SubmitEvent) => {
     e.preventDefault()
     if (message().trim()) {
@@ -98,15 +105,12 @@ export default function ComposeModal() {
   )
 
   // Focus the textarea when the modal opens and return focus after any close path.
-  createEffect(() => {
-    const open = isOpen()
-
+  createEffect(isOpen, (open) => {
     if (open) {
       wasOpen = true
       cancelReturnFocusFrame()
       scheduleModalFocus()
-      onCleanup(clearModalFocusTimer)
-      return
+      return clearModalFocusTimer
     }
 
     clearModalFocusTimer()
@@ -197,6 +201,7 @@ export default function ComposeModal() {
                 ref={textAreaRef}
                 value={message()}
                 onInput={handleChange}
+                onKeyDown={handleKeyDown}
                 placeholder={t(msg("Message Ditto"))}
                 spellcheck={true}
                 class="text-foreground placeholder:text-muted-foreground/70 resize-none border-none focus-visible:ring-0 p-4 overflow-y-auto overscroll-contain flex-1 min-h-0 w-full"

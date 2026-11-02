@@ -5,7 +5,7 @@ import {
   Key,
   Plus,
   Trash2,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -15,14 +15,27 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { createStore, reconcile } from "solid-js"
+import { Dynamic } from "@solidjs/web"
+import { useQueryClient } from "@tanstack/solid-query"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import {
+  AgentConnectionForm,
+  type AgentConnectionValue,
+  defaultAgentConnectionValue,
+} from "@/components/agents/AgentConnectionForm"
+import MCPCleanupCard from "@/components/agents/MCPCleanupCard"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import {
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -44,6 +57,7 @@ import {
 } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -78,25 +92,21 @@ const KeyRow: Component<{
   const isRevoked = () => !!props.keyItem.revokedAt
 
   return (
-    <div
-      class={cn(
-        "flex items-center justify-between py-3 px-4 rounded-lg border",
-        isRevoked() ? "opacity-50 bg-muted/30" : "bg-card"
-      )}
-    >
-      <div class="flex flex-col gap-1 min-w-0">
-        <div class="flex items-center gap-2">
-          <Key class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-          <span class="text-sm font-medium truncate">
-            {props.keyItem.name || t(msg("Unnamed Key"))}
-          </span>
+    <SettingsRow
+      class={cn(isRevoked() && "opacity-50")}
+      icon={<Key class="h-4 w-4" />}
+      title={
+        <span class="flex items-center gap-2">
+          <span>{props.keyItem.name || t(msg("Unnamed Key"))}</span>
           <Show when={isRevoked()}>
-            <span class="text-xs text-destructive font-medium">
+            <span class="text-xs font-medium text-destructive">
               <T>Revoked</T>
             </span>
           </Show>
-        </div>
-        <div class="flex items-center gap-3 text-xs text-muted-foreground">
+        </span>
+      }
+      description={
+        <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
             <T>
               Created <Var>{formatDate(props.keyItem.createdAt)}</Var>
@@ -111,22 +121,24 @@ const KeyRow: Component<{
               </span>
             )}
           </Show>
-        </div>
-      </div>
-      <Show when={!isRevoked()}>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-          onClick={() => props.onRevoke(props.keyItem)}
-          aria-label={t(msg("Revoke key {{name}}"), {
-            name: props.keyItem.name || t(msg("Unnamed Key")),
-          })}
-        >
-          <Trash2 class="h-4 w-4" />
-        </Button>
-      </Show>
-    </div>
+        </span>
+      }
+      action={
+        <Show when={!isRevoked()}>
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
+            onClick={() => props.onRevoke(props.keyItem)}
+            aria-label={t(msg("Revoke key {{name}}"), {
+              name: props.keyItem.name || t(msg("Unnamed Key")),
+            })}
+          >
+            <Trash2 class="h-4 w-4" />
+          </Button>
+        </Show>
+      }
+    />
   )
 }
 
@@ -134,25 +146,42 @@ const KeyRow: Component<{
 function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
-      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
-      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /"([^"]+)":/g,
+        '<span class="text-blue-800 dark:text-blue-300">"$1"</span>:'
+      ) // Keys
+      .replace(
+        /:\s*"([^"]*)"/g,
+        ': <span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
       .replace(
         /:\s*(true|false|null)/g,
-        ': <span class="text-purple-400">$1</span>'
+        ': <span class="text-purple-800 dark:text-purple-300">$1</span>'
       ) // Booleans/null
-      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+      .replace(/([{}[\],])/g, '<span class="text-muted-foreground">$1</span>') // Punctuation
   } else if (lang === "toml") {
     return code
-      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
-      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
-      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /(\[[^\]]+\])/g,
+        '<span class="text-purple-800 dark:text-purple-300">$1</span>'
+      ) // Section headers
+      .replace(
+        /^(\w+)\s*=/gm,
+        '<span class="text-blue-800 dark:text-blue-300">$1</span> ='
+      ) // Keys
+      .replace(
+        /"([^"]*)"/g,
+        '<span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
   } else if (lang === "bash") {
     // For bash, highlight URLs first to prevent fragmenting them
     // Use placeholder to protect URLs from subsequent replacements
     const urlPlaceholders: string[] = []
     let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
       const placeholder = `__URL_${urlPlaceholders.length}__`
-      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      urlPlaceholders.push(
+        `<span class="text-green-800 dark:text-green-300">${match}</span>`
+      )
       return placeholder
     })
 
@@ -160,11 +189,11 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     processed = processed
       .replace(
         /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
-        '<span class="text-blue-400">$1</span>'
+        '<span class="text-blue-800 dark:text-blue-300">$1</span>'
       ) // Commands and flags
       .replace(
         /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
-        '<span class="text-yellow-400">$1</span>'
+        '<span class="text-yellow-900 dark:text-yellow-300">$1</span>'
       ) // Auth keywords
 
     // Restore URL placeholders with their highlighted versions
@@ -200,8 +229,11 @@ const CodeBlock: Component<{
   }
 
   return (
-    <div class="relative group">
-      <pre class="bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+    <div class="relative min-w-0 max-w-full group">
+      <pre
+        data-v2-code-syntax
+        class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre"
+      >
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>
@@ -247,7 +279,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
   return (
     <div class="min-w-0">
       <div class="mb-1 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        <span class="settings-field-label text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
           {props.label}
         </span>
         <Show when={copyable()}>
@@ -1034,233 +1066,238 @@ opencode mcp list`
   )
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle class="text-sm">
-          <T>Setup Instructions</T>
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <Show when={props.newlyCreatedKey}>
-          {(key) => (
-            <NewKeyDisplay
-              apiKey={key()}
-              onDismiss={() => props.onDismissNewKey?.()}
-            />
+    <SettingsGroup
+      title={<T>Setup Instructions</T>}
+      bodyClass="min-w-0 max-w-full space-y-4 p-4"
+    >
+      <Show when={props.newlyCreatedKey}>
+        {(key) => (
+          <NewKeyDisplay
+            apiKey={key()}
+            onDismiss={() => props.onDismissNewKey?.()}
+          />
+        )}
+      </Show>
+
+      <div class="flex w-full min-w-0 max-w-full gap-2 overflow-x-auto pb-1">
+        <For each={providers()}>
+          {(provider) => (
+            <button
+              type="button"
+              aria-pressed={
+                activeProvider().id === provider.id ? "true" : "false"
+              }
+              class={cn(
+                "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                activeProvider().id === provider.id
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-border bg-background hover:bg-muted"
+              )}
+              onClick={() => setActiveProviderId(provider.id)}
+            >
+              <Dynamic component={provider.icon} class="h-4 w-4 shrink-0" />
+              {provider.label}
+            </button>
           )}
-        </Show>
+        </For>
+      </div>
 
-        <div class="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          <For each={providers()}>
-            {(provider) => (
-              <button
-                type="button"
-                aria-pressed={activeProvider().id === provider.id}
-                class={cn(
-                  "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  activeProvider().id === provider.id
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-border bg-background hover:bg-muted"
-                )}
-                onClick={() => setActiveProviderId(provider.id)}
-              >
-                <Dynamic component={provider.icon} class="h-4 w-4" />
-                {provider.label}
-              </button>
-            )}
-          </For>
-        </div>
-
-        <div class="space-y-4">
-          <Show
-            when={activeProvider().surfaces.length > 1}
-            fallback={
-              <div class="flex items-start justify-between gap-3">
-                <div class="min-w-0 space-y-1">
-                  <div class="flex items-center gap-2">
-                    <Dynamic
-                      component={activeProvider().icon}
-                      class="h-5 w-5 text-foreground"
-                    />
-                    <h4 class="text-sm font-semibold">
-                      {activeIntegration().label}
-                    </h4>
-                  </div>
-                  <p class="text-xs leading-5 text-muted-foreground">
-                    {activeIntegration().description}
-                  </p>
+      <div class="space-y-4">
+        <Show
+          when={activeProvider().surfaces.length > 1}
+          fallback={
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-2">
+                  <Dynamic
+                    component={activeProvider().icon}
+                    class="h-5 w-5 text-foreground"
+                  />
+                  <h4 class="text-sm font-semibold">
+                    {activeIntegration().label}
+                  </h4>
                 </div>
-                <DocsButton />
-              </div>
-            }
-          >
-            {/* Full-width surface tabs double as the section heading, so no
-                separate title is needed (avoids the duplicate-header look). */}
-            <div class="space-y-3">
-              <div
-                role="group"
-                aria-label={t(msg("{{provider}} surface"), {
-                  provider: activeProvider().label,
-                })}
-                class="flex border-b border-border"
-              >
-                <For each={activeProvider().surfaces}>
-                  {(surface) => (
-                    <button
-                      type="button"
-                      aria-pressed={activeIntegration().id === surface.id}
-                      class={cn(
-                        "-mb-px flex min-h-11 flex-1 items-center justify-center border-b-2 px-4 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none",
-                        activeIntegration().id === surface.id
-                          ? "border-primary text-foreground"
-                          : "border-transparent text-muted-foreground hover:text-foreground"
-                      )}
-                      onClick={() => selectSurface(surface.id)}
-                    >
-                      {surface.surfaceLabel}
-                    </button>
-                  )}
-                </For>
-              </div>
-              <div class="flex items-start justify-between gap-3">
-                <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+                <p class="text-xs leading-5 text-muted-foreground">
                   {activeIntegration().description}
                 </p>
-                <DocsButton />
               </div>
+              <DocsButton />
             </div>
-          </Show>
+          }
+        >
+          {/* Full-width surface tabs double as the section heading, so no
+                separate title is needed (avoids the duplicate-header look). */}
+          <div class="space-y-3">
+            <div
+              role="group"
+              aria-label={t(msg("{{provider}} surface"), {
+                provider: activeProvider().label,
+              })}
+              class="flex min-w-0 max-w-full border-b border-border"
+            >
+              <For each={activeProvider().surfaces}>
+                {(surface) => (
+                  <button
+                    type="button"
+                    aria-pressed={
+                      activeIntegration().id === surface.id ? "true" : "false"
+                    }
+                    class={cn(
+                      "mcp-surface-tab -mb-px flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-none border-b-2 bg-transparent px-2 py-2.5 text-center text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:min-h-0 sm:flex-none sm:px-4",
+                      activeIntegration().id === surface.id
+                        ? "border-primary text-foreground"
+                        : "border-transparent text-muted-foreground hover:text-foreground"
+                    )}
+                    onClick={() => selectSurface(surface.id)}
+                  >
+                    {surface.surfaceLabel}
+                  </button>
+                )}
+              </For>
+            </div>
+            <div class="flex items-start justify-between gap-3">
+              <p class="min-w-0 text-xs leading-5 text-muted-foreground">
+                {activeIntegration().description}
+              </p>
+              <DocsButton />
+            </div>
+          </div>
+        </Show>
 
-          <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
-            <For each={activeIntegration().steps}>
-              {(step, index) => (
-                <li>
-                  <span class="mr-2 font-mono text-[11px] text-primary">
-                    {index() + 1}.
-                  </span>
-                  {step}
-                </li>
-              )}
+        <ol class="space-y-1 text-xs leading-5 text-muted-foreground">
+          <For each={activeIntegration().steps}>
+            {(step, index) => (
+              <li>
+                <span class="mr-2 font-mono text-[11px] text-primary">
+                  {index() + 1}.
+                </span>
+                {step}
+              </li>
+            )}
+          </For>
+        </ol>
+
+        <Show when={activeIntegration().guidance?.length}>
+          <div class="grid gap-2 md:grid-cols-2">
+            <For each={activeIntegration().guidance}>
+              {(field) => <CopyField {...field} />}
             </For>
-          </ol>
+          </div>
+        </Show>
 
-          <Show when={activeIntegration().guidance?.length}>
+        <Show when={activeIntegration().fields.length > 0}>
+          <div class="space-y-2">
+            <div class="text-xs font-medium text-muted-foreground">
+              <T>Copy these values</T>
+            </div>
             <div class="grid gap-2 md:grid-cols-2">
-              <For each={activeIntegration().guidance}>
+              <For each={activeIntegration().fields}>
                 {(field) => <CopyField {...field} />}
               </For>
             </div>
-          </Show>
+          </div>
+        </Show>
 
-          <Show when={activeIntegration().fields.length > 0}>
+        <Show when={activeIntegration().cta}>
+          {(cta) => (
+            <Button
+              as="a"
+              href={cta().url}
+              target="_blank"
+              rel="noopener noreferrer"
+              variant="outline"
+              size="sm"
+              class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
+            >
+              {cta().label}
+              <ExternalLink class="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </Show>
+
+        <Show when={activeIntegration().code}>
+          {(code) => (
             <div class="space-y-2">
               <div class="text-xs font-medium text-muted-foreground">
-                <T>Copy these values</T>
+                {activeIntegration().codeLabel}
               </div>
-              <div class="grid gap-2 md:grid-cols-2">
-                <For each={activeIntegration().fields}>
-                  {(field) => <CopyField {...field} />}
-                </For>
-              </div>
+              <CodeBlock
+                code={code()}
+                label={activeIntegration().codeLabel}
+                lang={activeIntegration().lang}
+              />
             </div>
-          </Show>
+          )}
+        </Show>
 
-          <Show when={activeIntegration().cta}>
-            {(cta) => (
-              <Button
-                as="a"
-                href={cta().url}
-                target="_blank"
-                rel="noopener noreferrer"
-                variant="outline"
-                size="sm"
-                class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
-              >
-                {cta().label}
-                <ExternalLink class="h-3.5 w-3.5" />
-              </Button>
-            )}
-          </Show>
+        <Show
+          when={
+            activeIntegration().needsApiKey &&
+            activeIntegration().suggestedKeyName
+          }
+        >
+          <CreateKeyCta
+            suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
+          />
+        </Show>
 
-          <Show when={activeIntegration().code}>
-            {(code) => (
-              <div class="space-y-2">
+        <Show when={activeIntegration().advanced}>
+          {(advanced) => (
+            <details class="rounded-md border p-3">
+              <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
+                {advanced().title}
+              </summary>
+              <p class="mt-2 text-xs leading-5 text-muted-foreground">
+                {advanced().description}
+              </p>
+              <Show when={advanced().fields?.length}>
+                <div class="mt-3 grid gap-2 md:grid-cols-2">
+                  <For each={advanced().fields}>
+                    {(field) => <CopyField {...field} />}
+                  </For>
+                </div>
+              </Show>
+              <div class="mt-3 space-y-2">
                 <div class="text-xs font-medium text-muted-foreground">
-                  {activeIntegration().codeLabel}
+                  {advanced().codeLabel}
                 </div>
                 <CodeBlock
-                  code={code()}
-                  label={activeIntegration().codeLabel}
-                  lang={activeIntegration().lang}
+                  code={advanced().code}
+                  label={advanced().codeLabel}
+                  lang={advanced().lang}
                 />
               </div>
-            )}
-          </Show>
-
-          <Show
-            when={
-              activeIntegration().needsApiKey &&
-              activeIntegration().suggestedKeyName
-            }
-          >
-            <CreateKeyCta
-              suggestedName={activeIntegration().suggestedKeyName ?? "ditto"}
-            />
-          </Show>
-
-          <Show when={activeIntegration().advanced}>
-            {(advanced) => (
-              <details class="rounded-md border p-3">
-                <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  {advanced().title}
-                </summary>
-                <p class="mt-2 text-xs leading-5 text-muted-foreground">
-                  {advanced().description}
-                </p>
-                <Show when={advanced().fields?.length}>
-                  <div class="mt-3 grid gap-2 md:grid-cols-2">
-                    <For each={advanced().fields}>
-                      {(field) => <CopyField {...field} />}
-                    </For>
-                  </div>
-                </Show>
-                <div class="mt-3 space-y-2">
-                  <div class="text-xs font-medium text-muted-foreground">
-                    {advanced().codeLabel}
-                  </div>
-                  <CodeBlock
-                    code={advanced().code}
-                    label={advanced().codeLabel}
-                    lang={advanced().lang}
+              <Show
+                when={advanced().needsApiKey && advanced().suggestedKeyName}
+              >
+                <div class="mt-3">
+                  <CreateKeyCta
+                    suggestedName={advanced().suggestedKeyName ?? "ditto"}
                   />
                 </div>
-                <Show
-                  when={advanced().needsApiKey && advanced().suggestedKeyName}
-                >
-                  <div class="mt-3">
-                    <CreateKeyCta
-                      suggestedName={advanced().suggestedKeyName ?? "ditto"}
-                    />
-                  </div>
-                </Show>
-              </details>
-            )}
-          </Show>
-        </div>
-      </CardContent>
-    </Card>
+              </Show>
+            </details>
+          )}
+        </Show>
+      </div>
+    </SettingsGroup>
   )
 }
 
 const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const queryClient = useQueryClient()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
   const revokeKeyMutation = useRevokeMCPKey()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
+  // New personal keys always organize automatically; only expiry is chosen.
+  const [connection, setConnection] = createSignal<AgentConnectionValue>(
+    defaultAgentConnectionValue({ duration: "never" })
+  )
   const [showCreateForm, setShowCreateForm] = createSignal(
     !!props.autoOpenCreate
   )
@@ -1274,6 +1311,60 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     "manual" | "inline" | null
   >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+  const [keyRecords, setKeyRecords] = createStore<{
+    items: MCPAPIKeyListItem[]
+  }>({ items: [] })
+  const [keysResolved, setKeysResolved] = createSignal(false)
+  let dataUID = auth.user()?.uid
+
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      keysQuery.dataUpdatedAt,
+      keysQuery.error,
+      keysQuery.isSuccess,
+      keysQuery.isPlaceholderData,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      const keysError = keysQuery.error
+      if (
+        !uid ||
+        uid !== dataUID ||
+        hasErrorStatus(keysError, 401) ||
+        hasErrorStatus(keysError, 403)
+      ) {
+        dataUID = uid
+        setKeyRecords((state) => {
+          state.items = []
+        })
+        setKeysResolved(false)
+        setNewKeyName("")
+        setConnection(defaultAgentConnectionValue({ duration: "never" }))
+        setShowCreateForm(false)
+        setNewlyCreatedKey(null)
+        setKeyCreationSource(null)
+        if (
+          !uid ||
+          hasErrorStatus(keysError, 401) ||
+          hasErrorStatus(keysError, 403)
+        )
+          return
+      }
+      const keysData = uid
+        ? queryClient.getQueryData<NonNullable<typeof keysQuery.data>>([
+            "mcpKeys",
+            uid,
+          ])
+        : undefined
+      if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
+        setKeyRecords((state) => {
+          reconcile(keysData.keys ?? [], (item) => item.id)(state.items)
+        })
+        setKeysResolved(true)
+      }
+    }
+  )
 
   const dismissNewKey = () => {
     setNewlyCreatedKey(null)
@@ -1285,34 +1376,44 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   // Auto-expand the keys card whenever a key was just created so the list
   // (and the dismissable banner above) stay in sync.
-  createEffect(() => {
-    if (newlyCreatedKey()) {
-      setKeysExpanded(true)
+  createEffect(
+    () => newlyCreatedKey(),
+    () => {
+      if (newlyCreatedKey()) {
+        setKeysExpanded(true)
+      }
     }
-  })
+  )
 
   // Focus the name input when the create form opens.
-  createEffect(() => {
-    if (showCreateForm() && newKeyNameInputRef) {
-      newKeyNameInputRef.focus()
+  createEffect(
+    () => showCreateForm(),
+    () => {
+      if (showCreateForm() && newKeyNameInputRef) {
+        newKeyNameInputRef.focus()
+      }
     }
-  })
+  )
 
   const activeKeys = () => {
-    if (keysQuery.isLoading || keysQuery.isPending) return []
-    return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
+    return keyRecords.items.filter((k) => !k.revokedAt)
   }
 
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
+    const conn = connection()
     try {
       track("mcp_keys", { action: "create" })
-      const result = await createKeyMutation.mutateAsync(name)
+      const result = await createKeyMutation.mutate({
+        name,
+        expiresIn: conn.duration,
+      })
       if (result.key) {
         setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
       setShowCreateForm(false)
     } catch {
       // Error handled by mutation hook
@@ -1342,7 +1443,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleCreateKeyInline = async (name: string) => {
     try {
       track("mcp_keys", { action: "create", context: `inline_${name}` })
-      const result = await createKeyMutation.mutateAsync(name)
+      const result = await createKeyMutation.mutate(name)
       if (result.key) {
         setKeyCreationSource("inline")
         setNewlyCreatedKey(result.key)
@@ -1354,28 +1455,27 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <Switch>
-      <Match
-        when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
-      >
-        <div class="p-4 space-y-6">
-          <Card>
-            <CardHeader>
-              <Skeleton class="h-6 w-32" />
-            </CardHeader>
-            <CardContent class="space-y-4">
-              <Skeleton class="h-12 w-full" />
-              <Skeleton class="h-12 w-full" />
-            </CardContent>
-          </Card>
-        </div>
+      <Match when={auth.isLoading()}>
+        <SettingsGroup
+          title={<Skeleton class="h-6 w-32" />}
+          bodyClass="space-y-4 p-4"
+        >
+          <Skeleton class="h-12 w-full" />
+          <Skeleton class="h-12 w-full" />
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <div class="p-4">
-          <T>Please log in to manage your MCP API keys.</T>
-        </div>
+        <SettingsGroup title={<T>API keys</T>}>
+          <SettingsEmpty
+            icon={<Key class="h-5 w-5" />}
+            title={<T>Sign in required</T>}
+            description={<T>Please log in to manage your MCP API keys.</T>}
+          />
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
-        <div class="p-4 space-y-6">
+        <div class="min-w-0 max-w-full space-y-6">
+          <MCPCleanupCard />
           {/* Setup Instructions — expanded by default, primary view */}
           <SetupInstructions
             apiKey={newlyCreatedKey() || undefined}
@@ -1388,147 +1488,139 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
           />
 
           {/* Manage API Keys — collapsed by default, used for revoke + manual create */}
-          <Card>
-            <CardHeader
-              class="cursor-pointer"
-              onClick={() => setKeysExpanded(!keysExpanded())}
-            >
-              <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0">
-                  <CardTitle class="text-base">
-                    <T>Manage API Keys</T>
-                  </CardTitle>
-                  <p class="mt-1 text-xs leading-4 text-muted-foreground">
-                    <T>View and revoke keys, or create a custom-named one.</T>
-                  </p>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <Show when={keysExpanded() && !showCreateForm()}>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setShowCreateForm(true)
-                      }}
-                    >
-                      <Plus class="h-4 w-4 mr-1" />
-                      <T>Create Key</T>
-                    </Button>
-                  </Show>
-                  <Show when={keysExpanded() && showCreateForm()}>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation()
-                        setShowCreateForm(false)
-                      }}
-                    >
-                      <T>Cancel</T>
-                    </Button>
-                  </Show>
-                  <span
-                    class={cn(
-                      "text-xs text-muted-foreground transition-transform",
-                      keysExpanded() && "rotate-180"
-                    )}
-                    aria-hidden="true"
+          <SettingsDisclosure
+            open={keysExpanded()}
+            onOpenChange={setKeysExpanded}
+            label={t(msg("Toggle API key management"))}
+            title={<T>Manage API Keys</T>}
+            description={
+              <T>View and revoke keys, or create a custom-named one.</T>
+            }
+            icon={<Key class="h-4 w-4" />}
+            action={
+              <span class="flex items-center gap-2">
+                <Show when={keysExpanded() && !showCreateForm()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setShowCreateForm(true)}
                   >
-                    ▼
-                  </span>
-                </div>
-              </div>
-            </CardHeader>
-            <Show when={keysExpanded()}>
-              <CardContent class="space-y-4">
-                {/* Create Form */}
-                <Show when={showCreateForm()}>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      handleCreateKey()
-                    }}
-                    class="flex items-center gap-2"
+                    <Plus class="h-4 w-4 mr-1" />
+                    <T>Create Key</T>
+                  </Button>
+                </Show>
+                <Show when={keysExpanded() && showCreateForm()}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setShowCreateForm(false)}
                   >
-                    <Input
-                      ref={newKeyNameInputRef}
-                      placeholder={t(msg("Key name (optional)"))}
-                      aria-label={t(msg("API key name"))}
-                      value={newKeyName()}
-                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                      class="h-9"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={createKeyMutation.isPending}
+                    <T>Cancel</T>
+                  </Button>
+                </Show>
+              </span>
+            }
+            contentClass="space-y-4 p-4"
+          >
+            {/* Create Form */}
+            <Show when={showCreateForm()}>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  handleCreateKey()
+                }}
+                class="space-y-4 rounded-lg border border-border/60 p-3"
+              >
+                <div class="flex items-center gap-2">
+                  <Input
+                    ref={newKeyNameInputRef}
+                    placeholder={t(msg("Key name (optional)"))}
+                    aria-label={t(msg("API key name"))}
+                    value={newKeyName()}
+                    onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                    class="h-9"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={createKeyMutation.isPending}
+                  >
+                    <Show
+                      when={createKeyMutation.isPending}
+                      fallback={<T>Create</T>}
                     >
-                      <Show
-                        when={createKeyMutation.isPending}
-                        fallback={<T>Create</T>}
-                      >
-                        <T>Creating...</T>
-                      </Show>
-                    </Button>
-                  </form>
-                </Show>
-
-                {/* Newly created key confirmation — shown here, in the same
-                    container the user created it from (see #1509). */}
-                <Show
-                  when={keyCreationSource() === "manual" && newlyCreatedKey()}
-                >
-                  {(key) => (
-                    <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
-                  )}
-                </Show>
-
-                {/* Keys List */}
-                <Switch
-                  fallback={
-                    <Show when={!showCreateForm()}>
-                      <div class="text-center py-8 text-sm text-muted-foreground">
-                        <Key class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                        <p>
-                          <T>No API keys yet</T>
-                        </p>
-                        <p class="text-xs mt-1">
-                          <T>
-                            Create one to connect legacy MCP clients to Ditto
-                          </T>
-                        </p>
-                      </div>
+                      <T>Creating...</T>
                     </Show>
-                  }
-                >
-                  <Match when={keysQuery.isError && activeKeys().length === 0}>
-                    <ErrorState
-                      title={t(msg("Couldn't load your API keys"))}
-                      message={t(
-                        msg(
-                          "Something went wrong fetching your API keys. Check your connection and try again."
-                        )
-                      )}
-                      onRetry={() => keysQuery.refetch()}
-                    />
-                  </Match>
-                  <Match when={activeKeys().length > 0}>
-                    <div class="space-y-2">
-                      <For each={activeKeys()}>
-                        {(keyItem) => (
-                          <KeyRow
-                            keyItem={keyItem}
-                            onRevoke={handleRevokeKey}
-                          />
-                        )}
-                      </For>
-                    </div>
-                  </Match>
-                </Switch>
-              </CardContent>
+                  </Button>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Saved memories are organized automatically. Related work
+                    stays together in MCP sessions.
+                  </T>
+                </p>
+                <AgentConnectionForm
+                  showAgent={false}
+                  showCooldown={false}
+                  idPrefix="mcp-key"
+                  value={connection()}
+                  onChange={setConnection}
+                  agents={undefined}
+                  hideName
+                />
+              </form>
             </Show>
-          </Card>
+
+            {/* Newly created key confirmation — shown here, in the same
+                    container the user created it from (see #1509). */}
+            <Show when={keyCreationSource() === "manual" && newlyCreatedKey()}>
+              {(key) => (
+                <NewKeyDisplay apiKey={key()} onDismiss={dismissNewKey} />
+              )}
+            </Show>
+
+            {/* Keys List */}
+            <Switch
+              fallback={
+                <Show when={!showCreateForm()}>
+                  <SettingsEmpty
+                    icon={<Key class="h-5 w-5" />}
+                    title={<T>No API keys yet</T>}
+                    description={
+                      <T>Create one to connect legacy MCP clients to Ditto</T>
+                    }
+                  />
+                </Show>
+              }
+            >
+              <Match when={!keysResolved() && keysQuery.isPending}>
+                <div class="space-y-2">
+                  <Skeleton class="h-12 w-full" />
+                  <Skeleton class="h-12 w-full" />
+                </div>
+              </Match>
+              <Match when={keysQuery.isError && activeKeys().length === 0}>
+                <ErrorState
+                  title={t(msg("Couldn't load your API keys"))}
+                  message={t(
+                    msg(
+                      "Something went wrong fetching your API keys. Check your connection and try again."
+                    )
+                  )}
+                  onRetry={() => keysQuery.refetch()}
+                />
+              </Match>
+              <Match when={activeKeys().length > 0}>
+                <div class="space-y-2">
+                  <For each={activeKeys()}>
+                    {(keyItem) => (
+                      <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
+                    )}
+                  </For>
+                </div>
+              </Match>
+            </Switch>
+          </SettingsDisclosure>
         </div>
       </Match>
     </Switch>

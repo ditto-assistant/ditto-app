@@ -3,7 +3,7 @@ import { ArrowLeft } from "lucide-solid"
 import { Component, createEffect } from "solid-js"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import { Button } from "@/components/ui/button"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -19,24 +19,38 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const auth = useAuth()
   const navigate = useNavigate()
 
-  createEffect(() => {
-    if (auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) {
-      const path = props.autoOpenCreate ? "/mcp/newkey" : "/mcp"
-      navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (loading) return
+      if (!allowed) {
+        const path = autoOpen ? "/mcp/newkey" : "/mcp"
+        navigate(`/login?next=${encodeURIComponent(path)}`, { replace: true })
+      }
     }
-  })
+  )
 
   let hasTracked = false
-  createEffect(() => {
-    if (hasTracked || auth.isLoading()) return
-    if (!canAccessAuthenticatedRoutes(auth.user())) return
-    hasTracked = true
-    track("mcp_landing", {
-      action: "view",
-      auto_open: props.autoOpenCreate ? "true" : "false",
-    })
-  })
+  createEffect(
+    () => ({
+      loading: auth.isLoading(),
+      allowed: canAccessAuthenticatedRoutes(auth.user()),
+      autoOpen: props.autoOpenCreate,
+    }),
+    ({ loading, allowed, autoOpen }) => {
+      if (hasTracked || loading) return
+      if (!allowed) return
+      hasTracked = true
+      track("mcp_landing", {
+        action: "view",
+        auto_open: autoOpen ? "true" : "false",
+      })
+    }
+  )
 
   const handleBackToDitto = () => {
     track("mcp_landing", {
@@ -62,7 +76,7 @@ const MCPSettings: Component<{ autoOpenCreate?: boolean }> = (props) => {
       </Button>
       <div class="w-full max-w-2xl space-y-6">
         <header class="flex flex-col items-center text-center space-y-3">
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-14 w-14 rounded-xl" />
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">Ditto MCP</h1>
             <p class="text-sm text-muted-foreground">

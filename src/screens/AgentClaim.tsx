@@ -1,19 +1,36 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
 import {
-  createEffect,
+  Bot,
+  CheckCircle,
+  KeyRound,
+  Loader2,
+  Server,
+  XCircle,
+} from "lucide-solid"
+import {
+  createMemo,
   createSignal,
+  For,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
+import type { AgentClaimResponse } from "@/api/agentAccounts"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 import { useAuth } from "@/hooks/useAuth"
-import { msg, T, useT } from "@/i18n"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { usePlanTierName } from "@/hooks/usePlanTierName"
+import { msg, T, useT, Var } from "@/i18n"
+import { cn } from "@/lib/utils"
+
+/** Plan tier that activates agent-created endpoints (backend default). */
+const ACTIVATION_TIER = 3
 
 type ClaimState = "idle" | "claiming" | "success" | "error"
 
@@ -21,8 +38,8 @@ type ClaimState = "idle" | "claiming" | "success" | "error"
  * Extracts the claim token from a query string, accepting only an explicit
  * claim-token parameter.
  *
- * It deliberately does NOT fall back to the whole query string: the auto-claim
- * effect used to read the live window.location.search, which during the
+ * It deliberately does NOT fall back to the whole query string: a former
+ * auto-claim effect read the live window.location.search, which during the
  * post-login redirect is the /login URL ("?authReason=…&redirect=…"). With a
  * raw fallback that entire string was shipped as the claim token, hashing to
  * nothing and 404-ing ("agent account not found"). No param → empty string.
@@ -59,14 +76,20 @@ export default function AgentClaim() {
   const { user, isLoading } = useAuth()
   const claimMutation = useClaimAgentAccount()
   // Read the token from the matched /agent/claim route's params (reactive,
-  // route-bound) rather than window.location.search. The auto-claim effect is
-  // reactive on auth state, which can settle mid-redirect; a raw DOM read could
-  // see the /login URL's query and claim with the wrong value.
+  // route-bound) rather than window.location.search: during the post-login
+  // redirect a raw DOM read could see the /login URL's query instead.
   const [searchParams] = useSearchParams<{
     t?: string
     token?: string
     claimToken?: string
+    /** Endpoint id the agent asked the user to activate (FUNNEL-CONTRACT §2). */
+    activate?: string
   }>()
+  const activateEndpointId = () =>
+    (Array.isArray(searchParams.activate)
+      ? searchParams.activate[0]
+      : (searchParams.activate ?? "")
+    ).trim()
   const urlToken = () =>
     (
       searchParams.t ??
@@ -77,10 +100,39 @@ export default function AgentClaim() {
 
   const [claimInput, setClaimInput] = createSignal("")
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
+  const [accountChangePending, setAccountChangePending] = createSignal(false)
   const [errorMessage, setErrorMessage] = createSignal("")
   const [claimedAgentUserID, setClaimedAgentUserID] = createSignal("")
+  const [claimResult, setClaimResult] = createSignal<AgentClaimResponse | null>(
+    null
+  )
+  const pendingEndpoints = createMemo(
+    () => claimResult()?.pendingEndpoints ?? []
+  )
+  const activatedEndpoints = createMemo(
+    () => claimResult()?.activatedEndpoints ?? []
+  )
+  const requiredTier = () =>
+    claimResult()?.activation?.requiredTier ?? ACTIVATION_TIER
+  const apiTierName = usePlanTierName(requiredTier())
+  const tierName = () =>
+    claimResult()?.activation?.requiredTierName || apiTierName()
+  const priceHint = () => claimResult()?.activation?.priceHint ?? ""
+  const openUpgrade = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+    navigate("/")
+  }
+
+  const canClaim = () =>
+    !!claimInput().trim() &&
+    claimState() === "idle" &&
+    !isLoading() &&
+    !!user() &&
+    !accountChangePending()
 
   const claim = async (rawValue: string) => {
+    if (!canClaim()) return
     const token = tokenFromInput(rawValue)
     if (!token) return
     if (token.startsWith("ditto_mcp_")) {
@@ -94,8 +146,9 @@ export default function AgentClaim() {
     setClaimState("claiming")
     setErrorMessage("")
     try {
-      const result = await claimMutation.mutateAsync(token)
+      const result = await claimMutation.mutate(token)
       setClaimedAgentUserID(result.userID)
+      setClaimResult(result)
       setClaimState("success")
     } catch (err) {
       setClaimState("error")
@@ -107,23 +160,14 @@ export default function AgentClaim() {
     }
   }
 
-  let autoClaimAttempted = false
-
-  onMount(() => {
+  // Prefill the claim link from the URL but never claim on load: with several
+  // accounts signed in on this device the user must first confirm (or switch)
+  // which Ditto account receives the agent, then press Claim agent. Claiming
+  // also waits for auth to resolve, since Firebase restores the session
+  // asynchronously after a fresh page load.
+  onSettled(() => {
     const token = urlToken()
     if (token) setClaimInput(token)
-  })
-
-  // Firebase restores the session asynchronously after a fresh page load, so
-  // auto-claiming in onMount races the restore and fails with "User not
-  // authenticated" even for signed-in users. Wait for auth to resolve first;
-  // AuthenticatedRoute handles the signed-out redirect.
-  createEffect(() => {
-    if (autoClaimAttempted || isLoading() || !user()) return
-    const token = urlToken()
-    if (!token) return
-    autoClaimAttempted = true
-    void claim(token)
   })
 
   const handleSubmit = (e: Event) => {
@@ -147,7 +191,19 @@ export default function AgentClaim() {
             <T>Open the agent's claim link to attach it to your Ditto login.</T>
           </p>
         </CardHeader>
-        <CardContent>
+        <CardContent class="space-y-4">
+          <Show when={claimState() !== "success"}>
+            <ActingAccountChooser
+              id="agent-claim"
+              heading={<T>Claiming as</T>}
+              disabled={claimState() === "claiming"}
+              onBeforeSwitch={() => {
+                setClaimState("idle")
+                setErrorMessage("")
+              }}
+              onPendingChange={setAccountChangePending}
+            />
+          </Show>
           <Switch>
             <Match when={claimState() === "success"}>
               <div class="text-center space-y-4 py-4">
@@ -162,7 +218,87 @@ export default function AgentClaim() {
                     {claimedAgentUserID()}
                   </p>
                 </div>
-                <Button onClick={() => navigate("/")} class="w-full">
+                <Show when={activatedEndpoints().length > 0}>
+                  <div class="space-y-2 text-left">
+                    <p class="text-sm font-medium">
+                      <T>Endpoints now active</T>
+                    </p>
+                    <ul class="space-y-1">
+                      <For each={activatedEndpoints()}>
+                        {(endpoint) => (
+                          <li class="flex items-center gap-2 rounded-md border border-border/60 px-3 py-2 text-sm">
+                            <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <code class="font-medium">{endpoint.slug}</code>
+                            <Show when={endpoint.model}>
+                              <Badge variant="outline" class="ml-auto">
+                                {endpoint.model}
+                              </Badge>
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </div>
+                </Show>
+                <Show when={pendingEndpoints().length > 0}>
+                  <div
+                    role="status"
+                    class="space-y-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-3 text-left"
+                  >
+                    <p class="text-sm">
+                      <T>
+                        Your agent created{" "}
+                        <Var>{pendingEndpoints().length}</Var> inference
+                        endpoint(s). They stay inactive until your plan includes{" "}
+                        <Var>{tierName()}</Var>.
+                      </T>
+                    </p>
+                    <ul class="space-y-1">
+                      <For each={pendingEndpoints()}>
+                        {(endpoint) => (
+                          <li
+                            class={cn(
+                              "flex items-center gap-2 rounded-md border px-3 py-2 text-sm",
+                              endpoint.id === activateEndpointId()
+                                ? "border-primary/50 bg-primary/5"
+                                : "border-border/60 bg-card"
+                            )}
+                          >
+                            <Server class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            <code class="font-medium">{endpoint.slug}</code>
+                            <Badge variant="destructive" class="ml-auto">
+                              <T>
+                                Waiting for <Var>{tierName()}</Var>
+                              </T>
+                            </Badge>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                    <Button onClick={openUpgrade} class="w-full">
+                      <Show
+                        when={priceHint()}
+                        fallback={
+                          <T>
+                            Upgrade to <Var>{tierName()}</Var> to activate
+                          </T>
+                        }
+                      >
+                        <T>
+                          Upgrade to <Var>{tierName()}</Var> (
+                          <Var>{priceHint()}</Var>) to activate
+                        </T>
+                      </Show>
+                    </Button>
+                  </div>
+                </Show>
+                <Button
+                  onClick={() => navigate("/")}
+                  class="w-full"
+                  variant={
+                    pendingEndpoints().length > 0 ? "outline" : "default"
+                  }
+                >
                   <T>Go to Ditto</T>
                 </Button>
               </div>
@@ -218,14 +354,10 @@ export default function AgentClaim() {
                     />
                   </div>
                 </div>
-                <Button
-                  type="submit"
-                  class="w-full"
-                  disabled={!claimInput().trim() || claimState() === "claiming"}
-                >
+                <Button type="submit" class="w-full" disabled={!canClaim()}>
                   <Show
                     when={claimState() === "claiming"}
-                    fallback={<T>Claim Account</T>}
+                    fallback={<T>Claim agent</T>}
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />
                     <T>Claiming...</T>

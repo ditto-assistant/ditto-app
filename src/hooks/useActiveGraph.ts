@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -6,8 +7,8 @@ import {
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
   activeGraphAlias,
+  canonicalizeActiveGraphAlias,
   graphAliasMatches,
-  setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
@@ -92,13 +93,12 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     if (
       !requested.includes("/") ||
       requested.startsWith("@") ||
-      accessible.isLoading ||
       accessible.isPending
     ) {
       return false
     }
     return !findKnowledgeGraphByAlias(
-      accessible.data?.knowledgeGraphs ?? [],
+      queryData(accessible)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -111,14 +111,20 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
   // canonical accessible-graph list directly; converging the URL lets every
   // existing consumer use that one cache and prevents a stale alias from
   // lingering across the next reload.
-  createEffect(() => {
-    const canonicalAlias = redirected.isSuccess
-      ? redirected.data?.alias
-      : undefined
-    if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
-      setActiveGraphAlias(canonicalAlias)
+  createEffect(
+    () => ({
+      canonicalAlias: queryData(redirected)?.alias,
+      requestedAlias: alias(),
+    }),
+    ({ canonicalAlias, requestedAlias }) => {
+      if (
+        canonicalAlias &&
+        !graphAliasMatches(canonicalAlias, requestedAlias)
+      ) {
+        canonicalizeActiveGraphAlias(canonicalAlias, requestedAlias)
+      }
     }
-  })
+  )
   return createMemo<ActiveGraphState>(() => {
     const requestedAlias = alias()
     if (!requestedAlias || requestedAlias === "main") {
@@ -126,7 +132,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main memory",
+        label: "Main Memory",
         canWrite: true,
         ready: true,
       }
@@ -134,37 +140,37 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
     // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
     // undefined), and reading .data there still suspends. (#1845)
-    if (accessible.isLoading || accessible.isPending) {
+    if (accessible.isPending) {
       return {
         alias: requestedAlias,
         kgID: "",
         status: "loading",
-        label: "Loading workspace…",
+        label: "Loading Space…",
         canWrite: false,
         ready: false,
       }
     }
-    const list = accessible.data?.knowledgeGraphs ?? []
+    const list = queryData(accessible)?.knowledgeGraphs ?? []
     let match = findKnowledgeGraphByAlias(list, requestedAlias)
     if (!match && shouldResolveRedirect()) {
-      if (redirected.isLoading || redirected.isPending) {
+      if (redirected.isPending) {
         return {
           alias: requestedAlias,
           kgID: "",
           status: "loading",
-          label: "Loading workspace…",
+          label: "Loading Space…",
           canWrite: false,
           ready: false,
         }
       }
-      match = redirected.isSuccess ? redirected.data : undefined
+      match = redirected.isSuccess ? queryData(redirected) : undefined
     }
     if (!match) {
       return {
         alias: requestedAlias,
         kgID: "",
         status: "missing",
-        label: "Unavailable workspace",
+        label: "Unavailable Space",
         canWrite: false,
         ready: false,
       }

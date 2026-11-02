@@ -1,11 +1,19 @@
-import { AlertTriangle, Bug, ExternalLink, Home, Loader2 } from "lucide-solid"
-import { createSignal, ErrorBoundary, For, JSX, onMount } from "solid-js"
+import { AlertTriangle, Copy, Home } from "lucide-solid"
+import { createSignal, Errored, For, onSettled, Show } from "solid-js"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
-import { applyUpdate, isOutdatedChunkError } from "@/lib/updateService"
+import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import {
+  applyUpdate,
+  isOutdatedChunkError,
+  recoverFromBrokenBuild,
+} from "@/lib/updateService"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface RouterErrorBoundaryProps {
   children: JSX.Element
@@ -31,27 +39,38 @@ function recentlyAutoReloaded(): boolean {
 // SAME URL so an in-progress OAuth / cursor-mcp flow survives) instead of
 // stranding the user on a dead-end "Something Went Wrong" page.
 function AppUpdatingScreen() {
-  onMount(() => {
+  const t = useT()
+  onSettled(() => {
+    // A stale-chunk auto-update is a RECOVERY, not a crash, and it is invisible
+    // to the user (a flash, then the app works). Counting it separately is what
+    // tells deploy churn apart from a real fault — without it, a rise in router
+    // errors reads as a regression when it is just a rollout.
+    track("error", { component: "Router", action: "auto_update" })
     try {
       sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
     } catch {
-      /* sessionStorage unavailable — applyUpdate still hard-reloads */
+      /* sessionStorage unavailable — the recovery still hard-reloads */
     }
-    applyUpdate()
+    // A stale-chunk error is PROOF the running build is already broken, so
+    // this activates a waiting worker without asking — but through the
+    // budgeted recovery path, so a deploy that is broken in the new build too
+    // stops reloading and falls through to the error UI.
+    recoverFromBrokenBuild("stale chunk import failed")
   })
   return (
-    <div class="min-h-screen flex flex-col items-center justify-center gap-3 p-4 bg-background text-center">
-      <Loader2 class="h-8 w-8 animate-spin text-primary" />
-      <p class="text-sm text-muted-foreground">
-        <T>Updating Ditto to the latest version…</T>
-      </p>
+    <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-background text-center">
+      <DittoLoader
+        size={48}
+        label={t(msg("Updating Ditto to the latest version…"))}
+        delayedLabel
+      />
     </div>
   )
 }
 
 export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
   const t = useT()
-  const fallback = (error: Error) => {
+  const fallback = (error: unknown) => {
     // A deploy rotates content-hashed chunk filenames, so a browser still on the
     // old shell can't fetch a lazy route chunk ("Failed to fetch dynamically
     // imported module"). There is nothing to retry — the chunk is gone — so pull
@@ -86,11 +105,13 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     }
 
     const handleGoHome = () => {
+      track("error", { component: "Router", action: "go_home" })
       // Hard navigation so a stale shell fetches fresh assets for "/".
       window.location.href = "/"
     }
 
     const handleReload = () => {
+      track("error", { component: "Router", action: "retry" })
       // A soft reset() just re-runs the same failed import. For a stale-chunk
       // error pull the new version; otherwise hard-reload the SAME URL (which
       // preserves query params like an in-progress OAuth flow).
@@ -101,52 +122,46 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
       window.location.reload()
     }
 
-    const handleReportIssue = () => {
-      const issueTitle = encodeURIComponent(
-        `Routing Error: ${getErrorMessage()}`
+    // No composer is mounted behind a full-screen crash, so "Send feedback"
+    // cannot reach the agent from here. Copy a short report instead — the
+    // Error ID ties it to the analytics event — for the user to paste into any
+    // chat once they are back. (This used to open a PUBLIC GitHub issue
+    // prefilled with the stack trace.)
+    const [copied, setCopied] = createSignal(false)
+    const handleCopyDetails = async () => {
+      track("error", { component: "Router", action: "copy_details" })
+      const ok = await copyTextToClipboard(
+        [
+          `Reference: ${errorId()}`,
+          `Error: ${getErrorMessage()}`,
+          `Where: ${window.location.pathname}`,
+          `When: ${new Date().toISOString()}`,
+        ].join("\n")
       )
-
-      let errorInfo = ""
-      if (error instanceof Error) {
-        errorInfo = `**Error Message:**
-\`${error.message}\`
-
-**Stack Trace:**
-\`\`\`
-${error.stack || "No stack trace available"}
-\`\`\``
-      } else {
-        errorInfo = `**Error Details:**
-\`${String(error)}\``
-      }
-
-      const issueBody = encodeURIComponent(
-        `## Routing Error Report
-
-${errorInfo}
-
-**Browser Information:**
-- User Agent: ${navigator.userAgent}
-- URL: ${window.location.href}
-- Timestamp: ${new Date().toISOString()}
-
-**Steps to Reproduce:**
-1. [Please describe the navigation or routing action that led to this error]
-
-**Expected Behavior:**
-[Please describe what you expected to happen during navigation]
-
-**Actual Behavior:**
-The routing failed with the error shown above.`
-      )
-
-      const issueURL = `https://github.com/ditto-assistant/ditto-app/issues/new?title=${issueTitle}&body=${issueBody}&labels=bug,routing`
-      window.open(issueURL, "_blank", "noopener,noreferrer")
+      setCopied(ok)
     }
 
     console.error("Router error caught:", error)
 
     const [errorId] = createSignal(Date.now().toString(36).toUpperCase())
+
+    // This screen used to be the app's one totally silent dead end: it is the
+    // outermost route boundary, so a crash that reaches it takes the WHOLE app,
+    // and it reported nothing at all. The connector OAuth callback had the same
+    // shape of hole (#2343) and it hid a bug from every dashboard for a month
+    // until a user reported it by hand.
+    //
+    // `errorId` is the code printed at the bottom of this screen, so a user's
+    // screenshot ties straight back to the event. `outdated` separates a stale
+    // deploy chunk that got past the auto-update guard from a real fault.
+    track("error", {
+      component: "Router",
+      error: getErrorMessage(),
+      stack:
+        error instanceof Error ? (error.stack ?? "").substring(0, 500) : "",
+      outdated: isOutdatedChunkError(error),
+      errorId: errorId(),
+    })
 
     return (
       <div class="min-h-screen flex items-center justify-center p-4 bg-background">
@@ -173,37 +188,32 @@ The routing failed with the error shown above.`
               </p>
             </div>
 
-            {/* Error Message */}
-            <div class="bg-muted/50 px-4 py-2 rounded-md border">
-              <p class="text-sm font-medium text-foreground">
-                {getErrorMessage()}
-              </p>
-            </div>
-
-            {/* Error Details (Collapsible) */}
-            <details class="w-full max-w-lg">
-              <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors">
-                <T>View technical details</T>
-              </summary>
-              <div class="mt-3 p-4 bg-muted/50 rounded-md border text-left">
-                <div class="space-y-2 text-sm font-mono">
-                  <For each={Object.entries(getErrorDetails())}>
-                    {([key, value]) => (
-                      <div>
-                        <span class="font-semibold text-destructive capitalize">
-                          {key}:
-                        </span>
-                        <p class="text-muted-foreground break-all">
-                          {typeof value === "object"
-                            ? JSON.stringify(value, null, 2)
-                            : String(value)}
-                        </p>
-                      </div>
-                    )}
-                  </For>
+            {/* Technical details are for developers: dev builds only. */}
+            <Show when={import.meta.env.DEV}>
+              <details class="w-full max-w-lg">
+                <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors">
+                  <T>View technical details</T>
+                </summary>
+                <div class="mt-3 p-4 bg-muted/50 rounded-md border text-left">
+                  <div class="space-y-2 text-sm font-mono">
+                    <For each={Object.entries(getErrorDetails())}>
+                      {([key, value]) => (
+                        <div>
+                          <span class="font-semibold text-destructive capitalize">
+                            {key}:
+                          </span>
+                          <p class="text-muted-foreground break-all">
+                            {typeof value === "object"
+                              ? JSON.stringify(value, null, 2)
+                              : String(value)}
+                          </p>
+                        </div>
+                      )}
+                    </For>
+                  </div>
                 </div>
-              </div>
-            </details>
+              </details>
+            </Show>
 
             <Separator class="bg-border/50" />
 
@@ -239,10 +249,13 @@ The routing failed with the error shown above.`
             {/* Report Issue Section */}
             <div class="flex flex-col items-center space-y-3">
               <p class="text-sm text-muted-foreground">
-                <T>Help us improve Ditto by reporting this routing error</T>
+                <T>
+                  If this keeps happening, copy the details and send them to
+                  Ditto from any chat.
+                </T>
               </p>
               <Button
-                onClick={handleReportIssue}
+                onClick={() => void handleCopyDetails()}
                 variant="outline"
                 size="sm"
                 class={cn(
@@ -251,9 +264,8 @@ The routing failed with the error shown above.`
                   "hover:shadow-[0_0_15px_rgba(148,163,184,0.2)] active:scale-95 cursor-pointer"
                 )}
               >
-                <Bug class="h-4 w-4" />
-                <T>Report Issue</T>
-                <ExternalLink class="h-3 w-3 ml-1 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:translate-y-[-0.5px]" />
+                <Copy class="h-4 w-4" />
+                {copied() ? t(msg("Details copied")) : t(msg("Copy details"))}
               </Button>
             </div>
 
@@ -269,7 +281,9 @@ The routing failed with the error shown above.`
     )
   }
 
-  return <ErrorBoundary fallback={fallback}>{props.children}</ErrorBoundary>
+  return (
+    <Errored fallback={(error) => fallback(error())}>{props.children}</Errored>
+  )
 }
 
 /** @public - Used by App.tsx router */

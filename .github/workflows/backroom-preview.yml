@@ -1,0 +1,80 @@
+# Compatibility ingress for existing Actions-write cross-repository callers.
+# Only forwards data: actual provisioning lives in .depot/workflows/backroom-preview.yml.
+name: Backroom-only preview
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy or destroy the br-<backroom_pr> lane
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+      backroom_pr:
+        description: Backroom PR number (ditto-assistant/backroom)
+        type: string
+        required: true
+      backroom_sha:
+        description: Backroom head commit (40 hex; must have a successful Workers Build) — required for deploy
+        type: string
+        required: false
+      backend_branch:
+        description: Backend branch to build the lane from
+        type: string
+        required: false
+        default: main
+      backend_sha:
+        description: Backend commit to build (optional; defaults to the branch head)
+        type: string
+        required: false
+  repository_dispatch:
+    types: [backroom-preview]
+
+permissions: {}
+
+env:
+  PREVIEW_ACTION: ${{ inputs.action || github.event.client_payload.action || 'deploy' }}
+  BACKROOM_PR: ${{ inputs.backroom_pr || github.event.client_payload.backroom_pr }}
+  BACKROOM_SHA: ${{ inputs.backroom_sha || github.event.client_payload.backroom_sha }}
+  BACKEND_BRANCH: ${{ inputs.backend_branch || github.event.client_payload.backend_branch || 'main' }}
+  BACKEND_SHA: ${{ inputs.backend_sha || github.event.client_payload.backend_sha }}
+
+jobs:
+  reject-non-main:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - name: Reject an unsupported dispatch ref
+        run: |
+          echo "Dispatch this preview workflow from main; no request was forwarded." >&2
+          exit 1
+  relay:
+    # Dispatch callers select main. No checkout or candidate code gets this token.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # GitHub requires this for repository_dispatch to this repo.
+    steps:
+      - name: Forward the request to Depot CI
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const action = process.env.PREVIEW_ACTION;
+            const kind = "backroom";
+            const pr = process.env.BACKROOM_PR;
+            if (!['deploy', 'destroy'].includes(action)) throw new Error('action must be deploy or destroy');
+            if (!/^[1-9][0-9]*$/.test(pr)) throw new Error(`${kind}_pr must be a positive integer`);
+            const backroom_sha = process.env.BACKROOM_SHA || '';
+            const backend_branch = process.env.BACKEND_BRANCH || 'main';
+            const backend_sha = process.env.BACKEND_SHA || '';
+            if (action === 'deploy' && !/^[0-9a-f]{40}$/.test(backroom_sha)) throw new Error('backroom_sha must be a full commit id');
+            if (action === 'deploy' && backend_sha && !/^[0-9a-f]{7,40}$/.test(backend_sha)) throw new Error('backend_sha must be a hex commit id');
+            const payload = { action, backroom_pr: pr, ...(action === 'deploy' ? { backroom_sha, backend_branch, backend_sha } : {}) };
+            await github.rest.repos.createDispatchEvent({
+              ...context.repo,
+              event_type: `${kind}-preview-depot`,
+              client_payload: payload,
+            });
+            await core.summary.addRaw(`Queued ${action} for ${kind} PR #${pr}. Follow Depot CI on the ditto-app default branch; this relay does not prove deployment.`).write();

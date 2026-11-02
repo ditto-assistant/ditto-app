@@ -34,16 +34,17 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 },
 ```
 
-**Issue**: The manifest references `icons/square/ditto-icon-square.png` but this file does not exist in `public/icons/square/`. The file exists at `public/assets/originals/ditto-icon-square.png` instead.
+**Resolved**: The current icon pipeline generates the square PNG and the active
+manifest points directly at the canonical V2 glyph.
 
 **Files in `/public/icons/square/`**:
 
-- apple-splash-dark.png
 - apple-touch-icon-152x152.png
 - apple-touch-icon-167x167.png
 - apple-touch-icon-180x180.png
 - apple-touch-icon.png
-- ditto-icon-512x512.png (no 1024x1024 version)
+- ditto-icon-512x512.png
+- ditto-icon-square.png
 
 **Impact**:
 
@@ -51,10 +52,8 @@ The PWA configuration is well-structured with comprehensive caching strategies a
 - Lighthouse PWA audit will fail with missing manifest icon error
 - Android devices may show a broken or fallback icon
 
-**Fix**: Either:
-
-1. Copy `public/assets/originals/ditto-icon-square.png` to `public/icons/square/ditto-icon-square.png`
-2. Or update manifest to reference the correct path: `assets/originals/ditto-icon-square.png`
+**Resolution**: `bun run generate:icons` rebuilds all web and native icon
+derivatives from `public/assets/v2-onboarding/ditto-glyph.svg`.
 
 ---
 
@@ -248,7 +247,7 @@ This is a good pattern for apps that need controlled update flows.
 
 ## Recommendations
 
-1. [ ] **CRITICAL**: Fix missing icon by copying `public/assets/originals/ditto-icon-square.png` to `public/icons/square/ditto-icon-square.png`
+1. [x] **CRITICAL**: Rebuild the missing icon from the canonical V2 glyph
 
 2. [ ] **HIGH**: Align theme-color meta tag in index.html with manifest theme_color (`#121212`)
 

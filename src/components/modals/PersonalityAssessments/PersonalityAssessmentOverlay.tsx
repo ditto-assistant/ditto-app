@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   AlertCircle,
   Award,
@@ -22,14 +23,14 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
-  Index,
   Match,
   Show,
   Switch,
 } from "solid-js"
-import { createStore } from "solid-js/store"
-import { toast } from "sonner-solid"
+import { createStore } from "solid-js"
+import { toast } from "@/lib/toast"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
 import Modal from "@/components/modals/Modal"
@@ -86,27 +87,29 @@ export default function PersonalityAssessmentOverlay() {
   >(null)
   const [expandedCards, setExpandedCards] = createStore<boolean[]>([])
   const toggleCard = (index: number) => {
-    setExpandedCards(index, (prev) => !prev)
+    setExpandedCards((cards) => {
+      cards[index] = !cards[index]
+    })
   }
 
   // Derive sync state from API data (JobStatus has nested status object)
   const isSyncing = createMemo(() => {
     if (jobStatusQuery.isPending) return false
     return (
-      jobStatusQuery.data?.status?.status === "processing" ||
-      jobStatusQuery.data?.status?.status === "pending"
+      queryData(jobStatusQuery)?.status?.status === "processing" ||
+      queryData(jobStatusQuery)?.status?.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
     if (jobStatusQuery.isPending) return null
-    return jobStatusQuery.data?.status?.errorMessage || null
+    return queryData(jobStatusQuery)?.status?.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
     if (lastSyncQuery.isPending || jobStatusQuery.isPending) return null
-    const lastSyncData = lastSyncQuery.data?.rateLimit
-    const jobStatusData = jobStatusQuery.data
+    const lastSyncData = queryData(lastSyncQuery)?.rateLimit
+    const jobStatusData = queryData(jobStatusQuery)
     const jobStatus = jobStatusData?.status
 
     // Need at least one data source
@@ -137,33 +140,37 @@ export default function PersonalityAssessmentOverlay() {
   )
 
   // Handle sync completion
-  createEffect(() => {
-    if (jobStatusQuery.isPending) return
-    const jobData = jobStatusQuery.data?.status
-    if (!jobData) return
+  createEffect(
+    () => {
+      const status = queryData(jobStatusQuery)?.status
+      return status ? deep(status) : undefined
+    },
+    (jobData) => {
+      if (!jobData) return
 
-    const jobStateKey = [
-      jobData.status,
-      jobData.startedAt ?? "",
-      jobData.completedAt ?? "",
-      jobData.errorMessage ?? "",
-    ].join("|")
+      const jobStateKey = [
+        jobData.status,
+        jobData.startedAt ?? "",
+        jobData.completedAt ?? "",
+        jobData.errorMessage ?? "",
+      ].join("|")
 
-    if (jobStateKey === lastHandledJobState()) return
+      if (jobStateKey === lastHandledJobState()) return
 
-    if (jobData.status === "completed") {
-      setLastHandledJobState(jobStateKey)
-      personalityAssessments.refetch()
-    } else if (jobData.status === "error") {
-      setLastHandledJobState(jobStateKey)
-      toast.error(
-        jobData.errorMessage ||
-          t(msg("Ditto couldn't update their understanding"))
-      )
-    } else {
-      setLastHandledJobState(null)
+      if (jobData.status === "completed") {
+        setLastHandledJobState(jobStateKey)
+        personalityAssessments.refetch()
+      } else if (jobData.status === "error") {
+        setLastHandledJobState(jobStateKey)
+        toast.error(
+          jobData.errorMessage ||
+            t(msg("Ditto couldn't update their understanding"))
+        )
+      } else {
+        setLastHandledJobState(null)
+      }
     }
-  })
+  )
 
   const handleRefresh = () => {
     track("personality", { action: "refresh" })
@@ -406,18 +413,18 @@ export default function PersonalityAssessmentOverlay() {
                       </span>
                       <div class="flex items-center gap-1 shrink-0 ml-2">
                         <div class="flex shrink-0">
-                          <Index each={[...Array(5)]}>
+                          <For keyed={false} each={[...Array(5)]}>
                             {(_, i) => (
                               <Star
                                 class={cn(
                                   "h-3 w-3",
                                   i < Math.round(dim.score)
-                                    ? "text-[var(--construction-gold)] fill-current"
+                                    ? "text-[var(--construction-highlight)] fill-current"
                                     : "text-gray-300"
                                 )}
                               />
                             )}
-                          </Index>
+                          </For>
                         </div>
                         <span class="text-xs text-muted-foreground ml-1 shrink-0">
                           {dim.score.toFixed(1)}/5
@@ -774,7 +781,7 @@ export default function PersonalityAssessmentOverlay() {
                 {/* Syncing indicator - can appear alongside other states */}
                 <Show when={isSyncing()}>
                   <div class="mb-6">
-                    <Card class="border-border bg-[var(--construction-purple-light)] shadow-paper ring-1 ring-[var(--construction-purple)]/10">
+                    <Card class="border-border bg-[var(--construction-purple-light)] shadow-surface ring-1 ring-[var(--construction-purple)]/10">
                       <CardContent class="p-6">
                         <div class="flex items-center gap-4">
                           <div class="relative">
@@ -856,7 +863,7 @@ export default function PersonalityAssessmentOverlay() {
                   >
                     <div class="text-center max-w-lg mx-auto">
                       <div class="mb-8">
-                        <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-paper">
+                        <div class="w-24 h-24 bg-[var(--construction-purple)] rounded-full flex items-center justify-center mx-auto mb-6 shadow-surface">
                           <Brain class="h-12 w-12 text-primary-foreground" />
                         </div>
                         <h3 class="text-2xl font-bold text-foreground mb-2">
@@ -1097,7 +1104,7 @@ export default function PersonalityAssessmentOverlay() {
                       <div class="grid gap-4">
                         <For each={sortedAssessments()}>
                           {(assessment, index) => (
-                            <Card class="border-0 shadow-paper bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200">
+                            <Card class="border-0 shadow-surface bg-card pt-0 min-w-0 overflow-hidden ring-1 ring-border transition-all duration-200">
                               <div
                                 class={cn(
                                   "h-2 w-full bg-linear-to-r",
@@ -1118,7 +1125,9 @@ export default function PersonalityAssessmentOverlay() {
                                     toggleCard(index())
                                   }
                                 }}
-                                aria-expanded={expandedCards[index()]}
+                                aria-expanded={
+                                  expandedCards[index()] ? "true" : "false"
+                                }
                                 aria-controls={`card-content-${index()}`}
                               >
                                 <div class="flex items-start gap-2 sm:gap-3 p-3 sm:p-4 hover:bg-muted/10 transition-colors">

@@ -1,60 +1,295 @@
+import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
+import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { studioPreviewEnabled } from "@/lib/studioPreview"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import {
+  getNavigationSpaceDefaultTab,
+  getSettingsTabSpace,
+  isNavigationSpace,
+  isNavigationSpaceTab,
+  type NavigationSpace,
+} from "@/lib/navigationSpaces"
 
 export type MainSurface =
   | "new-chat"
   | "chat"
+  | "friends"
+  | "browser"
   | "files"
+  | "studio"
+  | "temporary"
   | "settings"
+  | "ai"
+  | "connections"
+  | "archived"
   | "agent-tasks"
   | "memories"
-type SettingsReturnSurface = Exclude<MainSurface, "settings">
+type SettingsReturnSurface = MainSurface
 type FilesReturnSurface = Exclude<MainSurface, "files">
+type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
+
+export interface FilesRouteState {
+  category: FileCategory
+  artifactId: string | null
+  ownerAgentId: string | null
+}
+export const [filesRouteState, setFilesRouteState] =
+  createSignal<FilesRouteState>({
+    category: "recents",
+    artifactId: null,
+    ownerAgentId: null,
+  })
 
 export interface RequestFilesOptions {
   workspaceId?: string | null
+  /** Explicit directory destination; omit when opening an individual file. */
+  view?: "list" | "projects" | "recents"
+  /** Primary/category navigation is not a nested task-output visit. */
+  navigation?: "browse"
 }
 
-const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+export interface FileSuggestionReviewRequest {
+  /** Authoritative backend graph id; empty string is Main Memory. */
+  kgID: string
+  workspaceName: string
+  canWrite: boolean
+  accessState: "pending" | "available" | "unavailable" | "unknown"
+}
+
+export type FilesMemoryView = "closed" | "list" | "graph"
+
+const [mainSurface, setMainSurfaceSignal] =
+  createSignal<MainSurface>("new-chat")
+const [browserOpen, setBrowserOpen] = createSignal(false)
+
+/**
+ * Every surface change funnels through here, which makes it the one place that
+ * still has a live transcript to measure when the chat surface is left. V2
+ * unmounts the transcript on the way out (there is no right-hand pane), so a
+ * mid-history reader's position has to be captured *before* this signal write
+ * — a detached scroll container reads scrollTop 0. See chat-scroll.ts.
+ */
+const setMainSurface = (next: MainSurface): MainSurface => {
+  if (next !== mainSurface() && deferSurfaceLeave(() => setMainSurface(next)))
+    return mainSurface()
+  if (next !== "chat" && mainSurface() === "chat") {
+    rememberChatSurfaceDeparture()
+  }
+  if (mainSurface() === "new-chat" && next !== "new-chat")
+    clearPendingAgentThread()
+  return setMainSurfaceSignal(next)
+}
+// Ditto pops the live browser open by itself when a browser tool runs. A user
+// who closes it mid-run means it, so a close suppresses further auto-opens
+// until they ask for something new; their next turn re-arms it.
+const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
+  createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
+let settingsReturnTab: SettingsSurfaceTab | undefined
 const [filesReturnSurface, setFilesReturnSurface] =
   createSignal<FilesReturnSurface>("new-chat")
+const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
+  createSignal<AgentTasksReturnSurface>("new-chat")
+/**
+ * Which page the `agent-tasks` surface shows. `"code"` is Ditto Code mode
+ * (`/code`): repositories, the start-a-task composer and tasks grouped by
+ * repo. `"tasks"` is the older Tasks folder inside Folders (`/files/tasks`),
+ * which every pre-existing entry point still opens until Code mode takes over
+ * the rail. See docs/design/v2-code-mode.md.
+ */
+export type AgentTasksView = "tasks" | "code"
+const [agentTasksView, setAgentTasksView] =
+  createSignal<AgentTasksView>("tasks")
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
+const [fileSuggestionReviewRequest, setFileSuggestionReviewRequest] =
+  createSignal<FileSuggestionReviewRequest | null>(null)
+const [requestedFilesNavigation, setRequestedFilesNavigation] =
+  createSignal<RequestFilesOptions | null>(null)
+const clearRequestedFilesNavigation = () => setRequestedFilesNavigation(null)
+const [filesMemoryView, setFilesMemoryView] =
+  createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
+const requestFriends = () => setMainSurface("friends")
+const requestStudio = () =>
+  studioPreviewEnabled ? setMainSurface("studio") : mainSurface()
+const requestTemporaryChats = () => setMainSurface("temporary")
+const requestBrowser = () => {
+  setBrowserAutoOpenSuppressed(false)
+  setBrowserOpen(true)
+}
+const closeBrowser = () => {
+  setBrowserAutoOpenSuppressed(true)
+  setBrowserOpen(false)
+}
+/** Open the live browser for an agent-driven browser tool call. */
+const autoOpenBrowser = () => {
+  if (browserAutoOpenSuppressed()) return
+  setBrowserOpen(true)
+}
+/** A new user turn earns a fresh auto-open. */
+const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
+  if (deferSurfaceLeave(() => requestFiles(options))) return
   const currentSurface = mainSurface()
-  if (currentSurface !== "files") {
+  if (options.navigation === "browse") {
+    setFilesReturnSurface("new-chat")
+  } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
   }
+  if (
+    currentSurface !== "files" ||
+    options.view === "projects" ||
+    options.view === "recents"
+  ) {
+    setFilesMemoryView("closed")
+  }
+  setRequestedFilesNavigation(options.view ? { ...options } : null)
   setRequestedFilesWorkspaceId(
     "workspaceId" in options ? options.workspaceId : undefined
   )
   setMainSurface("files")
 }
-const requestSettings = () => {
+const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
+  setFileSuggestionReviewRequest(request)
+}
+const clearFileSuggestionReviewRequest = () =>
+  setFileSuggestionReviewRequest(null)
+const requestArchive = () => setMainSurface("archived")
+const requestNavigationSpace = (
+  space: NavigationSpace,
+  tab = getLastNavigationSpaceTab(space)
+) => {
+  if (
+    (space !== mainSurface() || tab !== settingsSurfaceTab()) &&
+    deferSurfaceLeave(() => requestNavigationSpace(space, tab))
+  )
+    return
   const currentSurface = mainSurface()
-  if (currentSurface !== "settings") {
+  if (currentSurface !== space) {
     setSettingsReturnSurface(currentSurface)
+    settingsReturnTab = isNavigationSpace(currentSurface)
+      ? settingsSurfaceTab()
+      : undefined
   }
-  setMainSurface("settings")
+  setSettingsSurfaceTab(
+    isNavigationSpaceTab(tab, space) ? tab : getNavigationSpaceDefaultTab(space)
+  )
+  setMainSurface(space)
 }
-const returnFromSettings = () => setMainSurface(settingsReturnSurface())
+// Legacy entry points set the tab before requesting Settings. Keep those links
+// working while moving the actual page into its owning primary destination.
+// The default reads the last tab WRITTEN, not the signal: in Solid 2 a write
+// is not visible until the next flush, so `setSettingsSurfaceTab("apps");
+// requestSettings()` would otherwise open the previous tab.
+const requestSettings = (tab = latestSettingsTab) => {
+  if (tab === "friends") return requestFriends()
+  if (tab === "archived") return requestArchive()
+  requestNavigationSpace(getSettingsTabSpace(tab), tab)
+}
+const requestAI = (tab?: SettingsSurfaceTab) =>
+  requestNavigationSpace("ai", tab)
+const requestConnections = (tab?: SettingsSurfaceTab) =>
+  requestNavigationSpace("connections", tab)
+const returnFromSettings = () => {
+  if (deferSurfaceLeave(returnFromSettings)) return
+  if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
+  setMainSurface(settingsReturnSurface())
+}
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
-const requestAgentTasks = () => setMainSurface("agent-tasks")
-// Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
-// selects that tab.
-const requestAutomations = () => {
-  setSettingsSurfaceTab("workflows")
-  requestSettings()
+const openAgentTasksView = (view: AgentTasksView) => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "agent-tasks") {
+    setAgentTasksReturnSurface(currentSurface)
+  }
+  setAgentTasksView(view)
+  setMainSurface("agent-tasks")
 }
-const requestMemories = () => setMainSurface("memories")
+const requestAgentTasks = () => {
+  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+    return
+  openAgentTasksView("tasks")
+}
+/** Open Ditto Code mode (`/code`). */
+const requestCode = () => {
+  if (
+    (mainSurface() !== "agent-tasks" || agentTasksView() !== "code") &&
+    deferSurfaceLeave(requestCode)
+  )
+    return
+  openAgentTasksView("code")
+}
+const returnFromAgentTasks = () => {
+  if (agentTasksReturnSurface() === "files") {
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+  } else {
+    setMainSurface(agentTasksReturnSurface())
+  }
+}
+// Workflows (formerly Automations + Recipes) belongs to the AI destination.
+const requestAutomations = () => {
+  requestAI("workflows")
+}
+// Entering Memories from another primary surface starts at its requested tab.
+// In-surface tab changes and Settings return preserve the subject being read.
+const requestMemories = () => {
+  if (deferSurfaceLeave(requestMemories)) return
+  if (mainSurface() !== "memories") setActiveSubjectData(null)
+  setMainSurface("memories")
+}
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
+
+/**
+ * A conversation a notification wants opened, as {graphId, sessionId}.
+ *
+ * Thread selection lives in ThreadProvider's context, so a module-level caller
+ * (the notification panel's row handler) cannot set it directly. This mirrors
+ * the requestFiles / requestArtifactViewer pattern: park the request in a
+ * signal, and let ChatFeed — which HAS the context and the graph switcher —
+ * consume it.
+ *
+ * It is deliberately not a URL navigation: v2 selects threads by state, so
+ * window.location.assign() would reload the app and still not open the thread.
+ */
+export interface RequestedThread {
+  graphId: string
+  sessionId: string
+}
+const [requestedThread, setRequestedThread] =
+  createSignal<RequestedThread | null>(null)
+// Taking a command must be synchronous even though its reactive notification
+// commits later, otherwise two consumers can open the same request.
+let pendingThreadRequest: RequestedThread | null = null
+const requestThread = (target: RequestedThread) => {
+  if (deferSurfaceLeave(() => requestThread(target))) return
+  pendingThreadRequest = target
+  setRequestedThread(target)
+  setMainSurface("chat")
+}
+/**
+ * Take the pending request only when it belongs to the graph on screen,
+ * mirroring selectedAgentTaskForScope: a graph-scoped request applies in its
+ * own scope and waits otherwise. Switching graphs is deliberately NOT done
+ * here — that goes through the URL alias, and a session id from another graph
+ * would otherwise be applied to the wrong one.
+ */
+const consumeRequestedThreadForScope = (
+  kgID: string | undefined
+): RequestedThread | null => {
+  const pending = pendingThreadRequest
+  if (!pending || kgID === undefined || pending.graphId !== kgID) return null
+  pendingThreadRequest = null
+  setRequestedThread(null)
+  return pending
+}
 
 export interface ActiveSubjectData {
   id: string
@@ -70,6 +305,7 @@ const [activeSubjectData, setActiveSubjectData] =
 // live inside the Memories surface now; there is no separate full-page subject
 // view. Used by external entry points (quick search, chat subject links).
 const requestSubjectView = (subject: ActiveSubjectData) => {
+  if (deferSurfaceLeave(() => requestSubjectView(subject))) return
   setActiveSubjectData(subject)
   setMemoriesTab("subjects")
   setMainSurface("memories")
@@ -85,26 +321,28 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "instructions"
   | "keyboard"
+  | "notifications"
   | "friends"
   | "groups"
   | "usage"
+  | "referrals"
+  | "feedback"
   | "apps"
   | "agents"
   | "workflows"
-  | "code-mode"
   | "archived"
   | "ditto-code"
   | "models"
-  | "memory"
   | "voice"
   | "storage"
+  | "teleport"
   | "mcp"
-  | "developer"
-  | "companies"
+  | "secrets"
+  | "consoles"
   | "import"
   | "passport"
-  | "connections"
   | "dev"
   | "about"
   | "danger"
@@ -115,26 +353,28 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "instructions":
     case "keyboard":
+    case "notifications":
     case "friends":
     case "groups":
     case "usage":
+    case "referrals":
+    case "feedback":
     case "apps":
     case "agents":
     case "workflows":
-    case "code-mode":
     case "archived":
     case "ditto-code":
     case "models":
-    case "memory":
     case "voice":
     case "storage":
+    case "teleport":
     case "mcp":
-    case "developer":
-    case "companies":
+    case "secrets":
+    case "consoles":
     case "import":
     case "passport":
-    case "connections":
     case "dev":
     case "about":
     case "danger":
@@ -145,20 +385,38 @@ export const normalizeSettingsSurfaceTab = (
     case "automations":
     case "recipes":
       return "workflows"
+    // Chat connections folded into Apps, which now lists every integration.
+    // Old deep links and the stored last-tab value still resolve.
+    case "connections":
+      return "apps"
+    // Companies, App development and Model routing (the "router"/"endpoints"
+    // tab) moved to admin.heyditto.ai and developer.heyditto.ai. Old deep
+    // links, CLI links and stored tab values land on the page linking there.
+    case "companies":
+    case "developer":
+    case "endpoints":
+    case "router":
+      return "consoles"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
+    case "dittos":
     case "graphs":
       return "groups"
-    // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
-    // lingering deep-link/stored value to the new Settings tab.
+    // The Code Mode tab (and its older standalone "code-mode-docs" surface)
+    // was removed; Code Mode is about connected tools, so send lingering deep
+    // links and stored tab values to Apps.
+    case "code-mode":
     case "code-mode-docs":
-      return "code-mode"
+      return "apps"
     case "account":
       return "general"
-    // Personality moved out of Settings into the Memories → Insights tab; send
-    // any lingering deep-link to the closest surviving Settings tab.
+    // Personality moved out of Settings into the Memories → Insights tab, and the
+    // Memory tab (the short-term memory slider) was removed once the short-term
+    // window became elastic and auto-adjusting. Send lingering deep links and
+    // stored tab values to the default Settings tab.
     case "personality":
-      return "memory"
+    case "memory":
+      return "general"
     case "api-keys":
     case "billing":
       return "usage"
@@ -170,39 +428,64 @@ export const normalizeSettingsSurfaceTab = (
   }
 }
 
-const readSettingsTab = (): SettingsSurfaceTab => {
-  if (typeof window === "undefined") return "general"
+const getLastNavigationSpaceTab = (
+  space: NavigationSpace
+): SettingsSurfaceTab => {
+  const defaultTab = getNavigationSpaceDefaultTab(space)
+  if (typeof window === "undefined") return defaultTab
   try {
     const stored = normalizeSettingsSurfaceTab(
-      localStorage.getItem("settings:lastTab")
+      localStorage.getItem(`${space}:lastTab`)
     )
-    if (stored) return stored
+    if (stored && isNavigationSpaceTab(stored, space)) return stored
   } catch {
     // localStorage not available
   }
-  return "general"
+  return defaultTab
 }
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
-  createSignal<SettingsSurfaceTab>(readSettingsTab())
+  createSignal<SettingsSurfaceTab>(getLastNavigationSpaceTab("settings"))
+/** The tab most recently written, visible before the next flush. */
+let latestSettingsTab: SettingsSurfaceTab = settingsSurfaceTab()
 
 const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
+  if (
+    tab !== settingsSurfaceTab() &&
+    deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
+  )
+    return
+  latestSettingsTab = tab
   setSettingsSurfaceTabSignal(tab)
+  // Some existing content panels select related pages directly. Keep their
+  // primary navigation ownership correct as well as their selected panel.
+  if (isNavigationSpace(mainSurface())) {
+    if (tab === "friends") requestFriends()
+    else if (tab === "archived") requestArchive()
+    else setMainSurface(getSettingsTabSpace(tab))
+  }
   if (typeof window === "undefined") return
   try {
-    localStorage.setItem("settings:lastTab", tab)
+    if (tab !== "friends" && tab !== "archived") {
+      localStorage.setItem(`${getSettingsTabSpace(tab)}:lastTab`, tab)
+    }
   } catch {
     // localStorage not available
   }
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights"
+export type MemoriesTab = "map" | "subjects" | "insights" | "facts"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "subjects" || value === "insights" ? value : null
+  value === "map" ||
+  value === "subjects" ||
+  value === "insights" ||
+  value === "facts"
+    ? value
+    : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"
@@ -250,24 +533,52 @@ const showIngestingSubjects = () => {
 }
 
 export {
+  agentTasksReturnSurface,
+  agentTasksView,
+  filesReturnSurface,
+  filesMemoryView,
+  fileSuggestionReviewRequest,
   isHomeVisible,
   mainSurface,
   memoriesTab,
   normalizeMemoriesTab,
   requestedFilesWorkspaceId,
+  requestedFilesNavigation,
+  clearRequestedFilesNavigation,
   requestAgentTasks,
+  requestCode,
+  requestAI,
+  requestArchive,
+  requestConnections,
+  getLastNavigationSpaceTab,
   requestAutomations,
+  requestBrowser,
+  autoOpenBrowser,
+  browserOpen,
+  closeBrowser,
+  rearmBrowserAutoOpen,
   requestFiles,
+  requestFileSuggestionReview,
+  clearFileSuggestionReviewRequest,
+  requestFriends,
+  requestStudio,
   requestHome,
   requestMainAgent,
   requestMemories,
   requestNewChat,
+  requestTemporaryChats,
   requestSettings,
   requestSubjectView,
+  requestThread,
   requestThreadView,
+  consumeRequestedThreadForScope,
+  requestedThread,
   returnFromFiles,
+  returnFromAgentTasks,
   returnFromSettings,
+  settingsReturnSurface,
   setActiveSubject,
+  setFilesMemoryView,
   setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,

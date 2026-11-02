@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Live mode",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See recovery guidance in the Live orb",
+          "description": "After an interrupted answer, the minimized Live orb now shows guidance for continuing instead of leaving the cut-off reply as its caption."
+        }
+      ]
+    }
+  ]
+}

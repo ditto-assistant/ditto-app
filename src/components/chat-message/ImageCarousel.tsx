@@ -1,5 +1,5 @@
-import { ChevronLeft, ChevronRight } from "lucide-solid"
-import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
+import { ChevronLeft, ChevronRight } from "@/components/shell/AppIcons"
+import { Component, createSignal, For, onCleanup, onSettled } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -11,7 +11,9 @@ import {
 interface ImageCarouselProps {
   images: ContentV2[]
   keyPrefix: string
-  onImageClick: (url: string) => void
+  /** Receives the part, not just its URL: an image backed by an artifact
+   * opens the file previewer, a plain one opens the zoom lightbox. */
+  onImageClick: (image: ContentV2) => void
 }
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
@@ -59,7 +61,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     containerRef?.addEventListener("scroll", handleScroll, { passive: true })
   })
 
@@ -71,7 +73,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     <div
       class="relative group w-72 max-w-full overflow-hidden sm:w-[28rem]"
       onKeyDown={handleKeyDown}
-      tabIndex={0}
+      tabindex={0}
       role="region"
       aria-label={t(msg("Image carousel with {{count}} images"), {
         count: props.images.length,
@@ -116,7 +118,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                 class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                 onClick={(e) => {
                   e.stopPropagation()
-                  props.onImageClick(image.content)
+                  props.onImageClick(image)
                 }}
               />
             </div>

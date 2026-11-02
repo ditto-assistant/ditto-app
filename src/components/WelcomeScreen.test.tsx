@@ -8,7 +8,7 @@
  * 2. Context integration behavior via mock ComposeContext
  * 3. All 4 suggested prompts are defined correctly
  */
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 
 // ============================================================================
@@ -24,7 +24,9 @@ describe("WelcomeScreen - SUGGESTED_PROMPTS", () => {
       "Set a goal",
       "Personalize Ditto",
     ]
+    flush()
     expect(expectedLabels).toHaveLength(4)
+    flush()
     expect(new Set(expectedLabels).size).toBe(4)
   })
 
@@ -36,6 +38,7 @@ describe("WelcomeScreen - SUGGESTED_PROMPTS", () => {
       "I'd like to customize how you respond and what you remember about me.",
     ]
     for (const p of prompts) {
+      flush()
       expect(p.trim().length).toBeGreaterThan(0)
     }
   })
@@ -78,10 +81,13 @@ describe("WelcomeScreen - handlePromptClick guard", () => {
 
     handleClick("Hey Ditto! Tell me a little about yourself.")
 
+    flush()
     expect(setMessage).toHaveBeenCalledOnce()
+    flush()
     expect(setMessage).toHaveBeenCalledWith(
       "Hey Ditto! Tell me a little about yourself."
     )
+    flush()
     expect(handleSubmit).toHaveBeenCalledOnce()
   })
 
@@ -98,7 +104,9 @@ describe("WelcomeScreen - handlePromptClick guard", () => {
 
     handleClick("Help me set a goal I want to accomplish this week.")
 
+    flush()
     expect(setMessage).not.toHaveBeenCalled()
+    flush()
     expect(handleSubmit).not.toHaveBeenCalled()
   })
 
@@ -115,14 +123,18 @@ describe("WelcomeScreen - handlePromptClick guard", () => {
 
     // While waiting — blocked
     handleClick("Test prompt")
+    flush()
     expect(setMessage).not.toHaveBeenCalled()
 
     // Clear waiting state
     setIsWaiting(false)
+    flush()
 
     // Now it should go through
     handleClick("Test prompt")
+    flush()
     expect(setMessage).toHaveBeenCalledOnce()
+    flush()
     expect(handleSubmit).toHaveBeenCalledOnce()
   })
 
@@ -142,6 +154,7 @@ describe("WelcomeScreen - handlePromptClick guard", () => {
     handleClick(fullPrompt)
 
     // Should receive the full prompt, not a truncated label
+    flush()
     expect(setMessage).toHaveBeenCalledWith(fullPrompt)
   })
 
@@ -158,15 +171,20 @@ describe("WelcomeScreen - handlePromptClick guard", () => {
 
     // First click goes through
     handleClick("Prompt A")
+    flush()
     expect(setMessage).toHaveBeenCalledTimes(1)
+    flush()
     expect(handleSubmit).toHaveBeenCalledTimes(1)
 
     // Simulate response in flight
     setIsWaiting(true)
+    flush()
 
     // Second click blocked
     handleClick("Prompt B")
+    flush()
     expect(setMessage).toHaveBeenCalledTimes(1)
+    flush()
     expect(handleSubmit).toHaveBeenCalledTimes(1)
   })
 })
@@ -188,6 +206,7 @@ describe("WelcomeScreen - button disabled state logic", () => {
     const [isWaiting] = createSignal(false)
 
     // The disabled prop is driven by isWaitingForResponse()
+    flush()
     expect(isWaiting()).toBe(false)
     // When false, disabled = false → buttons are interactive
   })
@@ -195,6 +214,7 @@ describe("WelcomeScreen - button disabled state logic", () => {
   it("buttons should be disabled when waiting for response", () => {
     const [isWaiting] = createSignal(true)
 
+    flush()
     expect(isWaiting()).toBe(true)
     // When true, disabled = true → buttons are blocked
   })
@@ -203,10 +223,13 @@ describe("WelcomeScreen - button disabled state logic", () => {
     const [isWaiting, setIsWaiting] = createSignal(false)
 
     // Both disabled and aria-disabled use the same signal
+    flush()
     expect(isWaiting()).toBe(false)
     setIsWaiting(true)
+    flush()
     expect(isWaiting()).toBe(true)
     setIsWaiting(false)
+    flush()
     expect(isWaiting()).toBe(false)
   })
 })

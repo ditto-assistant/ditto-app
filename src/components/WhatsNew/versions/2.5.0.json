@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "See Auto's Choice as a Reply Arrives",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Replies show the model Auto selected",
+          "description": "When Auto chooses a model, the latest reply now shows that choice and its reasoning level as the response begins. The selection stays with the finished reply, and reduced-motion settings show the final choice without animation."
+        },
+        {
+          "type": "improved",
+          "title": "Find usage details when you need them",
+          "description": "Model and cost information now live in the reply's actions menu, where you can open a full usage breakdown instead of seeing a running meter beneath every response."
+        }
+      ]
+    }
+  ]
+}

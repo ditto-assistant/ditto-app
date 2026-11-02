@@ -1,12 +1,17 @@
+import { flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
-import { Route, Router } from "@solidjs/router"
+
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -23,6 +28,7 @@ const passportMocks = vi.hoisted(() => ({
 const confirmationMocks = vi.hoisted(() => ({
   show: vi.fn(),
 }))
+const authState = vi.hoisted(() => ({ uid: "passport-user" }))
 
 const [activeGraph, setActiveGraph] = createSignal({
   alias: "main",
@@ -48,6 +54,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     graph.canWrite &&
     graph.alias === target.alias &&
     graph.kgID === target.kgID,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
 }))
 
 vi.mock("@/api/passport", async (importOriginal) => {
@@ -82,12 +91,13 @@ vi.mock("@/hooks/useInsightReport", () => ({
 }))
 vi.mock("@/components/InsightReport", () => ({ default: () => null }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
-vi.mock("sonner-solid", () => ({
-  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() },
 }))
 
-import ImportTabContent from "./ImportTabContent"
-import { ExportPassportCard } from "./PassportTabContent"
+import ImportTabContent, { SessionSampleList } from "./ImportTabContent"
+import type { PassportJob } from "@/api/passport"
+import PassportTabContent, { ExportPassportCard } from "./PassportTabContent"
 
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -97,14 +107,13 @@ function deferred<T>() {
 
 function renderImport() {
   return render(() => (
-    <Router>
-      <Route path="*" component={ImportTabContent} />
-    </Router>
+    <TestRouter routes={[{ path: "*", component: ImportTabContent }]} />
   ))
 }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  authState.uid = "passport-user"
   setActiveGraph({
     alias: "main",
     kgID: "",
@@ -124,6 +133,381 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe("passport workspace safety", () => {
+  it("keeps export estimates beside the download and discloses technical details", async () => {
+    const { container } = render(() => <PassportTabContent />)
+
+    await screen.findByText("100 B")
+
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+    expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
+
+    const metricRows = ["Memories", "Subjects", "Links", "Approx. size"].map(
+      (label) => screen.getByText(label).closest(".settings-row")
+    )
+    expect(metricRows[0]).not.toBeNull()
+    expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
+    expect(metricRows[0]?.querySelectorAll("output")).toHaveLength(4)
+    const download = screen.getByRole("button", {
+      name: "Download passport.zip",
+    })
+    expect(download.closest(".settings-row")).toBe(metricRows[0])
+
+    const disclosure = screen.getByText("Show technical details")
+    expect(disclosure.closest("details")).not.toHaveAttribute("open")
+    await fireEvent.click(disclosure)
+
+    const contents = screen.getByRole("list", { name: "Passport contents" })
+    expect(within(contents).getAllByRole("listitem")).toHaveLength(5)
+    expect(
+      screen.getByRole("link", {
+        name: "Verify a passport without signing in",
+      })
+    ).toHaveAttribute("rel", "noopener noreferrer")
+  })
+
+  it("announces unavailable estimates through a danger-toned Settings row", async () => {
+    passportMocks.estimate.mockResolvedValueOnce({
+      err: new Error("Estimate service unavailable"),
+    })
+
+    render(() => <ExportPassportCard />)
+
+    const error = await screen.findByRole("alert")
+    const metrics = ["Memories", "Subjects", "Links", "Approx. size"].map(
+      (label) => screen.getByText(label).parentElement
+    )
+    for (const metric of metrics) {
+      expect(metric).toHaveTextContent("—")
+      expect(metric?.querySelector("output")).toBeNull()
+    }
+    expect(error).toHaveAttribute("data-tone", "danger")
+    expect(error).toHaveTextContent("Estimate service unavailable")
+    expect(
+      screen.getByRole("button", { name: "Download passport.zip" })
+    ).toBeDisabled()
+  })
+
+  it("keeps a resolved export estimate through equivalent graph metadata refreshes", async () => {
+    passportMocks.estimate.mockResolvedValue({
+      ok: { memories: 2, subjects: 1, subject_links: 1, approx_bytes: 100 },
+    })
+    render(() => <ExportPassportCard />)
+    const download = await screen.findByRole("button", {
+      name: "Download passport.zip",
+    })
+    await waitFor(() => expect(download).toBeEnabled())
+    download.focus()
+    const stats = screen.getByText("Memories").closest(".settings-row")
+    const graph = activeGraph()
+
+    setActiveGraph({ ...graph, label: "Main memory refreshed" })
+    flush()
+
+    expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
+      download
+    )
+    expect(screen.getByText("Memories").closest(".settings-row")).toBe(stats)
+    expect(stats).toHaveTextContent("2")
+    expect(document.activeElement).toBe(download)
+  })
+
+  it("clears the estimate and does not refetch after logout", async () => {
+    render(() => <ExportPassportCard />)
+    const download = await screen.findByRole("button", {
+      name: "Download passport.zip",
+    })
+    await waitFor(() => expect(download).toBeEnabled())
+    expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
+
+    authState.uid = ""
+    setActiveGraph({ ...activeGraph() })
+    flush()
+
+    await waitFor(() => expect(download).toBeDisabled())
+    expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the previous user's estimate while the new UID estimate is pending", async () => {
+    const nextEstimate = deferred<{
+      ok: {
+        memories: number
+        subjects: number
+        subject_links: number
+        approx_bytes: number
+      }
+    }>()
+    passportMocks.estimate
+      .mockResolvedValueOnce({
+        ok: { memories: 2, subjects: 1, subject_links: 1, approx_bytes: 100 },
+      })
+      .mockImplementationOnce(() => nextEstimate.promise)
+    render(() => <ExportPassportCard />)
+    const download = await screen.findByRole("button", {
+      name: "Download passport.zip",
+    })
+    await waitFor(() => expect(download).toBeEnabled())
+
+    authState.uid = "other-passport-user"
+    setActiveGraph({ ...activeGraph() })
+    flush()
+
+    await waitFor(() => expect(passportMocks.estimate).toHaveBeenCalledTimes(2))
+    expect(download).toBeDisabled()
+    nextEstimate.resolve({
+      ok: { memories: 1, subjects: 0, subject_links: 0, approx_bytes: 50 },
+    })
+    await waitFor(() => expect(download).toBeEnabled())
+  })
+
+  it("keeps preview sample row identity across fresh poll objects", () => {
+    const [samples, setSamples] = createSignal([
+      {
+        session_id: "session-1",
+        title: "Original",
+        memories: 2,
+        snippet: "snippet",
+      },
+    ])
+    render(() => <SessionSampleList samples={samples()} />)
+    const row = document.querySelector<HTMLElement>(
+      '[data-session-id="session-1"]'
+    )!
+
+    setSamples([
+      {
+        session_id: "session-1",
+        title: "Fresh",
+        memories: 3,
+        snippet: "fresh",
+      },
+    ])
+
+    flush()
+    expect(document.querySelector('[data-session-id="session-1"]')).toBe(row)
+    expect(row).toHaveTextContent("Fresh")
+    expect(row).toHaveTextContent("3 turns")
+  })
+
+  it("keeps the sample row and focused Cancel button through a preview poll", async () => {
+    const poll = deferred<{ ok: PassportJob }>()
+    const initial: PassportJob = {
+      id: "import-focus",
+      kind: "import",
+      status: "preview_ready",
+      vendor: "paste",
+      counts: {
+        memories: 1,
+        sessions: 1,
+        subjects: 0,
+        subject_links: 0,
+        flagged: 0,
+      },
+      sample: [
+        {
+          session_id: "session-focus",
+          title: "Initial sample",
+          memories: 1,
+          snippet: "",
+        },
+      ],
+      imported: 0,
+      skipped: 0,
+      errors: 0,
+      error: "",
+      output_bytes: 0,
+      created_at: new Date(),
+      updated_at: new Date(),
+    }
+    passportMocks.upload.mockResolvedValue({ ok: initial })
+    passportMocks.getJob.mockImplementation(() => poll.promise)
+    renderImport()
+    fireEvent.input(screen.getByLabelText("Paste JSON"), {
+      target: { value: '{"vendor":"paste","memories":[]}' },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await screen.findByText("Initial sample")
+    const row = document.querySelector('[data-session-id="session-focus"]')
+    const cancel = screen.getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    await new Promise((resolve) => setTimeout(resolve, 1250))
+    poll.resolve({
+      ok: {
+        ...initial,
+        sample: [
+          {
+            session_id: "session-focus",
+            title: "Fresh sample",
+            memories: 2,
+            snippet: "",
+          },
+        ],
+      },
+    })
+    await screen.findByText("Fresh sample")
+    expect(document.querySelector('[data-session-id="session-focus"]')).toBe(
+      row
+    )
+    expect(screen.getByRole("button", { name: "Cancel" })).toBe(cancel)
+    expect(document.activeElement).toBe(cancel)
+  })
+
+  it("does not resurrect a cancelled preview from a late in-flight poll", async () => {
+    const latePoll = deferred<{ ok: PassportJob }>()
+    passportMocks.upload.mockResolvedValueOnce({
+      ok: {
+        id: "import-late",
+        status: "preview_ready",
+        vendor: "paste",
+        counts: { memories: 1, sessions: 1, subjects: 0 },
+        sample: [{ session_id: "session-1", title: "Preview", memories: 1 }],
+        imported: 0,
+        skipped: 0,
+        errors: 0,
+        created_at: new Date().toISOString(),
+      },
+    })
+    passportMocks.getJob.mockImplementation(() => latePoll.promise)
+    renderImport()
+    fireEvent.input(screen.getByLabelText("Paste JSON"), {
+      target: { value: '{"vendor":"paste","memories":[]}' },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await screen.findByText("Preview")
+    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    passportMocks.upload.mockResolvedValueOnce({
+      ok: {
+        id: "import-new",
+        status: "preview_ready",
+        vendor: "paste",
+        counts: { memories: 1, sessions: 1, subjects: 0 },
+        sample: [
+          { session_id: "session-new", title: "New preview", memories: 1 },
+        ],
+        imported: 0,
+        skipped: 0,
+        errors: 0,
+        created_at: new Date().toISOString(),
+      },
+    })
+    fireEvent.input(screen.getByLabelText("Paste JSON"), {
+      target: { value: '{"vendor":"paste","memories":[]}' },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await screen.findByText("New preview")
+    const newCancel = screen.getByRole("button", { name: "Cancel" })
+    newCancel.focus()
+    latePoll.resolve({
+      ok: {
+        id: "import-late",
+        kind: "import",
+        status: "preview_ready",
+        vendor: "paste",
+        counts: {
+          memories: 1,
+          sessions: 1,
+          subjects: 0,
+          subject_links: 0,
+          flagged: 0,
+        },
+        sample: [
+          {
+            session_id: "session-1",
+            title: "Late preview",
+            memories: 1,
+            snippet: "",
+          },
+        ],
+        imported: 0,
+        skipped: 0,
+        errors: 0,
+        error: "",
+        output_bytes: 0,
+        created_at: new Date(),
+        updated_at: new Date(),
+      },
+    })
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(screen.getByText("New preview")).toBeInTheDocument()
+    expect(document.activeElement).toBe(newCancel)
+    expect(screen.queryByText("Late preview")).toBeNull()
+  })
+
+  it("polls a new job while the cancelled job's request is still unresolved", async () => {
+    const oldPoll = deferred<{ ok: PassportJob }>()
+    const newPoll = deferred<{ ok: PassportJob }>()
+    const job = (id: string, title: string): PassportJob => ({
+      id,
+      kind: "import",
+      status: "preview_ready",
+      vendor: "paste",
+      counts: {
+        memories: 1,
+        sessions: 1,
+        subjects: 0,
+        subject_links: 0,
+        flagged: 0,
+      },
+      sample: [{ session_id: id, title, memories: 1, snippet: "" }],
+      imported: 0,
+      skipped: 0,
+      errors: 0,
+      error: "",
+      output_bytes: 0,
+      created_at: new Date(),
+      updated_at: new Date(),
+    })
+    passportMocks.upload
+      .mockResolvedValueOnce({ ok: job("job-a", "Old") })
+      .mockResolvedValueOnce({ ok: job("job-b", "New") })
+    passportMocks.getJob.mockImplementation((id: string) =>
+      id === "job-a" ? oldPoll.promise : newPoll.promise
+    )
+    renderImport()
+    const paste = screen.getByLabelText("Paste JSON")
+    fireEvent.input(paste, {
+      target: { value: '{"vendor":"paste","memories":[]}' },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await screen.findByText("Old")
+    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await waitFor(() =>
+      expect(passportMocks.getJob).toHaveBeenCalledWith("job-a")
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
+    fireEvent.input(screen.getByLabelText("Paste JSON"), {
+      target: { value: '{"vendor":"paste","memories":[]}' },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
+    await new Promise((resolve) => setTimeout(resolve, 1250))
+    await waitFor(() =>
+      expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
+    )
+    newPoll.resolve({
+      ok: { ...job("job-b", "New preview"), status: "preview_ready" },
+    })
+    await screen.findByText("New preview")
+    expect(screen.queryByText("Old")).toBeNull()
+  })
+
   it.each([
     {
       status: "loading" as const,
@@ -200,7 +584,9 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await waitFor(() =>
       expect(passportMocks.upload).toHaveBeenCalledWith(
         "paste",
@@ -254,11 +640,14 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     const commitButton = await screen.findByRole("button", {
       name: "Import 1 memories",
     })
     fireEvent.click(commitButton)
+    flush()
     await waitFor(() => expect(confirmationMocks.show).toHaveBeenCalledOnce())
 
     setActiveGraph({
@@ -269,6 +658,7 @@ describe("passport workspace safety", () => {
       canWrite: true,
       ready: true,
     })
+    flush()
     const confirmation = confirmationMocks.show.mock.calls[0]?.[0] as {
       onConfirm: () => void
     }
@@ -299,8 +689,14 @@ describe("passport workspace safety", () => {
     })
     await waitFor(() => expect(download).toBeEnabled())
     fireEvent.click(download)
+    flush()
     await waitFor(() =>
       expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
+    )
+    await waitFor(() => expect(download).toHaveAttribute("aria-busy", "true"))
+    expect(download).not.toHaveAttribute("aria-label", "Download passport.zip")
+    expect(download.getAttribute("aria-label")).toBe(
+      download.textContent?.trim()
     )
     setActiveGraph({
       alias: "space-b",
@@ -322,3 +718,15 @@ describe("passport workspace safety", () => {
     expect(passportMocks.startExport).not.toHaveBeenCalledWith("app_b_owner")
   })
 })
+
+function render(ui: () => JSX.Element) {
+  return renderSolid(() => (
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui()}
+    </QueryClientProvider>
+  ))
+}

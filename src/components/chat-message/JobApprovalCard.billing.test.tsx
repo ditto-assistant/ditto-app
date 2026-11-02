@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // The card is still actionable (awaiting approval) so the billing line reflects
@@ -44,6 +44,7 @@ vi.mock("@/api/agentJobs", () => ({
 }))
 
 import { JobApprovalCard } from "./JobApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -94,7 +95,7 @@ describe("JobApprovalCard billing label (#2098)", () => {
         />
       ))
     )
-    expect(screen.getByText("Ditto tokens")).toBeTruthy()
+    expect(screen.getByText("Ditto credits")).toBeTruthy()
     expect(screen.queryByText("ditto_tokens")).toBeNull()
   })
 })

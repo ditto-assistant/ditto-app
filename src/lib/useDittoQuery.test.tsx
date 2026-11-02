@@ -10,7 +10,7 @@
 // stack; only firebase auth, useAuth, and global fetch are mocked.
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     auth,
     mockFetch,
     authHookUser: null as MockUser | null,
+    authHookUserAccessor: () => mocks.authHookUser,
   }
 })
 
@@ -49,12 +50,14 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => mocks.authHookUser }),
+  useAuth: () => ({ user: mocks.authHookUserAccessor }),
 }))
 
 globalThis.fetch = mocks.mockFetch as unknown as typeof fetch
 
+import { queryData } from "./queryData"
 import { useDittoQuery } from "./useDittoQuery"
+import { invalidateBillingQueries } from "./invalidateBillingQueries"
 
 const ConsentSchema = z.object({
   consentRequest: z.object({ consentID: z.string() }),
@@ -99,6 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.auth.currentUser = null
   mocks.authHookUser = null
+  mocks.authHookUserAccessor = () => mocks.authHookUser
   // Signed-out default: waitForAuthReady falls through to onAuthStateChanged.
   mocks.auth.onAuthStateChanged = vi.fn(
     (callback: (user: MockUser | null) => void) => {
@@ -147,7 +151,7 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     await waitFor(() => {
       expect(query.isSuccess).toBe(true)
     })
-    expect(query.data?.consentRequest.consentID).toBe("consent-123")
+    expect(queryData(query)?.consentRequest.consentID).toBe("consent-123")
     expect(query.isError).toBe(false)
 
     expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
@@ -175,13 +179,13 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     const query = renderQueryHook(() => useConsentQuery(consentId))
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-a")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-a")
     })
 
     setConsentId("consent-b")
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-b")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-b")
     })
     expect(requestedUrls()).toEqual([
       "http://localhost:3400/api/v5/consent-requests/consent-a",
@@ -193,6 +197,71 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
 })
 
 describe("useDittoQuery authenticated function URL (requiresAuth default)", () => {
+  it("does not suspend an already-rendered user query when Firebase publishes a new object for the same uid", async () => {
+    const firstUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-one"),
+    }
+    const refreshedUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-two"),
+    }
+    const [authUser, setAuthUser] = createSignal<MockUser | null>(firstUser)
+    mocks.authHookUserAccessor = authUser
+    mocks.auth.currentUser = firstUser
+    mocks.mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ uid: "same-user" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+
+    let fallbackMounts = 0
+    const SettingsAccountShell = () => {
+      const query = useDittoQuery({
+        queryKey: "user",
+        url: (userId) => `/api/v2/users/${userId}`,
+        schema: UserSchema,
+        staleTime: 30_000,
+        placeholderData: (previousData) => previousData,
+      })
+      return (
+        <Loading
+          fallback={
+            <span ref={() => (fallbackMounts += 1)}>settings loading</span>
+          }
+        >
+          <Show when={!query.isPending}>
+            <span data-testid="account-uid">{query.data?.uid}</span>
+          </Show>
+        </Loading>
+      )
+    }
+
+    const screen = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <SettingsAccountShell />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    const initialFallbackMounts = fallbackMounts
+
+    // Firebase can publish a fresh User instance during a token/session refresh
+    // without changing uid. The cache key and URL stay identical, so this must
+    // not make AccountTabContent's guarded data read suspend its Settings shell.
+    setAuthUser(refreshedUser)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    expect(fallbackMounts).toBe(initialFallbackMounts)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+  })
+
   it("captures the same authenticated principal for the cache key and URL", async () => {
     mocks.authHookUser = {
       uid: "authhook-uid",
@@ -300,3 +369,31 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
     ).toBeUndefined()
   })
 })
+
+it.each(["orgSpendControls", "companyCredits"])(
+  "UID-scopes and invalidates authenticated %s org queries",
+  async (family) => {
+    mocks.authHookUser = { uid: "actor", email: null, getIdToken: vi.fn() }
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: () => [family, "org-1"],
+        url: "/api/v5/companies/org-1/billing",
+        schema: z.unknown(),
+        enabled: false,
+      })
+    )
+    expect(cacheKeys()).toContainEqual([family, "org-1", "actor"])
+    expect(cacheKeys()).not.toContainEqual([family, "org-1"])
+    if (family === "companyCredits") {
+      // Org ledgers refresh only for the orgs a billing action names.
+      await invalidateBillingQueries(queryClient, "actor", ["org-2"])
+      expect(
+        queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+      ).toBe(false)
+    }
+    await invalidateBillingQueries(queryClient, "actor", ["org-1"])
+    expect(
+      queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+    ).toBe(true)
+  }
+)

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   findKeyboardShortcutConflict,
@@ -21,12 +22,15 @@ describe("keyboard shortcuts", () => {
   beforeEach(() => {
     platformMock.isSafari = false
     resetAllKeyboardShortcuts()
+    flush()
   })
 
   it("uses platform-neutral defaults and persists custom bindings", () => {
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
+    expect(keyboardShortcut("search-chats")).toBe("Mod+Shift+F")
 
     setKeyboardShortcut("quick-search", "Mod+J")
+    flush()
 
     expect(keyboardShortcut("quick-search")).toBe("Mod+J")
     expect(isKeyboardShortcutCustomized("quick-search")).toBe(true)
@@ -35,6 +39,7 @@ describe("keyboard shortcuts", () => {
     ).toEqual({ "quick-search": "Mod+J" })
 
     resetKeyboardShortcut("quick-search")
+    flush()
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
     expect(localStorage.getItem("ditto:keyboard-shortcuts:v1")).toBeNull()
   })

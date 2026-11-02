@@ -15,8 +15,10 @@
 .DS_Store
 .bun-cache/
 .tmp/
+__pycache__/
 .env.local
 .env.development.local
+.env.staging.local
 .env.capacitor.local
 .env.test.local
 .env.production.local
@@ -50,6 +52,9 @@ functions/modules/plots/
 
 /dev-dist
 screenshots/
+!docs/design/screenshots/
+!docs/design/screenshots/ditto-v2-product-patterns/
+!docs/design/screenshots/ditto-v2-product-patterns/*.png
 
 # Local agent session notes
 GEMINI_SESSION_LOG.md
@@ -63,6 +68,13 @@ simulator/snapshots/*.html
 simulator/docs-screens/
 .playwright-mcp/
 pglite-debug.log
+/artifacts/
 
 # Local Python virtualenv (e.g. for helper scripts) — never committed.
 .venv/
+
+# Isolated desktop builds and unsigned internal artifacts
+/dist-electron/
+/release/
+/desktop/runtime/native/
+/desktop/runtime/tests/fixtures/acp-mock-agent.mjs

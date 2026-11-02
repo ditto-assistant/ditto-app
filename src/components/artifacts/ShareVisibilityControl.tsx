@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Globe, Link2, Loader2, Network, UserPlus, Users } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
@@ -98,22 +99,12 @@ function ShareAccessDialog(props: {
   const grantAccess = useGrantShareAccess()
   const revokeAccess = useRevokeShareAccess()
 
-  const friends = createMemo(() =>
-    friendsQuery.isLoading || friendsQuery.isPending
-      ? []
-      : (friendsQuery.data ?? [])
-  )
-  const grants = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : (grantsQuery.data ?? [])
-  )
+  const friends = createMemo(() => queryData(friendsQuery) ?? [])
+  const grants = createMemo(() => queryData(grantsQuery) ?? [])
   const groups = createMemo(() =>
-    groupsQuery.isLoading || groupsQuery.isPending
-      ? []
-      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
-          (group) => !group.isMain && group.appID && group.canWrite
-        )
+    (queryData(groupsQuery)?.knowledgeGraphs ?? []).filter(
+      (group) => !group.isMain && group.appID && group.canWrite
+    )
   )
   const grantForUid = (uid: string) =>
     grants().find((grant) => grant.granted_to_user_id === uid)
@@ -147,11 +138,12 @@ function ShareAccessDialog(props: {
       <DialogContent class="min-w-0 overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            <T>Share with people and Dittos</T>
+            <T>Share with people and Spaces</T>
           </DialogTitle>
           <DialogDescription>
             <T>
-              Only the people and Dittos you check below can open this link.
+              Only the people you select and members of the Spaces you select
+              can open this link.
             </T>
           </DialogDescription>
         </DialogHeader>
@@ -217,11 +209,11 @@ function ShareAccessDialog(props: {
         <Show when={groups().length > 0}>
           <div class="space-y-1 border-t border-border/60 pt-3">
             <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <Network class="h-3.5 w-3.5" /> <T>Dittos</T>
+              <Network class="h-3.5 w-3.5" /> <T>Spaces</T>
             </p>
             <ul
               class="min-w-0 max-h-40 space-y-1 overflow-y-auto"
-              aria-label={t(msg("Dittos"))}
+              aria-label={t(msg("Spaces"))}
             >
               <For each={groups()}>
                 {(group) => (
@@ -253,7 +245,7 @@ function ShareAccessDialog(props: {
         <Show when={props.publicUrl}>
           <div class="flex min-w-0 items-center gap-2">
             <input
-              readOnly
+              readonly
               value={props.publicUrl}
               aria-label={t(msg("Share link"))}
               class="h-9 min-w-0 flex-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground"
@@ -428,12 +420,12 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
         <DialogContent class="w-[calc(100vw-2rem)] sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              <T>Publish as this Ditto</T>
+              <T>Publish as this Space</T>
             </DialogTitle>
             <DialogDescription>
               <T>
                 This link belongs to{" "}
-                <Var>{props.ownerName || t(msg("this Ditto"))}</Var>, not your
+                <Var>{props.ownerName || t(msg("this Space"))}</Var>, not your
                 personal profile.
               </T>
             </DialogDescription>
@@ -456,7 +448,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                 <Input
                   class="h-11 pl-7"
                   value={identityHandle()}
-                  readOnly={!props.canManagePublicHandle}
+                  readonly={!props.canManagePublicHandle}
                   aria-describedby="ditto-public-handle-help"
                   onInput={(event) =>
                     setIdentityHandle(event.currentTarget.value)
@@ -472,7 +464,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                 when={props.canManagePublicHandle}
                 fallback={
                   <T>
-                    A Ditto owner or company manager can choose a shorter public
+                    A Space owner or company manager can choose a shorter public
                     handle.
                   </T>
                 }

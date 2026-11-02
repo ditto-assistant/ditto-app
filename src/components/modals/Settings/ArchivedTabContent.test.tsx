@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, createStore } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ArchivedTabContent from "./ArchivedTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
@@ -10,6 +12,39 @@ const mocks = vi.hoisted(() => ({
   deleteThread: vi.fn(),
   showConfirmationDialog: vi.fn(),
   state: {
+    revision: (() => 0) as () => number,
+    userID: "user-a" as string | undefined,
+    graph: {
+      alias: "main",
+      kgID: "",
+      status: "main" as "main" | "resolved" | "loading" | "missing",
+      ready: true,
+    },
+    query: {
+      data: undefined as
+        | {
+            items: Array<{
+              id: string
+              title: string
+              type: "chat" | "external"
+              status: string
+              pinned: boolean
+              metadata: null
+              createdAt: string
+              updatedAt: string
+            }>
+            nextCursor: string
+          }
+        | undefined,
+      isSuccess: true,
+      isPending: false,
+
+      isRefetchError: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined as unknown,
+    },
     archivedItems: [] as Array<{
       id: string
       title: string
@@ -20,6 +55,12 @@ const mocks = vi.hoisted(() => ({
       createdAt: string
       updatedAt: string
     }>,
+    isFetching: false,
+    isLoading: false,
+    isPending: false,
+    isSuccess: true,
+    isRefetchError: false,
+    isError: false,
   },
 }))
 
@@ -49,7 +90,19 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => {
+    mocks.state.revision()
+    return mocks.state.graph
+  },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => {
+      mocks.state.revision()
+      return mocks.state.userID ? { uid: mocks.state.userID } : undefined
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -64,13 +117,36 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    data: { items: mocks.state.archivedItems, nextCursor: "" },
-    isFetching: false,
-    isLoading: false,
+    get data() {
+      mocks.state.revision()
+      return mocks.state.query.data
+        ? { ...mocks.state.query.data, items: mocks.state.archivedItems }
+        : undefined
+    },
+    get isSuccess() {
+      return mocks.state.query.isSuccess
+    },
+    get isPending() {
+      return mocks.state.query.isPending
+    },
+    get isLoading() {
+      return mocks.state.query.isLoading
+    },
+    get isFetching() {
+      return mocks.state.query.isFetching
+    },
+    get isError() {
+      return mocks.state.query.isError
+    },
+    get error() {
+      mocks.state.revision()
+      return mocks.state.query.error
+    },
+    refetch: vi.fn(),
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
@@ -83,13 +159,173 @@ describe("ArchivedTabContent", () => {
     mocks.updateThread.mockResolvedValue(undefined)
     mocks.deleteThread.mockResolvedValue(undefined)
     mocks.state.archivedItems = []
+    const [revision, setRevision] = createSignal(0)
+    mocks.state.revision = revision
+    ;(mocks.state as typeof mocks.state & { refresh?: () => void }).refresh =
+      () => setRevision((value) => value + 1)
+    mocks.state.userID = "user-a"
+    Object.assign(mocks.state.graph, {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      ready: true,
+    })
+    Object.assign(mocks.state.query, {
+      data: { items: mocks.state.archivedItems, nextCursor: "" },
+      isSuccess: true,
+      isPending: false,
+
+      isRefetchError: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+    })
   })
 
-  it("renders empty state when no archived agents exist", () => {
+  it("retains keyed rows during same-scope pending and clears authoritative access loss", async () => {
+    mocks.state.archivedItems = [
+      {
+        id: "agent-1",
+        title: "Archive Audit",
+        type: "chat",
+        status: "archived",
+        pinned: false,
+        metadata: null,
+        createdAt: "2026-05-12T12:00:00.000Z",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    const { refresh } = mocks.state as typeof mocks.state & {
+      refresh: () => void
+    }
+    render(() => <ArchivedTabContent />)
+    const original = screen.getByText("Archive Audit")
+
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.getByText("Archive Audit")).toBe(original)
+    )
+
+    mocks.state.archivedItems = [
+      { ...mocks.state.archivedItems[0]!, title: "Archive Audit renamed" },
+    ]
+    Object.assign(mocks.state.query, {
+      isSuccess: true,
+      isPending: false,
+
+      isRefetchError: false,
+      isLoading: false,
+      isFetching: false,
+      data: { items: mocks.state.archivedItems, nextCursor: "" },
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.getByText("Archive Audit renamed")).toBe(original)
+    )
+
+    mocks.state.archivedItems = []
+    refresh()
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Archive Audit renamed")
+      ).not.toBeInTheDocument()
+    )
+
+    mocks.state.archivedItems = [
+      { ...mocks.state.query.data!.items[0]!, title: "Revoked Archive" },
+    ]
+    refresh()
+    await screen.findByText("Revoked Archive")
+
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isError: true,
+      error: new Error("HTTP 403 Forbidden"),
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.queryByText("Revoked Archive")).not.toBeInTheDocument()
+    )
+  })
+
+  it("adopts in-place query store updates without replacing keyed rows", async () => {
+    const [data, setData] = createStore({
+      items: [
+        {
+          id: "stored-archive",
+          title: "Stored Archive",
+          type: "chat" as const,
+          status: "archived",
+          pinned: false,
+          metadata: null,
+          createdAt: "2026-06-01T10:00:00Z",
+          updatedAt: "2026-06-01T10:00:00Z",
+        },
+      ],
+      nextCursor: "",
+    })
+    mocks.state.query.data = data
+    mocks.state.archivedItems = data.items
+    render(() => <ArchivedTabContent />)
+    const original = await screen.findByText("Stored Archive")
+
+    setData((draft) => {
+      draft.items[0]!.title = "Updated Archive"
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Updated Archive")).toBe(original)
+    )
+
+    setData((draft) => {
+      draft.items.length = 0
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByText("Updated Archive")).not.toBeInTheDocument()
+    )
+  })
+
+  it("keeps search available alongside the instructional empty state", () => {
     render(() => <ArchivedTabContent />)
 
     expect(screen.getByText("Archived agents")).toBeInTheDocument()
     expect(screen.getByText("No archived agents")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Agents you archive will appear here. You can restore or permanently delete them."
+      )
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
+    expect(
+      screen
+        .getByLabelText("Search archived agents")
+        .parentElement?.querySelector("svg")
+    ).toHaveClass("left-6")
+  })
+
+  it("does not announce an empty archive while archived agents are loading", () => {
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
+
+    render(() => <ArchivedTabContent />)
+
+    expect(screen.getByText("Loading archived agents")).toBeInTheDocument()
+    expect(screen.queryByText("No archived agents")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Search archived agents")).toBeInTheDocument()
   })
 
   it("searches archived agents and restores a selected agent", async () => {
@@ -121,11 +357,15 @@ describe("ArchivedTabContent", () => {
     fireEvent.input(screen.getByLabelText("Search archived agents"), {
       target: { value: "work" },
     })
+    flush()
+    flush()
 
     expect(screen.getByText("Work")).toBeInTheDocument()
     expect(screen.queryByText("Personal")).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByLabelText("Unarchive Work"))
+    flush()
+    flush()
 
     await waitFor(() =>
       expect(mocks.updateThread).toHaveBeenCalledWith("agent-1", {
@@ -151,6 +391,8 @@ describe("ArchivedTabContent", () => {
     render(() => <ArchivedTabContent />)
 
     fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    flush()
+    flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -184,6 +426,8 @@ describe("ArchivedTabContent", () => {
     render(() => <ArchivedTabContent />)
 
     fireEvent.click(screen.getByLabelText("Delete Work forever"))
+    flush()
+    flush()
 
     await waitFor(() =>
       expect(mocks.deleteThread).toHaveBeenCalledWith("agent-1")

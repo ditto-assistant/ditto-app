@@ -1,0 +1,276 @@
+{
+  "kind": "gen_ui",
+  "version": "1",
+  "uiId": "call_abc123",
+  "presentation": "choice",
+  "state": "approval",
+  "eyebrow": "Workout log",
+  "title": "Log today's session",
+  "summary": "Pick the split you ran so Ditto can record it.",
+  "sections": [
+    {
+      "type": "text",
+      "title": "Context",
+      "body": "You last logged a push day.",
+      "items": []
+    },
+    {
+      "type": "options",
+      "title": "Split",
+      "body": "",
+      "items": [
+        {
+          "id": "pull",
+          "label": "Pull",
+          "value": "pull",
+          "description": "Back and biceps",
+          "status": "pending"
+        },
+        {
+          "id": "legs",
+          "label": "Legs",
+          "value": "legs",
+          "description": "Quads and hamstrings",
+          "status": "pending"
+        }
+      ]
+    },
+    {
+      "type": "facts",
+      "title": "Details",
+      "body": "",
+      "items": [
+        {
+          "id": "last",
+          "label": "Last session",
+          "value": "3 days ago",
+          "description": "",
+          "status": "complete"
+        }
+      ]
+    }
+  ],
+  "actions": [
+    {
+      "id": "log-pull",
+      "label": "Log pull day",
+      "kind": "respond",
+      "response": "Log a pull day",
+      "style": "primary"
+    },
+    {
+      "id": "skip",
+      "label": "Not today",
+      "kind": "respond",
+      "response": "Skip logging",
+      "style": "secondary"
+    }
+  ],
+  "a2ui": {
+    "mimeType": "application/a2ui+json",
+    "protocolVersion": "v0.9",
+    "catalogId": "https://heyditto.ai/a2ui/catalogs/gen-ui/v1",
+    "messages": [
+      {
+        "createSurface": {
+          "surfaceId": "call_abc123",
+          "catalogId": "https://heyditto.ai/a2ui/catalogs/gen-ui/v1"
+        },
+        "version": "v0.9"
+      },
+      {
+        "updateComponents": {
+          "surfaceId": "call_abc123",
+          "components": [
+            {
+              "presentation": {
+                "path": "/presentation"
+              },
+              "state": {
+                "path": "/state"
+              },
+              "id": "root",
+              "component": "DittoCard",
+              "children": [
+                "header",
+                "summary",
+                "section-0",
+                "section-1",
+                "section-2",
+                "action-0",
+                "action-1"
+              ]
+            },
+            {
+              "state": {
+                "path": "/state"
+              },
+              "eyebrow": {
+                "path": "/eyebrow"
+              },
+              "title": {
+                "path": "/title"
+              },
+              "id": "header",
+              "component": "DittoHeader"
+            },
+            {
+              "text": {
+                "path": "/summary"
+              },
+              "id": "summary",
+              "component": "DittoSummary"
+            },
+            {
+              "value": {
+                "path": "/sections/0"
+              },
+              "id": "section-0",
+              "component": "DittoSection"
+            },
+            {
+              "value": {
+                "path": "/sections/1"
+              },
+              "id": "section-1",
+              "component": "DittoSection"
+            },
+            {
+              "value": {
+                "path": "/sections/2"
+              },
+              "id": "section-2",
+              "component": "DittoSection"
+            },
+            {
+              "actionId": {
+                "path": "/actions/0/id"
+              },
+              "label": {
+                "path": "/actions/0/label"
+              },
+              "style": {
+                "path": "/actions/0/style"
+              },
+              "action": {
+                "event": {
+                  "context": {
+                    "actionId": {
+                      "path": "/actions/0/id"
+                    },
+                    "response": {
+                      "path": "/actions/0/response"
+                    }
+                  },
+                  "name": "respond"
+                }
+              },
+              "id": "action-0",
+              "component": "DittoAction"
+            },
+            {
+              "actionId": {
+                "path": "/actions/1/id"
+              },
+              "label": {
+                "path": "/actions/1/label"
+              },
+              "style": {
+                "path": "/actions/1/style"
+              },
+              "action": {
+                "event": {
+                  "context": {
+                    "actionId": {
+                      "path": "/actions/1/id"
+                    },
+                    "response": {
+                      "path": "/actions/1/response"
+                    }
+                  },
+                  "name": "respond"
+                }
+              },
+              "id": "action-1",
+              "component": "DittoAction"
+            }
+          ]
+        },
+        "version": "v0.9"
+      },
+      {
+        "updateDataModel": {
+          "value": {
+            "actions": [
+              {
+                "id": "log-pull",
+                "label": "Log pull day",
+                "kind": "respond",
+                "response": "Log a pull day",
+                "style": "primary"
+              },
+              {
+                "id": "skip",
+                "label": "Not today",
+                "kind": "respond",
+                "response": "Skip logging",
+                "style": "secondary"
+              }
+            ],
+            "eyebrow": "Workout log",
+            "presentation": "choice",
+            "sections": [
+              {
+                "type": "text",
+                "title": "Context",
+                "body": "You last logged a push day.",
+                "items": []
+              },
+              {
+                "type": "options",
+                "title": "Split",
+                "body": "",
+                "items": [
+                  {
+                    "id": "pull",
+                    "label": "Pull",
+                    "value": "pull",
+                    "description": "Back and biceps",
+                    "status": "pending"
+                  },
+                  {
+                    "id": "legs",
+                    "label": "Legs",
+                    "value": "legs",
+                    "description": "Quads and hamstrings",
+                    "status": "pending"
+                  }
+                ]
+              },
+              {
+                "type": "facts",
+                "title": "Details",
+                "body": "",
+                "items": [
+                  {
+                    "id": "last",
+                    "label": "Last session",
+                    "value": "3 days ago",
+                    "description": "",
+                    "status": "complete"
+                  }
+                ]
+              }
+            ],
+            "state": "approval",
+            "summary": "Pick the split you ran so Ditto can record it.",
+            "title": "Log today's session"
+          },
+          "surfaceId": "call_abc123",
+          "path": "/"
+        },
+        "version": "v0.9"
+      }
+    ]
+  }
+}

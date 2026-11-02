@@ -9,8 +9,18 @@ import {
   artifactDisplayKind,
   artifactSourceKind,
   artifactViewerCapabilities,
+  creatableTextArtifactType,
+  CROSS_ORIGIN_HTML_FRAME_SANDBOX,
+  crossOriginFrameURL,
+  deployedAppFrameURL,
+  getArtifactKindLabel,
+  htmlFrameSandbox,
+  isAudioArtifact,
   isDocxArtifact,
   isHtmlWrappedArtifact,
+  legacyHtmlFrameSandbox,
+  OPAQUE_HTML_FRAME_SANDBOX,
+  uploadArtifactPlan,
 } from "./artifactTypes"
 
 const artifact = (
@@ -61,7 +71,76 @@ const attachment = (
   ...overrides,
 })
 
+describe("getArtifactKindLabel", () => {
+  it.each([
+    ["generic.bin", "attachment", "Attachment"],
+    ["legacy.mp4", "mp4", "Audio"],
+  ])("uses owned read video MIME to label %s", (path, fileType, fallback) => {
+    const file = artifact("generic-label", {
+      artifactType: "attachment",
+      fileType,
+      path,
+      contentType: "application/octet-stream",
+    })
+    expect(
+      getArtifactKindLabel(file, attachment({ contentType: "video/mp4" }))
+    ).toBe("Video")
+    expect(getArtifactKindLabel(file)).toBe(fallback)
+  })
+})
+
 describe("artifactDisplayKind", () => {
+  it.each(["video/mp4", "VIDEO/MP4; codecs=avc1", "video/webm"])(
+    "routes %s ahead of the legacy MP4 audio fallback",
+    (contentType) => {
+      const video = artifact("video", {
+        artifactType: "attachment",
+        fileType: "mp4",
+        path: "clip.mp4",
+        contentType,
+        editable: false,
+      })
+      expect(isAudioArtifact(video)).toBe(false)
+      expect(artifactDisplayKind(video)).toBe("video")
+      expect(artifactSourceKind(video)).toBe("video")
+      expect(artifactCapabilities(video)).toMatchObject({
+        canReadContent: false,
+        canEdit: false,
+        canUseArtifactAssistant: false,
+        canDownloadFile: true,
+      })
+    }
+  )
+
+  it.each(["audio/mp4", "application/octet-stream", ""])(
+    "preserves audio/legacy MP4 routing for %s",
+    (contentType) => {
+      const audio = artifact("audio", {
+        artifactType: "attachment",
+        fileType: "mp4",
+        path: "recording.mp4",
+        contentType,
+      })
+      expect(isAudioArtifact(audio)).toBe(true)
+      expect(artifactDisplayKind(audio)).toBe("audio")
+      expect(artifactSourceKind(audio)).toBe("audio")
+    }
+  )
+
+  it("uses the read attachment's video MIME for a generic artifact", () => {
+    const file = artifact("generic", {
+      artifactType: "attachment",
+      fileType: "attachment",
+      path: "clip.bin",
+      contentType: "application/octet-stream",
+    })
+    const options = {
+      attachment: attachment({ contentType: "video/mp4", fileType: "mp4" }),
+    }
+    expect(artifactDisplayKind(file, options)).toBe("video")
+    expect(artifactSourceKind(file, options)).toBe("video")
+  })
+
   it("routes editable Markdown artifacts to the Markdown viewer", () => {
     expect(artifactDisplayKind(artifact("doc"))).toBe("markdown")
   })
@@ -256,6 +335,59 @@ describe("artifactCapabilities", () => {
     expect(pdf.canDownloadPdf).toBe(false)
   })
 
+  it("offers the stored file download only where a body can be served", () => {
+    const image = artifactActionCapabilities(
+      artifact("shot", {
+        path: "shot.png",
+        artifactType: "attachment",
+        fileType: "png",
+        contentType: "image/png",
+        editable: false,
+      })
+    )
+    const generatedPdf = artifactActionCapabilities(
+      artifact("summary", {
+        path: "summary.pdf",
+        artifactType: "attachment",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        metadata: { generatedFrom: "html" },
+      })
+    )
+    const markdown = artifactActionCapabilities(artifact("doc"))
+    const bookmark = artifactActionCapabilities(
+      artifact("link", { artifactType: "bookmark", fileType: "bookmark" })
+    )
+    const urlOnly = artifactActionCapabilities(
+      artifact("legacy", {
+        path: "legacy",
+        artifactType: "attachment",
+        fileType: "unknown",
+        contentType: "",
+        downloadURL: "https://storage.example/legacy",
+        editable: false,
+      })
+    )
+    const urlOnlyWithBody = artifactActionCapabilities(
+      artifact("stored", {
+        path: "stored",
+        artifactType: "attachment",
+        fileType: "unknown",
+        contentType: "",
+        downloadURL: "https://storage.example/stored",
+        storageKey: "u/stored",
+        editable: false,
+      })
+    )
+
+    expect(image.canDownloadFile).toBe(true)
+    expect(generatedPdf.canDownloadFile).toBe(true)
+    expect(markdown.canDownloadFile).toBe(false)
+    expect(bookmark.canDownloadFile).toBe(false)
+    expect(urlOnly.canDownloadFile).toBe(false)
+    expect(urlOnlyWithBody.canDownloadFile).toBe(true)
+  })
+
   it("enables editing, copying, and CSV download for CSV artifacts", () => {
     const csv = artifactActionCapabilities(
       artifact("data", {
@@ -377,5 +509,151 @@ describe("artifactCapabilities", () => {
     expect(actions.canCopy).toBe(false)
     expect(viewer.canUseArtifactAssistant).toBe(true)
     expect(viewer.shouldShowDocumentChrome).toBe(true)
+  })
+})
+
+describe("creatableTextArtifactType", () => {
+  it("names only text types the create endpoint accepts (DITTO-847)", () => {
+    expect(creatableTextArtifactType("md")).toBe("markdown")
+    expect(creatableTextArtifactType("MD")).toBe("markdown")
+    expect(creatableTextArtifactType("markdown")).toBe("markdown")
+    expect(creatableTextArtifactType("html")).toBe("html")
+    expect(creatableTextArtifactType("htm")).toBe("html")
+    expect(creatableTextArtifactType("csv")).toBe("csv")
+  })
+
+  it("omits the type for text the endpoint cannot store, never naming document", () => {
+    for (const extension of ["txt", "json", "ts", "js", "css", "", undefined])
+      expect(creatableTextArtifactType(extension)).toBeUndefined()
+  })
+})
+
+describe("uploadArtifactPlan", () => {
+  it("sends storable text with its type and binaries as attachments", () => {
+    expect(uploadArtifactPlan("notes.md", "text/markdown")).toEqual({
+      encoding: "text",
+      artifactType: "markdown",
+    })
+    expect(uploadArtifactPlan("rows.csv", "text/csv")).toEqual({
+      encoding: "text",
+      artifactType: "csv",
+    })
+    expect(uploadArtifactPlan("page.HTML", "")).toEqual({
+      encoding: "text",
+      artifactType: "html",
+    })
+    expect(uploadArtifactPlan("notes.md ", "")).toEqual({
+      encoding: "text",
+      artifactType: "markdown",
+    })
+    expect(uploadArtifactPlan("photo.png", "image/png")).toEqual({
+      encoding: "binary",
+      artifactType: "image",
+    })
+    expect(uploadArtifactPlan("report.pdf", "application/pdf")).toEqual({
+      encoding: "binary",
+      artifactType: "attachment",
+    })
+  })
+
+  it("refuses text the backend cannot store instead of sending it untyped", () => {
+    for (const [name, type] of [
+      ["notes.txt", "text/plain"],
+      ["data.json", "application/json"],
+      ["app.ts", ""],
+      ["style.css", "text/css"],
+      ["README", "text/plain"],
+    ])
+      expect(uploadArtifactPlan(name, type)).toEqual({
+        encoding: "unsupported",
+      })
+  })
+})
+
+describe("HTML frame sandboxes (DITTO-400)", () => {
+  const tokens = (sandbox: string) => sandbox.split(/\s+/)
+
+  it("never lets inline HTML run as the app", () => {
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).toContain("allow-scripts")
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).not.toContain("allow-same-origin")
+    expect(tokens(OPAQUE_HTML_FRAME_SANDBOX)).not.toContain(
+      "allow-popups-to-escape-sandbox"
+    )
+  })
+
+  it.each([
+    "",
+    "https://attacker.example/app",
+    "https://ditto-app-0123456789ab-uc.a.run.app",
+  ])(
+    "preserves legacy downloads without broadening the origin policy: %s",
+    (value) => {
+      expect(tokens(legacyHtmlFrameSandbox(value))).toContain("allow-downloads")
+      expect(
+        legacyHtmlFrameSandbox(value).replace(" allow-downloads", "")
+      ).toBe(htmlFrameSandbox(value))
+      expect(tokens(htmlFrameSandbox(value))).not.toContain("allow-downloads")
+      expect(tokens(legacyHtmlFrameSandbox(value))).not.toContain(
+        "allow-popups-to-escape-sandbox"
+      )
+    }
+  )
+
+  it.each([
+    "javascript:alert(document.domain)",
+    " JavaScript:alert(1)",
+    "data:text/html,<script>parent.document.title=1</script>",
+    "blob:https://attacker.example/0b3c5f1e",
+    "/files/page.html",
+    "page.html",
+    `${window.location.origin}/files/page.html`,
+    window.location.origin,
+  ])("keeps %s off the app's origin", (value) => {
+    expect(crossOriginFrameURL(value)).toBe("")
+    expect(htmlFrameSandbox(value)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+  })
+
+  it("treats a missing URL as no live frame", () => {
+    expect(crossOriginFrameURL(undefined)).toBe("")
+    expect(crossOriginFrameURL("")).toBe("")
+  })
+
+  it("lets a recognized full-stack deployment keep its origin", () => {
+    const live = "https://ditto-app-0123456789ab-uc.a.run.app"
+    expect(crossOriginFrameURL(live)).toBe(`${live}/`)
+    expect(htmlFrameSandbox(live)).toBe(CROSS_ORIGIN_HTML_FRAME_SANDBOX)
+    expect(tokens(CROSS_ORIGIN_HTML_FRAME_SANDBOX)).toContain(
+      "allow-same-origin"
+    )
+  })
+
+  it.each([
+    "https://attacker.example/app",
+    "http://files.example/page.html",
+    "https://share.heyditto.ai/artifact/page?render=html",
+    "https://a.dittousercontent.com/artifact/page",
+    "https://ditto-app-0123456789ab.run.app.example/page",
+  ])("keeps a generic cross-origin preview opaque: %s", (value) => {
+    expect(crossOriginFrameURL(value)).toBe(new URL(value).href)
+    expect(htmlFrameSandbox(value)).toBe(OPAQUE_HTML_FRAME_SANDBOX)
+  })
+
+  it.each([
+    "https://ditto-app-0123456789ab-uc.a.run.app",
+    "https://ditto-app-0123456789ab-22790208601.us-central1.run.app/path",
+  ])("accepts the deployed app URL %s", (value) => {
+    expect(deployedAppFrameURL(value)).toBe(new URL(value).href)
+  })
+
+  it.each([
+    "javascript:alert(1)",
+    "http://ditto-app-0123456789ab-uc.a.run.app",
+    "https://attacker.example/app",
+    "https://ditto-app-0123456789ab.run.app.example",
+    "https://evil-ditto-app-0123456789ab-uc.a.run.app",
+    "https://ditto-app-0123456789ab-uc.a.run.app@attacker.example/",
+    "https://ditto-app-xyz-uc.a.run.app",
+  ])("refuses %s as a deployed app", (value) => {
+    expect(deployedAppFrameURL(value)).toBe("")
   })
 })

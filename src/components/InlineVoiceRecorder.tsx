@@ -4,12 +4,11 @@ import {
   createMemo,
   For,
   Match,
-  on,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -41,7 +40,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
 
   // Auto-start recording once when mounted
   let hasStarted = false
-  onMount(() => {
+  onSettled(() => {
     hasStarted = true
     track("compose", { action: "record_start", context: "voice" })
     recorder.startRecording()
@@ -50,15 +49,13 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
   // Auto-dismiss when phase returns to idle (recording flow complete)
   // defer: true = only run on changes, never on initial mount (avoids dismissing before recording starts)
   createEffect(
-    on(
-      () => recorder.phase().state,
-      (state) => {
-        if (hasStarted && state === "idle" && !recorder.error()) {
-          props.onCancel()
-        }
-      },
-      { defer: true }
-    )
+    () => recorder.phase().state,
+    (state, previous) => {
+      if (previous === undefined) return
+      if (hasStarted && state === "idle" && !recorder.error()) {
+        props.onCancel()
+      }
+    }
   )
 
   const bars = createMemo(() => {
@@ -239,12 +236,12 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 <Button
                   variant="destructive"
                   size="icon"
-                  class="h-10 w-10 shrink-0 rounded-full"
+                  class="inline-voice-stop h-10 w-10 shrink-0 rounded-full"
                   onClick={handleStop}
                   aria-label={t(msg("Stop recording"))}
                   onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                 >
-                  <Square class="h-5 w-5" />
+                  <Square class="h-4 w-4 fill-current" />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
@@ -269,7 +266,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                    class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleAttach}
                     disabled={!!props.audioAttachmentDisabledReason}
                     aria-label={t(msg("Attach audio recording"))}
@@ -291,7 +288,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                 <TooltipTrigger asChild>
                   <Button
                     variant="ghost"
-                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                    class="h-11 rounded-full bg-card no-underline ring-1 ring-border shadow-sm shadow-surface hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleTranscribe}
                     aria-label={t(msg("Transcribe to text"))}
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}

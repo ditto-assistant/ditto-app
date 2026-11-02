@@ -1,8 +1,13 @@
 import { AlertCircle, RefreshCw } from "lucide-solid"
-import { type Component, ErrorBoundary, type JSX } from "solid-js"
+import { type Component, Errored } from "solid-js"
 import { T } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { Button } from "./ui/button"
+import type { JSX } from "@solidjs/web"
+
+function normalizeError(error: unknown): Error {
+  return error instanceof Error ? error : new Error(String(error))
+}
 
 interface ChatFeedErrorBoundaryProps {
   children: JSX.Element
@@ -59,12 +64,12 @@ export const ChatFeedErrorBoundary: Component<ChatFeedErrorBoundaryProps> = (
   props
 ) => {
   return (
-    <ErrorBoundary
+    <Errored
       fallback={(error, reset) => (
-        <ChatFeedFallback error={error} reset={reset} />
+        <ChatFeedFallback error={normalizeError(error())} reset={reset} />
       )}
     >
       {props.children}
-    </ErrorBoundary>
+    </Errored>
   )
 }

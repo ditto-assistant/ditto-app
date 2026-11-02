@@ -1,42 +1,41 @@
-import { ExternalLink, Globe } from "lucide-solid"
+import { ExternalLink, Globe } from "@/components/shell/AppIcons"
 import { Component } from "solid-js"
-import { Button } from "@/components/ui/button"
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card"
-import { T } from "@/i18n"
+  SettingsActionRow,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
+import { msg, T, useT } from "@/i18n"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 
-const NativeBillingLink: Component = () => (
-  <Card class="rounded-lg border bg-card/80 shadow-sm">
-    <CardHeader class="pb-3">
-      <CardTitle class="flex items-center gap-2 text-base">
-        <Globe class="h-4 w-4 text-muted-foreground" />
-        <T>Billing Through Ditto</T>
-      </CardTitle>
-      <CardDescription>
+const NativeBillingLink: Component = () => {
+  const t = useT()
+
+  return (
+    <SettingsGroup
+      title={
+        <span class="flex items-center gap-2">
+          <Globe class="h-4 w-4 text-muted-foreground" />
+          <T>Billing Through Ditto</T>
+        </span>
+      }
+      description={
         <T>
           Go to heyditto.ai in your browser to manage your Ditto subscription.
         </T>
-      </CardDescription>
-    </CardHeader>
-    <CardContent>
-      <Button
-        as="a"
+      }
+    >
+      <SettingsActionRow
+        title={<T>Open heyditto.ai</T>}
+        description={<T>Manage your subscription in your browser.</T>}
+        icon={<ExternalLink class="h-4 w-4" />}
+        iconStyle="bare"
         href={DITTO_WEB_USAGE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        class="w-full"
-      >
-        <ExternalLink class="h-4 w-4" />
-        <T>Open heyditto.ai</T>
-      </Button>
-    </CardContent>
-  </Card>
-)
+        ariaLabel={t(msg("Open heyditto.ai"))}
+      />
+    </SettingsGroup>
+  )
+}
 
 export default NativeBillingLink

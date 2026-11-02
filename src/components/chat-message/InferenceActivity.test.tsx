@@ -1,0 +1,116 @@
+import { flush } from "solid-js"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { describe, expect, it, vi } from "vitest"
+import type { ContentV2 } from "@/api/getMemories"
+import InferenceActivity from "./InferenceActivity"
+import { TraceDisclosure, TracePage, TraceText } from "./TraceNavigator"
+vi.mock("./MessagePartsRenderer", () => ({
+  default: (props: { parts: ContentV2[] }) => (
+    <div>{props.parts.map((p) => p.content).join("\n")}</div>
+  ),
+}))
+const parts = (count: number): ContentV2[] =>
+  Array.from({ length: count }, (_, i) => [
+    {
+      type: "tool_call" as const,
+      content: "",
+      toolCall: {
+        id: `call-${i}`,
+        name: i % 2 ? "Read" : "Bash",
+        args: `argument-${i}`,
+      },
+    },
+    {
+      type: "tool_result" as const,
+      content: "",
+      toolCallResponse: { id: `call-${i}`, output: `result-${i}` },
+    },
+  ]).flat()
+
+describe("bounded trace activity", () => {
+  it("browses 1000 calls without mounting hidden arguments or results", () => {
+    const { container } = render(() => (
+      <InferenceActivity parts={parts(1000)} />
+    ))
+    expect(screen.getAllByTestId("trace-activity-row")).toHaveLength(25)
+    expect(container.querySelectorAll("pre")).toHaveLength(0)
+    const pages = within(
+      screen.getByRole("navigation", { name: "Activity pages" })
+    )
+    fireEvent.click(pages.getByText("Latest"))
+    flush()
+    expect(screen.getAllByTestId("trace-activity-row")).toHaveLength(25)
+    fireEvent.click(screen.getAllByTestId("trace-activity-row")[24])
+    flush()
+    expect(screen.getByText("argument-999")).toBeTruthy()
+    expect(screen.getByText("result-999")).toBeTruthy()
+    fireEvent.click(pages.getByText("First"))
+    flush()
+    fireEvent.click(screen.getAllByTestId("trace-activity-row")[0])
+    flush()
+    expect(screen.queryByText("result-999")).toBeNull()
+    expect(screen.getByText("result-0")).toBeTruthy()
+    expect(container.querySelectorAll("pre")).toHaveLength(2)
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Read" } })
+    flush()
+    expect(screen.getByText("1–25 of 500")).toBeTruthy()
+  })
+  it("updates the selected call while streaming without changing the reader's page", () => {
+    const initial = parts(30).slice(0, -1)
+    const [output, setOutput] = createSignal(initial)
+    const [args, setArgs] = createSignal(new Map<string, string>())
+    render(() => (
+      <InferenceActivity parts={output()} streaming streamingArgs={args} />
+    ))
+    fireEvent.click(screen.getByText("Latest"))
+    flush()
+    fireEvent.click(screen.getAllByTestId("trace-activity-row")[4])
+    flush()
+    expect(screen.getByText("Waiting for result…")).toBeTruthy()
+    setArgs(new Map([["call-29", "live argument"]]))
+    flush()
+    expect(screen.getByText("live argument")).toBeTruthy()
+    setOutput(parts(31))
+    flush()
+    expect(screen.getByText("result-29")).toBeTruthy()
+    expect(screen.getByText("26–31 of 31")).toBeTruthy()
+  })
+  it("never formats closed transcript bodies and releases them on collapse", async () => {
+    const serialize = vi.fn(() => "expensive body")
+    const { container } = render(() => (
+      <TracePage
+        items={Array.from({ length: 1156 }, (_, i) => i)}
+        label="Transcript"
+      >
+        {(i) => (
+          <TraceDisclosure label={`Message ${i}`}>
+            <TraceText value={{ toJSON: serialize }} />
+          </TraceDisclosure>
+        )}
+      </TracePage>
+    ))
+    expect(container.querySelectorAll("details")).toHaveLength(25)
+    expect(serialize).not.toHaveBeenCalled()
+    const details = container.querySelector("details")!
+    details.open = true
+    fireEvent(details, new Event("toggle"))
+    flush()
+    expect(serialize).toHaveBeenCalledTimes(1)
+    details.open = false
+    fireEvent(details, new Event("toggle"))
+    flush()
+    expect(container.querySelector("pre")).toBeNull()
+  })
+  it("bounds a multi-megabyte result while allowing access to every section", () => {
+    const { container } = render(() => (
+      <TraceText value={"a".repeat(32000) + "last section"} />
+    ))
+    expect(container.querySelector("pre")!.textContent!.length).toBe(16000)
+    fireEvent.click(screen.getByText("Next section"))
+    flush()
+    fireEvent.click(screen.getByText("Next section"))
+    flush()
+    expect(screen.getByText("last section")).toBeTruthy()
+  })
+})

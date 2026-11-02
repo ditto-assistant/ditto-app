@@ -1,0 +1,409 @@
+/// <reference lib="dom" />
+import { flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import DeviceAuth, { formatUserCode } from "./DeviceAuth"
+import type { JSX } from "@solidjs/web"
+
+const mocks = vi.hoisted(() => ({
+  navigate: vi.fn(),
+  searchParams: {} as Record<string, string>,
+  location: {
+    pathname: "/device",
+    search: "?code=ABCD-1234&intent=claude",
+    hash: "",
+  },
+  user: {
+    uid: "uid-peyton",
+    email: "peyton@heyditto.ai",
+    displayName: "Peyton",
+    photoURL: null as string | null,
+  } as Record<string, unknown> | null,
+  accountSessions: [
+    {
+      id: "default",
+      uid: "uid-peyton",
+      email: "peyton@heyditto.ai",
+      displayName: "Peyton",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+    {
+      id: "alt",
+      uid: "uid-alt",
+      email: "alt@heyditto.ai",
+      displayName: "Alt Account",
+      photoURL: null,
+      lastActiveAt: 0,
+    },
+  ],
+  activeAccountID: "default",
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
+  verify: vi.fn(),
+  createEndpoint: vi.fn(),
+  context: {
+    data: undefined as Record<string, unknown> | undefined,
+    isSuccess: false,
+  },
+  endpoints: {
+    data: undefined as Record<string, unknown> | undefined,
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+  },
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    CheckCircle: Icon,
+    ChevronDown: Icon,
+    Loader2: Icon,
+    Lock: Icon,
+    Plus: Icon,
+    Server: Icon,
+    TerminalSquare: Icon,
+    UserPlus: Icon,
+    XCircle: Icon,
+  }
+})
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => mocks.location,
+  useSearchParams: () => [mocks.searchParams, vi.fn()],
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.user,
+    isLoading: () => false,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
+  }),
+}))
+
+vi.mock("@/hooks/useMCPKeys", () => ({
+  useDeviceCodeContext: () => mocks.context,
+  useVerifyDeviceCode: () => ({ mutate: mocks.verify }),
+}))
+
+vi.mock("@/hooks/useInferenceEndpoints", () => ({
+  useInferenceEndpoints: () => mocks.endpoints,
+  useCreateInferenceEndpoint: () => ({
+    mutate: mocks.createEndpoint,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/usePlanTierName", () => ({
+  usePlanTierName: () => () => "Hero",
+}))
+
+const endpoint = (over: Record<string, unknown>) => ({
+  id: "e1",
+  slug: "alpha",
+  name: "Alpha",
+  model: "openai/gpt-5.6-luna",
+  spendLimitTokens: null,
+  spentTokens: 0,
+  status: "active",
+  ...over,
+})
+
+function renderPage() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <DeviceAuth />
+    </QueryClientProvider>
+  ))
+}
+
+describe("formatUserCode", () => {
+  it("uppercases, strips punctuation and inserts the dash", () => {
+    expect(formatUserCode("abcd1234")).toBe("ABCD-1234")
+    expect(formatUserCode("ab cd-12")).toBe("ABCD-12")
+    expect(formatUserCode("abc")).toBe("ABC")
+  })
+})
+
+describe("DeviceAuth", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.searchParams = {}
+    mocks.context.data = undefined
+    mocks.context.isSuccess = false
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [
+        endpoint({}),
+        endpoint({ id: "e2", slug: "beta", name: "Beta" }),
+      ],
+      limit: -1,
+      used: 2,
+    }
+    mocks.endpoints.isLoading = false
+    mocks.endpoints.isError = false
+    mocks.createEndpoint.mockResolvedValue(endpoint({ id: "new-endpoint" }))
+    mocks.verify.mockResolvedValue({ success: true, message: "ok" })
+    mocks.addAccount.mockResolvedValue(undefined)
+    mocks.switchAccount.mockResolvedValue(undefined)
+  })
+
+  afterEach(() => cleanup())
+
+  it("stays a plain authorize page for the login intent", () => {
+    mocks.searchParams = { code: "ABCD-1234" }
+    renderPage()
+    expect(
+      screen.getByRole("heading", { name: "Sign in the Ditto CLI" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Authorize" })
+    ).toBeInTheDocument()
+  })
+
+  it("renders the harness and host from query params, then prefers the stored context", async () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      host: "peyton-mac-mini",
+    }
+    renderPage()
+    expect(
+      screen.getByRole("heading", { name: "Connect Claude Code" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/peyton-mac-mini/)).toBeInTheDocument()
+    expect(screen.getByRole("radiogroup")).toBeInTheDocument()
+    expect(screen.getByDisplayValue("ABCD-1234")).toBeInTheDocument()
+
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "pending",
+      intent: "codex",
+      client: "heyditto-cli",
+      client_version: "2.1.0",
+      hostname: "build-box",
+      expires_in: 300,
+      wants_endpoint: true,
+    }
+    mocks.context.isSuccess = true
+    cleanup()
+    renderPage()
+    expect(
+      screen.getByRole("heading", { name: "Connect Codex" })
+    ).toBeInTheDocument()
+    expect(screen.getByText(/build-box/)).toBeInTheDocument()
+    expect(screen.getByText(/expires in/)).toHaveTextContent("5 min")
+  })
+
+  it("preselects the first active endpoint and verifies with endpoint_id + set_default", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    const alpha = screen.getByRole("radio", { name: /alpha/ })
+    expect(alpha).toHaveAttribute("aria-checked", "true")
+
+    fireEvent.click(screen.getByRole("radio", { name: /beta/ }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0]).toEqual({
+      userCode: "ABCD-1234",
+      endpointId: "e2",
+      setDefault: true,
+    })
+    await screen.findByRole("heading", { name: "Connected" })
+    expect(screen.getByText(/Claude Code is launching/)).toBeInTheDocument()
+  })
+
+  it("passes set_default=false when the toggle is off", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    const toggleInput = screen
+      .getAllByLabelText("Use as the CLI default")
+      .find((el) => el.tagName === "INPUT")
+    expect(toggleInput).toBeTruthy()
+    fireEvent.click(toggleInput!)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0].setDefault).toBe(false)
+  })
+
+  it("skips pending endpoints, labels them, and offers one-click creation when empty", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [
+        endpoint({
+          status: "pending_plan",
+          activation: { requiredTierName: "Hero" },
+        }),
+        endpoint({ id: "e2", slug: "beta", name: "Beta" }),
+      ],
+      limit: -1,
+      used: 2,
+    }
+    renderPage()
+    const alpha = screen.getByRole("radio", { name: /alpha/ })
+    expect(alpha).toBeDisabled()
+    expect(screen.getByText("Waiting for Hero")).toBeInTheDocument()
+    expect(screen.getByRole("radio", { name: /beta/ })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+
+    cleanup()
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [],
+      limit: 1,
+      used: 0,
+    }
+    renderPage()
+    expect(screen.getByText(/No endpoints yet/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: "New endpoint" }))
+    flush()
+    expect(mocks.createEndpoint).toHaveBeenCalledTimes(1)
+    expect(mocks.createEndpoint.mock.calls[0][0]).toEqual({})
+  })
+
+  it("locks the endpoint the CLI command named and verifies with it", async () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "beta",
+    }
+    renderPage()
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "New endpoint" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(/Confirm the code from your terminal to run/)
+    ).toHaveTextContent("Claude Code on beta.")
+    const locked = screen.getByTestId("locked-endpoint")
+    expect(locked).toHaveTextContent("beta")
+    expect(locked).not.toHaveTextContent("alpha")
+    expect(
+      screen.getByText("Set by the command in your terminal.")
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+    await waitFor(() => expect(mocks.verify).toHaveBeenCalledTimes(1))
+    expect(mocks.verify.mock.calls[0][0]).toEqual({
+      userCode: "ABCD-1234",
+      endpointId: "e2",
+      setDefault: true,
+    })
+  })
+
+  it("refuses a named endpoint the account does not have or cannot use", () => {
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "ditto-dev",
+    }
+    renderPage()
+    expect(screen.getByText(/no endpoint named/)).toHaveTextContent("ditto-dev")
+    expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+
+    cleanup()
+    mocks.searchParams = {
+      code: "ABCD-1234",
+      intent: "claude",
+      endpoint: "alpha",
+    }
+    mocks.endpoints.data = {
+      baseUrl: "https://api.test/v1",
+      endpoints: [
+        endpoint({
+          status: "pending_plan",
+          activation: { requiredTierName: "Hero" },
+        }),
+        endpoint({ id: "e2", slug: "beta", name: "Beta" }),
+      ],
+      limit: -1,
+      used: 2,
+    }
+    renderPage()
+    expect(screen.getByTestId("locked-endpoint")).toHaveTextContent(
+      "Waiting for Hero"
+    )
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+  })
+
+  it("blocks a code the backend says is no longer pending", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    mocks.context.data = {
+      user_code: "ABCD-1234",
+      status: "expired",
+      intent: "claude",
+      client: "heyditto-cli",
+      client_version: "",
+      hostname: "",
+      expires_in: 0,
+      wants_endpoint: true,
+    }
+    mocks.context.isSuccess = true
+    renderPage()
+    expect(screen.getByText(/already used or has expired/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeDisabled()
+  })
+
+  it("shows which account the CLI connects as", () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    expect(screen.getByText("Connecting as")).toBeInTheDocument()
+    expect(screen.getByText("Peyton")).toBeInTheDocument()
+    expect(screen.getByText("peyton@heyditto.ai")).toBeInTheDocument()
+    expect(screen.queryByText("Alt Account")).not.toBeInTheDocument()
+  })
+
+  it("switches to another signed-in account from the chooser", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Use Alt Account" }))
+    flush()
+    await waitFor(() => expect(mocks.switchAccount).toHaveBeenCalledWith("alt"))
+  })
+
+  it("adds an account and returns to this device page after sign-in", async () => {
+    mocks.searchParams = { code: "ABCD-1234", intent: "claude" }
+    renderPage()
+    fireEvent.click(screen.getByRole("button", { name: "Switch account" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add account" }))
+    flush()
+    await waitFor(() => expect(mocks.addAccount).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledTimes(1))
+    expect(mocks.navigate.mock.calls[0][0]).toBe(
+      `/login?redirect=${encodeURIComponent("/device?code=ABCD-1234&intent=claude")}`
+    )
+  })
+})

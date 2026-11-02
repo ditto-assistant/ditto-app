@@ -18,12 +18,12 @@ import {
   createSignal,
   createUniqueId,
   For,
-  JSX,
-  on,
+  onSettled,
   Show,
+  snapshot,
 } from "solid-js"
-import { createStore, produce } from "solid-js/store"
-import { Dynamic } from "solid-js/web"
+import { createStore, reconcile } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   CONDITION_OPS,
@@ -46,11 +46,12 @@ import {
   updateRecipe,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/hooks/useAuth"
@@ -68,20 +69,26 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import type { LLMModel } from "@/api/services"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { autoModelId, autoModelLabel, stepAutoLevelOf } from "@/lib/autoModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { flexiblePlanRestricts } from "@/api/billingResources"
+import { isAutoModel } from "@/lib/autoModel"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
+import { hasErrorStatus } from "@/types/errors"
 import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
+import { RECIPE_TIPS } from "./recipeTemplates"
 import {
-  buildGithubTemplates,
-  RECIPE_TEMPLATE_CATEGORIES,
-  RECIPE_TEMPLATES,
-  RECIPE_TIPS,
-  type RecipeTemplate,
-} from "./recipeTemplates"
+  type WorkflowTemplate,
+  workflowTemplateCategories,
+} from "@/components/workflows/workflowTemplates"
+import { useWorkflowTemplates } from "@/hooks/useWorkflowTemplates"
 import {
   type CanvasContext,
   type CanvasEdgeVM,
@@ -91,6 +98,7 @@ import {
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
+import type { JSX } from "@solidjs/web"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
 // tokens in, a focused result out — used only to PROJECT cost. Actual usage
@@ -98,25 +106,21 @@ import { ContextKeyPicker } from "./ContextKeyPicker"
 const AGENTIC_EST_INPUT_TOKENS = 6000
 const AGENTIC_EST_OUTPUT_TOKENS = 900
 
-// stepModel resolves the LLMModel a step will actually run on (its pinned model,
-// else the backend default). Returns undefined until the catalog loads.
-function stepModel(
-  step: StepForm,
-  models: LLMModel[],
-  defaultModelId: string
-): LLMModel | undefined {
-  return models.find((m) => m.name === (step.model || defaultModelId))
+// stepModel resolves the LLMModel a step is pinned to. Returns undefined for a
+// step on Auto (set to Auto, or no model chosen) and until the catalog loads.
+function stepModel(step: StepForm, models: LLMModel[]): LLMModel | undefined {
+  if (stepAutoLevelOf(step.model)) return undefined
+  return models.find((m) => m.name === step.model)
 }
 
 // stepCostLabel projects a step's per-run cost. Script steps are deterministic
 // (no model), so they're free; agentic steps are estimated from the step's model.
-function stepCostLabel(
-  step: StepForm,
-  models: LLMModel[],
-  defaultModelId: string
-): string {
+function stepCostLabel(step: StepForm, models: LLMModel[]): string {
   if (step.kind === "script") return "No model cost"
-  const m = stepModel(step, models, defaultModelId)
+  // Auto picks the model when the step runs, so there is no price to project.
+  // That covers a step with no model chosen, which runs on Auto.
+  if (stepAutoLevelOf(step.model)) return "Cost depends on the model Auto picks"
+  const m = stepModel(step, models)
   if (!m) return "Cost set by model"
   const cost = estimateCostPerPrompt(
     m,
@@ -190,6 +194,12 @@ interface StepForm {
   outputKey: string
   // control config for control nodes (fanout/subrecipe), preserved verbatim.
   control: NodeControl | null
+  // The fields an AI step promises in its answer (a JSON Schema the backend
+  // enforces), preserved verbatim: authored in chat or by synthesis, not here.
+  outputSchema: unknown
+  // Whether an AI step finishes with suggested next steps, as loaded: true,
+  // false, or not said. No control here either; it rides through a save.
+  suggestNextSteps?: boolean
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
@@ -208,6 +218,9 @@ interface EdgeForm {
 // value, coerced to the declared type on save.
 interface InputParamForm {
   name: string
+  // The label people see. This editor edits the machine name; it carries the
+  // label through untouched so a save here never drops it.
+  label: string
   type: InputType
   required: boolean
   defaultText: string
@@ -234,6 +247,7 @@ function blankStep(index: number): StepForm {
     autoApproveTools: "",
     inputMapping: "",
     outputKey: "",
+    outputSchema: null,
     control: null,
     condition: blankCondition(),
     onError: "stop",
@@ -267,6 +281,8 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       autoApproveTools: (s.autoApproveTools ?? []).join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
+      outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
@@ -307,6 +323,8 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -333,6 +351,8 @@ function blankStepSpec(): RecipeStepDraft {
     outputKey: "",
     control: null,
     allowedTools: [],
+    // Nothing is pre-authorized by default; the user opts in explicitly.
+    autoApproveTools: [],
     onError: "stop",
     condition: null,
   }
@@ -355,6 +375,8 @@ function recipeToForm(r: Recipe): FormState {
       autoApproveTools: s.autoApproveTools.join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
+      outputSchema: s.outputSchema ?? null,
+      suggestNextSteps: s.suggestNextSteps,
       control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
@@ -369,6 +391,7 @@ function recipeToForm(r: Recipe): FormState {
     })),
     inputSchema: r.inputSchema.map((p) => ({
       name: p.name,
+      label: p.label ?? "",
       type: p.type,
       required: p.required,
       defaultText:
@@ -397,6 +420,7 @@ function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
 function inputParamToForm(p: InputParam): InputParamForm {
   return {
     name: p.name,
+    label: p.label ?? "",
     type: p.type,
     required: p.required,
     // A string default shows raw (no JSON quotes) so it round-trips through
@@ -442,6 +466,9 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     allowedTools: csv(s.allowedTools),
     autoApproveTools: csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
+    outputSchema:
+      s.kind === "agentic" && s.outputSchema ? s.outputSchema : undefined,
+    suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
     control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
@@ -483,6 +510,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
     .filter((p) => p.name.trim())
     .map((p) => ({
       name: p.name.trim(),
+      ...(p.label.trim() ? { label: p.label.trim() } : {}),
       type: p.type,
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
@@ -948,7 +976,7 @@ function validateGraphNode(
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
           nodeKey: id,
-          message: t(msg("{{name}}: a sub-recipe can't call its own recipe."), {
+          message: t(msg("{{name}}: a workflow can't run itself."), {
             name,
           }),
         }
@@ -1128,6 +1156,11 @@ export const RecipeForm: Component<{
   initialSpec?: RecipeWriteSpec
   onDone: () => void
   onCreated?: () => void
+  // Hand the finished spec to the caller instead of saving it here. The in-chat
+  // proposal card uses this so an edited proposal goes through the card's own
+  // Apply: the same idempotency key, the proposal's schedule, and a PATCH when
+  // the card edits a workflow that already exists. Throw to keep the form open.
+  onSubmit?: (spec: RecipeWriteSpec) => Promise<void>
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
@@ -1173,6 +1206,23 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  // Recipe authoring is actor-global/Personal Main (RecipeWriteSpec has no workspace binding).
+  // Match allowRecipeManualModels, which resolves the personal payer via WithoutPayer.
+  const modelBilling = useResourceBilling()
+  const currentSpec = () => {
+    const spec = toSpec(f)
+    // Pending billing must not erase manual step choices during autosave.
+    const snapshot = modelBilling.snapshot()
+    return snapshot && flexiblePlanRestricts(snapshot, "manualModels")
+      ? {
+          ...spec,
+          steps: spec.steps.map((step) => ({
+            ...step,
+            model: step.model && !isAutoModel(step.model) ? "" : step.model,
+          })),
+        }
+      : spec
+  }
   const queryClient = useQueryClient()
 
   // Predictive ghost-text completion for script-step editors. stepContext
@@ -1214,42 +1264,78 @@ export const RecipeForm: Component<{
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
-  if (resuming()) draft.setDraftId(props.recipe!.id)
+  onSettled(() => {
+    if (resuming()) draft.setDraftId(props.recipe!.id)
+  })
 
   // Autosave whenever the form changes — for a new recipe OR a resumed draft
   // (anything that isn't editing an already-live recipe). defer skips the initial
   // run so an untouched blank form never creates an empty draft.
   if (!editingActive() && autosaveEnabled() && !props.embedded) {
     createEffect(
-      on(
-        () => toSpec(f),
-        (spec) => draft.autosave(spec),
-        { defer: true }
-      )
+      () => toSpec(f),
+      (_, previous) => {
+        if (previous !== undefined) draft.autosave(currentSpec())
+      }
     )
   }
 
   const toolsQuery = useRecipeTools()
-  const toolCatalog = createMemo<AutomationTool[]>(() =>
-    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
-  )
-  // The exact model an agentic step uses when it pins none — surfaced so per-step
-  // cost is projected against the real model, not a vague "fast model".
-  const defaultModelId = createMemo(() =>
-    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
+  // Read the resource only from an effect. A `createMemo` that reads `.data`
+  // can register the enclosing editor's Suspense boundary during a query reset,
+  // replacing an open inspector and losing its focus/scroll position. Keep the
+  // resolved catalog through ordinary same-user refetches; a successful empty
+  // response is still authoritative, while an account/auth reset clears it.
+  const [retainedToolCatalog, setRetainedToolCatalog] = createStore<
+    AutomationTool[]
+  >([])
+  const toolCatalog = () => retainedToolCatalog
+  let toolsUID = user()?.uid
+  let lastToolsData: string | undefined
+  let toolsDataUID = toolsUID
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      error: toolsQuery.error,
+      data: toolsQuery.isSuccess ? snapshot(toolsQuery.data) : undefined,
+    }),
+    ({ nextUID, error, data }) => {
+      if (!nextUID || nextUID !== toolsUID) {
+        toolsUID = nextUID
+        setRetainedToolCatalog(reconcile([], (tool) => tool.name))
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetainedToolCatalog(reconcile([], (tool) => tool.name))
+        return
+      }
+      // Compare content: query data is a stable, reconciled store proxy.
+      const version = data && JSON.stringify(data)
+      if (
+        data === undefined ||
+        (version === lastToolsData && nextUID !== toolsDataUID)
+      )
+        return
+      lastToolsData = version
+      toolsDataUID = nextUID
+      setRetainedToolCatalog(reconcile(data.tools, (tool) => tool.name))
+    }
   )
   const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
-  // is true while the model catalog is still loading so we can hedge the label.
+  // is true when a step has no price to project: it is on Auto (the default for
+  // a step with no model chosen) or the model catalog is still loading.
   const projectedRunCost = createMemo(() => {
     const catalog = models.allModels()
     let total = 0
     let agentic = 0
     let unknown = false
+    let auto = 0
     for (const s of f.steps) {
       if (s.kind !== "agentic") continue
       agentic++
-      const m = stepModel(s, catalog, defaultModelId())
+      if (stepAutoLevelOf(s.model)) auto++
+      const m = stepModel(s, catalog)
       if (!m) {
         unknown = true
         continue
@@ -1260,7 +1346,7 @@ export const RecipeForm: Component<{
         AGENTIC_EST_OUTPUT_TOKENS
       )
     }
-    return { total, agentic, unknown }
+    return { total, agentic, unknown, allAuto: auto === agentic }
   })
 
   // Agentic generation: describe the recipe once and let the model design the
@@ -1287,13 +1373,23 @@ export const RecipeForm: Component<{
       return
     }
     const draft = draftToForm(data)
-    set("name", draft.name)
-    set("description", draft.description)
-    set("steps", draft.steps)
+    set((state) => {
+      state.name = draft.name
+    })
+    set((state) => {
+      state.description = draft.description
+    })
+    set((state) => {
+      state.steps = draft.steps
+    })
     // A synthesized workflow can be a graph — carry its edges + declared inputs
     // so branches/loops/parallel/fan-out render on the canvas as designed.
-    set("edges", draft.edges)
-    set("inputSchema", draft.inputSchema)
+    set((state) => {
+      state.edges = draft.edges
+    })
+    set((state) => {
+      state.inputSchema = draft.inputSchema
+    })
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -1307,9 +1403,13 @@ export const RecipeForm: Component<{
     // step's edges. Without this the edges would reference a step that no longer
     // exists (dangling endpoints → save fails), and the tail would orphan.
     const removed = f.steps[i]
-    set("steps", (steps) => steps.filter((_, idx) => idx !== i))
+    set((state) => {
+      state.steps = state.steps.filter((_, idx) => idx !== i)
+    })
     if (removed && f.edges.length > 0)
-      set("edges", (edges) => restitchEdgesAfterRemoval(edges, removed.key))
+      set((state) => {
+        state.edges = restitchEdgesAfterRemoval(state.edges, removed.key)
+      })
   }
 
   // Edit one field of the selected step. When a step's kind first becomes
@@ -1319,27 +1419,28 @@ export const RecipeForm: Component<{
   function setStepField<K extends keyof StepForm>(k: K, v: StepForm[K]) {
     const idx = selectedIndex()
     if (idx < 0) return
-    set("steps", idx, k, v as never)
-    if (k === "kind" && v === "fanout") {
-      const cur = f.steps[idx].control ?? {}
-      set("steps", idx, "control", {
-        ...cur,
-        maxItems: cur.maxItems ?? 20,
-        concurrency: cur.concurrency ?? 4,
-      })
-    }
+    set((state) => {
+      state.steps[idx][k] = v
+      if (k === "kind" && v === "fanout") {
+        const cur = state.steps[idx].control ?? {}
+        state.steps[idx].control = {
+          ...cur,
+          maxItems: cur.maxItems ?? 20,
+          concurrency: cur.concurrency ?? 4,
+        }
+      }
+    })
   }
 
   const moveStep = (i: number, dir: -1 | 1) => {
     const j = i + dir
     if (j < 0 || j >= f.steps.length) return
-    set(
-      "steps",
-      produce((steps) => {
-        const [s] = steps.splice(i, 1)
-        steps.splice(j, 0, s)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const [s] = steps.splice(i, 1)
+      steps.splice(j, 0, s)
+    })
   }
 
   const validationError = createMemo<string | null>(() => {
@@ -1374,7 +1475,7 @@ export const RecipeForm: Component<{
     // shape, concurrent-write safety) — validate the normalized write spec so a
     // seq/parallel edge never carries a stale guard. Surfaced before save so the
     // graph never 400s server-side with an opaque toast.
-    const spec = toSpec(f)
+    const spec = currentSpec()
     const graphErr = validateRecipeGraph(
       spec.steps,
       spec.edges,
@@ -1389,18 +1490,20 @@ export const RecipeForm: Component<{
     e.preventDefault()
     if (validationError()) return
     try {
-      if (editingActive()) {
-        await update.mutateAsync({ id: props.recipe!.id, spec: toSpec(f) })
+      if (props.onSubmit) {
+        await props.onSubmit(currentSpec())
+      } else if (editingActive()) {
+        await update.mutate({ id: props.recipe!.id, spec: currentSpec() })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // recipe (no duplicate row). Falls back to create if no draft exists yet.
         const id = await draft.stop()
-        const spec: RecipeWriteSpec = { ...toSpec(f), status: "active" }
+        const spec: RecipeWriteSpec = { ...currentSpec(), status: "active" }
         if (id) {
-          await update.mutateAsync({ id, spec })
+          await update.mutate({ id, spec })
         } else {
-          await create.mutateAsync(spec)
+          await create.mutate(spec)
         }
         props.onCreated?.()
       }
@@ -1411,41 +1514,47 @@ export const RecipeForm: Component<{
     }
   }
 
-  const applyTemplate = (t: RecipeTemplate) => {
-    const form = specToForm(t.spec)
-    set("name", form.name)
-    set("description", form.description)
-    set("steps", form.steps)
+  const applyTemplate = (t: WorkflowTemplate) => {
+    const form = specToForm(t.spec as RecipeWriteSpec)
+    set((state) => {
+      state.name = form.name
+    })
+    set((state) => {
+      state.description = form.description
+    })
+    set((state) => {
+      state.steps = form.steps
+    })
     // Carry the template's graph shape — edges (branch/loop/parallel) and
     // declared inputs — onto the canvas; without these a workflow template would
     // load as a flat linear list.
-    set("edges", form.edges)
-    set("inputSchema", form.inputSchema)
+    set((state) => {
+      state.edges = form.edges
+    })
+    set((state) => {
+      state.inputSchema = form.inputSchema
+    })
     setShowTemplates(false)
     setGenNote(`Loaded the "${t.label}" template — customize the steps below.`)
   }
 
   const [showTips, setShowTips] = createSignal(false)
   const [showTemplates, setShowTemplates] = createSignal(false)
-  // Static templates plus any GitHub-flavored ones the user's connected GitHub
-  // MCP actually supports (empty when GitHub isn't connected).
-  const allTemplates = createMemo<RecipeTemplate[]>(() => [
-    ...RECIPE_TEMPLATES,
-    ...buildGithubTemplates(toolCatalog()),
-  ])
-  // Categories present in the template set, in the preferred display order.
-  const categories = createMemo<string[]>(() => {
-    const present = new Set(allTemplates().map((t) => t.category))
-    const ordered = RECIPE_TEMPLATE_CATEGORIES.filter((c) => present.has(c))
-    const extra = [...present].filter(
-      (c) => !RECIPE_TEMPLATE_CATEGORIES.includes(c)
-    )
-    return [...ordered, ...extra]
-  })
-  const [activeCategory, setActiveCategory] = createSignal(
-    RECIPE_TEMPLATE_CATEGORIES[0]
+  // The backend template catalog (the same one the gallery and chat use),
+  // resolved against this person's connections.
+  const templatesQ = useWorkflowTemplates()
+  const allTemplates = createMemo<WorkflowTemplate[]>(() =>
+    templatesQ.isSuccess ? templatesQ.data.templates : []
   )
-  const categoryTemplates = createMemo<RecipeTemplate[]>(() =>
+  const categories = createMemo<string[]>(() =>
+    workflowTemplateCategories(
+      allTemplates(),
+      templatesQ.isSuccess ? templatesQ.data.categories : []
+    )
+  )
+  const [pickedCategory, setActiveCategory] = createSignal("")
+  const activeCategory = () => pickedCategory() || categories()[0] || ""
+  const categoryTemplates = createMemo<WorkflowTemplate[]>(() =>
     allTemplates().filter((t) => t.category === activeCategory())
   )
 
@@ -1522,13 +1631,11 @@ export const RecipeForm: Component<{
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
-    set(
-      "edges",
-      (arr) =>
-        arr.map((e) =>
-          e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
-        ) as EdgeForm[]
-    )
+    set((state) => {
+      state.edges = state.edges.map((e) =>
+        e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
+      ) as EdgeForm[]
+    })
   }
   const removeSelectedEdge = () => {
     const cur = selectedEdge()
@@ -1543,30 +1650,28 @@ export const RecipeForm: Component<{
   // made the mobile bottom sheet + scrim undismissable. Track an explicit flag
   // so we never auto-reselect after the user has interacted.
   let hasAutoSelected = selectedKey() != null
-  createEffect(() => {
-    const keys = f.steps.map((s) => s.key)
-    const cur = selectedKey()
-    if (cur && !keys.includes(cur)) {
-      // The selected step was deleted/replaced — clear the selection (don't jump
-      // to keys[0], which would reopen the inspector the user just dismissed).
-      setSelectedKey(null)
-    } else if (cur) {
-      hasAutoSelected = true
-    } else if (!hasAutoSelected && keys.length) {
-      hasAutoSelected = true
-      setSelectedKey(keys[0])
+  createEffect(
+    () => ({ keys: f.steps.map((s) => s.key), cur: selectedKey() }),
+    ({ keys, cur }) => {
+      if (cur && !keys.includes(cur)) {
+        // The selected step was deleted/replaced — clear the selection (don't jump
+        // to keys[0], which would reopen the inspector the user just dismissed).
+        setSelectedKey(null)
+      } else if (cur) {
+        hasAutoSelected = true
+      } else if (!hasAutoSelected && keys.length) {
+        hasAutoSelected = true
+        setSelectedKey(keys[0])
+      }
     }
-  })
+  )
 
   // Node/edge display models the canvas renders (presentation-only).
   const nodeVMs = createMemo<CanvasNodeVM[]>(() =>
     f.steps.map((s) => {
       const cost =
         s.kind === "agentic"
-          ? stepCostLabel(s, models.allModels(), defaultModelId()).replace(
-              " / run (est.)",
-              ""
-            )
+          ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
           : undefined
       return {
         key: s.key,
@@ -1625,21 +1730,22 @@ export const RecipeForm: Component<{
     const created = blankStep(f.steps.length)
     const graph = f.edges.length > 0
     const lastKey = f.steps[f.steps.length - 1]?.key
-    set(
-      "steps",
-      produce((steps) => {
-        const at = afterKey
-          ? steps.findIndex((s) => s.key === afterKey)
-          : steps.length - 1
-        steps.splice((at < 0 ? steps.length - 1 : at) + 1, 0, created)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const at = afterKey
+        ? steps.findIndex((s) => s.key === afterKey)
+        : steps.length - 1
+      steps.splice((at < 0 ? steps.length - 1 : at) + 1, 0, created)
+    })
     // In an explicit graph a fresh node would be unreachable — chain it from the
     // node it followed (or the last node) with a seq edge.
     if (graph) {
       const src = afterKey ?? lastKey
       if (src)
-        set("edges", (arr) => [...arr, blankEdge(src, created.key, "seq")])
+        set((state) => {
+          state.edges = [...state.edges, blankEdge(src, created.key, "seq")]
+        })
     }
     selectNode(created.key)
   }
@@ -1654,30 +1760,31 @@ export const RecipeForm: Component<{
     guard: StepCondition | null,
     maxIterations: number
   ) => {
-    set(
-      "edges",
-      produce((edges) => {
-        if (edges.length === 0) {
-          for (let i = 0; i < f.steps.length - 1; i++) {
-            edges.push(blankEdge(f.steps[i].key, f.steps[i + 1].key, "seq"))
-          }
+    set((state) => {
+      const edges = state.edges
+
+      if (edges.length === 0) {
+        for (let i = 0; i < f.steps.length - 1; i++) {
+          edges.push(blankEdge(f.steps[i].key, f.steps[i + 1].key, "seq"))
         }
-        const next: EdgeForm = {
-          from,
-          to,
-          kind,
-          guard: conditionToForm(guard),
-          maxIterations: kind === "loop_back" ? maxIterations || 1 : 0,
-        }
-        const idx = edges.findIndex((e) => e.from === from && e.to === to)
-        if (idx >= 0) edges[idx] = next
-        else edges.push(next)
-      })
-    )
+      }
+      const next: EdgeForm = {
+        from,
+        to,
+        kind,
+        guard: conditionToForm(guard),
+        maxIterations: kind === "loop_back" ? maxIterations || 1 : 0,
+      }
+      const idx = edges.findIndex((e) => e.from === from && e.to === to)
+      if (idx >= 0) edges[idx] = next
+      else edges.push(next)
+    })
   }
 
   const removeEdge = (from: string, to: string) =>
-    set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
+    set((state) => {
+      state.edges = state.edges.filter((e) => !(e.from === from && e.to === to))
+    })
 
   // Make the dragged node a PARALLEL step of the target's row: it forks from the
   // target's forward predecessor(s) and rejoins at its forward successor(s), so
@@ -1686,88 +1793,98 @@ export const RecipeForm: Component<{
   // and its previous neighbors re-stitched so nothing is orphaned. Same-key
   // output conflicts are caught by the existing graph validation on save.
   const makeParallel = (draggedKey: string, targetKey: string) => {
-    set("edges", (prev) => {
-      const rewired = computeParallelRewire(
-        prev.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
-        f.steps.map((s) => s.key),
-        draggedKey,
-        targetKey
-      )
-      if (!rewired) return prev // no-op (self, or target is the entry node)
-      // Rebuild EdgeForm[], preserving guard/maxIterations on surviving edges and
-      // materializing the rest as blank seq/parallel edges.
-      const byPair = new Map(prev.map((e) => [`${e.from}>${e.to}`, e]))
-      return rewired.map((r) => {
-        const existing = byPair.get(`${r.from}>${r.to}`)
-        return existing
-          ? { ...existing, kind: r.kind }
-          : blankEdge(r.from, r.to, r.kind)
-      })
+    set((state) => {
+      state.edges = ((prev) => {
+        const rewired = computeParallelRewire(
+          prev.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
+          f.steps.map((s) => s.key),
+          draggedKey,
+          targetKey
+        )
+        if (!rewired) return prev // no-op (self, or target is the entry node)
+        // Rebuild EdgeForm[], preserving guard/maxIterations on surviving edges and
+        // materializing the rest as blank seq/parallel edges.
+        const byPair = new Map(prev.map((e) => [`${e.from}>${e.to}`, e]))
+        return rewired.map((r) => {
+          const existing = byPair.get(`${r.from}>${r.to}`)
+          return existing
+            ? { ...existing, kind: r.kind }
+            : blankEdge(r.from, r.to, r.kind)
+        })
+      })(state.edges)
     })
   }
 
   // Patch one edge in place (identified by its from→to pair). Used by the router
   // panel to retype a branch or edit its guard/loop cap without leaving the step.
   const updateEdge = (from: string, to: string, patch: Partial<EdgeForm>) =>
-    set(
-      "edges",
-      produce((edges) => {
-        const idx = edges.findIndex((e) => e.from === from && e.to === to)
-        if (idx >= 0) edges[idx] = { ...edges[idx], ...patch }
-      })
-    )
+    set((state) => {
+      const edges = state.edges
+
+      const idx = edges.findIndex((e) => e.from === from && e.to === to)
+      if (idx >= 0) edges[idx] = { ...edges[idx], ...patch }
+    })
 
   // Re-point an edge to a new target, deduping if an edge to newTo already
   // exists (so retargeting a branch onto an existing one collapses, not clones).
   const retargetEdge = (from: string, oldTo: string, newTo: string) => {
     if (oldTo === newTo) return
-    set(
-      "edges",
-      produce((edges) => {
-        const idx = edges.findIndex((e) => e.from === from && e.to === oldTo)
-        if (idx < 0) return
-        const dup = edges.some(
-          (e, i) => i !== idx && e.from === from && e.to === newTo
-        )
-        if (dup) edges.splice(idx, 1)
-        else edges[idx] = { ...edges[idx], to: newTo }
-      })
-    )
+    set((state) => {
+      const edges = state.edges
+
+      const idx = edges.findIndex((e) => e.from === from && e.to === oldTo)
+      if (idx < 0) return
+      const dup = edges.some(
+        (e, i) => i !== idx && e.from === from && e.to === newTo
+      )
+      if (dup) edges.splice(idx, 1)
+      else edges[idx] = { ...edges[idx], to: newTo }
+    })
   }
 
   // Drag-reorder a step to a new position index (linear recipes).
   const reorderStep = (key: string, toIndex: number) =>
-    set(
-      "steps",
-      produce((steps) => {
-        const from = steps.findIndex((s) => s.key === key)
-        if (from < 0) return
-        const [moved] = steps.splice(from, 1)
-        steps.splice(toIndex, 0, moved)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const from = steps.findIndex((s) => s.key === key)
+      if (from < 0) return
+      const [moved] = steps.splice(from, 1)
+      steps.splice(toIndex, 0, moved)
+    })
 
   // Embedded: hand the parent (WorkflowEditor) the live spec + validity + an
   // in-place loader so it can own name, schedule, save, autosave, and regenerate
   // the graph from a description for the single-page editor.
-  if (props.embedded) {
+  onSettled(() => {
+    if (!props.embedded) return
     props.onReady?.({
-      spec: () => toSpec(f),
+      spec: () => currentSpec(),
       validationError: () => validationError(),
       hasContent: () =>
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
       load: (spec) => {
         const form = specToForm(spec)
-        set("name", form.name)
-        set("description", form.description)
-        set("steps", form.steps)
-        set("edges", form.edges)
-        set("inputSchema", form.inputSchema)
+        set((state) => {
+          state.name = form.name
+        })
+        set((state) => {
+          state.description = form.description
+        })
+        set((state) => {
+          state.steps = form.steps
+        })
+        set((state) => {
+          state.edges = form.edges
+        })
+        set((state) => {
+          state.inputSchema = form.inputSchema
+        })
         setSelectedKey(form.steps[0]?.key ?? null)
         setSelectedEdgeKey(null)
       },
     })
-  }
+  })
 
   return (
     <Dynamic
@@ -1890,7 +2007,7 @@ export const RecipeForm: Component<{
           <div class="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTemplates((v) => !v)}
             >
               {showTemplates()
@@ -1899,7 +2016,7 @@ export const RecipeForm: Component<{
             </button>
             <button
               type="button"
-              class="text-xs font-medium text-primary hover:underline"
+              class="text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => setShowTips((v) => !v)}
             >
               {showTips() ? "Hide tips" : "Tips for strong workflows"}
@@ -1941,6 +2058,12 @@ export const RecipeForm: Component<{
                       </span>
                       <span class="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
                         {t.spec.steps?.length ?? 0} steps
+                        <Show when={!t.ready}>
+                          {" · "}
+                          <span class="text-amber-700 dark:text-amber-300">
+                            {t.missing.map((m) => m.app).join(", ")}
+                          </span>
+                        </Show>
                       </span>
                     </button>
                   )}
@@ -1972,7 +2095,11 @@ export const RecipeForm: Component<{
                 <Input
                   id={id}
                   value={f.name}
-                  onInput={(e) => set("name", e.currentTarget.value)}
+                  onInput={(e) =>
+                    set((state) => {
+                      state.name = e.currentTarget.value
+                    })
+                  }
                   placeholder="e.g. Morning weather digest"
                 />
               )}
@@ -1983,7 +2110,11 @@ export const RecipeForm: Component<{
               <Input
                 id={id}
                 value={f.description}
-                onInput={(e) => set("description", e.currentTarget.value)}
+                onInput={(e) =>
+                  set((state) => {
+                    state.description = e.currentTarget.value
+                  })
+                }
                 placeholder="What this workflow does, in one line"
               />
             )}
@@ -2006,7 +2137,9 @@ export const RecipeForm: Component<{
                   class={selectClass + " w-32"}
                   value={p.name}
                   onInput={(e) =>
-                    set("inputSchema", i(), "name", e.currentTarget.value)
+                    set((state) => {
+                      state.inputSchema[i()].name = e.currentTarget.value
+                    })
                   }
                 />
               </label>
@@ -2016,12 +2149,10 @@ export const RecipeForm: Component<{
                   class={selectClass}
                   value={p.type}
                   onChange={(e) =>
-                    set(
-                      "inputSchema",
-                      i(),
-                      "type",
-                      e.currentTarget.value as InputType
-                    )
+                    set((state) => {
+                      state.inputSchema[i()].type = e.currentTarget
+                        .value as InputType
+                    })
                   }
                 >
                   <For each={INPUT_TYPES}>
@@ -2040,12 +2171,9 @@ export const RecipeForm: Component<{
                   value={p.defaultText}
                   placeholder="optional"
                   onInput={(e) =>
-                    set(
-                      "inputSchema",
-                      i(),
-                      "defaultText",
-                      e.currentTarget.value
-                    )
+                    set((state) => {
+                      state.inputSchema[i()].defaultText = e.currentTarget.value
+                    })
                   }
                 />
               </label>
@@ -2054,7 +2182,9 @@ export const RecipeForm: Component<{
                   type="checkbox"
                   checked={p.required}
                   onChange={(e) =>
-                    set("inputSchema", i(), "required", e.currentTarget.checked)
+                    set((state) => {
+                      state.inputSchema[i()].required = e.currentTarget.checked
+                    })
                   }
                 />
                 required
@@ -2065,7 +2195,11 @@ export const RecipeForm: Component<{
                 variant="ghost"
                 aria-label="Remove input"
                 onClick={() =>
-                  set("inputSchema", (arr) => arr.filter((_, j) => j !== i()))
+                  set((state) => {
+                    state.inputSchema = state.inputSchema.filter(
+                      (_, j) => j !== i()
+                    )
+                  })
                 }
               >
                 <Trash2 size={14} class="text-destructive" />
@@ -2079,16 +2213,19 @@ export const RecipeForm: Component<{
           size="sm"
           class="w-fit"
           onClick={() =>
-            set("inputSchema", (arr) => [
-              ...arr,
-              {
-                name: "",
-                type: "string" as InputType,
-                required: false,
-                defaultText: "",
-                description: "",
-              },
-            ])
+            set((state) => {
+              state.inputSchema = [
+                ...state.inputSchema,
+                {
+                  name: "",
+                  label: "",
+                  type: "string" as InputType,
+                  required: false,
+                  defaultText: "",
+                  description: "",
+                },
+              ]
+            })
           }
         >
           <Plus size={15} /> Add input
@@ -2108,13 +2245,18 @@ export const RecipeForm: Component<{
             <Show when={projectedRunCost().agentic > 0}>
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run. Script steps are free; agentic steps are projected from their model."
+                title="Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run."
               >
-                {projectedRunCost().unknown ? "≥ " : "~"}
-                <span class="font-medium text-foreground">
-                  {formatCostPerPrompt(projectedRunCost().total)}
-                </span>{" "}
-                / run
+                <Show
+                  when={!projectedRunCost().allAuto}
+                  fallback="Cost depends on the models Auto picks"
+                >
+                  {projectedRunCost().unknown ? "≥ " : "~"}
+                  <span class="font-medium text-foreground">
+                    {formatCostPerPrompt(projectedRunCost().total)}
+                  </span>{" "}
+                  / run
+                </Show>
               </span>
             </Show>
             {/* Context lens: show each step's incoming context + the key it
@@ -2122,7 +2264,7 @@ export const RecipeForm: Component<{
             <button
               type="button"
               aria-label="Toggle context flow"
-              aria-pressed={showContext()}
+              aria-pressed={showContext() ? "true" : "false"}
               title="Show how context flows through the workflow"
               class={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
                 showContext()
@@ -2137,7 +2279,7 @@ export const RecipeForm: Component<{
               <button
                 type="button"
                 aria-label="Canvas view"
-                aria-pressed={density() === "canvas"}
+                aria-pressed={density() === "canvas" ? "true" : "false"}
                 class={`rounded p-1 ${density() === "canvas" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("canvas")}
               >
@@ -2146,7 +2288,7 @@ export const RecipeForm: Component<{
               <button
                 type="button"
                 aria-label="Compact list view"
-                aria-pressed={density() === "compact"}
+                aria-pressed={density() === "compact" ? "true" : "false"}
                 class={`rounded p-1 ${density() === "compact" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("compact")}
               >
@@ -2207,118 +2349,68 @@ export const RecipeForm: Component<{
           </span>
         </div>
 
-        {/* Inspector: the full editor for the selected step. On phones it opens
-            as a bottom sheet over the canvas; on larger screens it docks below
-            the canvas as a panel. */}
+        {/* Mobile inspectors share the header drawer; desktop inspectors stay
+            alongside the workflow canvas. */}
         <Show when={selectedStep()} keyed>
           {(sel) => (
-            <>
-              {/* Mobile scrim — tap to dismiss the sheet. */}
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Step settings: ${sel.name || "Untitled step"}`}
+              onClose={() => setSelectedKey(null)}
+            >
+              <StepInspector
+                step={sel}
+                index={selectedIndex()}
+                total={f.steps.length}
+                catalog={toolCatalog()}
+                toolsLoading={toolsQuery.isPending}
+                toolsError={toolsQuery.isError}
+                priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
+                models={models.allModels()}
+                outgoing={f.edges.filter((e) => e.from === sel.key)}
+                stepChoices={f.steps
+                  .filter((st) => st.key !== sel.key)
+                  .map((st) => ({
+                    key: st.key,
+                    label: stepLabelByKey(st.key),
+                  }))}
+                contextKeys={allContextKeys()}
+                onAddBranch={(to) =>
+                  connectEdge(sel.key, to, "branch", null, 0)
+                }
+                onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
+                onRetargetBranch={(oldTo, newTo) =>
+                  retargetEdge(sel.key, oldTo, newTo)
+                }
+                onRemoveBranch={(to) => removeEdge(sel.key, to)}
+                onField={setStepField}
+                onRemove={() => removeStep(selectedIndex())}
+                onMove={(dir) => moveStep(selectedIndex(), dir)}
+                onClose={() => setSelectedKey(null)}
+                onCompleteScript={requestStepCompletion}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Step settings: ${sel.name || "Untitled step"}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  // Move focus into the sheet so a keyboard user isn't left
-                  // behind it on the canvas, and Escape has somewhere to land.
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedKey(null)
-                  }
-                }}
-              >
-                {/* Grabber (mobile affordance). */}
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <StepInspector
-                  step={sel}
-                  index={selectedIndex()}
-                  total={f.steps.length}
-                  catalog={toolCatalog()}
-                  toolsLoading={toolsQuery.isLoading}
-                  toolsError={toolsQuery.isError}
-                  priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
-                  models={models.allModels()}
-                  defaultModelId={defaultModelId()}
-                  outgoing={f.edges.filter((e) => e.from === sel.key)}
-                  stepChoices={f.steps
-                    .filter((st) => st.key !== sel.key)
-                    .map((st) => ({
-                      key: st.key,
-                      label: stepLabelByKey(st.key),
-                    }))}
-                  contextKeys={allContextKeys()}
-                  onAddBranch={(to) =>
-                    connectEdge(sel.key, to, "branch", null, 0)
-                  }
-                  onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
-                  onRetargetBranch={(oldTo, newTo) =>
-                    retargetEdge(sel.key, oldTo, newTo)
-                  }
-                  onRemoveBranch={(to) => removeEdge(sel.key, to)}
-                  onField={setStepField}
-                  onRemove={() => removeStep(selectedIndex())}
-                  onMove={(dir) => moveStep(selectedIndex(), dir)}
-                  onClose={() => setSelectedKey(null)}
-                  onCompleteScript={requestStepCompletion}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
 
         {/* Edge inspector: edit a selected connection's type, guard, loop cap. */}
         <Show when={selectedEdge()} keyed>
           {(edge) => (
-            <>
-              <div
-                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
-                aria-hidden="true"
-                onClick={() => setSelectedEdgeKey(null)}
+            <ResponsiveInspector
+              mobile={isSheet()}
+              title={`Connection settings: ${stepLabelByKey(edge.from)} to ${stepLabelByKey(edge.to)}`}
+              onClose={() => setSelectedEdgeKey(null)}
+            >
+              <EdgeInspector
+                edge={edge}
+                fromLabel={stepLabelByKey(edge.from)}
+                toLabel={stepLabelByKey(edge.to)}
+                contextKeys={allContextKeys()}
+                onChange={patchSelectedEdge}
+                onRemove={removeSelectedEdge}
+                onClose={() => setSelectedEdgeKey(null)}
               />
-              <div
-                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
-                role={isSheet() ? "dialog" : undefined}
-                aria-modal={isSheet() ? "true" : undefined}
-                aria-label={`Connection settings: ${stepLabelByKey(
-                  edge.from
-                )} to ${stepLabelByKey(edge.to)}`}
-                tabIndex={-1}
-                ref={(el) => {
-                  if (isSheet()) queueMicrotask(() => el.focus())
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.stopPropagation()
-                    setSelectedEdgeKey(null)
-                  }
-                }}
-              >
-                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
-                  <span class="h-1 w-9 rounded-full bg-border" />
-                </div>
-                <EdgeInspector
-                  edge={edge}
-                  fromLabel={stepLabelByKey(edge.from)}
-                  toLabel={stepLabelByKey(edge.to)}
-                  contextKeys={allContextKeys()}
-                  onChange={patchSelectedEdge}
-                  onRemove={removeSelectedEdge}
-                  onClose={() => setSelectedEdgeKey(null)}
-                />
-              </div>
-            </>
+            </ResponsiveInspector>
           )}
         </Show>
       </Section>
@@ -2331,19 +2423,35 @@ export const RecipeForm: Component<{
         <div class="flex gap-2">
           <Button type="submit" disabled={pending() || !!validationError()}>
             {pending()
-              ? "Saving…"
+              ? t(msg("Saving…"))
               : isEdit()
-                ? "Save changes"
-                : "Create recipe"}
+                ? t(msg("Save changes"))
+                : t(msg("Create workflow"))}
           </Button>
           <Button type="button" variant="outline" onClick={props.onDone}>
-            Cancel
+            {t(msg("Cancel"))}
           </Button>
         </div>
       </Show>
     </Dynamic>
   )
 }
+
+const ResponsiveInspector: Component<{
+  mobile: boolean
+  title: string
+  onClose: () => void
+  children: JSX.Element
+}> = (props) => (
+  <Show when={props.mobile} fallback={<div>{props.children}</div>}>
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent hideCloseButton>
+        <DialogTitle class="sr-only">{props.title}</DialogTitle>
+        {props.children}
+      </DialogContent>
+    </Dialog>
+  </Show>
+)
 
 // StepInspector is the full editor for the selected canvas node: a header
 // (kind, reorder, remove, close) plus the step's fields (goal/script, model,
@@ -2358,7 +2466,6 @@ const StepInspector: Component<{
   toolsError: boolean
   priorKeys: string[]
   models: LLMModel[]
-  defaultModelId: string
   // Router routing controls: this node's outgoing edges + the candidate targets
   // and mutators to edit them without leaving the step (router kind only).
   outgoing: EdgeForm[]
@@ -2537,7 +2644,7 @@ const StepInspector: Component<{
                 variant="outline"
                 size="sm"
                 class="self-start"
-                aria-expanded={docsOpen()}
+                aria-expanded={docsOpen() ? "true" : "false"}
                 onClick={() => setDocsOpen((o) => !o)}
               >
                 <BookOpen size={13} />{" "}
@@ -2639,13 +2746,12 @@ const StepInspector: Component<{
           <StepModelField
             value={s().model}
             models={props.models}
-            defaultModelId={props.defaultModelId}
             onSelect={(m) => props.onField("model", m)}
           />
           <p class="text-xs text-muted-foreground">
             Projected cost:{" "}
             <span class="text-foreground">
-              {stepCostLabel(s(), props.models, props.defaultModelId)}
+              {stepCostLabel(s(), props.models)}
             </span>
           </p>
         </Show>
@@ -2790,39 +2896,57 @@ const StepConditionEditor: Component<{
 const StepModelField: Component<{
   value: string
   models: LLMModel[]
-  defaultModelId: string
   onSelect: (name: string) => void
 }> = (props) => {
+  const t = useT()
+  const modelBilling = useResourceBilling()
+  const autoOnly = () =>
+    flexiblePlanRestricts(modelBilling.snapshot(), "manualModels")
+  const value = () =>
+    modelBilling.snapshot() && autoOnly() && !isAutoModel(props.value)
+      ? ""
+      : props.value
   const [show, setShow] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  // A step runs on Auto unless a model is picked for it: its goal is judged
+  // when it runs and it gets the fastest model that can handle it. A step with
+  // no model chosen is on Auto too, at the default level.
+  const autoLevel = createMemo(() => stepAutoLevelOf(value()))
   const effective = createMemo(() =>
-    props.models.find((m) => m.name === (props.value || props.defaultModelId))
+    autoLevel() ? undefined : props.models.find((m) => m.name === value())
   )
-  const defaultLabel = () =>
-    props.defaultModelId
-      ? `Default — ${props.defaultModelId}`
-      : "Default (fast model)"
   return (
-    <Field label="Model" hint="Leave as default to use the model shown.">
+    <Field
+      label="Model"
+      hint={t(
+        msg(
+          "Steps run on Auto unless you pick a model: Ditto chooses one each time the step runs."
+        )
+      )}
+    >
       <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
             <div class="truncate font-mono text-sm text-foreground">
-              {props.value || defaultLabel()}
+              {autoModelLabel(value(), t) ||
+                value() ||
+                t(msg("Auto (default)"))}
             </div>
             <Show
-              when={effective()}
+              when={!autoLevel()}
               fallback={
-                <Show when={!props.value && props.defaultModelId}>
-                  <div class="text-xs text-muted-foreground">default model</div>
-                </Show>
+                <div class="text-xs text-muted-foreground">
+                  {t(msg("Ditto picks the model when this step runs"))}
+                </div>
               }
             >
-              {(m) => (
-                <div class="text-xs text-muted-foreground">
-                  {priceLabel(m())}
-                </div>
-              )}
+              <Show when={effective()}>
+                {(m) => (
+                  <div class="text-xs text-muted-foreground">
+                    {priceLabel(m())}
+                  </div>
+                )}
+              </Show>
             </Show>
           </div>
           <Button
@@ -2835,16 +2959,58 @@ const StepModelField: Component<{
           </Button>
         </div>
         <Show when={show()}>
-          <ModelPicker
-            value={props.value}
-            onSelect={(m) => {
-              props.onSelect(m)
-              setShow(false)
+          <AutoModelControl
+            level={autoLevel()}
+            // No model chosen is Auto too, so the switch has no "off" to
+            // write: a step leaves Auto when a model is picked below.
+            offByPickingModel
+            lockedToAuto={!!modelBilling.snapshot() && autoOnly()}
+            disabled={!modelBilling.snapshot() && !modelBilling.query.isError}
+            onChange={(level) => {
+              if (level) props.onSelect(autoModelId(level))
             }}
-            toolsOnly
-            hideSelectedSummary
-            defaultLabel={defaultLabel()}
+            description={t(
+              msg("Ditto picks the model each time this step runs")
+            )}
           />
+          <Show
+            when={!autoOnly()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                <Show
+                  when={modelBilling.snapshot()}
+                  fallback={
+                    <Show
+                      when={modelBilling.query.isError}
+                      fallback={<T>Checking model access…</T>}
+                    >
+                      <T>Could not check model access. Please try again.</T>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => void modelBilling.query.refetch()}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </Show>
+                  }
+                >
+                  <T>Manual model selection requires Pro.</T>
+                </Show>
+              </p>
+            }
+          >
+            <ModelPicker
+              value={autoLevel() ? "" : value()}
+              onSelect={(m) => {
+                props.onSelect(m)
+                setShow(false)
+              }}
+              toolsOnly
+              hideSelectedSummary
+              defaultLabel={t(msg("Auto: Ditto picks the model"))}
+            />
+          </Show>
         </Show>
       </div>
     </Field>
@@ -2952,7 +3118,7 @@ const Collapsible: Component<{
       type="button"
       class="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-foreground"
       onClick={props.onToggle}
-      aria-expanded={props.open}
+      aria-expanded={props.open ? "true" : "false"}
     >
       {props.title}
       <ChevronDown

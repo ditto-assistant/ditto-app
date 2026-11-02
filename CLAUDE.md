@@ -50,27 +50,23 @@ For scroll behavior testing, capture screenshots **during streaming**, not after
 - The final state may look different from the mid-stream behavior you're testing
 - Use `getBoundingClientRect()` logging to verify positions during streaming
 
-### SolidJS Show Block Scope Issues
+### Solid 2 conditional lifetimes
 
-Variables defined inside `<Show>` blocks get reset when the block re-renders:
+A `Show` child scope is disposed when its condition becomes false; `Show keyed`
+also remounts on value identity changes. It does not rerun a React-style render
+on every truthy update. Keep state that must survive child disposal in the
+parent component and scope one-shot scroll guards to the message/thread ID.
+Default function children receive an accessor; keyed children receive a value.
+Use `For keyed={message => message.id}` for stable fetched-row DOM identity.
+See `.agents/skills/solidjs-patterns/rules/ditto.md` for boundary and lifecycle
+contracts, including deferred writes and unowned ref callbacks.
 
-```typescript
-// Bad: hasScrolledInitially resets on each Show re-render
-<Show when={optimisticMessage()}>
-  {(() => {
-    let hasScrolledInitially = false  // Resets when optimisticMessage updates!
-    // ...
-  })()}
-</Show>
+## Isolated Worktrees, Staging, and PR Previews
 
-// Good: Track at component level, survives re-renders
-let spacerCreatedForMessageId: string | null = null  // Outside Show block
-
-<Show when={optimisticMessage()}>
-  {(() => {
-    if (spacerCreatedForMessageId === currentMessageId) return  // Skip duplicate
-    spacerCreatedForMessageId = currentMessageId
-    // ...
-  })()}
-</Show>
-```
+- Never implement directly in the shared repo clone. Create task worktrees under `/Users/omarbarazanji/code/omar-workspace/` from the current `origin/main`, one branch/worktree per independently reviewable PR.
+- Before rebasing or removing a worktree, preserve unrelated files in a clearly named stash and verify `git status --short` is clean. Remove the task worktree when its PR closes; never discard another task's stash.
+- For backend changes, deploy with the repository staging workflow and select an explicit staging slot. Verify the workflow, migrations, target service, and a live health/auth response.
+- Pin a frontend PR preview to that backend by adding `[backend:staging-N]` to the PR title. Editing the marker rebuilds the Firebase preview with that backend compiled in.
+- Treat backend deployment, frontend preview deployment, CI, mergeability, and runtime QA as separate evidence. Report the exact staging slot and preview URL.
+- Run repository-native checks: `go tool xgo test -short` for backend packages and the relevant Bun lint, typecheck, unit, simulator-stability, and simulator-scroll checks for frontend changes.
+- Merge coordinated changes backend-first unless compatibility requires another order, then watch post-merge `main` CI and deployment workflows to completion.

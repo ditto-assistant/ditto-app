@@ -70,9 +70,12 @@ export function useProviderModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      placeholderData: (previousData) => previousData,
       enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
+      // Plans without manual models are served only what their own keys run,
+      // so a list cached before a key changed elsewhere is stale while fresh.
+      // Ask again whenever a picker mounts; Solid keeps stale rows visible.
+      refetchOnMount: "always",
       retry: 2,
     }
   })

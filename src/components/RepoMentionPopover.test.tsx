@@ -1,40 +1,187 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { GitHubRepo } from "@/api/github"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
+import { observeTopDrawerGeometry } from "@/lib/topDrawer"
 
-const repo: GitHubRepo = {
-  id: 1,
-  name: "backend",
-  fullName: "ditto-assistant/backend",
+const app: MentionOption = {
+  key: "app:notion",
+  kind: "app",
+  label: "Notion",
+  detail: "18 tools",
+  token: "@app:notion",
+  contextMention: { type: "app", id: "notion", token: "@app:notion" },
+}
+
+const server: MentionOption = {
+  key: "mcp:linear",
+  kind: "mcp_server",
+  label: "Linear workspace",
+  detail: "Connected MCP server",
+  token: "@mcp:linear-a1b2c3d4",
+  contextMention: {
+    type: "mcp_server",
+    id: "server-1",
+    token: "@mcp:linear-a1b2c3d4",
+  },
+}
+
+const repo: MentionOption = {
+  key: "repo:1",
+  kind: "repository",
+  label: "backend",
+  detail: "ditto-assistant",
+  token: "@repo:ditto-assistant/backend",
+  displayLabel: "ditto-assistant/backend",
+  iconUrl: "https://avatars.githubusercontent.com/u/1?v=4",
+  iconKind: "github",
   private: true,
-  description: "",
-  htmlUrl: "https://github.com/ditto-assistant/backend",
-  cloneUrl: "https://github.com/ditto-assistant/backend.git",
-  language: "Go",
-  defaultBranch: "main",
+  trailing: "Go",
+  contextMention: {
+    type: "github_repo",
+    id: "ditto-assistant/backend",
+    token: "@repo:ditto-assistant/backend",
+  },
 }
 
 afterEach(() => cleanup())
 
 describe("RepoMentionPopover", () => {
-  it("keeps option rows out of the tab order", () => {
+  it("scrolls an offscreen keyboard selection inside the picker", async () => {
+    const [selected, setSelected] = createSignal(0)
     render(() => (
       <RepoMentionPopover
-        query=""
-        repos={[repo]}
+        items={[app, server]}
+        isLoading={false}
+        visible
+        selectedIndex={selected()}
+        onSelect={vi.fn()}
+      />
+    ))
+    const listbox = screen.getByRole("listbox")
+    const option = screen.getByRole("option", { name: /Linear workspace/ })
+    vi.spyOn(listbox, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 100, 400, 200)
+    )
+    vi.spyOn(option, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 320, 400, 40)
+    )
+    setSelected(1)
+    await waitFor(() => expect(listbox.scrollTop).toBe(60))
+    expect(window.scrollY).toBe(0)
+  })
+
+  it.each(["popover", "sheet"] as const)(
+    "keeps app expansion in the %s picker without treating it as an app",
+    (mode) => {
+      const onSelect = vi.fn()
+      const expand: MentionOption = {
+        key: "app-action:expand",
+        kind: "app",
+        action: "expand_apps",
+        label: "View all apps",
+        detail: "",
+        token: "",
+      }
+      render(() => (
+        <RepoMentionPopover
+          items={[app, expand, server]}
+          isLoading={false}
+          visible
+          selectedIndex={1}
+          onSelect={onSelect}
+          mode={mode}
+        />
+      ))
+      const action = screen.getByRole("option", { name: "View all apps" })
+      expect(action.querySelector("img")).toBeNull()
+      expect(action).toHaveAttribute("aria-selected", "true")
+      if (mode === "sheet") fireEvent.click(action)
+      else fireEvent.mouseDown(action)
+      expect(onSelect).toHaveBeenCalledWith(expand)
+      expect(screen.getByRole("listbox")).toBeInTheDocument()
+      if (mode === "sheet") {
+        expect(document.activeElement).toBe(
+          screen.getByRole("searchbox", { name: "Search connected sources" })
+        )
+      }
+    }
+  )
+
+  it("does not select a disabled app pagination action", () => {
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[
+          {
+            key: "app-action:more",
+            kind: "app",
+            action: "more_apps",
+            label: "Loading apps…",
+            detail: "",
+            token: "",
+            disabled: true,
+          },
+        ]}
+        isLoading
+        visible
+        selectedIndex={0}
+        onSelect={onSelect}
+      />
+    ))
+    const action = screen.getByRole("option", { name: "Loading apps…" })
+    expect(action).toHaveAttribute("aria-disabled", "true")
+    fireEvent.mouseDown(action)
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it("groups connected apps, MCP servers, and repositories", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[app, server, repo]}
         isLoading={false}
         visible={true}
         selectedIndex={0}
         onSelect={vi.fn()}
-        onDismiss={vi.fn()}
       />
     ))
 
-    const option = screen.getByRole("button", {
+    expect(screen.getByText("Apps")).toBeInTheDocument()
+    expect(screen.getByText("MCP servers")).toBeInTheDocument()
+    expect(screen.getByText("Repositories")).toBeInTheDocument()
+    expect(
+      screen.getByRole("option", { name: /notion.*18 tools/i })
+    ).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("keeps option rows out of the tab order", () => {
+    render(() => (
+      <RepoMentionPopover
+        items={[repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={0}
+        onSelect={vi.fn()}
+      />
+    ))
+
+    const option = screen.getByRole("option", {
       name: /backend.*ditto-assistant/i,
     })
     expect(option).toHaveAttribute("tabindex", "-1")
+    expect(option.querySelector("img")).toHaveAttribute(
+      "src",
+      "https://avatars.githubusercontent.com/u/1?v=4"
+    )
   })
 
   it("prevents mouse selection from stealing textarea focus", () => {
@@ -43,26 +190,122 @@ describe("RepoMentionPopover", () => {
       <>
         <textarea aria-label="Message Ditto" />
         <RepoMentionPopover
-          query=""
-          repos={[repo]}
+          items={[server]}
           isLoading={false}
           visible={true}
           selectedIndex={0}
           onSelect={onSelect}
-          onDismiss={vi.fn()}
         />
       </>
     ))
 
     const textarea = screen.getByLabelText("Message Ditto")
-    const option = screen.getByRole("button", {
-      name: /backend.*ditto-assistant/i,
-    })
+    const option = screen.getByRole("option", { name: /linear workspace/i })
     textarea.focus()
 
     expect(fireEvent.mouseDown(option)).toBe(false)
 
-    expect(onSelect).toHaveBeenCalledWith(repo)
+    expect(onSelect).toHaveBeenCalledWith(server)
     expect(document.activeElement).toBe(textarea)
+  })
+
+  it("renders a searchable touch-first mobile sheet", async () => {
+    const onSelect = vi.fn()
+    const onQueryChange = vi.fn()
+    const onClose = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[app, repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={0}
+        onSelect={onSelect}
+        mode="sheet"
+        query="git"
+        onQueryChange={onQueryChange}
+        onClose={onClose}
+      />
+    ))
+
+    expect(
+      screen.getByRole("dialog", { name: "Attach a file or connected source" })
+    ).toBeInTheDocument()
+    const search = screen.getByRole("searchbox", {
+      name: "Search connected sources",
+    })
+    expect(search).toHaveValue("git")
+    fireEvent.input(search, { target: { value: "github" } })
+    expect(onQueryChange).toHaveBeenCalledWith("github")
+
+    const option = screen.getByRole("option", {
+      name: /backend.*ditto-assistant/i,
+    })
+    expect(option).toHaveAttribute("tabindex", "0")
+    fireEvent.click(option)
+    expect(onSelect).toHaveBeenCalledWith(repo)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Close connected sources" })
+    )
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("bounds the mobile picker to the drawer space a keyboard leaves", async () => {
+    // The picker is a shared top-drawer dialog, so the drawer's visual
+    // viewport measurement keeps it clear of an on-screen keyboard.
+    const viewport = Object.assign(new EventTarget(), {
+      height: window.innerHeight - 320,
+      offsetTop: 0,
+    })
+    vi.stubGlobal("visualViewport", viewport)
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    )
+    const header = document.createElement("header")
+    header.className = "shell-header"
+    header.getBoundingClientRect = () =>
+      ({ left: 0, bottom: 56, width: 390 }) as DOMRect
+    document.body.append(header)
+    const stop = observeTopDrawerGeometry()
+    try {
+      render(() => (
+        <RepoMentionPopover
+          items={[repo]}
+          isLoading={false}
+          visible={true}
+          selectedIndex={0}
+          onSelect={vi.fn()}
+          mode="sheet"
+        />
+      ))
+
+      const sheet = screen.getByRole("dialog", {
+        name: "Attach a file or connected source",
+      })
+      expect(sheet).toHaveClass("top-drawer-dialog")
+      const drawer = sheet.closest<HTMLElement>("#v2-top-drawer-root")
+      expect(drawer).not.toBeNull()
+      // Header bottom 56 → drawer top 55, less a 16px gutter.
+      expect(drawer!.style.getPropertyValue("--drawer-available-height")).toBe(
+        `${window.innerHeight - 320 - 55 - 16}px`
+      )
+
+      viewport.height = window.innerHeight - 200
+      viewport.dispatchEvent(new Event("resize"))
+      await waitFor(() =>
+        expect(
+          drawer!.style.getPropertyValue("--drawer-available-height")
+        ).toBe(`${window.innerHeight - 200 - 55 - 16}px`)
+      )
+    } finally {
+      stop()
+      header.remove()
+      vi.unstubAllGlobals()
+    }
   })
 })

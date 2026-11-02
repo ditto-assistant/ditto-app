@@ -1,4 +1,4 @@
-import { Check, Search } from "lucide-solid"
+import { Check, Search } from "@/components/shell/AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { MCPTool } from "@/api/mcpTools"
 import { Input } from "@/components/ui/input"
@@ -24,7 +24,7 @@ const ToolPicker: Component<{
   const [query, setQuery] = createSignal("")
 
   // Tools matching the search (by name/title/description), grouped by category.
-  const groups = createMemo(() => {
+  const groupedTools = createMemo(() => {
     const q = query().trim().toLowerCase()
     const match = (t: MCPTool) =>
       !q ||
@@ -39,10 +39,30 @@ const ToolPicker: Component<{
       if (arr) arr.push(t)
       else byGroup.set(label, [t])
     }
-    return [...byGroup.entries()]
-      .map(([label, tools]) => ({ label, tools }))
-      .sort((a, b) => a.label.localeCompare(b.label))
+    for (const tools of byGroup.values()) {
+      tools.sort((a, b) => a.name.localeCompare(b.name))
+    }
+    return byGroup
   })
+
+  // Group labels are stable identities. Fresh catalog metadata must not
+  // replace a whole group and the focused tool button within it.
+  const groupRecords = new Map<
+    string,
+    { label: string; tools: () => MCPTool[] }
+  >()
+  const groups = createMemo(() =>
+    [...groupedTools().keys()]
+      .sort((a, b) => a.localeCompare(b))
+      .map((label) => {
+        let record = groupRecords.get(label)
+        if (!record) {
+          record = { label, tools: () => groupedTools().get(label) ?? [] }
+          groupRecords.set(label, record)
+        }
+        return record
+      })
+  )
 
   const empty = createMemo(() => groups().length === 0)
 
@@ -87,28 +107,30 @@ const ToolPicker: Component<{
                   <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <button
                       type="button"
-                      class="hover:text-foreground hover:underline"
-                      onClick={() => setGroup(group.tools, true)}
+                      class="min-h-11 min-w-11 cursor-pointer underline hover:text-foreground hover:decoration-2"
+                      onClick={() => setGroup(group.tools(), true)}
                     >
                       <T>All</T>
                     </button>
                     <span>·</span>
                     <button
                       type="button"
-                      class="hover:text-foreground hover:underline"
-                      onClick={() => setGroup(group.tools, false)}
+                      class="min-h-11 min-w-11 cursor-pointer underline hover:text-foreground hover:decoration-2"
+                      onClick={() => setGroup(group.tools(), false)}
                     >
                       <T>None</T>
                     </button>
                   </div>
                 </div>
                 <div class="flex flex-wrap gap-1.5">
-                  <For each={group.tools}>
+                  <For each={group.tools()}>
                     {(tool) => (
                       <button
                         type="button"
                         onClick={() => props.onToggle(tool.name)}
-                        aria-pressed={props.selected(tool.name)}
+                        aria-pressed={
+                          props.selected(tool.name) ? "true" : "false"
+                        }
                         title={tool.description}
                         class={cn(
                           "flex items-center gap-1 rounded border px-2 py-1 font-mono text-[11px] transition-colors",

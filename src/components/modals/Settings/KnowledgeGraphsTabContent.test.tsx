@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
@@ -85,7 +86,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -123,8 +124,6 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: () => pendingQuery(),
-  useCompanyGraphs: () => pendingQuery(),
   useGraphShares: () => pendingQuery(),
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
@@ -169,15 +168,12 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
-}))
-
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
   GraphSharingPanel,
 } from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import type { JSX } from "@solidjs/web"
 
 const renderPanel = (kg = "") => {
   const queryClient = new QueryClient({
@@ -185,7 +181,7 @@ const renderPanel = (kg = "") => {
   })
   return render(() => (
     <QueryClientProvider client={queryClient}>
-      <GraphSharingPanel kg={() => kg} ownerCompanyId={() => ""} />
+      <GraphSharingPanel kg={() => kg} />
     </QueryClientProvider>
   ))
 }
@@ -254,6 +250,7 @@ describe("GraphSharingPanel", () => {
       const radio = screen.getByRole("radio", { name })
       expect(radio).toBeDisabled()
       fireEvent.click(radio)
+      flush()
     }
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
@@ -267,6 +264,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
   })
@@ -284,6 +282,7 @@ describe("GraphSharingPanel", () => {
     const publicRadio = screen.getByRole("radio", { name: "Public" })
     expect(publicRadio).not.toBeDisabled()
     fireEvent.click(publicRadio)
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
       publicSubscriptionsEnabled: true,
@@ -307,6 +306,7 @@ describe("GraphSharingPanel", () => {
     const privateRadio = screen.getByRole("radio", { name: "Private" })
     expect(privateRadio).toBeDisabled()
     fireEvent.click(privateRadio)
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
     expect(mockRevokeFriendShareMutate).not.toHaveBeenCalled()
@@ -324,6 +324,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledTimes(1)
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
@@ -346,6 +347,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Private" }))
+    flush()
 
     expect(mockShowConfirmationDialog).toHaveBeenCalledTimes(1)
     const options = mockShowConfirmationDialog.mock.calls[0][0]
@@ -370,6 +372,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("app-1")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
       publicSubscriptionsEnabled: true,

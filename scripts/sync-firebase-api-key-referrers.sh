@@ -17,7 +17,7 @@ APPLY=false
 CONFIG_FILE="scripts/firebase-api-key-referrers.json"
 
 if [ -z "$ENV_TYPE" ]; then
-    echo "Usage: $0 <dev|prod> [--apply]"
+    echo "Usage: $0 <dev|prod|local-qa> [--apply]"
     exit 1
 fi
 
@@ -56,8 +56,12 @@ case "$ENV_TYPE" in
         CONFIG_KEY="production"
         ENV_LABEL="Production"
         ;;
+    local-qa)
+        CONFIG_KEY="localQa"
+        ENV_LABEL="Local QA"
+        ;;
     *)
-        echo "Invalid environment: $ENV_TYPE. Use dev or prod."
+        echo "Invalid environment: $ENV_TYPE. Use dev, prod or local-qa."
         exit 1
         ;;
 esac
@@ -102,6 +106,8 @@ if [ "$KEY_ENV" = "FIREBASE_DEV_API_KEY_NAME" ]; then
     )
 elif [ "$KEY_ENV" = "FIREBASE_PROD_API_KEY_ID" ]; then
     API_KEY_ID="${FIREBASE_PROD_API_KEY_ID:-}"
+elif [ "$KEY_ENV" = "FIREBASE_LOCAL_QA_API_KEY_ID" ]; then
+    API_KEY_ID="${FIREBASE_LOCAL_QA_API_KEY_ID:-}"
 else
     echo "Unsupported keyEnv in $CONFIG_FILE: $KEY_ENV"
     exit 1
@@ -119,8 +125,15 @@ CURRENT_CONFIG="$TMP_DIR/current-api-key.json"
 PATCH_REFERRERS="$TMP_DIR/allowed-referrers.txt"
 
 gcloud services api-keys describe "$API_KEY_ID" \
+    --project="$FIREBASE_PROJECT_ID" \
     --location=global \
     --format=json > "$CURRENT_CONFIG"
+
+if [ "$CONFIG_KEY" = "localQa" ] && \
+    [ "$(jq -r '.displayName' "$CURRENT_CONFIG")" != "Browser key - Local QA" ]; then
+    echo "Refusing to modify a key that is not the dedicated Local QA key." >&2
+    exit 1
+fi
 
 CURRENT_COUNT=$(jq -r '.restrictions.browserKeyRestrictions.allowedReferrers | length // 0' "$CURRENT_CONFIG")
 EXPECTED_COUNT=$(jq -r --arg key "$CONFIG_KEY" '.[$key].expectedAllowedReferrers | length' "$CONFIG_FILE")
@@ -173,6 +186,7 @@ if [ "$APPLY" != true ]; then
 fi
 
 gcloud services api-keys update "$API_KEY_ID" \
+    --project="$FIREBASE_PROJECT_ID" \
     --location=global \
     --allowed-referrers="$(cat "$PATCH_REFERRERS")" \
     --quiet >/dev/null

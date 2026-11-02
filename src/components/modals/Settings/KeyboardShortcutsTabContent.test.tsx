@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   recorderHandler: undefined as ((event: KeyboardEvent) => void) | undefined,
 }))
 
-vi.mock("@tanstack/solid-hotkeys", () => ({
+vi.mock("@/lib/hotkeys", () => ({
   createHotkeyRecorder: (options: {
     onRecord: (binding: string) => void
     onCancel: () => void
@@ -64,8 +65,17 @@ vi.mock("@/lib/platform", () => ({
   }),
 }))
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.success },
+}))
+
+vi.mock("@/i18n", () => ({
+  msg: (value: string) => value,
+  useT: () => (value: string, values?: Record<string, string>) =>
+    Object.entries(values ?? {}).reduce(
+      (text, [key, replacement]) => text.replace(`{{${key}}}`, replacement),
+      value
+    ),
 }))
 
 describe("KeyboardShortcutsTabContent", () => {
@@ -75,6 +85,7 @@ describe("KeyboardShortcutsTabContent", () => {
       mocks.recorderHandler = undefined
     }
     resetAllKeyboardShortcuts()
+    flush()
     mocks.isMac = false
     mocks.isSafari = false
     mocks.success.mockReset()
@@ -86,7 +97,9 @@ describe("KeyboardShortcutsTabContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Change Quick search shortcut/i })
     )
+    flush()
     fireEvent.keyDown(document, { key: "j", ctrlKey: true })
+    flush()
 
     expect(keyboardShortcut("quick-search")).toBe("Mod+J")
     expect(
@@ -96,6 +109,7 @@ describe("KeyboardShortcutsTabContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Reset Quick search shortcut" })
     )
+    flush()
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
   })
 
@@ -105,7 +119,9 @@ describe("KeyboardShortcutsTabContent", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Change Quick search shortcut/i })
     )
+    flush()
     fireEvent.keyDown(document, { key: "n", altKey: true })
+    flush()
 
     expect(
       screen.getByText("Already used by New chat. Try another.")
@@ -114,6 +130,7 @@ describe("KeyboardShortcutsTabContent", () => {
 
     await Promise.resolve()
     fireEvent.keyDown(document, { key: "Escape" })
+    flush()
     expect(screen.queryByText(/Hold at least one modifier/)).toBeNull()
   })
 
@@ -137,5 +154,18 @@ describe("KeyboardShortcutsTabContent", () => {
         name: /Change Open settings shortcut, currently Option plus ,/i,
       })
     ).toBeInTheDocument()
+  })
+
+  it("keeps shortcut binding controls in the same compact row as their names", () => {
+    render(() => <KeyboardShortcutsTabContent />)
+    const binding = screen.getByRole("button", {
+      name: /Change Quick search shortcut/i,
+    })
+    const row = binding.closest(".settings-shortcut-item")
+
+    expect(binding.parentElement?.className).toContain("row-start-1")
+    expect(row?.querySelector("p")?.className).toContain("col-span-2")
+    expect(row).toHaveTextContent("Find conversations, settings, and actions.")
+    expect(binding).toHaveClass("min-h-11")
   })
 })

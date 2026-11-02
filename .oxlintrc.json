@@ -24,6 +24,7 @@
     "ditto-solid-query/require-guarded-query-data": "error",
     "ditto-solid-query/require-guarded-jsx-query-data": "error",
     "ditto-solid-query/no-static-accessor-query-key": "error",
+    "ditto-solid-query/no-unstable-keyed-show": "error",
     "sort-imports": [
       "warn",
       {
@@ -33,7 +34,18 @@
       }
     ]
   },
+  "overrides": [
+    {
+      "files": ["desktop/runtime/**/*.cjs"],
+      "rules": { "import/no-commonjs": "off" }
+    }
+  ],
   "ignorePatterns": [
+    "desktop/runtime/vendor/**",
+    "desktop/runtime/native/**",
+    "desktop/runtime/tests/fixtures/acp-mock-agent.mjs",
+    "dist-electron/**",
+    "release/**",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",

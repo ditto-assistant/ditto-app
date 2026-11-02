@@ -1,4 +1,4 @@
-import { createEffect, on } from "solid-js"
+import { createEffect } from "solid-js"
 import {
   captureChatScrollState,
   type ChatScrollSnapshot,
@@ -51,27 +51,25 @@ export function useScrollPreservation(
   let scrollPreservationData: ChatScrollSnapshot | null = null
 
   // Restore scroll position after new content loads (when isFetching becomes false)
-  createEffect(
-    on(isFetching, (isFetchingNow, wasFetching) => {
-      // Detect transition from fetching to not fetching
-      if (!isFetchingNow && wasFetching && scrollPreservationData) {
-        requestAnimationFrame(() => {
-          const scrollContainer = document.querySelector(
-            containerSelector
-          ) as HTMLElement
-          if (!scrollContainer) return
+  createEffect(isFetching, (isFetchingNow, wasFetching) => {
+    // Detect transition from fetching to not fetching
+    if (!isFetchingNow && wasFetching && scrollPreservationData) {
+      requestAnimationFrame(() => {
+        const scrollContainer = document.querySelector(
+          containerSelector
+        ) as HTMLElement
+        if (!scrollContainer) return
 
-          restoreChatScrollState(scrollPreservationData, {
-            container: scrollContainer,
-            mode: "prepend",
-          })
-
-          // Clear the saved data
-          scrollPreservationData = null
+        restoreChatScrollState(scrollPreservationData, {
+          container: scrollContainer,
+          mode: "prepend",
         })
-      }
-    })
-  )
+
+        // Clear the saved data
+        scrollPreservationData = null
+      })
+    }
+  })
 
   return {
     preserveScrollPosition: () => {

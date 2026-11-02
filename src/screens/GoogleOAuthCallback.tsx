@@ -2,8 +2,8 @@ import { Capacitor } from "@capacitor/core"
 import { InAppBrowser } from "@capacitor/inappbrowser"
 import { useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, onMount, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { createSignal, onSettled, Show } from "solid-js"
+import { toast } from "@/lib/toast"
 import { exchangeGoogleCode } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
@@ -92,7 +92,7 @@ export default function GoogleOAuthCallback() {
     return true
   }
 
-  onMount(() => {
+  onSettled(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const error = params.get("error")

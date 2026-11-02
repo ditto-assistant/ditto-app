@@ -1,0 +1,666 @@
+import {
+  Check,
+  History,
+  LoaderCircle,
+  Pencil,
+  Plus,
+  Trash2,
+  UserRound,
+  X,
+} from "lucide-solid"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { toast } from "@/lib/toast"
+import {
+  FACT_ENTITY_SELF,
+  type MemoryFact,
+  type MemoryFactPast,
+  type MemoryFactTopic,
+} from "@/api/memoryFacts"
+import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
+import { Input } from "@/components/ui/input"
+import { useMemoryFacts } from "@/hooks/useMemoryFacts"
+import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { msg, T, type TranslateFn, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
+import { notifyError } from "@/lib/errors"
+
+/** Topic headings in the person's language; the server label is the fallback. */
+const TOPIC_LABELS: Record<string, string> = {
+  name: msg("Names"),
+  home: msg("Home"),
+  employer: msg("Work"),
+  occupation: msg("Role"),
+  birthday: msg("Birthdays"),
+  pronouns: msg("Pronouns"),
+  language: msg("Language"),
+  diet: msg("Diet"),
+  relationship_status: msg("Relationship"),
+  preference: msg("Preferences"),
+  health: msg("Health"),
+  hobby: msg("Hobbies"),
+}
+
+const topicLabel = (t: TranslateFn, topic: MemoryFactTopic): string => {
+  const known = TOPIC_LABELS[topic.key]
+  return known ? t(known) : topic.label
+}
+
+/**
+ * "daughter" → "Daughter"; the person themselves has no label. Two of a kind
+ * are told apart by name in the label ("cat nala", "cat duchess"); beside the
+ * value that name is said twice, so it is left off: "Cat · Nala".
+ */
+const entityLabel = (entity: string, value = ""): string => {
+  if (entity === FACT_ENTITY_SELF || entity === "") return ""
+  const name = value.trim()
+  // Compared over the label's own last characters, so a name whose case
+  // folding changes its length can never cut the label short.
+  const at = entity.length - name.length
+  const named =
+    name !== "" &&
+    at > 1 &&
+    entity[at - 1] === " " &&
+    entity.slice(at).toLowerCase() === name.toLowerCase()
+  const kind = named ? entity.slice(0, at).trim() : entity
+  return kind.charAt(0).toUpperCase() + kind.slice(1)
+}
+
+const formatMonth = (iso: string): string => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short" })
+}
+
+const formatDay = (iso: string): string => {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime())
+    ? ""
+    : date.toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      })
+}
+
+/**
+ * Past this many facts the page is long enough that finding "Health" means
+ * scrolling past everything above it, so the topics get shortcuts.
+ */
+const TOPIC_SHORTCUTS_FROM = 15
+
+const topicSectionId = (key: string) => `about-you-topic-${key}`
+
+interface FactGroup {
+  topic: MemoryFactTopic
+  facts: MemoryFact[]
+  /** What the topic's facts held before, newest first. */
+  past: MemoryFactPast[]
+}
+
+/**
+ * About you: what Ditto knows about the person right now, grouped by topic.
+ * Each fact says when they said it and links to the memory it came from; they
+ * can correct it, remove it, or add one themselves. Ditto carries these facts
+ * into every chat, so a change here is in the very next reply.
+ */
+const AboutYouView: Component = () => {
+  const t = useT()
+  const facts = useMemoryFacts()
+  const memoryViewer = useMemoryViewer()
+  const [adding, setAdding] = createSignal(false)
+  const [editingId, setEditingId] = createSignal<string | null>(null)
+  const [busyId, setBusyId] = createSignal<string | null>(null)
+
+  const groups = createMemo<FactGroup[]>(() => {
+    const list = facts.list()
+    if (!list) return []
+    return list.topics
+      .map((topic) => ({
+        topic,
+        facts: list.facts.filter((fact) => fact.topic === topic.key),
+        // A list saved in the browser before history existed has no `past`:
+        // the persisted query cache is not re-validated against the schema.
+        past: (list.past ?? []).filter((past) => past.topic === topic.key),
+      }))
+      .filter((group) => group.facts.length > 0 || group.past.length > 0)
+  })
+  const showShortcuts = () =>
+    groups().length > 2 &&
+    (facts.list()?.facts.length ?? 0) >= TOPIC_SHORTCUTS_FROM
+  const topics = () => facts.list()?.topics ?? []
+  const topicFor = (key: string) => topics().find((topic) => topic.key === key)
+
+  const undoRemove = async (removalId: string) => {
+    try {
+      await facts.undoRemove(removalId)
+    } catch (error) {
+      notifyError(error, t, { operation: t(msg("Couldn't put that back")) })
+    }
+  }
+
+  const remove = async (fact: MemoryFact) => {
+    setBusyId(fact.id)
+    try {
+      const removalId = await facts.remove(fact.id)
+      track("memories", { action: "fact_remove", topic: fact.topic })
+      toast(t(msg("Removed. Ditto won't use this any more.")), {
+        action: removalId
+          ? {
+              label: t(msg("Undo")),
+              onClick: () => void undoRemove(removalId),
+            }
+          : undefined,
+      })
+    } catch (error) {
+      notifyError(error, t, { operation: t(msg("Couldn't remove that")) })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const correct = async (fact: MemoryFact, value: string) => {
+    const next = value.trim()
+    if (!next || next === fact.value) {
+      setEditingId(null)
+      return
+    }
+    setBusyId(fact.id)
+    try {
+      await facts.save({ topic: fact.topic, entity: fact.entity, value: next })
+      track("memories", { action: "fact_correct", topic: fact.topic })
+      setEditingId(null)
+    } catch (error) {
+      notifyError(error, t, { operation: t(msg("Couldn't save that")) })
+      setBusyId(null)
+      return
+    }
+    try {
+      // A topic that holds several values added the new one beside the old,
+      // so the old one is taken away, and only after the new one is safely
+      // saved: a failed save must leave the fact as it was.
+      // Unless the save already replaced it: a change of case alone matches
+      // the same fact, and the old id is then no longer in the list.
+      if (
+        topicFor(fact.topic)?.multiple &&
+        facts.list()?.facts.some((current) => current.id === fact.id)
+      )
+        await facts.remove(fact.id)
+    } catch (error) {
+      // The new value is in; say so, and that the old one is still listed.
+      notifyError(error, t, {
+        operation: t(
+          msg("Saved the new value, but couldn't remove the old one")
+        ),
+      })
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div class="h-full overflow-y-auto" data-testid="about-you">
+      <div class="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-5">
+        <Switch>
+          <Match when={facts.flagKnown() && !facts.enabled()}>
+            <p class="py-10 text-center text-sm text-muted-foreground">
+              <T>This isn't available on your account yet.</T>
+            </p>
+          </Match>
+          <Match when={facts.failed()}>
+            <ErrorState
+              title={t(msg("Couldn't load what Ditto knows about you"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={facts.refetch}
+            />
+          </Match>
+          <Match when={facts.loading()}>
+            <div
+              role="status"
+              aria-label={t(msg("Loading what Ditto knows about you"))}
+              class="flex flex-col gap-3"
+            >
+              <For each={[0, 1, 2, 3]}>
+                {() => (
+                  <div class="h-14 w-full animate-pulse rounded-lg bg-muted" />
+                )}
+              </For>
+            </div>
+          </Match>
+          <Match when={facts.list()}>
+            <div class="flex items-start justify-between gap-3">
+              <p class="text-sm leading-relaxed text-muted-foreground">
+                <T>
+                  This is what Ditto knows about you right now, and it uses it
+                  in every chat. Correct anything that's wrong, or remove it.
+                </T>
+              </p>
+              <Show when={!adding()}>
+                <Button
+                  size="sm"
+                  class="shrink-0"
+                  onClick={() => setAdding(true)}
+                >
+                  <Plus />
+                  <T>Add</T>
+                </Button>
+              </Show>
+            </div>
+
+            <Show when={facts.list()?.historyPending}>
+              <p
+                role="status"
+                data-testid="about-you-history-pending"
+                class="flex items-center gap-2 rounded-lg border border-border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
+              >
+                <LoaderCircle class="h-4 w-4 shrink-0 animate-spin" />
+                <T>
+                  Ditto is reading your earlier conversations. What it finds
+                  will show up here in a few minutes.
+                </T>
+              </p>
+            </Show>
+
+            <Show when={adding()}>
+              <AddFactForm
+                topics={topics()}
+                onCancel={() => setAdding(false)}
+                onSave={async (input) => {
+                  try {
+                    await facts.save(input)
+                    track("memories", {
+                      action: "fact_add",
+                      topic: input.topic,
+                    })
+                    setAdding(false)
+                  } catch (error) {
+                    notifyError(error, t, {
+                      operation: t(msg("Couldn't save that")),
+                    })
+                  }
+                }}
+              />
+            </Show>
+
+            <Show
+              when={groups().length > 0}
+              fallback={
+                <Show when={!adding()}>
+                  <div class="flex flex-col items-center gap-3 rounded-lg border border-dashed border-border px-6 py-10 text-center">
+                    <div class="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                      <UserRound class="h-6 w-6" />
+                    </div>
+                    <p class="max-w-sm text-sm text-muted-foreground">
+                      <T>
+                        Nothing here yet. As you chat, Ditto notes lasting
+                        things about you, like where you live or what you
+                        prefer. You can also add them yourself.
+                      </T>
+                    </p>
+                  </div>
+                </Show>
+              }
+            >
+              <Show when={showShortcuts()}>
+                <nav
+                  aria-label={t(msg("Jump to a topic"))}
+                  class="flex flex-wrap gap-1.5"
+                >
+                  <For each={groups()}>
+                    {(group) => (
+                      <button
+                        type="button"
+                        class="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+                        onClick={() =>
+                          document
+                            .getElementById(topicSectionId(group.topic.key))
+                            ?.scrollIntoView({
+                              behavior: "smooth",
+                              block: "start",
+                            })
+                        }
+                      >
+                        {topicLabel(t, group.topic)}
+                        <span class="text-muted-foreground">
+                          {group.facts.length + group.past.length}
+                        </span>
+                      </button>
+                    )}
+                  </For>
+                </nav>
+              </Show>
+              <For each={groups()}>
+                {(group) => (
+                  <section
+                    id={topicSectionId(group.topic.key)}
+                    class="scroll-mt-4"
+                    aria-label={topicLabel(t, group.topic)}
+                  >
+                    <h2 class="mb-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {topicLabel(t, group.topic)}
+                    </h2>
+                    <ul class="divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-card empty:hidden">
+                      <For each={group.facts}>
+                        {(fact) => (
+                          <FactRow
+                            fact={fact}
+                            editing={editingId() === fact.id}
+                            busy={busyId() === fact.id}
+                            openingSource={
+                              !!fact.sourceMemoryId &&
+                              memoryViewer.isLoading(fact.sourceMemoryId)
+                            }
+                            onEdit={() => setEditingId(fact.id)}
+                            onCancelEdit={() => setEditingId(null)}
+                            onSave={(value) => void correct(fact, value)}
+                            onRemove={() => void remove(fact)}
+                            onViewSource={() => {
+                              // The id is the memory's own, in the
+                              // person's main memory whatever graph is open.
+                              if (fact.sourceMemoryId)
+                                void memoryViewer.viewMemory(
+                                  fact.sourceMemoryId,
+                                  ""
+                                )
+                            }}
+                          />
+                        )}
+                      </For>
+                    </ul>
+                    <Show when={group.past.length > 0}>
+                      <PastFacts past={group.past} />
+                    </Show>
+                  </section>
+                )}
+              </For>
+            </Show>
+          </Match>
+        </Switch>
+      </div>
+    </div>
+  )
+}
+
+const FactRow: Component<{
+  fact: MemoryFact
+  editing: boolean
+  busy: boolean
+  openingSource: boolean
+  onEdit: () => void
+  onCancelEdit: () => void
+  onSave: (value: string) => void
+  onRemove: () => void
+  onViewSource: () => void
+}> = (props) => {
+  const t = useT()
+  const [draft, setDraft] = createSignal("")
+  const about = () => entityLabel(props.fact.entity, props.fact.value)
+  const described = () =>
+    about() ? `${about()}: ${props.fact.value}` : props.fact.value
+
+  return (
+    <li class="flex min-h-14 items-center gap-3 px-3 py-2.5">
+      <Show
+        when={props.editing}
+        fallback={
+          <>
+            <div class="min-w-0 flex-1">
+              <p class="break-words text-sm text-foreground">
+                <Show when={about()}>
+                  <span class="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                    {about()}
+                  </span>
+                </Show>
+                <span class="font-medium">{props.fact.value}</span>
+              </p>
+              <p class="mt-0.5 text-xs text-muted-foreground">
+                <Show
+                  when={props.fact.origin === "extracted"}
+                  fallback={t(msg("You added this on {{date}}"), {
+                    date: formatDay(props.fact.since),
+                  })}
+                >
+                  <Show
+                    when={props.fact.firstSaid}
+                    fallback={t(msg("You said this on {{date}}"), {
+                      date: formatDay(props.fact.since),
+                    })}
+                  >
+                    {(first) =>
+                      t(
+                        msg(
+                          "You first said this on {{first}}, most recently on {{date}}"
+                        ),
+                        {
+                          first: formatDay(first()),
+                          date: formatDay(props.fact.since),
+                        }
+                      )
+                    }
+                  </Show>
+                  <Show when={props.fact.sourceMemoryId}>
+                    {" · "}
+                    <button
+                      type="button"
+                      class="underline underline-offset-2 hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 disabled:opacity-60"
+                      disabled={props.openingSource}
+                      onClick={props.onViewSource}
+                    >
+                      <T>See the memory</T>
+                    </button>
+                  </Show>
+                </Show>
+              </p>
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={props.busy}
+              aria-label={t(msg("Correct: {{fact}}"), { fact: described() })}
+              title={t(msg("Correct"))}
+              onClick={() => {
+                setDraft(props.fact.value)
+                props.onEdit()
+              }}
+            >
+              <Pencil />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              disabled={props.busy}
+              aria-label={t(msg("Remove: {{fact}}"), { fact: described() })}
+              title={t(msg("Remove"))}
+              onClick={props.onRemove}
+            >
+              <Trash2 />
+            </Button>
+          </>
+        }
+      >
+        <form
+          class="flex w-full items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault()
+            props.onSave(draft())
+          }}
+        >
+          <Show when={about()}>
+            <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+              {about()}
+            </span>
+          </Show>
+          <Input
+            // Selected, so typing replaces the old value: this is a correction.
+            ref={(el) =>
+              queueMicrotask(() => {
+                el.focus()
+                el.select()
+              })
+            }
+            value={draft()}
+            maxlength={200}
+            aria-label={t(msg("Corrected value"))}
+            onInput={(event) => setDraft(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") props.onCancelEdit()
+            }}
+          />
+          <Button
+            type="submit"
+            size="icon"
+            disabled={props.busy || !draft().trim()}
+            aria-label={t(msg("Save"))}
+            title={t(msg("Save"))}
+          >
+            <Check />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={props.busy}
+            aria-label={t(msg("Cancel"))}
+            title={t(msg("Cancel"))}
+            onClick={props.onCancelEdit}
+          >
+            <X />
+          </Button>
+        </form>
+      </Show>
+    </li>
+  )
+}
+
+const AddFactForm: Component<{
+  topics: MemoryFactTopic[]
+  onCancel: () => void
+  onSave: (input: {
+    topic: string
+    entity: string
+    value: string
+  }) => Promise<void>
+}> = (props) => {
+  const t = useT()
+  const [topic, setTopic] = createSignal(props.topics[0]?.key ?? "")
+  const [entity, setEntity] = createSignal("")
+  const [value, setValue] = createSignal("")
+  const [saving, setSaving] = createSignal(false)
+
+  return (
+    <form
+      class="flex flex-col gap-3 rounded-lg border border-border bg-card p-3"
+      aria-label={t(msg("Add something about you"))}
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!value().trim() || saving()) return
+        setSaving(true)
+        void props
+          .onSave({ topic: topic(), entity: entity().trim(), value: value() })
+          .finally(() => setSaving(false))
+      }}
+    >
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <T>Topic</T>
+          <select
+            class="h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+            value={topic()}
+            onChange={(event) => setTopic(event.currentTarget.value)}
+          >
+            <For each={props.topics}>
+              {(option) => (
+                <option value={option.key}>{topicLabel(t, option)}</option>
+              )}
+            </For>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+          <T>Who or what it's about</T>
+          <Input
+            value={entity()}
+            maxlength={60}
+            placeholder={t(msg("Me (or: my daughter, my dog, coffee)"))}
+            onInput={(event) => setEntity(event.currentTarget.value)}
+          />
+        </label>
+      </div>
+      <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+        <T>What Ditto should know</T>
+        <Input
+          ref={(el) => queueMicrotask(() => el.focus())}
+          value={value()}
+          maxlength={200}
+          placeholder={t(msg("For example: Denver"))}
+          onInput={(event) => setValue(event.currentTarget.value)}
+        />
+      </label>
+      <div class="flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          disabled={saving()}
+          onClick={props.onCancel}
+        >
+          <T>Cancel</T>
+        </Button>
+        <Button type="submit" size="sm" disabled={saving() || !value().trim()}>
+          <T>Save</T>
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+export default AboutYouView
+
+/**
+ * What a topic's facts held before: where the person lived before they
+ * moved, a hobby they gave up. Quieter than the facts above it, with the
+ * stretch of time each held, so it reads as history and never as now.
+ */
+const PastFacts: Component<{ past: MemoryFactPast[] }> = (props) => {
+  const t = useT()
+  return (
+    <div class="mt-2 px-1" data-testid="about-you-past">
+      <p class="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+        <History class="h-3.5 w-3.5" aria-hidden="true" />
+        <T>Before</T>
+      </p>
+      <ul class="flex flex-col gap-1">
+        <For each={props.past}>
+          {(past) => {
+            const about = entityLabel(past.entity, past.value)
+            const range = t(msg("{{from}} to {{until}}"), {
+              from: formatMonth(past.from),
+              until: formatMonth(past.until),
+            })
+            return (
+              <li class="flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted-foreground">
+                <Show when={about}>
+                  <span class="rounded bg-muted/60 px-1.5 py-0.5">{about}</span>
+                </Show>
+                <span class="text-foreground/70">{past.value}</span>
+                <span>
+                  {past.how === "ended"
+                    ? t(msg("{{range}}, then ended"), { range })
+                    : t(msg("{{range}}, then changed"), { range })}
+                </span>
+              </li>
+            )
+          }}
+        </For>
+      </ul>
+    </div>
+  )
+}

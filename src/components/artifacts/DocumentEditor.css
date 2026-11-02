@@ -1,0 +1,758 @@
+/* Document chrome is separate from document typography. Stored inline styles
+   remain authoritative inside the page, regardless of the selected app theme. */
+/* Portals live outside the V2 shell, so use the active global theme tokens. */
+html
+  :is(
+    .doc-menu,
+    .doc-link-popover,
+    .doc-shortcuts-popover,
+    .document-outline-popover
+  ) {
+  --app-surface: var(--background);
+  --app-ink: var(--foreground);
+  --app-muted: var(--muted-foreground);
+  --app-line: var(--border);
+  --app-raised: var(--muted);
+  z-index: 140;
+}
+.file-preview.is-document .preview-bar {
+  min-height: 68px;
+  padding: 8px 16px 8px 8px;
+}
+.file-preview.is-document .preview-document-icon {
+  box-sizing: content-box;
+  padding: 7px;
+  border-radius: 8px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+html .file-preview.is-document .preview-title {
+  font-family: var(--font-brand, Arial, sans-serif);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.file-preview.is-document .preview-document-secondary {
+  display: none;
+}
+.file-preview.is-document:has(.doc-compatibility) .preview-source-action {
+  display: flex;
+}
+html .preview-mobile-document-action {
+  display: flex;
+}
+.file-preview.is-document .preview-ribbon {
+  display: flex;
+}
+.file-preview.is-document .preview-save {
+  border-radius: 20px;
+  padding-inline: 16px;
+}
+.file-preview.is-document .preview-save:disabled {
+  border-color: transparent;
+}
+.doc-editor {
+  --doc-paper: #fff;
+  --doc-text: #202124;
+  --doc-rule: #dadce0;
+  --doc-selection: #d3e3fd;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--app-surface);
+}
+.doc-editor.doc-dark-page {
+  --doc-paper: var(--app-surface);
+  --doc-text: var(--app-ink);
+  --doc-rule: var(--app-line);
+  --doc-selection: var(--app-raised);
+}
+.document-workspace:has(.doc-canvas) {
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--app-surface);
+}
+.document-workspace-content:has(.doc-canvas),
+.preview-wysiwyg:has(.doc-canvas),
+.doc-editor:has(.doc-canvas) {
+  display: contents;
+}
+.document-workspace:has(.doc-canvas) .document-outline {
+  grid-column: 2;
+  grid-row: 1 / -1;
+  border-right: 0;
+  border-left: 1px solid var(--app-line);
+  background: transparent;
+}
+.document-workspace.is-outline-open:not(.is-outline-narrow):has(.doc-canvas) {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.document-workspace.is-outline-collapsed .doc-toolbar {
+  padding-left: 10px;
+}
+.doc-toolbar {
+  z-index: 5;
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex: none;
+  align-items: center;
+  gap: 0;
+  margin: 0 12px 8px;
+  border: 0;
+  border-radius: 24px;
+  padding: 5px 10px;
+  overflow-x: auto;
+  background: var(--app-raised);
+  color: var(--app-ink);
+  cursor: default;
+  scrollbar-width: thin;
+}
+.doc-group {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 1px;
+  padding-inline: 4px;
+}
+.doc-group + .doc-group {
+  border-left: 1px solid var(--app-line);
+}
+html .doc-toolbar :is(button, input),
+html .doc-menu [role="menuitem"],
+html .doc-menu [role="menuitemradio"],
+html .doc-status button {
+  font-family: var(--font-brand, Arial, sans-serif);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.doc-tool,
+.doc-menu-trigger {
+  display: inline-flex;
+  min-width: 32px;
+  height: 32px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 5px;
+  padding: 0 7px;
+  background: transparent;
+  color: var(--app-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.doc-tool {
+  width: 32px;
+  padding: 0;
+}
+.doc-tool:hover,
+.doc-menu-trigger:hover,
+.doc-tool[aria-pressed="true"],
+.doc-menu-trigger[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--app-ink) 10%, transparent);
+}
+.doc-tool:disabled,
+.doc-menu-trigger:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.doc-menu-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.doc-paragraph {
+  width: 112px;
+  justify-content: space-between;
+}
+.doc-font {
+  width: 94px;
+  justify-content: space-between;
+}
+.doc-zoom {
+  width: 70px;
+  justify-content: space-between;
+}
+.doc-more-trigger > svg:last-child {
+  display: none;
+}
+.doc-size {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+.doc-size .doc-tool {
+  width: 26px;
+  min-width: 26px;
+}
+.doc-size input {
+  width: 36px;
+  height: 26px;
+  border: 1px solid var(--app-line);
+  border-radius: 3px;
+  padding: 0 2px;
+  background: transparent;
+  color: var(--app-ink);
+  text-align: center;
+  appearance: textfield;
+}
+.doc-size input::-webkit-inner-spin-button,
+.doc-size input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.doc-menu {
+  min-width: 180px;
+}
+.doc-menu [role^="menuitem"] {
+  min-height: 34px;
+}
+.doc-menu-check {
+  margin-left: auto;
+}
+.doc-overflow-item {
+  display: none;
+}
+.file-preview .doc-canvas {
+  min-width: 0;
+  min-height: 0;
+  grid-column: 2;
+  grid-row: 2;
+  padding: 28px clamp(20px, 4vw, 56px) 64px;
+  overflow: auto;
+  background: var(--app-raised);
+  scrollbar-gutter: stable both-edges;
+}
+.document-workspace.is-outline-collapsed .doc-canvas {
+  grid-column: 1 / -1;
+}
+html .file-preview .artifact-markdown-preview.doc-page {
+  position: relative;
+  width: min(816px, 100%);
+  max-width: 816px;
+  --doc-page-pad-x: clamp(32px, 8cqi, 96px);
+  /* The editor itself owns the full multi-page scroll height. */
+  aspect-ratio: auto;
+  height: max-content;
+  min-height: var(--doc-page-height, 1056px);
+  margin: 0 auto;
+  border: 1px solid var(--doc-rule);
+  border-radius: 0;
+  padding: 76px var(--doc-page-pad-x) 88px;
+  background-color: var(--app-raised);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--doc-paper) 0,
+    var(--doc-paper) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) calc(var(--doc-page-height, 1056px) - 1px),
+    var(--doc-rule) var(--doc-page-height, 1056px),
+    var(--app-raised) var(--doc-page-height, 1056px)
+      calc(var(--doc-page-height, 1056px) + var(--doc-page-gap, 28px))
+  );
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  color: var(--doc-text);
+  font-family: var(--font-brand, Arial, sans-serif);
+  font-size: 16px;
+  font-weight: 400;
+  font-synthesis: weight style;
+  line-height: 1.5;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  zoom: var(--doc-zoom);
+}
+.doc-page-break {
+  position: relative;
+  width: calc(100% + var(--doc-page-pad-x) + var(--doc-page-pad-x));
+  margin-left: calc(0px - var(--doc-page-pad-x));
+  pointer-events: none;
+}
+.doc-page li {
+  position: relative;
+}
+.doc-page .ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+.doc-page.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}
+.doc-page .ProseMirror-gapcursor::after {
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--doc-text);
+  content: "";
+}
+.doc-page img.ProseMirror-separator {
+  display: inline;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  margin: 0;
+}
+html .file-preview .artifact-markdown-preview.doc-page:focus-visible {
+  outline: 2px solid var(--doc-rule);
+  outline-offset: 8px;
+  box-shadow: none;
+}
+html .file-preview .artifact-markdown-preview.doc-page::after {
+  display: none;
+}
+html .product-shell.studio-shell .doc-page :is(h1, h2, h3, h4, h5, h6, th),
+html .file-preview .doc-page :is(h1, h2, h3, h4, h5, h6, th) {
+  font-family: inherit;
+  font-weight: 400;
+  letter-spacing: normal;
+  color: inherit;
+}
+html .file-preview .doc-page h1 {
+  margin: 24px 0 16px;
+  font-size: 32px;
+  line-height: 1.25;
+}
+html .file-preview .doc-page h2 {
+  margin: 24px 0 12px;
+  font-size: 24px;
+  line-height: 1.3;
+}
+html .file-preview .doc-page h3 {
+  margin: 20px 0 8px;
+  font-size: 20px;
+  line-height: 1.4;
+}
+html .file-preview .doc-page h4 {
+  font-size: 18px;
+}
+html .file-preview .doc-page :is(h5, h6) {
+  font-size: 16px;
+}
+html .file-preview .doc-page > :first-child {
+  margin-top: 0;
+}
+html .product-shell.studio-shell .doc-page :is(strong, b),
+html .file-preview .doc-page :is(strong, b) {
+  font-weight: 700;
+}
+html .file-preview .doc-page p {
+  margin: 0 0 12px;
+}
+html .file-preview .doc-page li > p {
+  margin: 0;
+}
+.doc-page a {
+  color: #1967d2;
+  text-decoration: underline;
+  cursor: text;
+}
+.doc-dark-page .doc-page a {
+  color: #8ab4f8;
+}
+.doc-page ::selection {
+  background: var(--doc-selection);
+}
+.doc-page blockquote {
+  border-left: 3px solid var(--doc-rule);
+  padding-left: 20px;
+  margin-block: 16px;
+}
+.doc-page pre {
+  margin-block: 16px;
+  border-radius: 4px;
+  padding: 16px;
+  background: color-mix(in srgb, var(--doc-text) 6%, var(--doc-paper));
+  color: var(--doc-text);
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.doc-page code {
+  font-family: "Courier New", monospace;
+}
+html .file-preview .doc-page table {
+  table-layout: fixed;
+  border-collapse: collapse;
+  width: 100%;
+  margin-block: 16px;
+  overflow: hidden;
+}
+html .file-preview .doc-page :is(td, th) {
+  position: relative;
+  min-width: 48px;
+  border: 1px solid var(--doc-rule);
+  padding: 8px 10px;
+  vertical-align: top;
+  background: transparent;
+}
+html .file-preview .doc-page th {
+  background: color-mix(in srgb, var(--doc-text) 5%, var(--doc-paper));
+}
+.doc-page .selectedCell::after {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: #b4d5ff66;
+  content: "";
+  pointer-events: none;
+}
+.doc-page .ProseMirror-selectednode {
+  outline: 2px solid #1a73e8;
+}
+.doc-page ul[data-type="taskList"] {
+  padding-left: 0;
+  list-style: none;
+}
+.doc-page li[data-type="taskItem"] {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.doc-page li[data-type="taskItem"] > label {
+  flex: none;
+}
+.doc-page li[data-type="taskItem"] > div {
+  flex: 1;
+  min-width: 0;
+}
+.doc-page img {
+  max-width: 100%;
+  height: auto;
+}
+.doc-status {
+  display: flex;
+  min-height: 32px;
+  grid-column: 1 / -1;
+  grid-row: 3;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 20px;
+  background: var(--app-surface);
+  color: var(--app-muted);
+  font-family: var(--font-brand, Arial, sans-serif);
+  font-size: 12px;
+}
+.doc-status button {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.doc-compatibility {
+  padding: 12px 20px;
+  color: var(--app-muted);
+  font-size: 13px;
+}
+.doc-link-popover {
+  width: min(340px, calc(100vw - 32px));
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  z-index: 60;
+}
+.doc-shortcuts-popover {
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(520px, calc(100dvh - 32px));
+  overflow: auto;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  padding: 16px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+}
+.doc-shortcuts-popover h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.doc-shortcuts-popover dl {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+}
+.doc-shortcuts-popover dl > div {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.doc-shortcuts-popover dt {
+  color: var(--app-ink);
+  font-size: 13px;
+}
+.doc-shortcuts-popover dd {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin: 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.doc-shortcuts-popover kbd {
+  border: 1px solid var(--app-line);
+  border-radius: 5px;
+  padding: 2px 5px;
+  background: var(--app-raised);
+  font: inherit;
+  white-space: nowrap;
+}
+.doc-link-popover form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.doc-link-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.doc-link-field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid var(--app-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: transparent;
+  color: inherit;
+}
+.doc-link-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.doc-link-actions button {
+  min-height: 36px;
+  border-radius: 6px;
+  padding: 0 12px;
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+.doc-link-actions button[type="submit"] {
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+.doc-menu[data-compact="true"] .doc-overflow-item {
+  display: flex;
+}
+@container v2-document-pane (max-width: 759px) {
+  .file-preview .doc-canvas {
+    grid-column: 1 / -1;
+    padding: 16px 12px 32px;
+  }
+  .document-workspace.is-outline-collapsed .doc-toolbar {
+    padding-left: 10px;
+  }
+  html .file-preview .artifact-markdown-preview.doc-page {
+    padding: 40px clamp(24px, 8cqi, 56px) 56px;
+  }
+}
+@media (max-width: 767px) {
+  .file-preview.is-document .preview-ribbon {
+    display: none;
+  }
+  .doc-toolbar {
+    min-height: 52px;
+    margin: 0 4px 4px;
+    border-radius: 12px;
+    padding: 4px;
+  }
+  .doc-tool,
+  .doc-menu-trigger {
+    height: 44px;
+    min-width: 44px;
+  }
+  .doc-tool {
+    width: 44px;
+  }
+  .doc-size .doc-tool {
+    width: 44px;
+    min-width: 44px;
+  }
+  .doc-size input {
+    width: 44px;
+    height: 40px;
+  }
+  .file-preview .doc-canvas {
+    padding: 0;
+    scrollbar-gutter: auto;
+    background: var(--doc-paper);
+  }
+  html .file-preview .artifact-markdown-preview.doc-page {
+    width: 100%;
+    aspect-ratio: auto;
+    min-height: var(--doc-page-height, calc(100vw * 22 / 17));
+    --doc-page-pad-x: 20px;
+    border: 0;
+    padding: 24px 20px 48px;
+    background-color: var(--doc-paper);
+    background-image: none;
+    box-shadow: none;
+  }
+  .doc-status button {
+    min-height: 44px;
+  }
+  .doc-link-actions button {
+    min-height: 44px;
+  }
+}
+
+/* Wide text stays fluid instead of using the portrait starting proportions. */
+html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
+  max-width: 1100px;
+  aspect-ratio: auto;
+}
+.document-workspace .doc-toolbar {
+  padding-left: 48px;
+}
+.document-workspace.is-outline-collapsed .doc-reading-toolbar {
+  padding-left: 48px;
+}
+.doc-reading-toolbar {
+  min-height: 44px;
+  gap: 8px;
+}
+.doc-reading-zoom select {
+  min-height: 36px;
+  border: 0;
+  border-radius: 6px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--app-ink);
+  font: inherit;
+}
+.doc-view-menu {
+  z-index: 140;
+}
+.doc-view-info {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.doc-view-info span {
+  color: var(--app-muted);
+  font-size: 12px;
+}
+.doc-search-panel {
+  position: absolute;
+  z-index: 10;
+  top: 56px;
+  right: 16px;
+  width: min(420px, calc(100% - 32px));
+  padding: 12px;
+  border: 1px solid var(--app-line);
+  border-radius: 12px;
+  background: var(--app-surface);
+  color: var(--app-ink);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.15);
+}
+.doc-find-row,
+.doc-find-actions,
+.doc-find-meta {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.doc-search-panel input {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 8px;
+  border: 1px solid var(--app-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 14px;
+}
+.doc-search-panel button {
+  display: inline-flex;
+  min-width: 40px;
+  min-height: 40px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-ink);
+  padding: 8px;
+}
+.doc-search-panel button:hover {
+  background: var(--app-raised);
+}
+.doc-search-panel button:disabled {
+  opacity: 0.4;
+}
+.doc-search-panel :is(button, input):focus-visible,
+.doc-reading-zoom select:focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+.doc-find-meta {
+  min-height: 36px;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--app-muted);
+}
+.doc-find-actions {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.doc-find-actions button {
+  background: var(--app-raised);
+  font-size: 13px;
+}
+.file-preview.is-document .preview-edit-mode span {
+  display: inline;
+}
+@media (max-width: 899px), (pointer: coarse) {
+  .doc-reading-zoom select,
+  .doc-search-panel button,
+  .doc-search-panel input,
+  .doc-view-menu [role^="menuitem"] {
+    min-height: 44px;
+  }
+  .doc-search-panel button {
+    min-width: 44px;
+  }
+  .file-preview.is-document .preview-edit-mode {
+    width: auto;
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+  .file-preview.is-document .preview-back {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+@media (max-width: 767px) {
+  .doc-search-panel {
+    top: 60px;
+    right: 8px;
+    width: calc(100% - 16px);
+    padding: 8px;
+  }
+  .doc-search-panel input {
+    font-size: 16px;
+  }
+  .doc-reading-toolbar .doc-menu-trigger {
+    min-height: 44px;
+  }
+  html .file-preview .artifact-markdown-preview.doc-page:focus-visible {
+    outline-offset: -2px;
+  }
+}

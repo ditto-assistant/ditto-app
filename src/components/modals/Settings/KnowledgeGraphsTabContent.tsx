@@ -1,30 +1,35 @@
+import { deepData, queryData } from "@/lib/queryData"
 import {
   Building2,
+  type DittoAppIconProps,
   Globe,
   Loader2,
   Lock,
-  type LucideProps,
   Network,
   Trash2,
   UserRoundMinus,
   UserRoundPlus,
   Users,
-} from "lucide-solid"
+} from "@/components/shell/AppIcons"
 import {
   type Accessor,
   type Component,
   createEffect,
   createMemo,
   createSignal,
+  deep,
+  flush,
   For,
   Match,
   Switch as MatchSwitch,
   Show,
+  snapshot,
 } from "solid-js"
-import { useQueryClient } from "@tanstack/solid-query"
-import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js"
+import { toast } from "@/lib/toast"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
+import type { Company } from "@/api/companies"
 import {
   friendShareDisplayName,
   knowledgeGraphDisplayName,
@@ -38,6 +43,10 @@ import {
 import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
+import {
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -56,13 +65,12 @@ import GraphSwitcher from "@/components/GraphSwitcher"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import {
   accessibleGraphToApp,
-  applyOptimisticCompanyShare,
   canManageAccessibleGraph,
   guestShareDisplayName,
   guestShareInput,
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
-import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
+import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -79,6 +87,50 @@ import {
   useUpdateKnowledgeGraphSharingSettings,
 } from "@/hooks/useKnowledgeGraphs"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+import { serviceURL } from "@/lib/previewEnvironment"
+
+function createRetainedQueryList<T, D>(
+  query: { isSuccess: boolean; data?: D; error?: unknown },
+  scope: Accessor<string>,
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const { user } = useAuth()
+  const [items, setItems] = createStore<T[]>([])
+  let retainedScope = `${user()?.uid ?? ""}:${scope()}`
+  createEffect(
+    () => [user()?.uid, scope()],
+    () => {
+      const nextScope = `${user()?.uid ?? ""}:${scope()}`
+      if (nextScope !== retainedScope || !user()?.uid) {
+        retainedScope = nextScope
+        setItems(reconcile([], (item) => item[key]))
+      }
+    }
+  )
+  createEffect(
+    () => [
+      query.error,
+      query.isSuccess,
+      query.isSuccess ? deep(query.data) : undefined,
+    ],
+    () => {
+      if (
+        hasErrorStatus(query.error, 401) ||
+        hasErrorStatus(query.error, 403)
+      ) {
+        setItems(reconcile([], (item) => item[key]))
+      } else if (query.isSuccess && query.data !== undefined) {
+        setItems(
+          reconcile([...select(snapshot(query.data))], (item) => item[key])
+        )
+      }
+    }
+  )
+  return items
+}
 
 function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
   return (
@@ -109,8 +161,8 @@ function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
         {/* Not unpausable by you — the owner controls sharing. */}
         <p class="mt-1 text-xs text-muted-foreground">
           <T>
-            The owner stopped sharing this workspace, so it's excluded from
-            memory search. Remove it, or it resumes if they share again.
+            The owner stopped sharing this Space, so it's excluded from memory
+            search. Remove it, or it resumes if they share again.
           </T>
         </p>
       </Show>
@@ -153,21 +205,21 @@ export function canEditVisibility(state: {
 const VISIBILITY_OPTIONS: {
   id: Visibility
   label: string
-  icon: Component<LucideProps>
+  icon: Component<DittoAppIconProps>
   description: string
 }[] = [
   {
     id: "private",
     label: msg("Private"),
     icon: Lock,
-    description: msg("Only you can access your workspace."),
+    description: msg("Only you can access your Space."),
   },
   {
     id: "friends",
     label: msg("Specific friends"),
     icon: Users,
     description: msg(
-      "Only the friends you choose can search and read your workspace."
+      "Only the friends you choose can search and read your Space."
     ),
   },
   {
@@ -175,7 +227,7 @@ const VISIBILITY_OPTIONS: {
     label: msg("Public"),
     icon: Globe,
     description: msg(
-      "Anyone can search and read your workspace, but cannot edit it."
+      "Anyone can search and read your Space, but cannot edit it."
     ),
   },
 ]
@@ -185,14 +237,16 @@ const GROUP_VISIBILITY_OPTIONS = [
     id: "private" as const,
     label: msg("Restricted"),
     icon: Lock,
-    description: msg("Only people and groups with access can open this group."),
+    description: msg(
+      "Only people and members of Spaces with access can open this Space."
+    ),
   },
   {
     id: "public" as const,
     label: msg("Public"),
     icon: Globe,
     description: msg(
-      "Anyone can read this group. Editors listed below can also contribute."
+      "Anyone can read this Space. Editors listed below can also contribute."
     ),
   },
 ]
@@ -213,13 +267,18 @@ function FriendShareManager(props: {
 
   const submit = () => {
     if (!normalized() || share.isPending) return
-    share.mutate(normalized(), { onSuccess: () => setUsername("") })
+    void share
+      .mutate(normalized())
+      .then(() => {
+        setUsername("")
+      })
+      .catch(() => {})
   }
 
   const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
     showConfirmationDialog({
       title: t(msg("Revoke access")),
-      content: t(msg("Revoke workspace access for @{{username}}?"), {
+      content: t(msg("Revoke Space access for @{{username}}?"), {
         username: s.friendUsername,
       }),
       confirmLabel: t(msg("Revoke")),
@@ -262,17 +321,17 @@ function FriendShareManager(props: {
         <Match when={props.shares.length > 0}>
           <ul
             class="space-y-2"
-            aria-label={t(msg("Friends your workspace is shared with"))}
+            aria-label={t(msg("Friends your Space is shared with"))}
           >
-            <For each={props.shares}>
+            <For each={props.shares} keyed={(item) => item.id}>
               {(s) => (
                 <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
                   <div class="min-w-0">
                     <p class="truncate text-sm font-medium">
-                      {friendShareDisplayName(s)}
+                      {friendShareDisplayName(s())}
                     </p>
                     <p class="truncate text-xs text-muted-foreground">
-                      @{s.friendUsername}
+                      @{s().friendUsername}
                     </p>
                   </div>
                   <Button
@@ -280,7 +339,7 @@ function FriendShareManager(props: {
                     variant="outline"
                     class="text-destructive"
                     disabled={revoke.isPending}
-                    onClick={() => confirmRevoke(s)}
+                    onClick={() => confirmRevoke(s())}
                   >
                     <UserRoundMinus class="h-4 w-4" />
                     <T>Revoke</T>
@@ -309,36 +368,43 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const [principal, setPrincipal] = createSignal("")
   const [role, setRole] = createSignal("viewer")
   const [pendingGuest, setPendingGuest] = createSignal<string | null>(null)
+  const retainedShares = createRetainedQueryList(
+    sharesQuery,
+    props.appId,
+    (data) => data.shares,
+    "id"
+  )
   const guests = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (entry) => entry.subjectType === "user"
-        )
+    retainedShares.filter((entry) => entry.subjectType === "user")
   )
   const normalized = () => principal().trim()
 
   const addGuest = () => {
     if (!normalized() || share.isPending) return
-    share.mutate(
-      { ...guestShareInput(normalized()), role: role() },
-      { onSuccess: () => setPrincipal("") }
-    )
+    void share
+      .mutate({ ...guestShareInput(normalized()), role: role() })
+      .then(() => {
+        setPrincipal("")
+      })
+      .catch(() => {})
   }
 
   const updateRole = (guest: GraphShare, nextRole: string) => {
     if (guest.role === nextRole) return
     setPendingGuest(guest.id)
-    share.mutate(
-      { userUid: guest.subjectId, role: nextRole },
-      { onSettled: () => setPendingGuest(null) }
-    )
+    flush()
+    void share
+      .mutate({ userUid: guest.subjectId, role: nextRole })
+      .catch(() => {})
+      .finally(() => {
+        setPendingGuest(null)
+      })
   }
 
   const removeGuest = (guest: GraphShare) => {
     showConfirmationDialog({
       title: t(msg("Remove guest access")),
-      content: t(msg("Remove {{name}} from this group?"), {
+      content: t(msg("Remove {{name}} from this Space?"), {
         name: guestShareDisplayName(guest),
       }),
       confirmLabel: t(msg("Remove")),
@@ -394,36 +460,36 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
       </Show>
       <Show when={guests().length > 0}>
         <ul class="space-y-2" aria-label={t(msg("Guests with access"))}>
-          <For each={guests()}>
+          <For each={guests()} keyed={(item) => item.id}>
             {(guest) => (
               <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
                 <div class="min-w-0">
                   <div class="flex items-center gap-2">
                     <p class="truncate text-sm font-medium">
-                      {guestShareDisplayName(guest)}
+                      {guestShareDisplayName(guest())}
                     </p>
                     <Badge variant="outline">
                       <T>Guest</T>
                     </Badge>
                   </div>
-                  <Show when={guest.subjectUsername || guest.subjectEmail}>
+                  <Show when={guest().subjectUsername || guest().subjectEmail}>
                     <p class="truncate text-xs text-muted-foreground">
-                      {guest.subjectUsername
-                        ? `@${guest.subjectUsername}`
-                        : guest.subjectEmail}
+                      {guest().subjectUsername
+                        ? `@${guest().subjectUsername}`
+                        : guest().subjectEmail}
                     </p>
                   </Show>
                 </div>
                 <div class="flex items-center gap-2">
                   <select
                     class="h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-32"
-                    value={guest.role}
-                    disabled={pendingGuest() === guest.id}
+                    value={guest().role}
+                    disabled={pendingGuest() === guest().id}
                     onChange={(event) =>
-                      updateRole(guest, event.currentTarget.value)
+                      updateRole(guest(), event.currentTarget.value)
                     }
                     aria-label={t(msg("Access for {{name}}"), {
-                      name: guestShareDisplayName(guest),
+                      name: guestShareDisplayName(guest()),
                     })}
                   >
                     <For each={GUEST_ROLE_OPTIONS}>
@@ -437,10 +503,10 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
                     variant="ghost"
                     class="text-muted-foreground hover:text-destructive"
                     aria-label={t(msg("Remove {{name}}"), {
-                      name: guestShareDisplayName(guest),
+                      name: guestShareDisplayName(guest()),
                     })}
                     disabled={revoke.isPending}
-                    onClick={() => removeGuest(guest)}
+                    onClick={() => removeGuest(guest())}
                   >
                     <UserRoundMinus class="h-4 w-4" />
                   </Button>
@@ -454,192 +520,12 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   )
 }
 
-// CompanyAccessManager is the "Company access" block of the sharing panel
-// (Google-Docs "share with a group"): for each company the user belongs to, set
-// the company's role on this graph (No access / Viewer / Editor / Admin). Backed
-// by resource_acl shares. Members inherit the company's role; Editor+ can mint
-// read-write keys, Viewer can mint read-only keys.
-const COMPANY_ROLE_OPTIONS: { value: string; label: string }[] = [
+const ACCESS_ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "none", label: msg("No access") },
   { value: "viewer", label: msg("Viewer") },
   { value: "editor", label: msg("Editor") },
   { value: "admin", label: msg("Admin") },
 ]
-
-const CompanyAccessManager: Component<{
-  appId: Accessor<string>
-  ownerCompanyId: Accessor<string>
-}> = (props) => {
-  const t = useT()
-  const companies = useCompanies()
-  const sharesQuery = useGraphShares(props.appId)
-  const share = useShareGraph(props.appId)
-  const revoke = useRevokeGraphShare(props.appId)
-  const queryClient = useQueryClient()
-  // The per-company change in flight, so only its own selector shows a spinner /
-  // disables — the rest stay interactive.
-  const [pendingCompany, setPendingCompany] = createSignal<string | null>(null)
-
-  const myCompanies = createMemo(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter((c) => c.kind === "company")
-  )
-  const companyShares = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (s) => s.subjectType === "company"
-        )
-  )
-  const shareFor = (companyId: string) =>
-    companyShares().find((s) => s.subjectId === companyId)
-
-  // Prefix-matched key (useDittoQuery appends the userId), so optimistic writes
-  // and rollback hit the same cache entry the query reads.
-  const sharesKey = () => ["graphShares", props.appId()]
-
-  // Wire the selector to the share mutation with an optimistic cache update,
-  // a success toast, and rollback + refetch on error. Persistence is the
-  // resource_acl grant (upserted server-side), so it survives a refresh.
-  const setRole = (companyId: string, role: string) => {
-    const existing = shareFor(companyId)
-    const current = existing?.role ?? "none"
-    if (role === current) return
-
-    const snapshot = queryClient.getQueriesData<{ shares: GraphShare[] }>({
-      queryKey: sharesKey(),
-    })
-    queryClient.setQueriesData<{ shares: GraphShare[] }>(
-      { queryKey: sharesKey() },
-      (old) =>
-        old
-          ? {
-              ...old,
-              shares: applyOptimisticCompanyShare(
-                old.shares,
-                companyId,
-                role,
-                `optimistic-${companyId}`
-              ),
-            }
-          : old
-    )
-    setPendingCompany(companyId)
-
-    const callbacks = {
-      onError: () =>
-        snapshot.forEach(([key, data]) => queryClient.setQueryData(key, data)),
-      onSuccess: () => toast.success(t(msg("Company access updated"))),
-      onSettled: () => {
-        setPendingCompany(null)
-        queryClient.invalidateQueries({ queryKey: sharesKey() })
-      },
-    }
-
-    if (role === "none") {
-      if (existing) revoke.mutate(existing.id, callbacks)
-      else setPendingCompany(null)
-      return
-    }
-    share.mutate({ companyId, role }, callbacks)
-  }
-
-  return (
-    <Show when={myCompanies().length > 0}>
-      <div class="space-y-3 border-t border-border/60 pt-3">
-        <div>
-          <h4 class="flex items-center gap-1.5 text-sm font-medium">
-            <Building2 class="h-4 w-4" /> <T>Company access</T>
-          </h4>
-          <p class="mt-1 text-xs text-muted-foreground">
-            <T>
-              The owning company always keeps owner access. You can share this
-              group with another company as Viewer, Editor, or Admin.
-            </T>
-          </p>
-        </div>
-        <Show
-          when={sharesQuery.isError && companyShares().length === 0}
-          fallback={
-            <ul class="space-y-2" aria-label={t(msg("Company access"))}>
-              <For each={myCompanies()}>
-                {(c) => {
-                  const ownsGroup = () => c.id === props.ownerCompanyId()
-                  const role = () => shareFor(c.id)?.role ?? "none"
-                  const pending = () => pendingCompany() === c.id
-                  const selectId = `company-access-${c.id}`
-                  return (
-                    <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div class="min-w-0">
-                        <p class="truncate text-sm font-medium">{c.name}</p>
-                        <p class="truncate text-xs text-muted-foreground">
-                          @{c.slug}
-                        </p>
-                      </div>
-                      <Show
-                        when={ownsGroup()}
-                        fallback={
-                          <div class="flex items-center gap-2 sm:shrink-0">
-                            <label
-                              for={selectId}
-                              class="text-xs text-muted-foreground"
-                            >
-                              <T>Access</T>
-                            </label>
-                            <div class="relative flex-1 sm:flex-none">
-                              <select
-                                id={selectId}
-                                class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
-                                value={role()}
-                                disabled={pending()}
-                                onChange={(e) =>
-                                  setRole(c.id, e.currentTarget.value)
-                                }
-                                aria-label={t(
-                                  msg("Company access for {{name}}"),
-                                  { name: c.name }
-                                )}
-                              >
-                                <For each={COMPANY_ROLE_OPTIONS}>
-                                  {(o) => (
-                                    <option value={o.value}>
-                                      {t(o.label)}
-                                    </option>
-                                  )}
-                                </For>
-                              </select>
-                              <Show when={pending()}>
-                                <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-                              </Show>
-                            </div>
-                          </div>
-                        }
-                      >
-                        <div class="text-right sm:shrink-0">
-                          <Badge variant="outline">
-                            <T>Owner</T>
-                          </Badge>
-                          <p class="mt-1 text-xs text-muted-foreground">
-                            <T>Owns this group</T>
-                          </p>
-                        </div>
-                      </Show>
-                    </li>
-                  )
-                }}
-              </For>
-            </ul>
-          }
-        >
-          <p class="text-sm text-destructive">
-            <T>Could not load company access.</T>
-          </p>
-        </Show>
-      </div>
-    </Show>
-  )
-}
 
 // A group is also an ACL principal: members of the selected group inherit its
 // role on this group. The backend resolves membership recursively and rejects
@@ -652,23 +538,29 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const revoke = useRevokeGraphShare(props.appId)
   const [pendingGroup, setPendingGroup] = createSignal<string | null>(null)
 
+  const retainedGroups = createRetainedQueryList(
+    groupsQuery,
+    () => "accessible",
+    (data) => data.knowledgeGraphs,
+    "kgID"
+  )
+  const retainedShares = createRetainedQueryList(
+    sharesQuery,
+    props.appId,
+    (data) => data.shares,
+    "id"
+  )
   const groups = createMemo(() =>
-    groupsQuery.isLoading || groupsQuery.isPending
-      ? []
-      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
-          (group) =>
-            !group.isMain &&
-            group.appID &&
-            group.appID !== props.appId() &&
-            group.canWrite
-        )
+    retainedGroups.filter(
+      (group) =>
+        !group.isMain &&
+        group.appID &&
+        group.appID !== props.appId() &&
+        group.canWrite
+    )
   )
   const groupShares = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (entry) => entry.subjectType === "graph"
-        )
+    retainedShares.filter((entry) => entry.subjectType === "graph")
   )
   const shareFor = (kgID: string) =>
     groupShares().find((entry) => entry.subjectId === kgID)
@@ -682,17 +574,21 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
     const existing = shareFor(kgID)
     if ((existing?.role ?? "none") === role) return
     setPendingGroup(appID)
-    const callbacks = {
-      onSuccess: () =>
-        toast.success(t(msg("{{label}} access updated"), { label })),
-      onSettled: () => setPendingGroup(null),
-    }
-    if (role === "none") {
-      if (existing) revoke.mutate(existing.id, callbacks)
-      else setPendingGroup(null)
-      return
-    }
-    share.mutate({ groupId: appID, role }, callbacks)
+    flush()
+    const request =
+      role === "none"
+        ? existing
+          ? revoke.mutate(existing.id)
+          : Promise.resolve()
+        : share.mutate({ groupId: appID, role })
+    void request
+      .then(() => {
+        toast.success(t(msg("{{label}} access updated"), { label }))
+      })
+      .catch(() => {})
+      .finally(() => {
+        setPendingGroup(null)
+      })
   }
 
   return (
@@ -700,12 +596,12 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
       <div class="space-y-3 border-t border-border/60 pt-3">
         <div>
           <h4 class="flex items-center gap-1.5 text-sm font-medium">
-            <Network class="h-4 w-4" /> <T>Ditto access</T>
+            <Network class="h-4 w-4" /> <T>Space access</T>
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
             <T>
-              Give another group's members access here. To share with everyone
-              in a company, choose that company's main group. Nested membership
+              Give another Space's members access here. To share with everyone
+              in a company, choose that company's Main Space. Nested membership
               stays in sync automatically.
             </T>
           </p>
@@ -713,37 +609,37 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
         <Show
           when={sharesQuery.isError && groupShares().length === 0}
           fallback={
-            <ul class="space-y-2" aria-label={t(msg("Ditto access"))}>
-              <For each={groups()}>
+            <ul class="space-y-2" aria-label={t(msg("Space access"))}>
+              <For each={groups()} keyed={(item) => item.kgID}>
                 {(group) => {
-                  const role = () => shareFor(group.kgID)?.role ?? "none"
+                  const role = () => shareFor(group().kgID)?.role ?? "none"
                   return (
                     <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
                       <div class="min-w-0">
                         <p class="truncate text-sm font-medium">
-                          {group.name || group.alias}
+                          {group().name || group().alias}
                         </p>
                         <p class="truncate text-xs text-muted-foreground">
-                          @{group.alias}
+                          @{group().alias}
                         </p>
                       </div>
                       <select
                         class="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
                         value={role()}
-                        disabled={pendingGroup() === group.appID}
+                        disabled={pendingGroup() === group().appID}
                         onChange={(event) =>
                           setRole(
-                            group.appID,
-                            group.kgID,
-                            group.name || group.alias,
+                            group().appID,
+                            group().kgID,
+                            group().name || group().alias,
                             event.currentTarget.value
                           )
                         }
                         aria-label={t(msg("Access for {{name}}"), {
-                          name: group.name || group.alias,
+                          name: group().name || group().alias,
                         })}
                       >
-                        <For each={COMPANY_ROLE_OPTIONS}>
+                        <For each={ACCESS_ROLE_OPTIONS}>
                           {(option) => (
                             <option value={option.value}>
                               {t(option.label)}
@@ -759,7 +655,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
           }
         >
           <p class="text-sm text-destructive">
-            <T>Could not load group access.</T>
+            <T>Could not load Space access.</T>
           </p>
         </Show>
       </div>
@@ -769,10 +665,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
 
 // Exported for tests (zero-mutation guarantees while source queries are
 // pending/error); rendered via KnowledgeGraphsTabContent in the app.
-export function GraphSharingPanel(props: {
-  kg: Accessor<string>
-  ownerCompanyId: Accessor<string>
-}) {
+export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const t = useT()
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
@@ -780,16 +673,59 @@ export function GraphSharingPanel(props: {
   const revoke = useRevokeKnowledgeGraphFriendShare(props.kg)
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const shares = createMemo<KnowledgeGraphFriendShare[]>(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data ?? [])
+  const { user } = useAuth()
+  const [retainedShares, setRetainedShares] = createStore<
+    KnowledgeGraphFriendShare[]
+  >([])
+  const [retainedPublic, setRetainedPublic] = createSignal(false)
+  let retainedScope = `${user()?.uid ?? ""}:${props.kg()}`
+  createEffect(
+    () => [user()?.uid, props.kg()],
+    () => {
+      const scope = `${user()?.uid ?? ""}:${props.kg()}`
+      if (scope !== retainedScope || !user()?.uid) {
+        retainedScope = scope
+        setRetainedShares(reconcile([], (item) => item["id"]))
+        setRetainedPublic(false)
+      }
+    }
   )
-  const isPublic = createMemo(() =>
-    settingsQuery.isLoading || settingsQuery.isPending
-      ? false
-      : (settingsQuery.data?.publicSubscriptionsEnabled ?? false)
+  createEffect(
+    () => [
+      sharesQuery.error,
+      sharesQuery.isSuccess,
+      deepData(queryData(sharesQuery)),
+    ],
+    () => {
+      if (
+        hasErrorStatus(sharesQuery.error, 401) ||
+        hasErrorStatus(sharesQuery.error, 403)
+      )
+        setRetainedShares(reconcile([], (item) => item["id"]))
+      else if (sharesQuery.isSuccess && sharesQuery.data)
+        setRetainedShares(
+          reconcile(snapshot(sharesQuery.data), (item) => item["id"])
+        )
+    }
   )
+  createEffect(
+    () => [
+      settingsQuery.error,
+      settingsQuery.isSuccess,
+      deepData(queryData(settingsQuery)),
+    ],
+    () => {
+      if (
+        hasErrorStatus(settingsQuery.error, 401) ||
+        hasErrorStatus(settingsQuery.error, 403)
+      )
+        setRetainedPublic(false)
+      else if (settingsQuery.isSuccess && settingsQuery.data)
+        setRetainedPublic(settingsQuery.data.publicSubscriptionsEnabled)
+    }
+  )
+  const shares = () => retainedShares
+  const isPublic = retainedPublic
 
   // Mode is derived from server state by default, but an explicit user selection
   // wins. Without that override, choosing "Specific friends" (which saves
@@ -859,17 +795,17 @@ export function GraphSharingPanel(props: {
     }
     if (existing.length > 0) {
       showConfirmationDialog({
-        title: t(msg("Make workspace private")),
+        title: t(msg("Make Space private")),
         content:
           existing.length === 1
             ? t(
                 msg(
-                  "This stops sharing with 1 friend and turns off public access. Only you will be able to read your workspace."
+                  "This stops sharing with 1 friend and turns off public access. Only you will be able to read your Space."
                 )
               )
             : t(
                 msg(
-                  "This stops sharing with {{count}} friends and turns off public access. Only you will be able to read your workspace."
+                  "This stops sharing with {{count}} friends and turns off public access. Only you will be able to read your Space."
                 ),
                 { count: existing.length }
               ),
@@ -891,14 +827,14 @@ export function GraphSharingPanel(props: {
     <section aria-labelledby="kg-sharing-heading" class="space-y-3">
       <div>
         <h3 id="kg-sharing-heading" class="text-sm font-semibold">
-          {props.kg() === "" ? <T>Graph sharing</T> : <T>General access</T>}
+          {props.kg() === "" ? <T>Space sharing</T> : <T>General access</T>}
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           {props.kg() === "" ? (
-            <T>Choose who can subscribe to your graph as read-only context.</T>
+            <T>Choose who can subscribe to your Space as read-only context.</T>
           ) : (
             <T>
-              Set whether this group is restricted to people with access or
+              Set whether this Space is restricted to people with access or
               readable by anyone.
             </T>
           )}
@@ -907,7 +843,7 @@ export function GraphSharingPanel(props: {
 
       <div
         role="radiogroup"
-        aria-label={t(msg("Graph visibility"))}
+        aria-label={t(msg("Space visibility"))}
         class={cn(
           "grid gap-2",
           props.kg() === "" ? "grid-cols-3" : "grid-cols-2"
@@ -924,7 +860,7 @@ export function GraphSharingPanel(props: {
               <button
                 type="button"
                 role="radio"
-                aria-checked={selected()}
+                aria-checked={selected() ? "true" : "false"}
                 disabled={updateSettings.isPending || !visibilityWritesReady()}
                 onClick={() => selectMode(option.id)}
                 class={cn(
@@ -954,13 +890,14 @@ export function GraphSharingPanel(props: {
         <FriendShareManager shares={shares()} kg={props.kg} />
       </Show>
 
-      {/* Company access (Google-Docs "share with a group") — dedicated graphs
-          only; main memory (kg="") has no app to share. */}
+      {/* People and group access — dedicated graphs only; main memory (kg="")
+          has no app to share. Organization access is managed in the Admin
+          console. */}
       <Show when={props.kg() !== ""}>
         <div class="space-y-3 border-t border-border/60 pt-4">
           <div>
             <h3 class="text-sm font-semibold">
-              <T>People and groups with access</T>
+              <T>People and Spaces with access</T>
             </h3>
             <p class="mt-1 text-sm text-muted-foreground">
               <T>
@@ -970,11 +907,21 @@ export function GraphSharingPanel(props: {
             </p>
           </div>
           <PeopleAccessManager appId={props.kg} />
-          <CompanyAccessManager
-            appId={props.kg}
-            ownerCompanyId={props.ownerCompanyId}
-          />
           <GroupAccessManager appId={props.kg} />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              To share this group with an organization, use the{" "}
+              <a
+                class="underline underline-offset-2"
+                href={serviceURL("admin")}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Admin console
+              </a>
+              .
+            </T>
+          </p>
         </div>
       </Show>
     </section>
@@ -989,14 +936,18 @@ function SharedWithYouPanel() {
   const sharesQuery = useKnowledgeGraphSharesToMe()
   const subscribe = useSubscribeKnowledgeGraph()
   const dismiss = useDismissKnowledgeGraphShare()
-  const shares = createMemo<KnowledgeGraphShareToMe[]>(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data ?? [])
+  const shares = createRetainedQueryList<
+    KnowledgeGraphShareToMe,
+    KnowledgeGraphShareToMe[]
+  >(
+    sharesQuery,
+    () => "incoming",
+    (data) => data,
+    "id"
   )
 
   return (
-    <Show when={shares().length > 0}>
+    <Show when={shares.length > 0}>
       <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
         <div>
           <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
@@ -1004,25 +955,25 @@ function SharedWithYouPanel() {
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
-              A friend shared their workspace with you. Subscribe to include it
-              in memory search, or dismiss the invitation.
+              A friend shared their Space with you. Subscribe to include it in
+              memory search, or dismiss the invitation.
             </T>
           </p>
         </div>
-        <ul class="space-y-2" aria-label={t(msg("Workspaces shared with you"))}>
-          <For each={shares()}>
+        <ul class="space-y-2" aria-label={t(msg("Spaces shared with you"))}>
+          <For each={shares} keyed={(item) => item.id}>
             {(s) => (
               <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
                 <div class="min-w-0 flex-1">
                   <p class="truncate text-sm font-medium">
-                    {shareToMeDisplayName(s)}
+                    {shareToMeDisplayName(s())}
                   </p>
                   <p class="truncate text-xs text-muted-foreground">
-                    @{s.graphUsername}
+                    @{s().graphUsername}
                   </p>
-                  <Show when={s.graphDescription}>
+                  <Show when={s().graphDescription}>
                     <p class="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {s.graphDescription}
+                      {s().graphDescription}
                     </p>
                   </Show>
                 </div>
@@ -1030,7 +981,7 @@ function SharedWithYouPanel() {
                   <Button
                     size="sm"
                     disabled={subscribe.isPending}
-                    onClick={() => subscribe.mutate(s)}
+                    onClick={() => subscribe.mutate(s())}
                   >
                     <Show
                       when={subscribe.isPending}
@@ -1044,7 +995,7 @@ function SharedWithYouPanel() {
                     size="sm"
                     variant="outline"
                     disabled={dismiss.isPending}
-                    onClick={() => dismiss.mutate(s)}
+                    onClick={() => dismiss.mutate(s())}
                   >
                     <T>Dismiss</T>
                   </Button>
@@ -1059,31 +1010,36 @@ function SharedWithYouPanel() {
 }
 
 function SubscribePanel() {
+  const t = useT()
   const subscribe = useSubscribeKnowledgeGraph()
   const [username, setUsername] = createSignal("")
   const normalized = () => username().trim().replace(/^@/, "")
 
   const submit = () => {
     if (!normalized() || subscribe.isPending) return
-    subscribe.mutate(normalized(), {
-      onSuccess: () => setUsername(""),
-    })
+    void subscribe
+      .mutate(normalized())
+      .then(() => {
+        setUsername("")
+      })
+      .catch(() => {})
   }
 
   return (
     <section aria-labelledby="kg-subscribe-heading" class="space-y-3">
       <div>
         <h3 id="kg-subscribe-heading" class="text-sm font-semibold">
-          <T>Subscribe to a workspace</T>
+          <T>Subscribe to a Space</T>
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          <T>Subscribed workspaces are included in memory search and fetch.</T>
+          <T>Subscribed Spaces are included in memory search and fetch.</T>
         </p>
       </div>
       <div class="flex max-w-md gap-2">
         <UsernameAutocomplete
           value={username()}
           placeholder="@minos"
+          aria-label={t(msg("Space handle to subscribe to"))}
           onInput={setUsername}
           onSelect={setUsername}
           onEnter={submit}
@@ -1108,54 +1064,83 @@ function SubscribePanel() {
 
 function SubscriptionsList() {
   const t = useT()
+  const { user } = useAuth()
   const subscriptionsQuery = useKnowledgeGraphSubscriptions()
   const unsubscribe = useUnsubscribeKnowledgeGraph()
-  const subscriptions = createMemo<KnowledgeGraphSubscription[]>(() =>
-    subscriptionsQuery.isLoading || subscriptionsQuery.isPending
-      ? []
-      : (subscriptionsQuery.data ?? [])
+  const [subscriptions, setSubscriptions] = createStore<
+    KnowledgeGraphSubscription[]
+  >([])
+  let retainedUserID = user()?.uid
+  createEffect(
+    () => [user()?.uid],
+    () => {
+      const userID = user()?.uid
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setSubscriptions(reconcile([], (item) => item["id"]))
+      }
+    }
+  )
+  createEffect(
+    () => [
+      subscriptionsQuery.error,
+      subscriptionsQuery.isSuccess,
+      deepData(queryData(subscriptionsQuery)),
+    ],
+    () => {
+      if (
+        hasErrorStatus(subscriptionsQuery.error, 401) ||
+        hasErrorStatus(subscriptionsQuery.error, 403)
+      ) {
+        setSubscriptions(reconcile([], (item) => item["id"]))
+        return
+      }
+      if (subscriptionsQuery.isSuccess && subscriptionsQuery.data) {
+        setSubscriptions(
+          reconcile(snapshot(subscriptionsQuery.data), (item) => item["id"])
+        )
+      }
+    }
   )
 
   return (
     <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
       <h3 id="kg-subscriptions-heading" class="text-sm font-semibold">
-        <T>Subscribed workspaces</T>
+        <T>Subscribed Spaces</T>
       </h3>
       <MatchSwitch>
-        <Match
-          when={subscriptionsQuery.isError && subscriptions().length === 0}
-        >
+        <Match when={subscriptionsQuery.isError && subscriptions.length === 0}>
           <p class="text-sm text-destructive">
-            <T>Could not load workspace subscriptions.</T>
+            <T>Could not load Space subscriptions.</T>
           </p>
         </Match>
         <Match
-          when={subscriptionsQuery.isLoading || subscriptionsQuery.isPending}
+          when={subscriptionsQuery.isPending && subscriptions.length === 0}
         >
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            <T>Loading workspaces...</T>
+            <T>Loading Spaces...</T>
           </div>
         </Match>
-        <Match when={subscriptions().length === 0}>
+        <Match when={subscriptions.length === 0}>
           <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
             <Network class="h-6 w-6 text-muted-foreground" />
             <p class="text-sm text-muted-foreground">
-              <T>No workspace subscriptions yet.</T>
+              <T>No Space subscriptions yet.</T>
             </p>
           </div>
         </Match>
-        <Match when={subscriptions().length > 0}>
-          <ul class="space-y-2" aria-label={t(msg("Subscribed workspaces"))}>
-            <For each={subscriptions()}>
+        <Match when={subscriptions.length > 0}>
+          <ul class="space-y-2" aria-label={t(msg("Subscribed Spaces"))}>
+            <For each={subscriptions} keyed={(item) => item.id}>
               {(graph) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
-                  <GraphIdentity graph={graph} />
+                  <GraphIdentity graph={graph()} />
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={unsubscribe.isPending}
-                    onClick={() => unsubscribe.mutate(graph.graphUsername)}
+                    onClick={() => unsubscribe.mutate(graph().graphUsername)}
                   >
                     <UserRoundMinus class="h-4 w-4" />
                     <T>Remove</T>
@@ -1172,11 +1157,42 @@ function SubscriptionsList() {
 
 function SubscribersList(props: { kg: Accessor<string> }) {
   const t = useT()
+  const { user } = useAuth()
   const subscribersQuery = useKnowledgeGraphSubscribers(props.kg)
-  const subscribers = createMemo<KnowledgeGraphSubscriber[]>(() =>
-    subscribersQuery.isLoading || subscribersQuery.isPending
-      ? []
-      : (subscribersQuery.data ?? [])
+  const [subscribers, setSubscribers] = createStore<KnowledgeGraphSubscriber[]>(
+    []
+  )
+  let retainedScope = `${user()?.uid ?? ""}:${props.kg()}`
+  createEffect(
+    () => [user()?.uid, props.kg()],
+    () => {
+      const scope = `${user()?.uid ?? ""}:${props.kg()}`
+      if (retainedScope !== scope || !user()?.uid) {
+        retainedScope = scope
+        setSubscribers(reconcile([], (item) => item["id"]))
+      }
+    }
+  )
+  createEffect(
+    () => [
+      subscribersQuery.error,
+      subscribersQuery.isSuccess,
+      deepData(queryData(subscribersQuery)),
+    ],
+    () => {
+      if (
+        hasErrorStatus(subscribersQuery.error, 401) ||
+        hasErrorStatus(subscribersQuery.error, 403)
+      ) {
+        setSubscribers(reconcile([], (item) => item["id"]))
+        return
+      }
+      if (subscribersQuery.isSuccess && subscribersQuery.data) {
+        setSubscribers(
+          reconcile(snapshot(subscribersQuery.data), (item) => item["id"])
+        )
+      }
+    }
   )
 
   return (
@@ -1185,28 +1201,28 @@ function SubscribersList(props: { kg: Accessor<string> }) {
         <T>Subscribers</T>
       </h3>
       <MatchSwitch>
-        <Match when={subscribersQuery.isError && subscribers().length === 0}>
+        <Match when={subscribersQuery.isError && subscribers.length === 0}>
           <p class="text-sm text-destructive">
             <T>Could not load subscribers.</T>
           </p>
         </Match>
-        <Match when={subscribersQuery.isLoading || subscribersQuery.isPending}>
+        <Match when={subscribersQuery.isPending && subscribers.length === 0}>
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
             <T>Loading subscribers...</T>
           </div>
         </Match>
-        <Match when={subscribers().length === 0}>
+        <Match when={subscribers.length === 0}>
           <p class="text-sm text-muted-foreground">
-            <T>No one is subscribed to your workspace.</T>
+            <T>No one is subscribed to your Space.</T>
           </p>
         </Match>
-        <Match when={subscribers().length > 0}>
-          <ul class="space-y-2" aria-label={t(msg("Workspace subscribers"))}>
-            <For each={subscribers()}>
+        <Match when={subscribers.length > 0}>
+          <ul class="space-y-2" aria-label={t(msg("Space subscribers"))}>
+            <For each={subscribers} keyed={(item) => item.id}>
               {(subscriber) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
-                  <SubscriberIdentity subscriber={subscriber} />
+                  <SubscriberIdentity subscriber={subscriber()} />
                 </li>
               )}
             </For>
@@ -1225,7 +1241,12 @@ function SlugRenameCard(props: { graph: AppResponse }) {
   const current = () => props.graph.slug || props.graph.appID
   const [draft, setDraft] = createSignal(current())
   // Reset the draft whenever the selected graph changes.
-  createEffect(() => setDraft(props.graph.slug || props.graph.appID))
+  createEffect(
+    () => props.graph.slug || props.graph.appID,
+    (value) => {
+      setDraft(value)
+    }
+  )
 
   const dirty = () => {
     const next = draft().trim()
@@ -1240,7 +1261,7 @@ function SlugRenameCard(props: { graph: AppResponse }) {
     <section class="space-y-3">
       <div>
         <h3 class="text-sm font-semibold">
-          <T>Workspace address</T>
+          <T>Space address</T>
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           <T>
@@ -1253,9 +1274,9 @@ function SlugRenameCard(props: { graph: AppResponse }) {
         <Input
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          placeholder="workspace-slug"
+          placeholder="space-name"
           class="h-8 font-mono text-xs"
-          aria-label={t(msg("Workspace slug"))}
+          aria-label={t(msg("Space address"))}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault()
@@ -1292,10 +1313,14 @@ function AppGraphsPanel() {
 
   // Only third-party-provisioned app graphs: has an appID, not main, not owned
   // (owned dedicated graphs are deleted from the Developer tab, app and all).
+  const retainedGraphs = createRetainedQueryList(
+    graphsQuery,
+    () => "accessible",
+    (data) => data.knowledgeGraphs,
+    "kgID"
+  )
   const appGraphs = createMemo<AccessibleKnowledgeGraph[]>(() =>
-    graphsQuery.isLoading || graphsQuery.isPending
-      ? []
-      : (graphsQuery.data?.knowledgeGraphs ?? []).filter(isProvisionedAppGraph)
+    retainedGraphs.filter(isProvisionedAppGraph)
   )
 
   const confirmDelete = (g: AccessibleKnowledgeGraph) => {
@@ -1304,10 +1329,10 @@ function AppGraphsPanel() {
       title: t(msg("Delete your data in {{label}}?"), { label }),
       content: t(
         msg(
-          "This permanently deletes your memories and content in this app workspace. The app itself is unaffected and can create a fresh empty workspace if you use it again. This can't be undone."
+          "This permanently deletes your memories and content in this app Space. The app itself is unaffected and can create a fresh empty Space if you use it again. This can't be undone."
         )
       ),
-      confirmLabel: t(msg("Delete workspace")),
+      confirmLabel: t(msg("Delete Space")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: () => deleteGraph.mutate(g.appID),
@@ -1319,25 +1344,25 @@ function AppGraphsPanel() {
       <section aria-labelledby="kg-app-graphs-heading" class="space-y-3">
         <div>
           <h3 id="kg-app-graphs-heading" class="text-sm font-semibold">
-            <T>App workspaces</T>
+            <T>App Spaces</T>
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
             <T>
-              Workspaces other apps created for you. Deleting one removes your
-              data in it without affecting the app.
+              Spaces other apps created for you. Deleting one removes your data
+              in it without affecting the app.
             </T>
           </p>
         </div>
-        <ul class="space-y-2" aria-label={t(msg("App workspaces"))}>
-          <For each={appGraphs()}>
+        <ul class="space-y-2" aria-label={t(msg("App Spaces"))}>
+          <For each={appGraphs()} keyed={(item) => item.kgID}>
             {(g) => (
               <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
                 <div class="min-w-0">
                   <p class="truncate text-sm font-medium">
-                    {g.name || g.alias || g.appID}
+                    {g().name || g().alias || g().appID}
                   </p>
                   <p class="truncate font-mono text-xs text-muted-foreground">
-                    {g.appID}
+                    {g().appID}
                   </p>
                 </div>
                 <Button
@@ -1345,9 +1370,9 @@ function AppGraphsPanel() {
                   variant="outline"
                   class="text-destructive"
                   disabled={deleteGraph.isPending}
-                  onClick={() => confirmDelete(g)}
+                  onClick={() => confirmDelete(g())}
                   aria-label={t(msg("Delete your data in {{label}}"), {
-                    label: g.name || g.appID,
+                    label: g().name || g().appID,
                   })}
                 >
                   <Trash2 class="h-4 w-4" />
@@ -1364,28 +1389,71 @@ function AppGraphsPanel() {
 
 export default function KnowledgeGraphsTabContent() {
   const t = useT()
+  const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
   const companiesQuery = useCompanies()
+  const [retainedAccess, setRetainedAccess] = createStore<
+    AccessibleKnowledgeGraph[]
+  >([])
+  const [retainedCompanies, setRetainedCompanies] = createStore<Company[]>([])
+  let retainedUserID = user()?.uid
+  createEffect(
+    () => [user()?.uid],
+    () => {
+      const userID = user()?.uid
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setRetainedAccess(reconcile([], (item) => item["kgID"]))
+        setRetainedCompanies(reconcile([], (item) => item["id"]))
+      }
+    }
+  )
+  createEffect(
+    () => [
+      accessibleQuery.error,
+      companiesQuery.error,
+      accessibleQuery.isSuccess,
+      companiesQuery.isSuccess,
+      deepData(queryData(accessibleQuery)),
+      deepData(queryData(companiesQuery)),
+    ],
+    () => {
+      const revoked =
+        hasErrorStatus(accessibleQuery.error, 401) ||
+        hasErrorStatus(accessibleQuery.error, 403) ||
+        hasErrorStatus(companiesQuery.error, 401) ||
+        hasErrorStatus(companiesQuery.error, 403)
+      if (revoked) {
+        setRetainedAccess(reconcile([], (item) => item["kgID"]))
+        setRetainedCompanies(reconcile([], (item) => item["id"]))
+        return
+      }
+      if (accessibleQuery.isSuccess && accessibleQuery.data)
+        setRetainedAccess(
+          reconcile(
+            [...snapshot(accessibleQuery.data.knowledgeGraphs)],
+            (item) => item["kgID"]
+          )
+        )
+      if (companiesQuery.isSuccess && companiesQuery.data)
+        setRetainedCompanies(
+          reconcile(
+            snapshot(companiesQuery.data.companies),
+            (item) => item["id"]
+          )
+        )
+    }
+  )
   const activeAccessGraph = createMemo(() => {
-    if (accessibleQuery.isLoading || accessibleQuery.isPending) return undefined
-    return findKnowledgeGraphByAlias(
-      accessibleQuery.data?.knowledgeGraphs ?? [],
-      activeGraphAlias()
-    )
+    return findKnowledgeGraphByAlias(retainedAccess, activeGraphAlias())
   })
   const manageableCompanies = createMemo(() =>
-    companiesQuery.isLoading || companiesQuery.isPending
-      ? []
-      : (companiesQuery.data?.companies ?? []).map((company) => ({
-          id: company.id,
-          role: company.role,
-        }))
+    retainedCompanies.map((company) => ({ id: company.id, role: company.role }))
   )
   const managedCompany = createMemo(() => {
-    if (companiesQuery.isLoading || companiesQuery.isPending) return undefined
     const companyID = activeAccessGraph()?.companyID
     if (!companyID) return undefined
-    return (companiesQuery.data?.companies ?? []).find(
+    return retainedCompanies.find(
       (company) =>
         company.id === companyID &&
         (company.role === "owner" || company.role === "admin")
@@ -1412,10 +1480,9 @@ export default function KnowledgeGraphsTabContent() {
   // member/editor/viewer is a stable non-manager state, not a loading state.
   const isConfigLoading = createMemo(
     () =>
-      accessibleQuery.isLoading ||
-      accessibleQuery.isPending ||
-      (activeAccessGraph()?.mode === "company" &&
-        (companiesQuery.isLoading || companiesQuery.isPending))
+      !isMainSelected() &&
+      (!activeAccessGraph() ||
+        (activeAccessGraph()?.mode === "company" && !managedCompany()))
   )
   // A non-main alias that doesn't resolve to a graph the user owns/manages (e.g.
   // a subscribed/foreign graph) — once the owned list AND the companies list have
@@ -1424,26 +1491,21 @@ export default function KnowledgeGraphsTabContent() {
   const isForeignSelected = createMemo(
     () =>
       !isMainSelected() &&
-      !accessibleQuery.isLoading &&
       !accessibleQuery.isPending &&
-      !companiesQuery.isLoading &&
       !companiesQuery.isPending &&
       !selectedGraph()
   )
 
   return (
-    <div class="space-y-8 p-4">
-      <section class="space-y-2">
-        <label class="text-sm font-semibold">Ditto</label>
+    <SettingsPage class="settings-groups-page">
+      <SettingsGroup
+        title={<T>Active Memory</T>}
+        description={<T>Choose a Memory to manage its privacy and access.</T>}
+        bodyClass="settings-form-body"
+      >
         <GraphSwitcher />
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Configure addressing and sharing for your main memory or any group
-            you own. This follows the group you have active across the app.
-          </T>
-        </p>
         <Show when={activeAccessGraph()?.mode === "company"}>
-          <div class="flex items-center gap-3 rounded-lg border border-border/70 bg-muted/30 p-3">
+          <div class="settings-context-note mt-3 flex items-center gap-3">
             <Building2 class="h-4 w-4 shrink-0 text-primary" />
             <div class="min-w-0 flex-1">
               <p class="truncate text-sm font-medium">
@@ -1462,19 +1524,19 @@ export default function KnowledgeGraphsTabContent() {
               </p>
             </div>
             <Badge variant="outline">
-              <T>Company group</T>
+              <T>Company Memory</T>
             </Badge>
           </div>
         </Show>
-      </section>
+      </SettingsGroup>
 
       <Show
         when={!isForeignSelected()}
         fallback={
           <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             <T>
-              You're viewing a group you don't manage, so there's nothing to
-              configure here. Switch to your main memory or a group you manage.
+              You don't manage this Memory. Switch to your Main Memory or a
+              Memory you manage to change its settings.
             </T>
           </p>
         }
@@ -1485,10 +1547,19 @@ export default function KnowledgeGraphsTabContent() {
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading group settings...</T>
+              <T>Loading Memory settings...</T>
             </div>
           }
         >
+          {/* Put protection first after the Memory picker. Encryption routes
+              require the actual kg_id, not the app id used for sharing. */}
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
           <Show
@@ -1502,13 +1573,21 @@ export default function KnowledgeGraphsTabContent() {
             {(company) => (
               <section class="space-y-1">
                 <h3 class="text-sm font-semibold">
-                  <T>Ditto address</T>
+                  <T>Space address</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
                   <T>
-                    This company group uses the company handle: @
-                    <Var>{company().slug}</Var>. Change it in Settings →
-                    Companies.
+                    This company Space uses the company handle: @
+                    <Var>{company().slug}</Var>. Change it in the{" "}
+                    <a
+                      class="underline underline-offset-2"
+                      href={serviceURL("admin")}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      Admin console
+                    </a>
+                    .
                   </T>
                 </p>
               </section>
@@ -1517,28 +1596,24 @@ export default function KnowledgeGraphsTabContent() {
 
           {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your main memory, per graph. */}
-          <GraphSharingPanel
-            kg={selectedAppId}
-            ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
-          />
+          <GraphSharingPanel kg={selectedAppId} />
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>
 
-      {/* Graphs you follow — these are about you as a subscriber, independent of
-          which of your own graphs is selected above. */}
-      <div class="space-y-8 border-t pt-6">
-        <SharedWithYouPanel />
-        <SubscribePanel />
-        <SubscriptionsList />
-        <AppGraphsPanel />
-      </div>
-
-      {/* Dedicated graphs (a developer tool) live last — create + manage
-          single-purpose graphs for agents/CI, below the everyday sharing UI. */}
-      <div class="border-t pt-6">
-        <DedicatedGraphsSection />
-      </div>
-    </div>
+      {/* Less frequent subscription controls stay available without crowding
+          the selected Memory's settings or the user's own Memory list. */}
+      <details class="border-t pt-4">
+        <summary class="cursor-pointer py-3 text-sm font-semibold">
+          <T>Shared memories</T>
+        </summary>
+        <div class="space-y-6 pt-3">
+          <SharedWithYouPanel />
+          <SubscribePanel />
+          <SubscriptionsList />
+          <AppGraphsPanel />
+        </div>
+      </details>
+    </SettingsPage>
   )
 }

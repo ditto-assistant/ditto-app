@@ -1,11 +1,12 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  mutate: vi.fn(),
   existsData: undefined as boolean | undefined,
   existsSuccess: false,
 }))
@@ -16,7 +17,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useDeleteAgentArtifact: () => ({
     isPending: false,
-    mutateAsync: mocks.mutateAsync,
+    mutate: mocks.mutate,
   }),
   useAgentArtifactExists: () => ({
     get data() {
@@ -29,6 +30,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
 }))
 
 import { ArtifactDeleteApprovalCard } from "./ArtifactDeleteApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -57,7 +59,7 @@ const proposal = {
 
 describe("ArtifactDeleteApprovalCard", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     mocks.existsData = undefined
     mocks.existsSuccess = false
   })
@@ -71,11 +73,13 @@ describe("ArtifactDeleteApprovalCard", () => {
     expect(screen.getByText(/only tapping delete removes/i)).toBeTruthy()
   })
 
-  it("self-heals to the terminal state when the artifact is already gone", () => {
+  it("self-heals to the terminal state when the artifact is already gone", async () => {
     mocks.existsData = false
     mocks.existsSuccess = true
     render(withQuery(() => <ArtifactDeleteApprovalCard proposal={proposal} />))
-    expect(screen.getByText(/deleted from your workspace/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText(/deleted from your workspace/i)).toBeTruthy()
+    )
     expect(screen.queryByRole("button", { name: /^delete$/i })).toBeNull()
   })
 
@@ -87,22 +91,26 @@ describe("ArtifactDeleteApprovalCard", () => {
   })
 
   it("deletes with the proposal's agent, artifact, and workspace scope", async () => {
-    mocks.mutateAsync.mockResolvedValue(undefined)
+    mocks.mutate.mockResolvedValue(undefined)
     render(withQuery(() => <ArtifactDeleteApprovalCard proposal={proposal} />))
     fireEvent.click(screen.getByRole("button", { name: /^delete$/i }))
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(mocks.mutateAsync.mock.calls[0][0]).toMatchObject({
+    flush()
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0]).toMatchObject({
       agentId: "agent-1",
       artifactId: "artifact-1",
       kg: "",
     })
-    expect(screen.getByText(/deleted from your workspace/i)).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByText(/deleted from your workspace/i)).toBeTruthy()
+    )
   })
 
   it("keeping the artifact deletes nothing", () => {
     render(withQuery(() => <ArtifactDeleteApprovalCard proposal={proposal} />))
     fireEvent.click(screen.getByRole("button", { name: /keep/i }))
+    flush()
     expect(screen.getByText(/dismissed — nothing was deleted/i)).toBeTruthy()
-    expect(mocks.mutateAsync).not.toHaveBeenCalled()
+    expect(mocks.mutate).not.toHaveBeenCalled()
   })
 })

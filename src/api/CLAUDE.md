@@ -72,10 +72,10 @@ When adding a new backend API endpoint, follow these steps to create a correspon
        }
 
        if (!response.ok) {
-         const errorText = await response.text()
-         return new Error(
-           `Failed to update preferences: HTTP ${response.status} - ${errorText}`
-         )
+         // Typed error carrying status, code, action and the backend `ref`.
+         // Never build a message from the body text: surfaces render errors
+         // through notifyError/toUserFacingError (src/lib/errors).
+         return parseDittoErrorResponse(response, await response.text())
        }
 
        // For endpoints returning 204 No Content
