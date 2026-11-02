@@ -88,7 +88,9 @@ beforeEach(() => {
     mocks.calls.push("consent")
   })
   mocks.refresh.mockReset()
-  mocks.refresh.mockResolvedValue(undefined)
+  mocks.refresh.mockImplementation(async () => {
+    mocks.calls.push("refresh")
+  })
 })
 afterEach(cleanup)
 
@@ -100,13 +102,20 @@ describe("ConnectAppButton for a Google service", () => {
     await settle()
     // The service is on before consent, so Google's screen asks for it
     // (DITTO-1968: flipping the flag alone left a token without gmail.send).
-    expect(mocks.calls).toEqual(['settings:{"gmailEnabled":true}', "consent"])
+    expect(mocks.calls.filter((c) => c !== "refresh")).toEqual([
+      'settings:{"gmailEnabled":true}',
+      "consent",
+    ])
+    // Readiness is re-read once the grant can have changed.
+    expect(mocks.calls.lastIndexOf("refresh")).toBeGreaterThan(
+      mocks.calls.indexOf("consent")
+    )
   })
 
   it("connects the account first when none is connected", async () => {
     render(() => <ConnectAppButton requirement={gmail} />)
     fireEvent.click(screen.getByRole("button", { name: /Connect Gmail/ }))
     await settle()
-    expect(mocks.calls).toEqual(["consent"])
+    expect(mocks.calls.filter((c) => c !== "refresh")).toEqual(["consent"])
   })
 })

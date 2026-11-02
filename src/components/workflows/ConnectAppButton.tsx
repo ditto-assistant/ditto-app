@@ -187,6 +187,9 @@ export const ConnectAppButton: Component<{
             await enableGoogleService(service)
             setBusy(false)
             await google.connect()
+            // The popup finishes after this returns; keep re-checking
+            // readiness until the new grant is stored.
+            settle()
             return
           }
           setPendingGoogleService(service)
