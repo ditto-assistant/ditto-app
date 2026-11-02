@@ -255,6 +255,7 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
+    mocks.sections = []
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
     vi.clearAllMocks()
@@ -511,27 +512,102 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
   })
 
-  it("lists agents only, with no thread rows or new threads, when threads are folded", () => {
+  it("hides only the chats that become pills, with no new threads, when threads are folded", () => {
     const hoursAgo = (hours: number) =>
       new Date(Date.now() - hours * 3_600_000).toISOString()
     mocks.sessions = [
-      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
-      thread("ops-pinned", { agentId: "ops", pinned: true }),
-      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+      thread("ops-today", {
+        agentId: "ops",
+        threadKind: "normal",
+        lastActivityAt: hoursAgo(2),
+      }),
+      thread("ops-pinned", {
+        agentId: "ops",
+        threadKind: "normal",
+        pinned: true,
+      }),
+      thread("ditto-today", {
+        agentId: "main",
+        threadKind: "normal",
+        lastActivityAt: hoursAgo(5),
+      }),
+      // Sessions get no pill in the main chat, so they stay listed.
+      thread("ditto-mcp", {
+        agentId: "main",
+        threadKind: "mcp_session",
+        lastActivityAt: hoursAgo(1),
+      }),
+      thread("ops-router", {
+        agentId: "ops",
+        threadKind: "router_session",
+        lastActivityAt: hoursAgo(1),
+      }),
     ]
     mocks.foldThreads = true
     render(() => <BotSidebar />)
-    expect(
-      screen.queryByRole("list", { name: "Recent Ops agent chats" })
-    ).toBeNull()
-    expect(
-      screen.queryByRole("list", { name: "Recent Ditto chats" })
-    ).toBeNull()
     expect(screen.queryByRole("button", { name: /^ops-today/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^ops-pinned/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^ditto-today/ })).toBeNull()
+    const ops = screen.getByRole("list", { name: "Recent Ops agent chats" })
+    expect(ops.textContent).toContain("ops-router")
+    const ditto = screen.getByRole("list", { name: "Recent Ditto chats" })
+    expect(ditto.textContent).toContain("ditto-mcp")
     expect(screen.queryByRole("button", { name: /^New thread in/ })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Ops agent chats" })).toBeNull()
-    // The agents themselves are all still there and open their chats.
-    expect(screen.getByRole("button", { name: /^Ops agent/ })).toBeVisible()
+    // History stays reachable, for the sessions past the recent limit.
+    expect(
+      screen.getByRole("button", { name: "Ops agent chats" })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: /^Ops agent(?! chats)/ })
+    ).toBeVisible()
+  })
+
+  it("keeps a folded agent's sessions, not its plain chats, in its history", () => {
+    mocks.foldThreads = true
+    mocks.laneRows = [
+      thread("incident-7", { title: "Incident 7", threadKind: "normal" }),
+      thread("mcp-run", { title: "MCP run", threadKind: "mcp_session" }),
+      thread("router-run", {
+        title: "Router run",
+        threadKind: "router_session",
+      }),
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(screen.queryByRole("button", { name: /^Incident 7/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /^MCP run/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: /^Router run/ })).toBeVisible()
+    expect(screen.getByRole("searchbox")).toBeVisible()
+  })
+
+  it("lists a folded section's sessions and holds back its plain chats", () => {
+    mocks.foldThreads = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        threadIds: ["work-chat", "work-mcp", "work-deleted", "not-loaded"],
+        agentIds: [],
+      },
+    ]
+    mocks.sessions = [
+      thread("work-chat", { agentId: "ops", threadKind: "normal" }),
+      thread("work-mcp", { agentId: "ops", threadKind: "mcp_session" }),
+      // No pill for a deleted chat, so the sidebar does not hide it as one.
+      thread("work-deleted", {
+        agentId: "ops",
+        threadKind: "normal",
+        status: "deleted",
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const work = screen.getByRole("list", { name: "Work" })
+    expect(work.textContent).toContain("work-mcp")
+    expect(work.textContent).toContain("work-deleted")
+    expect(work.textContent).not.toContain("work-chat")
+    expect(work.textContent).not.toContain("not-loaded")
   })
 
   it("keeps thread rows and New Thread with threads not folded", () => {

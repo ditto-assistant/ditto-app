@@ -107,6 +107,8 @@ export const browserLocalPersistence = {}
 export const browserSessionPersistence = {}
 export const inMemoryPersistence = {}
 export const indexedDBLocalPersistence = {}
+// DesktopSignInHandoff passes this to initializeAuth for popup sign-in.
+export const browserPopupRedirectResolver = {}
 export const initializeAuth = () => getAuth()
 export const linkWithCredential = async () => ({ user: fakeUser })
 export const EmailAuthProvider = {
