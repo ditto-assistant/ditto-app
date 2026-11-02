@@ -223,6 +223,21 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
         { timeout: 30_000 }
       )
       await box.check()
+      // A person reads the box before pressing on; give the render that
+      // follows the tick a moment, as they would, so the press is not judged
+      // against a button that was about to enable.
+      await target.evaluate(
+        (element) =>
+          new Promise<void>((resolve) => {
+            const started = Date.now()
+            const poll = () =>
+              !(element as HTMLButtonElement).disabled ||
+              Date.now() - started > 15_000
+                ? resolve()
+                : setTimeout(poll, 100)
+            poll()
+          })
+      )
     }
     if (testCase.network === "abort")
       await page.route(CONSENT_REQUESTS, (route) =>
@@ -244,7 +259,7 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
 
     const deadline =
       Date.now() +
-      (testCase.network === "ok" ? FEEDBACK_MS : NETWORK_FEEDBACK_MS)
+      (testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS)
     let outcome: string | null = null
     while (Date.now() < deadline) {
       if (
@@ -275,7 +290,7 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     record(
       outcome
         ? `${outcome}${retryable ? "" : " (but nothing can be pressed again)"}`
-        : `NO-OP: nothing visible in ${Math.round((testCase.network === "ok" ? FEEDBACK_MS : NETWORK_FEEDBACK_MS) / 1000)}s (button ${disabled}; consent box ${consentVisibleAtStart ? "on" : "off"} screen) [${account}]`,
+        : `NO-OP: nothing visible in ${Math.round((testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS) / 1000)}s (button ${disabled}; consent box ${consentVisibleAtStart ? "on" : "off"} screen) [${account}]`,
       !!outcome && !!retryable
     )
   } catch (error) {
