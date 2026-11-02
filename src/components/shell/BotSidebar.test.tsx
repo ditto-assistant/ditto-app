@@ -421,6 +421,10 @@ describe("BotSidebar", () => {
     expect(working).toHaveLength(6)
     const animated = document.querySelectorAll(".paper-avatar--working")
     expect(animated).toHaveLength(5)
+    // The live mark names who is thinking (DITTO-1996), not "Replying".
+    expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
+    expect(screen.getByLabelText("Agent a1 is thinking…")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Replying")).toBeNull()
     const list = screen.getByRole("list", { name: "Agents" })
     for (const id of ["idle1", "idle2"]) {
       const row = [...list.querySelectorAll(".bot-row")].find((el) =>

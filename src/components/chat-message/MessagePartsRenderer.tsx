@@ -137,6 +137,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { parseTurnCompaction } from "@/api/turnCompaction"
 import { TurnCompactionPart } from "./TurnCompactionPart"
+import { useThinkingAgentName } from "./thinkingAgentContext"
 import {
   SaveAsWorkflowButton,
   type SaveAsWorkflowSource,
@@ -736,6 +737,9 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const t = useT()
+  const thinkingAgentName = useThinkingAgentName()
+  const thinkingLabel = () =>
+    t(msg("{{name}} is thinking…"), { name: thinkingAgentName() })
   // Map tool call IDs to their tool names (for looking up names in tool_result rendering)
   const toolCallNames = createMemo(() => {
     const map = new Map<string, string>()
@@ -3002,7 +3006,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <div class="flex-1">
                     <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
                       {isReasoningStreaming() ? (
-                        <T>Thinking...</T>
+                        thinkingLabel()
                       ) : (
                         <T>Thought process</T>
                       )}
@@ -3294,7 +3298,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       const label = activeTool?.part.toolCall
         ? getToolCallLabel(activeTool.part)
         : hasStreamingReasoning
-          ? t(msg("Thinking..."))
+          ? thinkingLabel()
           : latestTool?.part.toolCall
             ? getToolCallLabel(latestTool.part)
             : reasoningCount

@@ -1378,6 +1378,216 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     expect(field().value).toBe("こんにちは")
   })
 
+  it("offers inline recovery after timeout and retries the persisted operation", () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("Retain this reply")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    const action = mocks.threadOnSendError?.(
+      "Retain this reply",
+      active.id,
+      actionId,
+      [],
+      new DOMException("technical sentinel", "TimeoutError")
+    )
+    flush()
+    expect(action).toBe(false)
+    expect(screen.getByTestId("connector-send-recovery")).toHaveTextContent(
+      "Send not confirmed. Your draft is still here."
+    )
+    expect(screen.queryByText("technical sentinel")).toBeNull()
+    expect(field()).toHaveValue("Retain this reply")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(actionId)
+    mocks.threadOnSendSuccess?.({
+      text: "Retain this reply",
+      sessionID: active.id,
+      actionId,
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    expect(field()).toHaveValue("")
+  })
+
+  it.each([false, true])(
+    "reconciles a receipt after remount and preserves newer input=%s",
+    async (newer) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      let view = render(() => <ConnectorChatSurface session={active} />)
+      type("Restored unconfirmed send")
+      submitViaEnter()
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.(
+        "Restored unconfirmed send",
+        active.id,
+        actionId,
+        []
+      )
+      flush()
+      view.unmount()
+      view = render(() => <ConnectorChatSurface session={active} />)
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+      if (newer) type("Preserve this newer input")
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "restored-receipt",
+          messageId: "restored-provider-receipt",
+          clientActionId: actionId,
+          text: "Restored unconfirmed send",
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+      expect(field()).toHaveValue(newer ? "Preserve this newer input" : "")
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      type("Restored unconfirmed send")
+      submitViaEnter()
+      expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
+        actionId
+      )
+    }
+  )
+
+  it("keeps a newer send when a restored receipt cleanup is already queued", async () => {
+    const active = session()
+    const [messages, setMessages] = createSignal([platformMessage])
+    mocks.messagesSource = messages
+    let view = render(() => <ConnectorChatSurface session={active} />)
+    type("Older restored send")
+    submitViaEnter()
+    const older = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("Older restored send", active.id, older, [])
+    flush()
+    view.unmount()
+    view = render(() => <ConnectorChatSurface session={active} />)
+    setMessages([
+      ...messages(),
+      {
+        ...platformMessage,
+        id: "older-receipt",
+        messageId: "older-provider",
+        clientActionId: older,
+        isFromSelf: true,
+      },
+    ])
+    flush()
+    type("Newer active send")
+    submitViaEnter()
+    const newer = mocks.threadSend.mock.calls[1][1].retryActionId
+    await Promise.resolve()
+    flush()
+    expect(field()).toHaveValue("Newer active send")
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    mocks.threadOnSendSuccess?.({
+      text: "Newer active send",
+      sessionID: active.id,
+      actionId: newer,
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    flush()
+    type("Older restored send")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[2][1].retryActionId).not.toBe(older)
+  })
+
+  it("restores the failed draft's retry notice after switching threads", () => {
+    const active = session()
+    const other = session()
+    const [current, setCurrent] = createSignal(active)
+    render(() => <ConnectorChatSurface session={current()} />)
+    type("Unconfirmed thread reply")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.(
+      "Unconfirmed thread reply",
+      active.id,
+      actionId,
+      []
+    )
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    setCurrent(other)
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    setCurrent(active)
+    flush()
+    expect(field()).toHaveValue("Unconfirmed thread reply")
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(actionId)
+  })
+
+  it.each([false, true])(
+    "accepts a late canonical receipt and preserves newer text=%s",
+    async (newer) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      render(() => <ConnectorChatSurface session={active} />)
+      type("Late delivery")
+      submitViaEnter()
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.("Late delivery", active.id, actionId, [])
+      flush()
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+      if (newer) type("Keep this newer draft")
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "late-row",
+          messageId: "late-message",
+          clientActionId: actionId,
+          text: "Late delivery",
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+      expect(field()).toHaveValue(newer ? "Keep this newer draft" : "")
+      expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("hides recovery when the draft changes or the user edits a message", () => {
+    const active = session()
+    mocks.messages = [{ ...platformMessage, isFromSelf: true }]
+    render(() => <ConnectorChatSurface session={active} />)
+    type("Uncertain send")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("Uncertain send", active.id, actionId, [])
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
+    fireEvent.click(screen.getByTestId("action-edit"))
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    type("Different intent")
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+  })
+
   it("reuses the failed send id only for the unchanged restored draft", () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)
@@ -1443,6 +1653,7 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
       view.unmount()
       view = render(() => <ConnectorChatSurface session={active} />)
       expect(field().value).toBe("Uncertain original")
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
       submitViaEnter()
       expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
         sent[1].retryActionId
@@ -1592,6 +1803,95 @@ describe("ConnectorChatSurface thread attachments", () => {
     fireEvent.paste(field(), { clipboardData: { files } })
     flush()
   }
+
+  it.each([false, true])(
+    "preserves newly staged files when a restored upload receipt arrives, matching=%s",
+    async (matching) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      let view = render(() => <ConnectorChatSurface session={active} />)
+      const original = png("original.png")
+      pasteFiles([original])
+      type("Restored upload caption")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.(
+        "Restored upload caption",
+        active.id,
+        actionId,
+        [original]
+      )
+      flush()
+      view.unmount()
+      view = render(() => <ConnectorChatSurface session={active} />)
+      expect(screen.getByTestId("composer-restored-attachments")).toBeVisible()
+      const newlyStaged = png(matching ? "original.png" : "newer.png")
+      pasteFiles([newlyStaged])
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "restored-upload-receipt",
+          messageId: "restored-upload-provider",
+          clientActionId: actionId,
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(field()).toHaveValue("Restored upload caption")
+      expect(screen.getByTestId("composer-attachments")).toHaveTextContent(
+        newlyStaged.name
+      )
+      expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      )
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+      expect(mocks.threadSend.mock.calls[1][1].files).toEqual([newlyStaged])
+      expect(mocks.threadSend.mock.calls[1][1].retryActionId).not.toBe(actionId)
+    }
+  )
+
+  it("consumes delivered files when the caption changed before timeout and the receipt arrives late", async () => {
+    const active = session()
+    const [messages, setMessages] = createSignal([platformMessage])
+    mocks.messagesSource = messages
+    render(() => <ConnectorChatSurface session={active} />)
+    const file = png("late-upload.png")
+    pasteFiles([file])
+    type("Original caption")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    type("Keep the newer caption")
+    mocks.threadOnSendError?.("Original caption", active.id, actionId, [file])
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    setMessages([
+      ...messages(),
+      {
+        ...platformMessage,
+        id: "late-upload-row",
+        messageId: "late-upload-message",
+        clientActionId: actionId,
+        isFromSelf: true,
+      },
+    ])
+    flush()
+    await Promise.resolve()
+    flush()
+    expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    expect(field()).toHaveValue("Keep the newer caption")
+    expect(mocks.threadSend).toHaveBeenCalledOnce()
+  })
 
   it("does not dispatch a provider send when private mode takes ownership during attachment hashing", async () => {
     let finishHash!: (value: ArrayBuffer) => void

@@ -416,7 +416,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "mcp",
     category: "integrations",
     summary:
-      "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",
+      "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions. This is the one place to create and revoke your personal MCP keys; the Developer console links here.",
     exampleQueries: [
       "add an MCP server",
       "manage MCP tools",
@@ -481,7 +481,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "consoles",
     category: "account",
     summary:
-      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents and API/MCP keys. These consoles replaced the app's Companies, App development and Model routing pages.",
+      "Links to the Admin console (admin.heyditto.ai) for organizations, people, roles, shared Dittos and organization billing, and the Developer console (developer.heyditto.ai) for Ditto Router endpoints, app publishing, dedicated Dittos, agents, and organization and endpoint keys. Personal MCP keys are managed in Customize → MCP servers & tools. These consoles replaced the app's Companies, App development and Model routing pages.",
     exampleQueries: [
       "create a company",
       "invite someone to my team",
@@ -491,7 +491,8 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     howTo: [
       "Open Settings → Admin & developer",
-      "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps and keys",
+      "Choose Admin console for organizations and members, or Developer console for Router endpoints, apps, and organization and endpoint keys",
+      "Create or revoke your personal MCP keys in Customize → MCP servers & tools",
       "The console opens in a new tab, signed in with the same account",
     ],
     keywords: [

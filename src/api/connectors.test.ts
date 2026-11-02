@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoBackendError, isConnectorSendRejected } from "@/types/errors"
 import {
   ChallengeSchema,
@@ -299,6 +299,74 @@ describe("connector attachments", () => {
 })
 
 describe("sending with attachments", () => {
+  afterEach(() => vi.useRealTimers())
+
+  it("bounds a stalled send and aborts the underlying request", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockImplementation(() => new Promise(() => {}))
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "stalled", "action-timeout").then(
+      (result) => {
+        outcome = result
+      }
+    )
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    const options = fetchWithDittoHeadersMock.mock.calls[0][1] as RequestInit
+    expect(options.signal?.aborted).toBe(true)
+  })
+
+  it("bounds a stalled response body, not just the initial fetch", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      new Response(new ReadableStream())
+    )
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "stalled body", "action-body").then(
+      (result) => {
+        outcome = result
+      }
+    )
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+  })
+
+  it("gives uploads a bounded longer budget and consumes late responses", async () => {
+    vi.useFakeTimers()
+    let finish!: (response: Response) => void
+    fetchWithDittoHeadersMock.mockImplementation(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve
+        })
+    )
+    let outcome: Awaited<ReturnType<typeof sendConnectorMessage>> | undefined
+    void sendConnectorMessage("s1", "upload", "action-upload", {
+      files: [new File(["bytes"], "note.txt")],
+    }).then((result) => {
+      outcome = result
+    })
+    await vi.advanceTimersByTimeAsync(30_001)
+    expect(outcome).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(90_000)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    finish(okResponse())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(outcome?.err?.name).toBe("TimeoutError")
+    expect(fetchWithDittoHeadersMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("releases the deadline when delivery succeeds", async () => {
+    vi.useFakeTimers()
+    fetchWithDittoHeadersMock.mockResolvedValue(okResponse())
+    const result = await sendConnectorMessage("s1", "delivered", "action-ok")
+    expect(result.ok?.messageId).toBe("9")
+    const signal = fetchWithDittoHeadersMock.mock.calls[0][1]
+      .signal as AbortSignal
+    await vi.advanceTimersByTimeAsync(120_001)
+    expect(signal.aborted).toBe(false)
+  })
+
   const message = {
     id: "row-1",
     messageId: "9",

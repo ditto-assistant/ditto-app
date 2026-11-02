@@ -223,6 +223,8 @@ import {
   openConnectorDittoChat,
 } from "@/components/shell/connectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
+import { thinkingAgentName } from "@/components/shell/thinkingAgentName"
+import { ThinkingAgentNameContext } from "@/components/chat-message/thinkingAgentContext"
 import { connectorPrivateHistoryMessages } from "@/lib/connectorChat"
 import type { Session } from "@/api/sessions"
 import {
@@ -333,7 +335,7 @@ const ConnectorDittoContextBar: Component<{
   )
 }
 
-const ChatFeed: Component<ChatFeedProps> = (props) => {
+const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
@@ -2316,6 +2318,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Portal>
       </Show>
     </div>
+  )
+}
+
+/**
+ * Names the agent behind every in-progress line in the feed ("Ditto is
+ * thinking…", DITTO-1996) for the rows below it.
+ */
+const ChatFeed: Component<ChatFeedProps> = (props) => {
+  const { activeThreadId, sessions, sidebarAgents } = useThreads()
+  const activeKgID = useActiveGraphKgID()
+  const thinkingName = createMemo(() =>
+    thinkingAgentName(
+      activeThreadId(),
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
+  )
+  return (
+    <ThinkingAgentNameContext value={thinkingName}>
+      <ChatFeedSurface {...props} />
+    </ThinkingAgentNameContext>
   )
 }
 
