@@ -10274,5 +10274,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Couldn’t delete the section": "无法删除分区",
+  "Couldn’t rename the section": "无法重命名分区",
+  "Couldn’t move the chat": "无法移动聊天"
 }

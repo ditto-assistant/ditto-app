@@ -8,6 +8,11 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   file: vi.fn(),
   unfile: vi.fn(),
+  rename: vi.fn(),
+  remove: vi.fn(),
+  fileChat: vi.fn(),
+  unfileChat: vi.fn(),
+  notify: vi.fn(),
   graph: (() => "graph") as () => string,
 }))
 vi.mock("@/api/chatSections", async (original) => ({
@@ -15,6 +20,10 @@ vi.mock("@/api/chatSections", async (original) => ({
   createChatSection: mocks.create,
   fileAgentInSection: mocks.file,
   removeAgentFromSections: mocks.unfile,
+  updateChatSection: mocks.rename,
+  deleteChatSection: mocks.remove,
+  fileChatInSection: mocks.fileChat,
+  removeChatFromSections: mocks.unfileChat,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "person" }) }),
@@ -25,7 +34,17 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: () => new Promise(() => {}),
 }))
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notify }))
+vi.mock("@/i18n", async (original) => {
+  const de = (await import("@/locales/de.json")).default as Record<
+    string,
+    string
+  >
+  return {
+    ...(await original<typeof import("@/i18n")>()),
+    useT: () => (key: string) => de[key] ?? key,
+  }
+})
 import { useChatSections } from "./useChatSections"
 
 afterEach(() => {
@@ -119,4 +138,53 @@ it("invalidates the original graph when an agent move finishes after switching g
   finish({ ok: null })
   await pending
   expect(invalidate).toHaveBeenCalledWith({ queryKey: original })
+})
+
+it("localizes failed section operations and rolls back optimistic changes", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  const key = ["chat-sections", "graph", "person"]
+  const initial = {
+    supportsAgentSections: true,
+    sections: [
+      { id: "s", name: "Work", position: 0, threadIds: ["chat"], agentIds: [] },
+    ],
+  }
+  client.setQueryData(key, initial)
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={client}>{props.children}</QueryClientProvider>
+  )
+  const { result } = renderHook(() => useChatSections(), { wrapper })
+  const error = new Error("provider detail must not be used as the title")
+  for (const fn of [
+    mocks.create,
+    mocks.rename,
+    mocks.remove,
+    mocks.fileChat,
+    mocks.unfileChat,
+  ])
+    fn.mockResolvedValue({ err: error })
+  const cases: [() => Promise<unknown>, string][] = [
+    [() => result.create("New"), "Der Bereich konnte nicht erstellt werden"],
+    [
+      () => result.rename("s", "Changed"),
+      "Der Bereich konnte nicht umbenannt werden",
+    ],
+    [() => result.remove("s"), "Der Bereich konnte nicht gelöscht werden"],
+    [
+      () => result.file("s", "other"),
+      "Der Chat konnte nicht verschoben werden",
+    ],
+    [() => result.unfile("chat"), "Der Chat konnte nicht verschoben werden"],
+  ]
+  for (const [run, expected] of cases) {
+    await run()
+    expect(mocks.notify).toHaveBeenLastCalledWith(error, expect.any(Function), {
+      operation: expected,
+      where: "Chats › sections",
+    })
+    expect(client.getQueryData(key)).toEqual(initial)
+  }
+  expect(mocks.notify).toHaveBeenCalledTimes(cases.length)
 })

@@ -41105,6 +41105,18 @@
     "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map.": {
       "hash": "329706e5feb81f17",
       "source": "The memory topics overview now includes an “Other subjects” entry for subjects that aren’t part of a topic. Open it to explore those memories on the map."
+    },
+    "Couldn’t delete the section": {
+      "hash": "59024d9c274440f2",
+      "source": "Couldn’t delete the section"
+    },
+    "Couldn’t rename the section": {
+      "hash": "d7a19adec1a6f81e",
+      "source": "Couldn’t rename the section"
+    },
+    "Couldn’t move the chat": {
+      "hash": "58434f1b6482e075",
+      "source": "Couldn’t move the chat"
     }
   }
 }

@@ -29,6 +29,13 @@ Faircopy CLI over the planned notes and returns writing feedback.
 2. Create each release's `notes` JSON separately. Do not collapse the backlog
    into the newest version or skip a gap because a later entry exists. Never
    rewrite an existing entry, including a rollup already merged by a human.
+   Before drafting, compare the proposed user-facing changes with the existing
+   archive and earlier drafts in this plan. Do not announce the same capability
+   again under different wording just because a later commit touches it. A
+   substantive new change to an already announced capability may be described
+   when that release's commits support the specific improvement. Historical
+   backfills should still describe what shipped in their own tagged range,
+   even if a newer release's notes were published first.
 3. Describe what users could do **in that release**, without claiming that
    gated features were enabled for everyone. No paths, PR numbers, commit
    SHAs, component names or internal implementation details.
