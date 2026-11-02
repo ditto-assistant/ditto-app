@@ -145,6 +145,35 @@ function mount() {
   ))
   return track
 }
+it("retains the originating chat through callback remount and retries", async () => {
+  mocks.complete.mockResolvedValue({
+    ok: { status: "pending", connectedAccountId: "ca-origin", reused: false },
+  })
+  const track = mount()
+  const target = { threadId: "romanee-thread", kgID: "app_team_owner" }
+  track("googledocs", "ca-origin", "Google Docs", false, target)
+  target.threadId = "different-chat"
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-origin",
+      { threadId: "romanee-thread", kgID: "app_team_owner" }
+    )
+  )
+  cleanup()
+  mocks.complete.mockClear()
+  mount()
+  window.dispatchEvent(new Event("focus"))
+  await waitFor(() =>
+    expect(mocks.complete).toHaveBeenCalledWith(
+      "completion-user",
+      "googledocs",
+      "ca-origin",
+      { threadId: "romanee-thread", kgID: "app_team_owner" }
+    )
+  )
+})
 it("does not poll for untouched chat cards, then verifies once enabled", async () => {
   localStorage.setItem(
     key,

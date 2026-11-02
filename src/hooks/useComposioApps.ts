@@ -110,6 +110,7 @@ export function useComposioApps(
 }
 
 export interface ConnectComposioAppVariables extends ComposioConnectRequest {
+  replyTarget?: import("@/api/composio").ComposioReplyTarget
   connectionId?: string
   verifyReconnect?: boolean
   slug: string
@@ -154,7 +155,13 @@ export function useConnectComposioApp(
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias, connectionId, verifyReconnect }) => {
+    mutationFn: async ({
+      slug,
+      alias,
+      connectionId,
+      verifyReconnect,
+      replyTarget,
+    }) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Sign in to connect an app.")
       const name = completionName?.()
@@ -174,7 +181,15 @@ export function useConnectComposioApp(
         if (connectionId && verifyReconnect) {
           trackCompletion(slug, result.connectedAccountId, name, true)
         } else if (!connectionId) {
-          if (name) trackCompletion(slug, result.connectedAccountId, name)
+          if (replyTarget)
+            trackCompletion(
+              slug,
+              result.connectedAccountId,
+              name,
+              false,
+              replyTarget
+            )
+          else if (name) trackCompletion(slug, result.connectedAccountId, name)
           else trackCompletion(slug, result.connectedAccountId)
         }
         return result

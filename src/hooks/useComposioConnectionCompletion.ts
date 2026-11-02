@@ -4,6 +4,7 @@ import { toast } from "@/lib/toast"
 import {
   checkComposioConnection,
   completeComposioConnection,
+  type ComposioReplyTarget,
 } from "@/api/composio"
 import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -11,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { COMPOSIO_CONNECTION_COMPLETE_KEY } from "@/lib/composioConnectFlow"
 
 type Pending = {
+  replyTarget?: ComposioReplyTarget
   reconnect?: boolean
   returned?: boolean
   slug: string
@@ -314,7 +316,18 @@ export function useComposioConnectionCompletion(
                       }
                     : undefined,
                 }))
-              : await completeComposioConnection(uid, pending.slug, pending.id)
+              : pending.replyTarget
+                ? await completeComposioConnection(
+                    uid,
+                    pending.slug,
+                    pending.id,
+                    pending.replyTarget
+                  )
+                : await completeComposioConnection(
+                    uid,
+                    pending.slug,
+                    pending.id
+                  )
           if (user()?.uid !== uid) break
           if (
             !read(uid).some(
@@ -394,7 +407,13 @@ export function useComposioConnectionCompletion(
       }
     }
   )
-  return (slug: string, id: string, name?: string, reconnect = false) => {
+  return (
+    slug: string,
+    id: string,
+    name?: string,
+    reconnect = false,
+    replyTarget?: ComposioReplyTarget
+  ) => {
     const uid = user()?.uid
     if (!uid) return
     write(uid, [
@@ -406,6 +425,7 @@ export function useComposioConnectionCompletion(
         authorizing: true,
         ...(reconnect ? { reconnect: true } : {}),
         ...(name ? { name: name.slice(0, 200) } : {}),
+        ...(replyTarget ? { replyTarget: { ...replyTarget } } : {}),
       },
     ])
     void refresh()
