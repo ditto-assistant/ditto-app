@@ -1730,6 +1730,11 @@ html .product-shell.studio-shell .settings-header-trigger {
   .studio-shell .shell-header .header-search-trigger {
     display: none;
   }
+  /* The chat's own search leads Chat details (the info button) on phones;
+     a second icon here squeezed the chat title to its first letter. */
+  .studio-shell .shell-header .studio-chat-search-toggle {
+    display: none;
+  }
   .studio-shell
     .shell-header
     :is(

@@ -51,6 +51,12 @@
   font-weight: 600;
 }
 
+@media (pointer: coarse) {
+  .chat-search-media__tabs button {
+    min-height: 44px;
+  }
+}
+
 .chat-search-media__tabs button.is-active {
   color: var(--app-ink, inherit);
   background: var(--app-control-hover, var(--background));
