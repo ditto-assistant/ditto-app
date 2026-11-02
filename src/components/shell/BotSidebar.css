@@ -379,9 +379,15 @@
   animation-play-state: paused;
 }
 /* Main Ditto and branded clients have no paper body: their mark rocks. */
+.agent-avatar[data-working]:not([data-paper]) {
+  perspective: 100px;
+}
 .agent-avatar[data-working]:not([data-paper]) > * {
   transform-origin: 50% 85%;
   animation: paper-work-body 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.agent-avatar[data-motion="paused"] > * {
+  animation-play-state: paused;
 }
 @keyframes paper-work-body {
   0%,

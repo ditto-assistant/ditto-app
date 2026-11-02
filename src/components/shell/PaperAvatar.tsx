@@ -272,22 +272,31 @@ function Hand(props: { x: number; y: number; size: number }) {
 }
 
 /**
+ * Whether `element` is on screen, so looping motion can pause when it is
+ * not. Stays true where IntersectionObserver is unavailable.
+ */
+export function createOnScreen(element: () => Element | undefined) {
+  const [visible, setVisible] = createSignal(true)
+  createEffect(element, (target) => {
+    if (!target || typeof IntersectionObserver === "undefined") return
+    const observer = new IntersectionObserver(
+      ([entry]) => setVisible(!!entry?.isIntersecting),
+      { threshold: 0.1 }
+    )
+    observer.observe(target)
+    return () => observer.disconnect()
+  })
+  return visible
+}
+
+/**
  * The working state: mockup #3482's "Compact action" computer scene. The face
  * shrinks to make room, rocks toward a keyboard and two hands type. Motion
  * pauses while the row is off screen and stops for reduced motion.
  */
 function WorkingPaper(props: { look: PaperLook; size: number }) {
   const [root, setRoot] = createSignal<HTMLSpanElement>()
-  const [visible, setVisible] = createSignal(true)
-  createEffect(root, (element) => {
-    if (!element || typeof IntersectionObserver === "undefined") return
-    const observer = new IntersectionObserver(
-      ([entry]) => setVisible(!!entry?.isIntersecting),
-      { threshold: 0.1 }
-    )
-    observer.observe(element)
-    return () => observer.disconnect()
-  })
+  const visible = createOnScreen(root)
   return (
     <span
       ref={setRoot}

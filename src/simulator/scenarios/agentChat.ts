@@ -1197,7 +1197,7 @@ const actions: ScenarioDefinition["actions"] = {
           isStreaming: working,
           sessionID,
           authorUID: SIMULATOR_USER_ID,
-          graphID: "",
+          graphID: row.kgId ?? "",
         },
       })
       announced.push(row.id)

@@ -1,7 +1,7 @@
-import { Match, Switch } from "solid-js"
+import { createSignal, Match, Switch } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import PaperAvatar, { storedPaperLook } from "./PaperAvatar"
+import PaperAvatar, { createOnScreen, storedPaperLook } from "./PaperAvatar"
 import { AppMark } from "./Brand"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
@@ -27,8 +27,14 @@ export default function AgentAvatar(props: {
     return typeof value === "string" ? value : ""
   }
   const paper = () => props.agent.kind !== "main" && !logoKey()
+  // A paper face pauses itself; a mark that rocks needs its own observer.
+  const [root, setRoot] = createSignal<HTMLSpanElement>()
+  const onScreen = createOnScreen(() =>
+    props.working && !paper() ? root() : undefined
+  )
   return (
     <span
+      ref={setRoot}
       class="agent-avatar"
       aria-hidden="true"
       style={{
@@ -40,6 +46,13 @@ export default function AgentAvatar(props: {
       data-kind={props.agent.kind}
       data-paper={paper() ? "" : undefined}
       data-working={props.working ? "" : undefined}
+      data-motion={
+        props.working && !paper()
+          ? onScreen()
+            ? "running"
+            : "paused"
+          : undefined
+      }
     >
       <Switch
         fallback={

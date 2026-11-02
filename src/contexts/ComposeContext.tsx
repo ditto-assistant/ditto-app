@@ -204,6 +204,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             state[id] = false
           })
         }
+        // The next account's threads can reuse ids ("main"); never attribute
+        // them to this account's agents.
+        setAgentByThread((state) => {
+          for (const id of Object.keys(state)) delete state[id]
+        })
         setIsOpen(false)
         lastAppliedHydration = null
       }
