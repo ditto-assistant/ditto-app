@@ -623,4 +623,10 @@ test("upgrading re-keys path-keyed Codex rows, drops the duplicate copy and keep
   const result = await store.scan(options);
   assert.equal(result.codex, 0);
   assert.deepEqual(reads, [], "unchanged files keep their scan position");
+  // Running the migration again (say, its marker was lost) must not discard them.
+  store.db.exec("DELETE FROM settings WHERE key='trajectoryKeyVersion'");
+  store.close();
+  store = new MemoryStore(data);
+  assert.equal((await store.scan(options)).codex, 0);
+  assert.deepEqual(reads, [], "a repeated migration keeps scan positions");
 });

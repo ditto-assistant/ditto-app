@@ -402,6 +402,11 @@ class MemoryStore {
       const kept = new Set();
       for (const { source, path: file, parts } of files) {
         const key = trajectoryKey(source, file);
+        if (file.startsWith("codex:")) {
+          // Already re-keyed: it has no file to stat and keeps its position.
+          kept.add(`${source}\0${key}`);
+          continue;
+        }
         const row = scanned.get(source, file);
         if (key !== file) {
           if (kept.has(`${source}\0${key}`)) {
@@ -431,12 +436,14 @@ class MemoryStore {
         else this.db.prepare("DELETE FROM scan_files WHERE source=? AND path=?").run(source, key);
       }
       this.db.exec("DELETE FROM harness_synced WHERE doc_id NOT IN (SELECT id FROM docs)");
+      // In the same transaction: a rerun would treat codex:<uuid> keys as files
+      // and discard the scan positions it just kept.
+      this.setSetting("trajectoryKeyVersion", 1);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    this.setSetting("trajectoryKeyVersion", 1);
   }
 
   close() {

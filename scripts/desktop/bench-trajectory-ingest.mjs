@@ -175,7 +175,7 @@ async function run(modulePath, dir, dataDir) {
         indexed += result.codex
         scans++
       } while (result.deferred && scans < 100)
-      return { scans, indexed }
+      return { scans, indexed, deferred: Boolean(result.deferred) }
     })
   )
   phases.push(
@@ -194,13 +194,20 @@ async function run(modulePath, dir, dataDir) {
   )
   const appended =
     message("user", "Appended question after the benchmark baseline") + "\n"
-  fs.appendFileSync(largest, appended)
-  if (fs.existsSync(archivedCopy)) fs.appendFileSync(archivedCopy, appended)
-  phases.push(
-    await phase("rescan-after-append", async () => ({
-      indexed: (await store.scan(options)).codex,
-    }))
-  )
+  // Truncate back afterwards so the fixture stays the same input for every run.
+  const touched = [largest, archivedCopy]
+    .filter((file) => fs.existsSync(file))
+    .map((file) => [file, fs.statSync(file).size])
+  try {
+    for (const [file] of touched) fs.appendFileSync(file, appended)
+    phases.push(
+      await phase("rescan-after-append", async () => ({
+        indexed: (await store.scan(options)).codex,
+      }))
+    )
+  } finally {
+    for (const [file, size] of touched) fs.truncateSync(file, size)
+  }
   const docs = store.db
     .prepare("SELECT COUNT(*) AS n FROM docs WHERE source='codex'")
     .get().n
@@ -220,12 +227,18 @@ async function run(modulePath, dir, dataDir) {
   )
 }
 
-if (mode === "fixture") {
-  const scale = rest.includes("--scale")
-    ? Number(rest[rest.indexOf("--scale") + 1])
-    : 1
+const scale = rest.includes("--scale")
+  ? Number(rest[rest.indexOf("--scale") + 1])
+  : 1
+if (
+  mode === "fixture" &&
+  rest[0] &&
+  rest[0] !== "--scale" &&
+  Number.isFinite(scale) &&
+  scale > 0
+) {
   fixture(rest[0], scale)
-} else if (mode === "run") {
+} else if (mode === "run" && rest.length >= 3) {
   await run(rest[0], rest[1], rest[2])
 } else {
   console.error(
