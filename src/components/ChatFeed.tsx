@@ -102,6 +102,17 @@ import {
 import { WorkflowSuggestionChip } from "@/components/chat-message/WorkflowSuggestionChip"
 import { getMemoryText, isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import {
+  agentExchangeOpened,
+  agentExchangePreview,
+  closeAgentExchange,
+  isRestingAgentExchange,
+  openAgentExchange,
+} from "@/lib/agentExchangeCollapse"
+import {
+  AgentExchangeCollapse,
+  AgentExchangeSummary,
+} from "./chat-message/AgentExchangeToggle"
+import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
 } from "@/lib/appConnectedEvent"
@@ -2924,6 +2935,21 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     () => props.message.id === props.latestMessageId && !isPending()
   )
 
+  // An MCP agent exchange rests as one collapsed row. It stays open while it
+  // is live, and the effect keeps it open once it has finished so the reply a
+  // person watched arrive does not fold away under them.
+  createEffect(
+    () => isPending() && props.message.messageOrigin === "mcp",
+    (live) => {
+      if (live) openAgentExchange(props.message.id)
+    }
+  )
+  const agentExchangeCollapsible = createMemo(
+    () => !isPending() && isRestingAgentExchange(props.message)
+  )
+  const agentExchangeCollapsed = () =>
+    agentExchangeCollapsible() && !agentExchangeOpened[props.message.id]
+
   // An agent-saved memory (e.g. MCP save_memory from claude-code/cursor, or a
   // passport import) — the user never typed it, so the bubble gets provenance
   // decoration instead of masquerading as a sent message. Backend-computed
@@ -3066,145 +3092,158 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           : undefined
       }
     >
-      <Show when={inferenceContext()}>
-        {(context) => (
-          <InferenceTraceTurn
-            context={context()}
-            input={
-              props.inferencePresentation?.hidePrompt
-                ? []
-                : props.message.input || []
-            }
-            output={
-              isPending()
-                ? props.streamingAssistant!.output
-                : finalizedOutputParts().slice(
-                    props.inferencePresentation?.skipOutput || 0
-                  )
-            }
-            streaming={isLiveStreaming()}
-            streamingArgs={props.streamingAssistant?.streamingArgs}
-          />
-        )}
+      <Show when={agentExchangeCollapsed()}>
+        <AgentExchangeSummary
+          preview={agentExchangePreview(getMemoryText(props.message).prompt)}
+          onOpen={() => openAgentExchange(props.message.id)}
+        />
       </Show>
-      <Show when={!inferenceContext()}>
-        <Show when={appConnected()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-app-connected-marker>
-              <CheckIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        <Show when={agentWelcome()}>
-          {(marker) => (
-            <p class="app-connected-marker" data-agent-welcome-marker>
-              <BotIcon size={14} aria-hidden="true" />
-              <span>{marker()}</span>
-            </p>
-          )}
-        </Show>
-        {/* User message - always from cache (stable DOM) */}
-        <Show
-          when={
-            !appConnected() &&
-            !agentWelcome() &&
-            props.message.input &&
-            props.message.input.length > 0
-          }
-        >
-          <ChatMessage
-            inputParts={props.message.input}
-            timestamp={props.message.timestamp}
-            isUser={true}
-            source={props.message.source}
-            memoryMetadata={props.message.metadata}
-            messageOrigin={props.message.messageOrigin}
-            isAgentSaved={isAgentSavedMemory()}
-            inference={inferenceContext()}
-            userAvatarSrc={props.userAvatarSrc}
-            senderTag={senderTag()}
-            authorUID={props.message.authorUID}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            isLatestMessagePair={isLatestEditablePair()}
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
-        </Show>
-
-        {/* Assistant message - streaming OR finalized */}
-        <Show
-          when={isPending()}
-          fallback={
-            <Show
-              when={
-                (props.message.output && props.message.output.length > 0) ||
-                (props.message.seedMemories &&
-                  props.message.seedMemories.length > 0)
+      <Show when={!agentExchangeCollapsed()}>
+        <Show when={inferenceContext()}>
+          {(context) => (
+            <InferenceTraceTurn
+              context={context()}
+              input={
+                props.inferencePresentation?.hidePrompt
+                  ? []
+                  : props.message.input || []
               }
-            >
-              {/* Finalized assistant response — uses memoized outputParts */}
-              <ChatMessage
-                outputParts={finalizedOutputParts()}
-                timestamp={props.message.timestamp}
-                isUser={false}
-                source={props.message.source}
-                inference={inferenceContext()}
-                feedbackType={props.message.feedbackType}
-                feedbackComment={props.message.feedbackComment}
-                authorUID={props.message.authorUID}
-                actorUID={props.actorUID}
-                kgID={props.kgID}
-                canModerate={props.canModerate}
-                genUIEnabled={props.genUIEnabled}
-                saveAsWorkflow={detailsSaveAsWorkflow()}
-                afterReply={
-                  <Show when={workflowSuggestion()}>
-                    {(offer) => (
-                      <WorkflowSuggestionChip
-                        source={offer().source}
-                        suggestion={offer().suggestion}
-                      />
-                    )}
-                  </Show>
-                }
-                menuProps={{
-                  id: props.message.id,
-                }}
-              />
-            </Show>
-          }
-        >
-          {/* Streaming assistant response - no spacer needed with normal column flow */}
-          <ChatMessage
-            outputParts={props.streamingAssistant!.output}
-            streamingArgs={props.streamingAssistant!.streamingArgs}
-            pendingModerationText={
-              props.streamingAssistant!.pendingModerationText
-            }
-            timestamp={props.message.timestamp}
-            isUser={false}
-            isOptimistic={true}
-            isStreaming={isLiveStreaming()}
-            imagePartial={props.streamingAssistant!.generatedImagePartial}
-            // Ditto tuning the request shows only while the reply starts; a
-            // finished reply keeps the details in its ⋯ menu instead.
-            autoDecision={props.streamingAssistant!.autoDecision}
-            actorUID={props.actorUID}
-            kgID={props.kgID}
-            canModerate={props.canModerate}
-            genUIEnabled={props.genUIEnabled}
-            menuProps={{
-              id: props.message.id,
-            }}
-          />
+              output={
+                isPending()
+                  ? props.streamingAssistant!.output
+                  : finalizedOutputParts().slice(
+                      props.inferencePresentation?.skipOutput || 0
+                    )
+              }
+              streaming={isLiveStreaming()}
+              streamingArgs={props.streamingAssistant?.streamingArgs}
+            />
+          )}
         </Show>
-        <Show when={props.message.interrupted && !isPending()}>
-          <InterruptedReplyNotice message={props.message} />
+        <Show when={!inferenceContext()}>
+          <Show when={appConnected()}>
+            {(marker) => (
+              <p class="app-connected-marker" data-app-connected-marker>
+                <CheckIcon size={14} aria-hidden="true" />
+                <span>{marker()}</span>
+              </p>
+            )}
+          </Show>
+          <Show when={agentWelcome()}>
+            {(marker) => (
+              <p class="app-connected-marker" data-agent-welcome-marker>
+                <BotIcon size={14} aria-hidden="true" />
+                <span>{marker()}</span>
+              </p>
+            )}
+          </Show>
+          {/* User message - always from cache (stable DOM) */}
+          <Show
+            when={
+              !appConnected() &&
+              !agentWelcome() &&
+              props.message.input &&
+              props.message.input.length > 0
+            }
+          >
+            <ChatMessage
+              inputParts={props.message.input}
+              timestamp={props.message.timestamp}
+              isUser={true}
+              source={props.message.source}
+              memoryMetadata={props.message.metadata}
+              messageOrigin={props.message.messageOrigin}
+              isAgentSaved={isAgentSavedMemory()}
+              inference={inferenceContext()}
+              userAvatarSrc={props.userAvatarSrc}
+              senderTag={senderTag()}
+              authorUID={props.message.authorUID}
+              actorUID={props.actorUID}
+              kgID={props.kgID}
+              canModerate={props.canModerate}
+              genUIEnabled={props.genUIEnabled}
+              isLatestMessagePair={isLatestEditablePair()}
+              menuProps={{
+                id: props.message.id,
+              }}
+            />
+          </Show>
+
+          {/* Assistant message - streaming OR finalized */}
+          <Show
+            when={isPending()}
+            fallback={
+              <Show
+                when={
+                  (props.message.output && props.message.output.length > 0) ||
+                  (props.message.seedMemories &&
+                    props.message.seedMemories.length > 0)
+                }
+              >
+                {/* Finalized assistant response — uses memoized outputParts */}
+                <ChatMessage
+                  outputParts={finalizedOutputParts()}
+                  timestamp={props.message.timestamp}
+                  isUser={false}
+                  source={props.message.source}
+                  inference={inferenceContext()}
+                  feedbackType={props.message.feedbackType}
+                  feedbackComment={props.message.feedbackComment}
+                  authorUID={props.message.authorUID}
+                  actorUID={props.actorUID}
+                  kgID={props.kgID}
+                  canModerate={props.canModerate}
+                  genUIEnabled={props.genUIEnabled}
+                  saveAsWorkflow={detailsSaveAsWorkflow()}
+                  afterReply={
+                    <Show when={workflowSuggestion()}>
+                      {(offer) => (
+                        <WorkflowSuggestionChip
+                          source={offer().source}
+                          suggestion={offer().suggestion}
+                        />
+                      )}
+                    </Show>
+                  }
+                  menuProps={{
+                    id: props.message.id,
+                  }}
+                />
+              </Show>
+            }
+          >
+            {/* Streaming assistant response - no spacer needed with normal column flow */}
+            <ChatMessage
+              outputParts={props.streamingAssistant!.output}
+              streamingArgs={props.streamingAssistant!.streamingArgs}
+              pendingModerationText={
+                props.streamingAssistant!.pendingModerationText
+              }
+              timestamp={props.message.timestamp}
+              isUser={false}
+              isOptimistic={true}
+              isStreaming={isLiveStreaming()}
+              imagePartial={props.streamingAssistant!.generatedImagePartial}
+              // Ditto tuning the request shows only while the reply starts; a
+              // finished reply keeps the details in its ⋯ menu instead.
+              autoDecision={props.streamingAssistant!.autoDecision}
+              actorUID={props.actorUID}
+              kgID={props.kgID}
+              canModerate={props.canModerate}
+              genUIEnabled={props.genUIEnabled}
+              menuProps={{
+                id: props.message.id,
+              }}
+            />
+          </Show>
+          <Show when={props.message.interrupted && !isPending()}>
+            <InterruptedReplyNotice message={props.message} />
+          </Show>
+        </Show>
+        <Show when={agentExchangeCollapsible()}>
+          <AgentExchangeCollapse
+            onClose={() => closeAgentExchange(props.message.id)}
+          />
         </Show>
       </Show>
       <Show when={heightFreeze()?.overflow && !heightFreeze()?.expanded}>

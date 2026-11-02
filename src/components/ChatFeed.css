@@ -583,6 +583,109 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   outline-offset: 2px;
 }
 
+/* An MCP agent exchange rests as one row: provenance, the first line of the
+   ask, one control. Color only supports the persistent text label. */
+.agent-exchange-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 44px;
+  margin: 0.5rem 0;
+  padding: 0.375rem 0.875rem;
+  border: 1px solid
+    color-mix(
+      in srgb,
+      var(--ditto-action, var(--primary)) 40%,
+      var(--ditto-rule, var(--border))
+    );
+  border-radius: 12px;
+  background: color-mix(
+    in srgb,
+    var(--ditto-surface, var(--card)) 94%,
+    var(--ditto-action, var(--primary))
+  );
+  color: var(--ditto-ink, var(--foreground));
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.agent-exchange-summary:hover {
+  border-color: var(--ditto-action, var(--primary));
+}
+
+.agent-exchange-summary:focus-visible,
+.agent-exchange-collapse:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.agent-exchange-summary-label {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.agent-exchange-summary-name {
+  font-weight: 600;
+}
+
+.agent-exchange-summary-preview {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: color-mix(
+    in srgb,
+    var(--ditto-ink, var(--foreground)) 72%,
+    transparent
+  );
+}
+
+.agent-exchange-chevron {
+  flex: none;
+}
+
+.agent-exchange-collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  align-self: center;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 160ms ease;
+}
+
+.agent-exchange-collapse:hover {
+  color: var(--foreground);
+}
+
+@media (max-width: 480px) {
+  /* The label and chevron keep their size; the preview gives up the width. */
+  .agent-exchange-summary {
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+  }
+}
+
 .message-pair-height-frozen::after {
   content: "";
   position: absolute;
