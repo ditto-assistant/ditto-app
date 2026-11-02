@@ -447,3 +447,180 @@ test("a cloud bundle write failure rejects the export instead of crashing the ho
   assert.deepEqual(uncaught, []);
   assert.equal(fs.existsSync(path.join(data, "cloud-upload-ready.jsonl")), false);
 });
+
+const ROLLOUT = "rollout-2026-10-25T10-00-00-0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b.jsonl";
+const codexMessage = (role, text) =>
+  JSON.stringify({
+    type: "response_item",
+    timestamp: "2026-10-25T10:00:00Z",
+    payload: { type: "message", role, content: [{ type: "input_text", text }] },
+  });
+const codexToolOutput = (bytes) =>
+  JSON.stringify({
+    type: "response_item",
+    payload: { type: "function_call_output", output: "x".repeat(bytes) },
+  });
+
+async function codexRoots(t) {
+  const root = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-codex-dedupe-"));
+  t.after(() => fsp.rm(root, { recursive: true, force: true }));
+  const sessions = path.join(root, "sessions", "2026", "10", "25");
+  const archived = path.join(root, "archived_sessions");
+  await fsp.mkdir(sessions, { recursive: true });
+  await fsp.mkdir(archived);
+  return {
+    root,
+    sessions,
+    archived,
+    options: {
+      roots: [],
+      trajectoryRoots: [
+        ["codex", path.join(root, "sessions")],
+        ["codex", archived],
+      ],
+    },
+  };
+}
+
+test("a Codex rollout in both sessions and archived_sessions is indexed once", async (t) => {
+  const { root, sessions, archived, options } = await codexRoots(t);
+  const lines = [
+    codexMessage("user", "Where is the LANTERN_FIXTURE stored?"),
+    codexToolOutput(2000),
+    codexMessage("assistant", "LANTERN_FIXTURE lives in the archive."),
+  ];
+  await fsp.writeFile(path.join(sessions, ROLLOUT), lines.slice(0, 2).join("\n") + "\n");
+  await fsp.writeFile(path.join(archived, ROLLOUT), lines.join("\n") + "\n");
+  const store = new MemoryStore(path.join(root, "data"));
+  t.after(() => store.close());
+  const first = await store.scan(options);
+  assert.equal(first.aliases, 1);
+  assert.equal(first.codex, 2, "the fuller copy is indexed, the other is an alias");
+  const rows = store.db.prepare("SELECT DISTINCT path FROM docs WHERE source='codex'").all();
+  assert.deepEqual(
+    rows.map((row) => row.path),
+    ["codex:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"],
+  );
+  const hits = store.search("LANTERN_FIXTURE");
+  assert.equal(hits.length, 2);
+  assert.ok(hits.every((hit) => hit.path === path.join(archived, ROLLOUT)), "search shows the file");
+  // Archiving removes the sessions copy; nothing is re-indexed.
+  await fsp.rm(path.join(sessions, ROLLOUT));
+  assert.equal((await store.scan(options)).codex, 0);
+  assert.equal(store.stats().codex, 2);
+});
+
+test("an appended rollout resumes from its recorded offset instead of re-reading", async (t) => {
+  const { root, sessions, options } = await codexRoots(t);
+  const file = path.join(sessions, ROLLOUT);
+  await fsp.writeFile(
+    file,
+    [codexMessage("user", "First question"), codexToolOutput(50000), ""].join("\n"),
+  );
+  const store = new MemoryStore(path.join(root, "data"));
+  t.after(() => store.close());
+  assert.equal((await store.scan(options)).codex, 1);
+  const before = fs.statSync(file).size;
+  await fsp.appendFile(file, codexMessage("assistant", "Appended RESUME_FIXTURE answer") + "\n");
+  const reads = [];
+  const read = fs.createReadStream;
+  t.mock.method(fs, "createReadStream", (name, opts) => {
+    reads.push(opts?.start ?? 0);
+    return read(name, opts);
+  });
+  const second = await store.scan(options);
+  assert.equal(second.codex, 1);
+  assert.deepEqual(reads, [before], "only the appended bytes are read");
+  const hit = store.search("RESUME_FIXTURE")[0];
+  assert.equal(hit.part, 1, "turn numbering continues after the resumed offset");
+  // A rewrite of earlier bytes fails the tail check and re-reads from the start.
+  await fsp.writeFile(file, codexMessage("user", "Rewritten question") + "\n");
+  reads.length = 0;
+  await store.scan(options);
+  assert.deepEqual(reads, [0]);
+  assert.equal(store.stats().codex, 1, "turns the rewritten file no longer has are dropped");
+});
+
+test("the per-scan budget defers the rest of a large rollout to the next scan", async (t) => {
+  const { root, sessions, options } = await codexRoots(t);
+  const turns = Array.from({ length: 5 }, (_, i) =>
+    codexMessage(i % 2 ? "assistant" : "user", `BUDGET_FIXTURE turn ${i}`),
+  );
+  await fsp.writeFile(path.join(sessions, ROLLOUT), turns.join("\n") + "\n");
+  const store = new MemoryStore(path.join(root, "data"));
+  t.after(() => store.close());
+  store.trajectoryBudget = { bytes: Infinity, turns: 2 };
+  const counts = [];
+  for (let scan = 0; scan < 4; scan++) {
+    const result = await store.scan(options);
+    counts.push([result.codex, result.deferred]);
+  }
+  assert.deepEqual(counts, [
+    [2, 1],
+    [2, 1],
+    [1, 0],
+    [0, 0],
+  ]);
+  assert.equal(store.stats().codex, 5);
+});
+
+test("an unterminated last line is left for the next scan while it is being written", async (t) => {
+  const { root, sessions, options } = await codexRoots(t);
+  const file = path.join(sessions, ROLLOUT);
+  const complete = codexMessage("user", "PARTIAL_FIXTURE complete line");
+  const pending = codexMessage("assistant", "PARTIAL_FIXTURE finished line");
+  await fsp.writeFile(file, `${complete}\n${pending.slice(0, 40)}`);
+  const store = new MemoryStore(path.join(root, "data"));
+  t.after(() => store.close());
+  assert.equal((await store.scan(options)).codex, 1);
+  await fsp.appendFile(file, `${pending.slice(40)}\n`);
+  assert.equal((await store.scan(options)).codex, 1);
+  assert.equal(store.search("PARTIAL_FIXTURE finished")[0].role, "assistant");
+});
+
+test("upgrading re-keys path-keyed Codex rows, drops the duplicate copy and keeps receipts", async (t) => {
+  const { root, sessions, archived, options } = await codexRoots(t);
+  const lines = [
+    codexMessage("user", "UPGRADE_FIXTURE question"),
+    codexMessage("assistant", "UPGRADE_FIXTURE answer"),
+  ];
+  for (const dir of [sessions, archived])
+    await fsp.writeFile(path.join(dir, ROLLOUT), lines.join("\n") + "\n");
+  const data = path.join(root, "data");
+  let store = new MemoryStore(data);
+  // Recreate the pre-DITTO-1460 state: both copies keyed by absolute path.
+  store.db.exec("DELETE FROM settings WHERE key='trajectoryKeyVersion'");
+  for (const dir of [sessions, archived]) {
+    const file = path.join(dir, ROLLOUT);
+    store.addDoc("codex", file, 0, "user", "old", "UPGRADE_FIXTURE question", null);
+    store.addDoc("codex", file, 1, "assistant", "old", "UPGRADE_FIXTURE answer", null);
+    store.markScanned("codex", file, fs.statSync(file));
+  }
+  const memories = [];
+  const harness = { seedUser: async () => {}, saveMemory: async (memory) => memories.push(memory) };
+  assert.equal(await store.syncHarness(harness), 2);
+  const receipts = store.db.prepare("SELECT doc_id FROM harness_synced ORDER BY doc_id").all();
+  store.close();
+  store = new MemoryStore(data);
+  t.after(() => store.close());
+  assert.deepEqual(
+    store.db
+      .prepare("SELECT DISTINCT path FROM docs WHERE source='codex'")
+      .all()
+      .map((row) => row.path),
+    ["codex:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"],
+  );
+  const kept = store.db.prepare("SELECT doc_id FROM harness_synced").all();
+  assert.equal(kept.length, 1, "the surviving copy keeps its receipt");
+  assert.ok(receipts.some((row) => row.doc_id === kept[0].doc_id));
+  assert.equal(await store.syncHarness(harness), 0, "no re-sync after the upgrade");
+  const reads = [];
+  const read = fs.createReadStream;
+  t.mock.method(fs, "createReadStream", (name, opts) => {
+    reads.push(name);
+    return read(name, opts);
+  });
+  const result = await store.scan(options);
+  assert.equal(result.codex, 0);
+  assert.deepEqual(reads, [], "unchanged files keep their scan position");
+});
