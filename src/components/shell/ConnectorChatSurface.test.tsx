@@ -1460,6 +1460,50 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     }
   )
 
+  it("keeps a newer send when a restored receipt cleanup is already queued", async () => {
+    const active = session()
+    const [messages, setMessages] = createSignal([platformMessage])
+    mocks.messagesSource = messages
+    let view = render(() => <ConnectorChatSurface session={active} />)
+    type("Older restored send")
+    submitViaEnter()
+    const older = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("Older restored send", active.id, older, [])
+    flush()
+    view.unmount()
+    view = render(() => <ConnectorChatSurface session={active} />)
+    setMessages([
+      ...messages(),
+      {
+        ...platformMessage,
+        id: "older-receipt",
+        messageId: "older-provider",
+        clientActionId: older,
+        isFromSelf: true,
+      },
+    ])
+    flush()
+    type("Newer active send")
+    submitViaEnter()
+    const newer = mocks.threadSend.mock.calls[1][1].retryActionId
+    await Promise.resolve()
+    flush()
+    expect(field()).toHaveValue("Newer active send")
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    mocks.threadOnSendSuccess?.({
+      text: "Newer active send",
+      sessionID: active.id,
+      actionId: newer,
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    flush()
+    type("Older restored send")
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls[2][1].retryActionId).not.toBe(older)
+  })
+
   it("restores the failed draft's retry notice after switching threads", () => {
     const active = session()
     const other = session()
@@ -1759,6 +1803,62 @@ describe("ConnectorChatSurface thread attachments", () => {
     fireEvent.paste(field(), { clipboardData: { files } })
     flush()
   }
+
+  it.each([false, true])(
+    "preserves newly staged files when a restored upload receipt arrives, matching=%s",
+    async (matching) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      let view = render(() => <ConnectorChatSurface session={active} />)
+      const original = png("original.png")
+      pasteFiles([original])
+      type("Restored upload caption")
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledOnce())
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.(
+        "Restored upload caption",
+        active.id,
+        actionId,
+        [original]
+      )
+      flush()
+      view.unmount()
+      view = render(() => <ConnectorChatSurface session={active} />)
+      expect(screen.getByTestId("composer-restored-attachments")).toBeVisible()
+      const newlyStaged = png(matching ? "original.png" : "newer.png")
+      pasteFiles([newlyStaged])
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "restored-upload-receipt",
+          messageId: "restored-upload-provider",
+          clientActionId: actionId,
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(field()).toHaveValue("Restored upload caption")
+      expect(screen.getByTestId("composer-attachments")).toHaveTextContent(
+        newlyStaged.name
+      )
+      expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Send message" })
+        ).not.toBeDisabled()
+      )
+      submitViaEnter()
+      await waitFor(() => expect(mocks.threadSend).toHaveBeenCalledTimes(2))
+      expect(mocks.threadSend.mock.calls[1][1].files).toEqual([newlyStaged])
+      expect(mocks.threadSend.mock.calls[1][1].retryActionId).not.toBe(actionId)
+    }
+  )
 
   it("consumes delivered files when the caption changed before timeout and the receipt arrives late", async () => {
     const active = session()

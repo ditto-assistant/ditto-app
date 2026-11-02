@@ -3146,6 +3146,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
           if (failedSendActionId() === actionId)
             setFailedSendActionId(undefined)
+          setRestoredAttachments([])
         }
         flush()
         persistDraft(draft())
@@ -4114,9 +4115,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         toast.error(t(msg("Finish editing before attaching files.")))
       return
     }
-    // Re-attaching lost bytes after reload is still the original intent; the
-    // complete content fingerprint below decides whether the files match.
-    bumpComposerRevision(pendingReattach().length === 0)
+    // Newly staged File objects belong to the user, even during re-attachment.
+    // Keep the retry identity separately: submit's full content fingerprint
+    // still reuses it when these bytes match the unconfirmed operation.
+    bumpComposerRevision()
     if (incoming.length === 0) return
     if (!composer().enabled) {
       toast.error(composer().hint)
