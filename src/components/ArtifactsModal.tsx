@@ -378,6 +378,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 export type SavedItem = {
@@ -3096,8 +3097,12 @@ const HippiusBucketArtifactViewer: Component<{
       }
       return state
     } catch (error) {
-      console.error("Failed to publish Hippius artifact:", error)
-      toast.error(getErrorMessage(error))
+      // A refused handle goes back to the identity dialog to show inline.
+      if (handle && handleRefusalMessage(error)) throw error
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish")),
+        where: "Artifacts › Publish",
+      })
       return null
     }
   }
@@ -7624,13 +7629,17 @@ ${instruction}`
       })
       return share
     } catch (error) {
+      // A refused handle goes back to the identity dialog to show inline.
+      if (options.handle && handleRefusalMessage(error)) throw error
       if (hasErrorStatus(error, 403) && !target.companyID) {
         setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
         return null
       }
-      console.error("Failed to publish artifact:", error)
-      toast.error(getErrorMessage(error))
+      notifyError(error, t, {
+        operation: t(msg("Couldn't publish")),
+        where: "Files › Publish",
+      })
       return null
     }
   }

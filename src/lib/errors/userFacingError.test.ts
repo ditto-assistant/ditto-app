@@ -350,6 +350,24 @@ describe("handle refusals (DITTO-1774)", () => {
     expect(handleRefusalMessage(error)).toBe(copy)
   })
 
+  it.each([
+    [422, "public_handle_invalid", "Use 3-30 lowercase letters, numbers, or hyphens."],
+    [422, "public_handle_reserved", "That handle is reserved. Try another one."],
+    [409, "public_handle_taken", "That handle is already taken. Try another one."],
+    [
+      403,
+      "public_handle_denied",
+      "Only a Space owner or company manager can change its public handle.",
+    ],
+  ])("maps a Space's %i %s to the app's own copy (DITTO-2028)", (status, code, copy) => {
+    const error = refusal(status, code, "invalid public handle")
+    const ue = toUserFacingError(error)
+    expect(ue.message).toBe(copy)
+    expect(ue.reportable).toBe(false)
+    expect(`${ue.title} ${ue.message}`).not.toContain("invalid public handle")
+    expect(handleRefusalMessage(error)).toBe(copy)
+  })
+
   it("a taken handle is not read as an edit conflict", () => {
     const ue = toUserFacingError(refusal(409, "username_taken", "taken"))
     expect(ue.title).toBe("Choose a different handle")

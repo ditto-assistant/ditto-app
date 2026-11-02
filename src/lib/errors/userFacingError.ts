@@ -342,6 +342,47 @@ function classify(
       reportable: false,
     }
   }
+  // A Space's public handle (PUT /api/v5/agents/{agent}/artifacts/{id}/share
+  // with a handle, DITTO-2028). Same inline contract as the username codes.
+  if (code === "public_handle_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_invalid") {
+    return {
+      title: t(msg("Check the handle")),
+      message: t(msg("Use 3-30 lowercase letters, numbers, or hyphens.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_denied") {
+    return {
+      title: t(msg("You can't change this handle")),
+      message: t(
+        msg(
+          "Only a Space owner or company manager can change its public handle."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   const connect = connectRefusal(error, code, t)
   if (connect) return connect
   if (code === "generation_failed" || code === "response_not_saved") {
@@ -761,6 +802,10 @@ const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "username_taken",
   "username_invalid",
   "username_cooldown",
+  "public_handle_reserved",
+  "public_handle_taken",
+  "public_handle_invalid",
+  "public_handle_denied",
 ])
 
 /**
