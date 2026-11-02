@@ -51,6 +51,19 @@ declare global {
       mainContentAtError?: Element | null
       mainContentRemovals: number
     }
+    /**
+     * Installed by folded-thread-pills-keep-composer-and-rows: every pill and
+     * composer node it has seen, and painted frames without a composer.
+     */
+    __dittoFoldedProbe?: {
+      pills: Element[]
+      composer: Element | null
+      pillRemovals: number
+      composerRemovals: number
+      hiddenComposerFrames: number
+      frames: number
+      sampling: boolean
+    }
   }
 }
 
@@ -12959,6 +12972,293 @@ async function main() {
             caretAfterEnd: end.start,
             scrollTopBefore: before.scrollTop,
             scrollTopAfter: after.scrollTop,
+          }
+        },
+      },
+      {
+        // DITTO-2110 folded-thread pills in an agent's main chat, inside the
+        // column-reverse feed. With `fold_threads` on from a cold boot, the
+        // Launch agent's main chat (sim-history-long) lists three of its other
+        // chats, each begun between two of the newest pairs. Asserts:
+        //   - the chat still loads at the latest message, with each pill
+        //     painted between the two pairs it fell between;
+        //   - a conversation history refetch keeps every pill node (no row
+        //     remount from re-parsed fixtures);
+        //   - opening a pill and pressing Back keeps one composer textarea
+        //     mounted and painted on every frame, shows the back bar only on
+        //     the opened chat, and returns to the main chat at its latest
+        //     message with the draft it had.
+        id: "folded-thread-pills-keep-composer-and-rows",
+        prepare: async () => {
+          await page.addInitScript(() => {
+            sessionStorage.setItem(
+              "ditto-simulator-flags",
+              JSON.stringify({ fold_threads: true })
+            )
+            // The pills' lookup: chats that began between pairs 36/37, 37/38
+            // and 38/39 (sim-long-N is at 18:NN). They are real fixture chats,
+            // so opening one loads a real transcript.
+            const pill = (id: string, title: string, firstAt: string) => ({
+              id,
+              type: "chat",
+              title,
+              status: "active",
+              pinned: false,
+              metadata: { folded: { firstAt, pairs: 3 } },
+              agentId: "sim-history-long",
+              threadKind: "normal",
+              createdAt: firstAt,
+              updatedAt: firstAt,
+            })
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/api/v5/chat-agents/sim-history-long/threads",
+                  override: {
+                    status: 200,
+                    method: "GET",
+                    body: {
+                      items: [
+                        pill(
+                          "sim-agent-message-origin",
+                          "Agent Message QA",
+                          "2026-04-29T18:36:30.000Z"
+                        ),
+                        pill(
+                          "sim-usage-footer-race",
+                          "Usage Footer Race QA",
+                          "2026-04-29T18:37:30.000Z"
+                        ),
+                        pill(
+                          "sim-workflow-proposal",
+                          "Workflow Proposal QA",
+                          "2026-04-29T18:38:30.000Z"
+                        ),
+                      ],
+                      nextCursor: "",
+                    },
+                  },
+                },
+              ])
+            )
+          })
+        },
+        run: async () => {
+          const pills = page.getByTestId("folded-thread-pill")
+          await page
+            .locator(
+              '[data-testid="folded-thread-pill"][data-thread-id="sim-workflow-proposal"]'
+            )
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await page.waitForTimeout(600)
+
+          const placement = await page.evaluate(() => {
+            const rect = (selector: string) => {
+              const el = document.querySelector(selector)
+              if (!el) return null
+              const box = el.getBoundingClientRect()
+              return { top: box.top, bottom: box.bottom }
+            }
+            const row = (n: number) =>
+              rect(`.message-pair[data-message-id="sim-long-${n}"]`)
+            const pill = (id: string) =>
+              rect(`[data-testid="folded-thread-pill"][data-thread-id="${id}"]`)
+            const between = (
+              id: string,
+              before: number,
+              after: number
+            ): string | null => {
+              const p = pill(id)
+              const a = row(before)
+              const b = row(after)
+              if (!p || !a || !b) return `${id}: missing pill or rows`
+              // One pixel of tolerance for sub-pixel rounding.
+              if (p.top < a.bottom - 1 || p.bottom > b.top + 1)
+                return `${id}: painted at ${p.top}-${p.bottom}, not between sim-long-${before} (ends ${a.bottom}) and sim-long-${after} (starts ${b.top})`
+              return null
+            }
+            return {
+              count: document.querySelectorAll(
+                '[data-testid="folded-thread-pill"]'
+              ).length,
+              errors: [
+                between("sim-agent-message-origin", 36, 37),
+                between("sim-usage-footer-race", 37, 38),
+                between("sim-workflow-proposal", 38, 39),
+              ].filter((error): error is string => error !== null),
+            }
+          })
+          if (placement.count !== 3)
+            throw new Error(`expected 3 pills, found ${placement.count}`)
+          if (placement.errors.length > 0)
+            throw new Error(`pill placement: ${placement.errors.join("; ")}`)
+
+          const loaded = await readScroll(page)
+          if (!loaded.wasAtBottom && loaded.fractionFromTop < 0.85)
+            throw new Error(
+              `main chat with pills did not load at the latest message: fraction ${loaded.fractionFromTop.toFixed(3)}`
+            )
+
+          // Watch pill and composer nodes from here on, sampling every frame
+          // after paint (rAF → MessageChannel) for a visible composer.
+          await page.evaluate(() => {
+            const composerSelector =
+              "textarea[data-testid='chat-composer-textarea']"
+            const probe: NonNullable<Window["__dittoFoldedProbe"]> = {
+              pills: Array.from(
+                document.querySelectorAll('[data-testid="folded-thread-pill"]')
+              ),
+              composer: document.querySelector(composerSelector),
+              pillRemovals: 0,
+              composerRemovals: 0,
+              hiddenComposerFrames: 0,
+              frames: 0,
+              sampling: false,
+            }
+            window.__dittoFoldedProbe = probe
+            new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes) {
+                  if (node.nodeType !== Node.ELEMENT_NODE) continue
+                  const el = node as Element
+                  if (
+                    probe.pills.some((pill) => el === pill || el.contains(pill))
+                  )
+                    probe.pillRemovals += 1
+                  if (
+                    probe.composer &&
+                    (el === probe.composer || el.contains(probe.composer))
+                  )
+                    probe.composerRemovals += 1
+                }
+            }).observe(document.body, { childList: true, subtree: true })
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              const ta =
+                document.querySelector<HTMLTextAreaElement>(composerSelector)
+              const box = ta?.getBoundingClientRect()
+              const visible =
+                !!ta &&
+                !!box &&
+                box.width > 0 &&
+                box.height > 0 &&
+                ta.checkVisibility({
+                  checkOpacity: true,
+                  checkVisibilityCSS: true,
+                })
+              probe.frames += 1
+              if (!visible) probe.hiddenComposerFrames += 1
+            }
+            const loop = () => {
+              if (!probe.sampling) return
+              channel.port2.postMessage(0)
+              requestAnimationFrame(loop)
+            }
+            probe.sampling = true
+            requestAnimationFrame(loop)
+          })
+
+          await page.evaluate(() =>
+            window.__dittoSimulator!.refetchConversations()
+          )
+          await page.waitForTimeout(800)
+          const afterRefetch = await page.evaluate(() => {
+            const probe = window.__dittoFoldedProbe!
+            const now = Array.from(
+              document.querySelectorAll('[data-testid="folded-thread-pill"]')
+            )
+            return {
+              removals: probe.pillRemovals,
+              sameNodes:
+                now.length === probe.pills.length &&
+                now.every((pill, index) => pill === probe.pills[index]),
+            }
+          })
+          if (afterRefetch.removals > 0 || !afterRefetch.sameNodes)
+            throw new Error(
+              `history refetch remounted pill rows: ${JSON.stringify(afterRefetch)}`
+            )
+
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "draft kept across a folded chat"
+          await composer.fill(draft)
+
+          await page
+            .locator(
+              '[data-testid="folded-thread-pill"][data-thread-id="sim-agent-message-origin"] button'
+            )
+            .click()
+          await page
+            .locator('[data-message-id="origin-agent-long"]')
+            .first()
+            .waitFor({ state: "attached", timeout: 15_000 })
+          const backBar = page.getByTestId("folded-thread-back-bar")
+          await backBar.waitFor({ state: "visible", timeout: 15_000 })
+          const backBarFirst = await backBar.evaluate(
+            (bar) => bar.parentElement?.firstElementChild === bar
+          )
+          if (!backBarFirst)
+            throw new Error("back bar is not the first row of .messages-list")
+          if ((await pills.count()) !== 0)
+            throw new Error("pills rendered inside the opened folded chat")
+
+          await page.getByTestId("folded-thread-back").click()
+          await page
+            .locator('.message-pair[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached", timeout: 15_000 })
+          await backBar.waitFor({ state: "detached", timeout: 15_000 })
+          await page.waitForTimeout(800)
+
+          const composerAfter = await page.evaluate(() => {
+            const probe = window.__dittoFoldedProbe!
+            probe.sampling = false
+            const ta = document.querySelector<HTMLTextAreaElement>(
+              "textarea[data-testid='chat-composer-textarea']"
+            )
+            return {
+              sameNode: !!ta && ta === probe.composer,
+              removals: probe.composerRemovals,
+              hiddenFrames: probe.hiddenComposerFrames,
+              frames: probe.frames,
+              value: ta?.value ?? null,
+              pillsBack: document.querySelectorAll(
+                '[data-testid="folded-thread-pill"]'
+              ).length,
+            }
+          })
+          if (composerAfter.frames < 10)
+            throw new Error(
+              `sampled only ${composerAfter.frames} painted frames`
+            )
+          if (
+            !composerAfter.sameNode ||
+            composerAfter.removals > 0 ||
+            composerAfter.hiddenFrames > 0
+          )
+            throw new Error(
+              `composer did not stay mounted through pill → Back: ${JSON.stringify(composerAfter)}`
+            )
+          if (composerAfter.value !== draft)
+            throw new Error(
+              `main chat draft ${JSON.stringify(draft)} came back as ${JSON.stringify(composerAfter.value)}`
+            )
+          if (composerAfter.pillsBack !== 3)
+            throw new Error(
+              `expected 3 pills after Back, found ${composerAfter.pillsBack}`
+            )
+          const back = await readScroll(page)
+          if (!back.wasAtBottom && back.fractionFromTop < 0.85)
+            throw new Error(
+              `Back did not return to the latest message: fraction ${back.fractionFromTop.toFixed(3)}`
+            )
+          await composer.fill("")
+
+          return {
+            pills: placement.count,
+            loadedFraction: loaded.fractionFromTop,
+            backFraction: back.fractionFromTop,
+            framesSampled: composerAfter.frames,
           }
         },
       },
