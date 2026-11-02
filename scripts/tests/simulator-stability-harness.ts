@@ -9,6 +9,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { runConnectorSendRecovery } from "./simulator-connector-send-recovery"
 import {
   agentChatScenarios,
   closeMobileAppMenu,
@@ -7079,6 +7080,11 @@ async function main() {
   const connectorParityPage = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
+  // Deadline probing advances the page clock; do not share that clock or its
+  // confirmed fixture message with another scenario.
+  const connectorRecoveryPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
   const connectorHoverVideoDir = process.env.CONNECTOR_HOVER_VIDEO_DIR
   const connectorHoverPage = await browser.newPage({
     viewport: { width: 650, height: 620 },
@@ -7164,6 +7170,7 @@ async function main() {
     deepLinkDesktopPage,
     deepLinkMobilePage,
     connectorParityPage,
+    connectorRecoveryPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -7408,6 +7415,11 @@ async function main() {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2" as const,
       run: () => runConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-send-timeout-recovers-without-reload",
+      page: connectorRecoveryPage,
+      run: () => runConnectorSendRecovery(connectorRecoveryPage),
     },
     {
       /**
