@@ -627,6 +627,8 @@ function reply(
         threadID,
         graphID: "",
         seq: 1,
+        // The queue worker opens a turn's stream with its prompt.
+        content: prompt,
       })
       if (turn) publishPromptStatus(ctx.streams, topic, threadID, true)
       // Auto's decision, as the backend announces it before the first token
@@ -710,19 +712,68 @@ function reply(
         )
         return
       }
-      words.forEach((word, i) => {
+      // A "sim:tools" prompt calls tools first, as a real tool turn does:
+      // three frames per call, then the answer. Like the queue worker, it
+      // records the pair under its own thread only when the turn completes,
+      // so a refetch after that finds the steps and one mid-turn does not.
+      const toolOutput: ContentV2[] = []
+      const toolFrames: Array<{ type: string; data: Record<string, unknown> }> =
+        []
+      for (let i = 0; i < (/sim:tools/i.test(prompt) ? 4 : 0); i++) {
+        const id = `${streamID}-tool-${i + 1}`
+        const name = i % 2 ? "run_code" : "search_web"
+        const args = JSON.stringify({ query: `${threadID} step ${i + 1}` })
+        const output = JSON.stringify({ result: `${threadID} result ${i + 1}` })
+        toolOutput.push(
+          { type: "tool_call", content: "", toolCall: { id, name, args } },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output },
+          }
+        )
+        toolFrames.push(
+          {
+            type: "tool.call.progress",
+            data: { id, name, arguments: args },
+          },
+          { type: "tool.call.completed", data: { id, name } },
+          { type: "tool.result", data: { id, output } }
+        )
+      }
+      toolFrames.forEach((toolFrame, i) => {
         ctx.clock.after(
           timing.chunkMs * (i + 1),
           () => {
             if (!live()) return
             if (turn) turn.seq = i + 2
             ctx.streams.publish(topic, {
-              type: "chat.content",
+              type: toolFrame.type,
               streamID,
               turnID,
               threadID,
               graphID: "",
               seq: i + 2,
+              data: toolFrame.data,
+            })
+          },
+          `${toolFrame.type} ${i + 1}`
+        )
+      })
+      const offset = toolFrames.length
+      words.forEach((word, i) => {
+        ctx.clock.after(
+          timing.chunkMs * (offset + i + 1),
+          () => {
+            if (!live()) return
+            if (turn) turn.seq = offset + i + 2
+            ctx.streams.publish(topic, {
+              type: "chat.content",
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              seq: offset + i + 2,
               content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
@@ -740,7 +791,7 @@ function reply(
         )
       })
       ctx.clock.after(
-        timing.chunkMs * (words.length + 1),
+        timing.chunkMs * (offset + words.length + 1),
         () => {
           if (!live()) return
           if (turn) turn.finished = true
@@ -759,11 +810,19 @@ function reply(
               turnID,
               threadID,
               graphID: "",
-              // After the last chunk (seq words.length + 1).
-              seq: words.length + 2,
+              // After the last chunk (seq offset + words.length + 1).
+              seq: offset + words.length + 2,
               data: { pairID: pair.id },
             })
             pairID = pair.id
+          } else if (toolOutput.length > 0) {
+            addSimulatorPartsConversation(
+              threadID || "main",
+              [{ type: "text", content: prompt }],
+              [...toolOutput, { type: "text", content: words.join(" ") }],
+              messageID
+            )
+            pairID = messageID
           }
           ctx.streams.publish(topic, {
             type: "stream.done",
@@ -771,7 +830,7 @@ function reply(
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + (scripted ? 3 : 2),
+            seq: offset + words.length + (scripted ? 3 : 2),
             messageID,
             // The backend's stream.done carries the persisted pair id.
             ...(pairID ? { data: { pairID } } : {}),
