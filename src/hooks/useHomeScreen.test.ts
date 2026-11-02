@@ -199,6 +199,8 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
+    // Teleport is a section of Ditto Code now (DITTO-2124).
+    expect(normalizeSettingsSurfaceTab("teleport")).toBe("ditto-code")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
@@ -507,7 +509,8 @@ describe("configuration destination ownership", () => {
     ["models", "ai"],
     ["apps", "connections"],
     ["mcp", "connections"],
-    ["teleport", "connections"],
+    // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+    ["ditto-code", "ai"],
     // Data and credentials live in Settings (DITTO-2126).
     ["storage", "settings"],
     ["secrets", "settings"],

@@ -24,8 +24,10 @@ export const NAVIGATION_SPACE_TABS = {
     "feedback",
     "about",
   ],
-  ai: ["instructions", "groups", "models", "workflows", "agents"],
-  connections: ["apps", "mcp", "ditto-code", "teleport"],
+  // Ditto Code is how Ditto behaves when it codes, so it sits in the Ditto
+  // group, with Teleport as a section of its page (DITTO-2124).
+  ai: ["instructions", "groups", "models", "workflows", "ditto-code", "agents"],
+  connections: ["apps", "mcp"],
 } as const satisfies Record<NavigationSpace, readonly SettingsSurfaceTab[]>
 
 export function isNavigationSpace(value: string): value is NavigationSpace {

@@ -128,6 +128,9 @@ describe("capability destination mapping", () => {
     ["/connections/secrets", "secrets", "settings"],
     // Named under the other half of Customize: opens where it lives.
     ["/connections/models", "models", "ai"],
+    // Ditto Code joined the Ditto group, with Teleport inside it (DITTO-2124).
+    ["/connections/ditto-code", "ditto-code", "ai"],
+    ["/connections/teleport", "ditto-code", "ai"],
   ])(
     "resolves %s to its supported tab and owning space",
     async (path, tab, space) => {

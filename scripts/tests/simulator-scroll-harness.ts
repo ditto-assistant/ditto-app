@@ -1916,6 +1916,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
         ["workflows", "Workflows"],
         ["groups", "Memory settings"],
         ["models", "Models"],
+        // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
+        ["ditto-code", "Ditto Code"],
       ],
     },
     {
@@ -1925,8 +1927,6 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       tabs: [
         ["apps", "Connectors"],
         ["mcp", "MCP servers & tools"],
-        ["ditto-code", "Ditto Code"],
-        ["teleport", "Teleport"],
       ],
     },
     {

@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   teleportAvailable: false,
-  requestSettings: vi.fn(),
+  openTeleport: vi.fn(),
 }))
 
 const bucket = (overrides: Record<string, unknown> = {}) => ({
@@ -120,9 +120,8 @@ vi.mock("@/hooks/useTeleport", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
-  requestSettings: mocks.requestSettings,
+vi.mock("@/lib/settingsDeepLinks", () => ({
+  openTeleport: mocks.openTeleport,
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
@@ -172,7 +171,7 @@ describe("StorageTabContent", () => {
 
   // Storage moved to Settings while Teleport stays with Ditto Code in Customize
   // (DITTO-2126): the per-bucket mirror links to where capsules are managed.
-  it("links the Teleport mirror to the Teleport page", () => {
+  it("links the Teleport mirror to Ditto Code's Teleport section", () => {
     mocks.teleportAvailable = true
     render(() => <StorageTabContent />)
 
@@ -180,7 +179,7 @@ describe("StorageTabContent", () => {
       screen.getByLabelText("Teleport mirror for first-test-bucket")
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Manage Teleport" }))
-    expect(mocks.requestSettings).toHaveBeenCalledWith("teleport")
+    expect(mocks.openTeleport).toHaveBeenCalledOnce()
   })
 
   it("can disable the only configured bucket from the bucket list", async () => {

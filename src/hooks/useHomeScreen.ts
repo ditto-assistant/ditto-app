@@ -337,7 +337,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "voice"
   | "storage"
-  | "teleport"
   | "mcp"
   | "secrets"
   | "consoles"
@@ -369,7 +368,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "voice":
     case "storage":
-    case "teleport":
     case "mcp":
     case "secrets":
     case "consoles":
@@ -425,6 +423,9 @@ export const normalizeSettingsSurfaceTab = (
     case "hippius":
     case "private-storage":
       return "storage"
+    // Teleport became a section of the Ditto Code page (DITTO-2124).
+    case "teleport":
+      return "ditto-code"
     default:
       return null
   }

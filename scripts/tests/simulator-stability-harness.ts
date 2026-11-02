@@ -6535,20 +6535,26 @@ type DittoCodeSnapshot = {
   nestedScrolls: number[]
 }
 type DittoCodeProbe = { snapshot: () => DittoCodeSnapshot; dispose: () => void }
+// Matches most simulator models, so the nested list stays scrollable.
+const DITTO_CODE_DRAFT = "o"
 async function runSettingsDittoCodeReset(page: Page) {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("ditto-code")
   )
   const panel = page.locator("#settings-surface-panel")
-  const input = panel.getByPlaceholder(/Always write tests/)
+  // Ditto Code's instructions moved to Instructions & style (DITTO-2124);
+  // the model search is the draft this page still owns.
+  const input = panel.getByPlaceholder(/Search tool-capable models/)
   await input.waitFor()
   await panel.locator(".max-h-80 button").first().waitFor()
-  await input.fill("QA unsaved instructions")
+  await input.fill(DITTO_CODE_DRAFT)
   await page.waitForTimeout(500)
   const before = await panel.evaluate(async (element) => {
     await document.fonts.ready
-    const input = element.querySelector("textarea")!
+    const input = element.querySelector<HTMLInputElement>(
+      "input[placeholder^='Search tool-capable models']"
+    )!
     const nested = element.querySelector<HTMLElement>(".max-h-80")!
     input.focus({ preventScroll: true })
     element.scrollTop = Math.min(
@@ -6633,7 +6639,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       if (
         !s.connected ||
         !s.focused ||
-        s.draft !== "QA unsaved instructions" ||
+        s.draft !== DITTO_CODE_DRAFT ||
         s.removals.length ||
         Math.abs(s.top - before.top) > 2 ||
         Math.abs(s.nestedTop - before.nestedTop) > 2 ||

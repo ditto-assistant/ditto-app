@@ -20,6 +20,22 @@ const mocks = vi.hoisted(() => ({
   version: (): number => 1,
   stamp: (): number => 1,
   openMemories: vi.fn(),
+  dittoCodeInstructions: "",
+  saveDittoCode: vi.fn(async () => undefined),
+  requestSettings: vi.fn(),
+}))
+vi.mock("@/hooks/useDittoCodeSettings", () => ({
+  useDittoCodeSettings: () => ({
+    get customInstructions() {
+      return mocks.dittoCodeInstructions
+    },
+    isPending: false,
+    save: mocks.saveDittoCode,
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", async (original) => ({
+  ...(await original<object>()),
+  requestSettings: mocks.requestSettings,
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openMemories: mocks.openMemories }),
@@ -95,6 +111,8 @@ const press = (element: HTMLElement) => {
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
+  mocks.saveDittoCode.mockClear()
+  mocks.dittoCodeInstructions = ""
   mocks.scopeData = null
   mocks.uid = () => "u"
   mocks.version = () => 1
@@ -491,4 +509,93 @@ it("lets a style already at the 16-entry cap change", async () => {
   mount()
   expect(await screen.findByRole("button", { name: "Emoji" })).toBeEnabled()
   expect(screen.getByRole("button", { name: "Tone" })).toBeDisabled()
+})
+// DITTO-2124: Ditto Code's instructions are a scope here, editing the same
+// saved preference the Ditto Code page used, so existing values still apply.
+it("edits Ditto Code's saved instructions as a scope", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  expect(editor).toHaveValue("Prefer pnpm.")
+  // It is not an instruction-extension scope.
+  expect(screen.queryByRole("group", { name: "Response style" })).toBeNull()
+  fireEvent.input(editor, { target: { value: "Prefer pnpm. Always test." } })
+  flush()
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
+  await waitFor(() =>
+    expect(mocks.saveDittoCode).toHaveBeenCalledWith({
+      customInstructions: "Prefer pnpm. Always test.",
+    })
+  )
+  expect(mocks.save).not.toHaveBeenCalled()
+})
+
+it("opens on the scope another page asked for", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  const { openInstructionScope } = await import("@/lib/settingsDeepLinks")
+  openInstructionScope("ditto-code")
+  mount()
+  expect(
+    await screen.findByRole("textbox", { name: "Ditto Code instructions" })
+  ).toHaveValue("Prefer pnpm.")
+  // The request is used once.
+  cleanup()
+  mount()
+  expect(
+    screen.queryByRole("textbox", { name: "Ditto Code instructions" })
+  ).toBeNull()
+})
+
+it("holds the scope while Ditto Code's instructions have unsaved changes", async () => {
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  fireEvent.input(editor, { target: { value: "Prefer bun." } })
+  flush()
+  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+  // Typing during the save is kept, and the scope stays held for it.
+  let finish!: () => void
+  mocks.saveDittoCode.mockImplementationOnce(
+    () => new Promise<undefined>((done) => (finish = () => done(undefined)))
+  )
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  fireEvent.input(editor, { target: { value: "Prefer bun. Test first." } })
+  flush()
+  finish()
+  await waitFor(() => expect(mocks.saveDittoCode).toHaveBeenCalled())
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  flush()
+  expect(editor).toHaveValue("Prefer bun. Test first.")
+  expect(screen.getByRole("button", { name: "Apply to" })).toBeDisabled()
+})
+
+it("drops a Ditto Code draft when the signed-in account changes", async () => {
+  const [uid, setUid] = createSignal("u")
+  mocks.uid = uid
+  mocks.dittoCodeInstructions = "Prefer pnpm."
+  mount()
+  press(await screen.findByRole("button", { name: "Apply to" }))
+  press(await screen.findByRole("menuitemradio", { name: "Ditto Code" }))
+  const editor = await screen.findByRole("textbox", {
+    name: "Ditto Code instructions",
+  })
+  fireEvent.input(editor, { target: { value: "Account A's draft" } })
+  flush()
+  mocks.dittoCodeInstructions = "Account B's saved text"
+  setUid("b")
+  flush()
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("textbox", { name: "Ditto Code instructions" })
+    ).not.toHaveValue("Account A's draft")
+  )
 })

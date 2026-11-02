@@ -142,8 +142,15 @@ describe("settingsNavItems", () => {
     const expected: Record<SettingsSection, string[]> = {
       Account: ["general", "friends", "usage", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      Ditto: ["instructions", "groups", "agents", "workflows", "models"],
-      Connections: ["apps", "ditto-code", "teleport", "mcp"],
+      Ditto: [
+        "instructions",
+        "groups",
+        "agents",
+        "workflows",
+        "ditto-code",
+        "models",
+      ],
+      Connections: ["apps", "mcp"],
       "Data & Privacy": [
         "archived",
         "storage",
@@ -173,8 +180,9 @@ describe("settingsNavItems", () => {
       "Support",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(27)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
+    // Teleport is a section of Ditto Code, not a tab (DITTO-2124).
+    expect(items.map((item) => item.id)).toHaveLength(26)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -500,11 +508,18 @@ describe("primary space navigation", () => {
   it("orders Customize's Ditto and Connections pages and preserves feature gates", () => {
     expect(
       visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual(["instructions", "groups", "models", "workflows", "agents"])
+    ).toEqual([
+      "instructions",
+      "groups",
+      "models",
+      "workflows",
+      "ditto-code",
+      "agents",
+    ])
     expect(
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id
       )
-    ).toEqual(["mcp", "ditto-code", "teleport"])
+    ).toEqual(["mcp"])
   })
 })
