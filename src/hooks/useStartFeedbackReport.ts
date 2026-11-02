@@ -4,7 +4,7 @@ import { requestNewChat } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { useAuth } from "@/hooks/useAuth"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
-import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { msg, useT } from "@/i18n"
 
 /**
@@ -15,15 +15,18 @@ import { msg, useT } from "@/i18n"
  * menu both use this, so there is one way to file feedback.
  *
  * Nothing is submitted here, and a draft the person already typed is kept.
+ * Returns true when the report started now and will focus the composer;
+ * false when there is no account yet or a leave guard (an unsaved editor)
+ * holds it until the person decides.
  */
-export function useStartFeedbackReport(): () => void {
+export function useStartFeedbackReport(): () => boolean {
   const t = useT()
   const compose = useComposeContext()
   const threads = useThreads()
   const { user } = useAuth()
   return () => {
-    if (!user()?.uid) return
-    runAfterSurfaceLeave(() => {
+    if (!user()?.uid) return false
+    const start = () => {
       const uid = user()?.uid
       if (!uid) return
       const prompt = t(
@@ -43,6 +46,9 @@ export function useStartFeedbackReport(): () => void {
         if (!compose.message().trim()) compose.setMessage(prompt)
       }
       requestAnimationFrame(() => compose.focusMainInput())
-    })
+    }
+    if (deferSurfaceLeave(start)) return false
+    start()
+    return true
   }
 }

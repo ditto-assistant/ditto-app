@@ -468,7 +468,8 @@ function StudioAccount(props: {
   const { signOut } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
   // Closing the menu returns focus to its trigger, which would pull it back
-  // out of the composer the report starts in.
+  // out of the composer the report starts in. Only skipped when the report
+  // started: a leave guard's prompt, or a cancel, still gets the trigger.
   let focusingComposer = false
   const dark = () => appearance.effectiveTheme() === "dark"
   const go = (action: () => void) => {
@@ -537,8 +538,8 @@ function StudioAccount(props: {
             report as Settings ▸ Feedback, reviewed before it is sent. */}
         <DropdownMenuItem
           onSelect={() => {
-            focusingComposer = true
-            go(startFeedbackReport)
+            focusingComposer = startFeedbackReport()
+            props.onNavigate?.()
           }}
         >
           <Megaphone size={16} aria-hidden="true" />
