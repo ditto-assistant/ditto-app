@@ -501,8 +501,11 @@ export const FEED_FIXTURES: FeedFixture[] = [
       ]),
     ],
     expect: {
-      text: ["QA unknown part prompt"],
-      absentText: ["QA-should-not-render-raw"],
+      text: [
+        "QA unknown part prompt",
+        "This reply has content this version of Ditto can't show.",
+      ],
+      absentText: ["QA-should-not-render-raw", "No reply was saved."],
     },
   },
   {

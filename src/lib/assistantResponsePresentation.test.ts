@@ -14,6 +14,18 @@ describe("assistant response presentation evidence", () => {
       kind: "unknown",
       copyableText: "",
       hasVisibleOutput: false,
+      hasUnsupportedPart: false,
+    })
+  })
+
+  it("tells a saved reply it cannot show apart from no reply", () => {
+    const result = assistantResponsePresentation({
+      parts: [{ type: "hologram/v9" as ContentV2["type"], content: "x" }],
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
     })
   })
 

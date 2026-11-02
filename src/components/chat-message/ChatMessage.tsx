@@ -688,7 +688,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class="chat-response-unavailable"
                             data-testid="response-outcome-unknown"
                           >
-                            <T>No reply was saved.</T>
+                            <Show
+                              when={responsePresentation().hasUnsupportedPart}
+                              fallback={<T>No reply was saved.</T>}
+                            >
+                              <T>
+                                This reply has content this version of Ditto
+                                can't show.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
                         {/* Render v2 parts if provided (images/files already presigned) */}

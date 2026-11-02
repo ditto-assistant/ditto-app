@@ -9,6 +9,12 @@ export interface AssistantResponsePresentation {
   kind: "streaming" | "output" | "unknown"
   copyableText: string
   hasVisibleOutput: boolean
+  /**
+   * A part the renderer has no view for (a type a newer backend sends, a
+   * .docx, an audio format without a player). With nothing else visible the
+   * reply was saved but cannot be shown here, which is not "no reply".
+   */
+  hasUnsupportedPart: boolean
 }
 
 const MEDIA_TYPES = new Set([
@@ -23,6 +29,18 @@ const MEDIA_TYPES = new Set([
   "audio/mp4",
   "audio/mpeg",
   "audio/ogg",
+])
+
+/** Part types the renderer draws (or deliberately folds into Details). */
+const RENDERED_TYPES = new Set([
+  ...MEDIA_TYPES,
+  "text",
+  "tool_call",
+  "tool_result",
+  "reasoning",
+  "seed_memories",
+  "token_usage",
+  "compaction",
 ])
 
 /** Keep textless results conservative: a recorded tool result may itself be the
@@ -69,5 +87,6 @@ export function assistantResponsePresentation(options: {
         : "unknown",
     copyableText,
     hasVisibleOutput,
+    hasUnsupportedPart: parts.some((part) => !RENDERED_TYPES.has(part.type)),
   }
 }
