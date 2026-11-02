@@ -91,6 +91,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "org-space",
   useActiveGraphState: () => () => ({
     ready: true,
     canWrite: mocks.graphCanWrite,

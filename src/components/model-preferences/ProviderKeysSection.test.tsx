@@ -86,3 +86,19 @@ describe("ProviderKeysSection (DITTO-2127)", () => {
     )
   })
 })
+
+it("ignores a coding task's setup that belongs to another account or graph", () => {
+  beginHarnessSetup({
+    userId: "someone-else",
+    kgID: "main",
+    jobId: "job-2",
+    harness: "claude-code",
+    provider: "anthropic",
+  })
+  flush()
+  render(() => <ProviderKeysSection />)
+  expect(
+    screen.getByText("Your provider keys").closest("details")
+  ).not.toHaveAttribute("open")
+  expect(screen.queryByRole("status")).toBeNull()
+})

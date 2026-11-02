@@ -23,7 +23,7 @@ import { queryData } from "@/lib/queryData"
 import { Button } from "@/components/ui/button"
 import { manualModelAccess } from "@/api/billingResources"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
@@ -81,7 +81,7 @@ import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
 import { ProviderKeysSection } from "./ProviderKeysSection"
 import { providerKeysRevealPending } from "@/lib/providerKeys"
-import { harnessSetupRequest } from "@/lib/harnessSetupFlow"
+import { harnessSetupFor } from "@/lib/harnessSetupFlow"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 import { ModelComparison } from "./ModelComparison"
@@ -263,11 +263,15 @@ const ManualModelPreferences: Component<{
   let filtersTrigger: HTMLButtonElement | undefined
   // The options panel holds the provider keys, so a request to show them (or
   // a coding task waiting on an execution key) opens it.
-  const [setupOpen, setSetupOpen] = createSignal(
-    untrack(() => providerKeysRevealPending() || !!harnessSetupRequest())
-  )
+  // Only this account and graph's coding-task setup counts.
+  const setupAuth = useAuth()
+  const setupKgID = useActiveGraphKgID()
+  const keysWanted = () =>
+    providerKeysRevealPending() ||
+    !!harnessSetupFor(setupAuth.user()?.uid, setupKgID())
+  const [setupOpen, setSetupOpen] = createSignal(untrack(keysWanted))
   createEffect(
-    () => providerKeysRevealPending() || !!harnessSetupRequest(),
+    keysWanted,
     (wanted) => {
       if (wanted) setSetupOpen(true)
     }

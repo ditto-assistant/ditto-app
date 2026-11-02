@@ -5,10 +5,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { returnFromSettings } from "@/hooks/useHomeScreen"
 import { T, Var } from "@/i18n"
 import { harnessOption } from "@/lib/harness"
-import {
-  completeHarnessSetup,
-  harnessSetupRequest,
-} from "@/lib/harnessSetupFlow"
+import { completeHarnessSetup, harnessSetupFor } from "@/lib/harnessSetupFlow"
 import {
   finishProviderKeysReveal,
   providerKeysRevealPending,
@@ -29,14 +26,7 @@ export const ProviderKeysSection: Component<{
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   let disclosure: HTMLDetailsElement | undefined
-  const setup = () => {
-    const request = harnessSetupRequest()
-    return request &&
-      request.userId === user()?.uid &&
-      request.kgID === activeKgID()
-      ? request
-      : null
-  }
+  const setup = () => harnessSetupFor(user()?.uid, activeKgID())
 
   // Requests only ever open the disclosure; closing it stays the person's call.
   createEffect(

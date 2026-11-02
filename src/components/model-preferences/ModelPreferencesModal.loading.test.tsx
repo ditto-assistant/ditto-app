@@ -12,6 +12,7 @@ vi.mock("@/hooks/useKeyStorage", () => ({
   useUserKeyStorage: () => ({ isPending: true }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "main",
   useActiveGraphState: () => () => ({
     ready: state.graphStatus === "main",
     status: state.graphStatus,
