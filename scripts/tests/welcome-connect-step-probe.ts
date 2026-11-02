@@ -48,7 +48,7 @@ type Case = {
   network: Network
 }
 
-const CASES: Case[] = [
+const ALL_CASES: Case[] = [
   { button: "connect", consent: false, network: "ok" },
   { button: "start", consent: false, network: "ok" },
   { button: "connect", consent: true, network: "ok" },
@@ -61,6 +61,17 @@ const CASES: Case[] = [
       ] satisfies Case[])
     : []),
 ]
+// PROBE_CASES=unticked:ok,ticked:hang narrows a run (handy when fresh
+// preview accounts are scarce); by default every case runs.
+const only = (process.env.PROBE_CASES ?? "")
+  .split(",")
+  .map((value) => value.trim())
+  .filter(Boolean)
+const CASES = only.length
+  ? ALL_CASES.filter((c) =>
+      only.includes(`${c.consent ? "ticked" : "unticked"}:${c.network}`)
+    )
+  : ALL_CASES
 
 // The two writes the welcome modal makes when a person agrees.
 const CONSENT_REQUESTS =
@@ -170,6 +181,24 @@ async function consentOnScreen(page: Page) {
   })
 }
 
+async function stableBox(page: Page, target: ReturnType<typeof buttonFor>) {
+  let previous = await target.boundingBox()
+  for (let i = 0; i < 40; i++) {
+    await page.waitForTimeout(150)
+    const next = await target.boundingBox()
+    if (
+      previous &&
+      next &&
+      Math.abs(previous.x - next.x) < 0.5 &&
+      Math.abs(previous.y - next.y) < 0.5 &&
+      Math.abs(previous.width - next.width) < 0.5
+    )
+      return next
+    previous = next
+  }
+  throw new Error("the button never stopped moving")
+}
+
 async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
   const options = VIEWPORTS[name]
   const context = await browser.newContext({
@@ -187,6 +216,7 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     }
   })
   const label = `${name}-${testCase.button}-${testCase.consent ? "agreed" : "unticked"}-${testCase.network}`
+  let pressed = false
   const record = (outcome: string, ok: boolean) => {
     results.push({
       viewport: name,
@@ -250,16 +280,39 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
 
     // Press it the way a person does: a real pointer press at the button,
     // whether or not the element is disabled.
-    const box = await target.boundingBox()
-    if (!box) throw new Error("button has no box")
-    const x = box.x + box.width / 2
-    const y = box.y + box.height / 2
+    // The dialog animates in and its footer changes height as the hint line
+    // comes and goes, so wait for the button to stop moving, then check that
+    // the point being pressed really is the button. A press that lands on
+    // something else would make a no-op reading worthless.
+    // A transient layer (the dialog's entrance, a header sheet) can sit over
+    // the button for a moment; wait for it to clear as a person would, and
+    // say what it was if it never does.
+    let x = 0
+    let y = 0
+    let blocker = ""
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const box = await stableBox(page, target)
+      x = box.x + box.width / 2
+      y = box.y + box.height / 2
+      blocker = await target.evaluate(
+        (element, point) => {
+          const hit = document.elementFromPoint(point.x, point.y)
+          if (hit && (hit === element || element.contains(hit))) return ""
+          if (!hit) return "nothing"
+          return hit.outerHTML.replace(/\s+/g, " ").slice(0, 160)
+        },
+        { x, y }
+      )
+      if (!blocker) break
+      await page.waitForTimeout(250)
+    }
+    if (blocker) throw new Error(`the press point is covered by ${blocker}`)
+    pressed = true
     if (options.isMobile) await page.touchscreen.tap(x, y)
     else await page.mouse.click(x, y)
 
     const deadline =
-      Date.now() +
-      (testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS)
+      Date.now() + (testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS)
     let outcome: string | null = null
     while (Date.now() < deadline) {
       if (
@@ -294,7 +347,10 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
       !!outcome && !!retryable
     )
   } catch (error) {
-    record(`ERROR: ${(error as Error).message.split("\n")[0]}`, false)
+    record(
+      `ERROR${pressed ? "" : " before the press"}: ${(error as Error).message.split("\n")[0]}`,
+      false
+    )
   } finally {
     await context.close()
   }
