@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   hasAccepted: vi.fn(() => false),
   aiLoading: vi.fn(() => false),
   toastError: vi.fn(),
+  status: null as { has_accepted: boolean } | null,
 }))
 
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
@@ -18,8 +19,13 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
 vi.mock("@/hooks/useTermsOfService", () => ({
+  hasAcceptedCurrentTOS: (status: { has_accepted?: boolean } | null) =>
+    status?.has_accepted === true,
   useTermsOfService: () => ({
-    tos: { id: 7 },
+    tos: { id: 7, version: "2.0" },
+    get status() {
+      return mocks.status
+    },
     tosLoading: false,
     statusLoading: false,
     acceptTOS: mocks.acceptTOS,
@@ -47,6 +53,7 @@ function mount() {
 describe("useAcceptTerms", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.status = null
     vi.useFakeTimers()
   })
   afterEach(() => {
@@ -86,6 +93,16 @@ describe("useAcceptTerms", () => {
     mocks.aiLoading.mockReturnValue(true)
     const { terms, dispose } = mount()
     expect(terms.loading()).toBe(false)
+    dispose()
+  })
+
+  it("moves on when a save that outlived the deadline already landed", async () => {
+    mocks.status = { has_accepted: true }
+    mocks.acceptAIDataConsent.mockResolvedValue({})
+    const { terms, dispose } = mount()
+
+    await expect(terms.accept()).resolves.toBe(true)
+    expect(mocks.acceptTOS).not.toHaveBeenCalled()
     dispose()
   })
 

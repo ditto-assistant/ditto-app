@@ -53,11 +53,14 @@ const ALL_CASES: Case[] = [
   { button: "start", consent: false, network: "ok" },
   { button: "connect", consent: true, network: "ok" },
   { button: "start", consent: true, network: "ok" },
+  // The simulator answers API calls inside the page, so only going offline
+  // (which pauses the save mutation) reaches it; a preview also gets the
+  // aborted and hung requests.
+  { button: "connect", consent: true, network: "offline" },
   ...(PREVIEW
     ? ([
         { button: "connect", consent: true, network: "abort" },
         { button: "connect", consent: true, network: "hang" },
-        { button: "connect", consent: true, network: "offline" },
       ] satisfies Case[])
     : []),
 ]

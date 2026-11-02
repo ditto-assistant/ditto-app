@@ -1,10 +1,11 @@
 import { useNavigate } from "@solidjs/router"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { toast } from "@/lib/toast"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  hasAcceptedCurrentTOS,
   type SignupEmailChoices,
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
@@ -94,18 +95,30 @@ export function useAcceptTerms(options: {
     }
     setSaving(true)
     setSaveError(null)
+    // The consent writes run as solid-query mutations, which are Solid
+    // actions: state written in the same frame joins the action's transition
+    // and is not painted until the action settles. A request that hangs, or a
+    // mutation paused offline, never settles, so the busy state and even the
+    // deadline's error stayed invisible (DITTO-2140). Commit them first.
+    flush()
     try {
       await withDeadline(
         (async () => {
-          const ok = await tosService.acceptTOS(
-            tos.id,
-            true,
-            options.updateOnly() ? undefined : emailChoices
-          )
-          if (!ok) throw new Error("Failed to record terms acceptance")
-          track("tos_accepted", {
-            new_account: options.updateOnly() ? "false" : "true",
-          })
+          // A save that outlived the deadline can still land (a paused
+          // mutation resumes when the connection returns). Pressing Try again
+          // must then move on rather than re-post the Terms, which the
+          // backend refuses once they are recorded.
+          if (!hasAcceptedCurrentTOS(tosService.status, tos, user()?.uid)) {
+            const ok = await tosService.acceptTOS(
+              tos.id,
+              true,
+              options.updateOnly() ? undefined : emailChoices
+            )
+            if (!ok) throw new Error("Failed to record terms acceptance")
+            track("tos_accepted", {
+              new_account: options.updateOnly() ? "false" : "true",
+            })
+          }
           if (!aiDataConsent.hasAccepted()) {
             await aiDataConsent.acceptAIDataConsent("post_tos", {
               passive: true,
@@ -128,6 +141,7 @@ export function useAcceptTerms(options: {
       return false
     } finally {
       setSaving(false)
+      flush()
     }
   }
 

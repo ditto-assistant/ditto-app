@@ -1,5 +1,5 @@
 import { Bot, Brain, Loader2, Plug } from "lucide-solid"
-import { createSignal, For, Match, Show, Switch } from "solid-js"
+import { createSignal, flush, For, Match, Show, Switch } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -138,9 +138,13 @@ export default function WelcomeModal(props: {
       }
       setLastChoice(choice)
       setPendingChoice(choice)
+      // Paint the pressed state before the save's transition starts (see
+      // useAcceptTerms).
+      flush()
       const accepted = await terms.accept(emailChoices())
       if (!accepted) {
         setPendingChoice(null)
+        flush()
         return
       }
     }
