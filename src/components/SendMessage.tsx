@@ -102,7 +102,6 @@ import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import AgentMessageLabel from "@/components/chat-message/AgentMessageLabel"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -308,7 +307,6 @@ import {
   A2UIClientActionSchema,
 } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   keyboardShortcut,
   registerableKeyboardShortcut,
@@ -737,7 +735,6 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  scrollToBottomControl?: ScrollToBottomControl | null
 }
 
 /** How long typing must pause on Home before the draft's placement is asked. */
@@ -921,13 +918,11 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  // The column-reverse feed keeps its bottom (or a reader's anchor) through
+  // the drawer's height change by itself: no scroll preservation here.
   const updateModelDrawerLayout = (action: () => void): void => {
-    const apply = () => {
-      action()
-      flush()
-    }
-    if (isDesktopViewport()) apply()
-    else withScrollPreservationSync(apply)
+    action()
+    flush()
   }
   const openModelSwitch = (
     entry: "inline" | "keyboard_shortcut",
@@ -2714,7 +2709,7 @@ export default function SendMessage(props: SendMessageProps) {
     })
   const summaryEntry = (
     compact: boolean,
-    layout: "context" | "scroll" | "summary-preview"
+    layout: "context" | "summary-preview"
   ) => (
     <Show when={hasDrawerCompaction()}>
       <CompactionDrawerEntry
@@ -2948,16 +2943,6 @@ export default function SendMessage(props: SendMessageProps) {
     isVisibleAgentStreaming() && !composerHasContent()
   const showSeparateStop = () =>
     isVisibleAgentStreaming() && composerHasContent()
-  const visibleScrollToBottomControl = () => {
-    const control = props.scrollToBottomControl
-    return control?.visible &&
-      !isContextMenuOpen() &&
-      openCompactionKey() === null &&
-      !isRecallMenuOpen() &&
-      !isModelSwitchOpen()
-      ? control
-      : null
-  }
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
@@ -2966,14 +2951,12 @@ export default function SendMessage(props: SendMessageProps) {
     | "context"
     | "model"
     | "picker"
-    | "scroll"
     | "summary-preview"
     | "summary"
     | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
     if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
-    if (visibleScrollToBottomControl()) return "scroll"
     if (isMobileModelPickerOpen()) return "picker"
     if (isContextMenuOpen()) return "model"
     // Where a code task works is part of the task, not an option behind a
@@ -9754,42 +9737,6 @@ export default function SendMessage(props: SendMessageProps) {
                           />
                         </Loading>
                       </Show>
-                    </div>
-
-                    <div
-                      class="composer-deck-panel composer-scroll-panel"
-                      data-active={
-                        composerLayout() === "scroll" ? "true" : "false"
-                      }
-                      aria-hidden={
-                        composerLayout() !== "scroll" ? "true" : "false"
-                      }
-                    >
-                      <button
-                        type="button"
-                        data-testid="composer-scroll-to-bottom"
-                        class="composer-context-chip composer-scroll-chip"
-                        aria-label={
-                          visibleScrollToBottomControl()?.label ??
-                          "Jump to latest"
-                        }
-                        aria-describedby="composer-scroll-to-bottom-description"
-                        tabindex={composerLayout() === "scroll" ? 0 : -1}
-                        disabled={composerLayout() !== "scroll"}
-                        onClick={() =>
-                          visibleScrollToBottomControl()?.activate()
-                        }
-                      >
-                        <ChevronDown size={16} aria-hidden="true" />
-                        <span>Jump to latest</span>
-                        <span
-                          id="composer-scroll-to-bottom-description"
-                          class="sr-only"
-                        >
-                          {visibleScrollToBottomControl()?.description}
-                        </span>
-                      </button>
-                      {summaryEntry(true, "scroll")}
                     </div>
                   </div>
                 </>

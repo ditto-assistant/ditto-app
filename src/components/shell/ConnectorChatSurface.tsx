@@ -30,7 +30,6 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { createStore, reconcile, snapshot } from "solid-js"
 import { Key } from "@solid-primitives/keyed"
 import { Dynamic, Portal } from "@solidjs/web"
@@ -54,6 +53,7 @@ import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
   AudioLines,
   Check,
+  ChevronDown,
   Copy,
   EllipsisVertical,
   ExternalLink,
@@ -387,7 +387,6 @@ interface ConnectorChatSurfaceProps {
   /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
   privateMode?: boolean
-  onScrollControlChange?: (control: ScrollToBottomControl | null) => void
   externalDestinationToggle?: boolean
   privatePendingMessageId?: string | null
   hasOlderPrivateMessages?: boolean
@@ -3420,22 +3419,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     refreshScrollControl()
   }
 
-  createEffect(
-    () => ({
-      onChange: props.onScrollControlChange,
-      visible: !!props.privateMode && showJumpToLatest(),
-      isStreaming: !!props.privatePendingMessageId,
-      label: t(msg("Jump to latest")),
-      description: t(msg("Jump to the newest message")),
-    }),
-    ({ onChange, ...control }) => {
-      onChange?.({
-        ...control,
-        activate: jumpToLatest,
-      })
-    }
-  )
-  onCleanup(() => props.onScrollControlChange?.(null))
 
   /**
    * When the reader last did something that could scroll this container.
@@ -4558,7 +4541,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
 
   return (
     <section
-      class="connector-chat"
+      class="connector-chat relative"
       aria-label={t(msg("Connected chat conversation"))}
       data-testid="connector-chat"
       data-conversation-layout={compactConversation() ? "channel" : "bubble"}
@@ -4577,6 +4560,20 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
             thread.messages().some((message) => message.messageId === messageId)
           }
         />
+      </Show>
+      {/* Jump to latest floats over the transcript (not the composer deck),
+          so the composer's height never depends on scroll position. */}
+      <Show when={props.privateMode && showJumpToLatest()}>
+        <button
+          type="button"
+          class="chat-jump-latest connector-jump-latest"
+          data-testid="chat-jump-to-latest"
+          aria-label={t(msg("Jump to the newest message"))}
+          onClick={jumpToLatest}
+        >
+          <ChevronDown size={16} aria-hidden="true" />
+          <span>{t(msg("Jump to latest"))}</span>
+        </button>
       </Show>
       <div
         ref={setScrollRef}

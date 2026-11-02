@@ -1,0 +1,223 @@
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js"
+import "../ChatFeed.css"
+import { ChevronDown } from "@/components/shell/AppIcons"
+import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { msg, useT } from "@/i18n"
+import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  type ChatScrollController,
+  type ChatScrollPosition,
+  createChatScrollController,
+  readChatScroll,
+} from "@/lib/chat/scrollController"
+import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
+
+export interface ScrollOverlayControls {
+  container: () => HTMLElement | undefined
+  /** Move to a native scrollTop (<= 0 in this column-reverse scroller). */
+  scrollToOffset: (nativeTop: number) => void
+  /** The same action as the "Jump to latest" control. */
+  scrollToLatest: () => void
+}
+
+interface ChatScrollerProps {
+  children: JSX.Element
+  class?: string
+  style?: JSX.CSSProperties
+  scrollViewClassName?: string
+  role?: JSX.AriaAttributes["role"]
+  "aria-label"?: JSX.AriaAttributes["aria-label"]
+  /** Feed identity: a change opens the feed at its latest message. */
+  resetKey?: string | null
+  /** Consulted once per resetKey: a saved position to resume instead. */
+  resumeReadingPosition?: () => ChatScrollPosition | null
+  isStreaming?: boolean
+  /** Hide the jump control (e.g. while another surface covers the feed). */
+  jumpHidden?: boolean
+  onAtTopChange?: (atTop: boolean) => void
+  onController?: (controller: ChatScrollController | null) => void
+  /** Chrome floating over the feed (the time-position bar). */
+  overlay?: (controls: ScrollOverlayControls) => JSX.Element
+}
+
+/**
+ * Foundation B chat scroller. The scroll view is `column-reverse` with one
+ * inner wrapper in normal order (see src/lib/chat/scrollController.ts), so
+ * the browser keeps the latest message pinned through streaming, keyboard
+ * and composer height changes, and history prepends without any script.
+ *
+ * This component never writes the scroll position itself; it only reads it
+ * (for the Jump-to-latest overlay and the at-top signal) and hands the
+ * controller the few intentional moves.
+ */
+const ChatScroller: Component<ChatScrollerProps> = (props) => {
+  const t = useT()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let scrollRef!: HTMLDivElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let contentRef!: HTMLDivElement
+  const prefersReducedMotion = useReducedMotion()
+  const [awayFromLatest, setAwayFromLatest] = createSignal(false)
+  const [atTop, setAtTop] = createSignal(false)
+  let controller: ChatScrollController | undefined
+
+  let measureFrame: number | undefined
+  const measure = () => {
+    measureFrame = undefined
+    if (!scrollRef) return
+    const metrics = readChatScroll(scrollRef)
+    setAwayFromLatest(metrics.maxScroll > 0 && !metrics.atLatest)
+    setAtTop(metrics.atOldest)
+  }
+  const scheduleMeasure = () => {
+    if (measureFrame !== undefined) return
+    measureFrame = requestAnimationFrame(measure)
+  }
+
+  onSettled(() => {
+    controller = createChatScrollController(scrollRef, contentRef, {
+      reducedMotion: () => prefersReducedMotion() === true,
+    })
+    props.onController?.(controller)
+    flushOpen()
+    const observer = new ResizeObserver(scheduleMeasure)
+    observer.observe(scrollRef)
+    observer.observe(contentRef)
+    scheduleMeasure()
+    return () => {
+      observer.disconnect()
+      if (measureFrame !== undefined) cancelAnimationFrame(measureFrame)
+      props.onController?.(null)
+      controller?.dispose()
+      controller = undefined
+    }
+  })
+
+  // Open (or switch to) a feed at its latest message, or resume where the
+  // reader left it. One write at most; no re-pin latch: content that grows
+  // after the open grows away from the origin.
+  let openPending = false
+  const flushOpen = () => {
+    const current = controller
+    if (!current || !openPending) return
+    openPending = false
+    const resume = props.resumeReadingPosition?.() ?? null
+    if (resume) void current.restore(resume)
+    else current.toLatest({ reason: "thread-open" })
+    scheduleMeasure()
+  }
+  createEffect(
+    () => props.resetKey ?? null,
+    () => {
+      openPending = true
+      // Before the first settle there is no controller yet; onSettled flushes.
+      queueMicrotask(flushOpen)
+    }
+  )
+
+  createEffect(atTop, (value) => {
+    props.onAtTopChange?.(value)
+  })
+  onCleanup(() => props.onAtTopChange?.(false))
+
+  const jumpToLatest = () => {
+    triggerHaptic(HapticPattern.Light)
+    controller?.toLatest({ smooth: true })
+  }
+
+  const jumpLabel = () =>
+    props.isStreaming
+      ? t(msg("Assistant is responding — jump to latest"))
+      : t(msg("Jump to latest"))
+
+  // Mobile scroll selection fix (#549): a drag that scrolls clears a stray
+  // text selection instead of extending it.
+  onSettled(() => {
+    const el = scrollRef
+    let startX = 0
+    let startY = 0
+    let cleared = false
+    const onTouchStart = (event: TouchEvent) => {
+      if (event.touches.length !== 1) return
+      startX = event.touches[0].clientX
+      startY = event.touches[0].clientY
+      cleared = false
+    }
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length !== 1 || cleared) return
+      const dy = Math.abs(event.touches[0].clientY - startY)
+      const dx = Math.abs(event.touches[0].clientX - startX)
+      if (dy > 8 && dy > dx) {
+        const selection = window.getSelection()
+        if (selection && selection.toString().length > 0) {
+          selection.removeAllRanges()
+        }
+        cleared = true
+      }
+    }
+    el.addEventListener("touchstart", onTouchStart, { passive: true })
+    el.addEventListener("touchmove", onTouchMove, { passive: true })
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart)
+      el.removeEventListener("touchmove", onTouchMove)
+    }
+  })
+
+  return (
+    <div
+      class={props.class}
+      style={props.style}
+      role={props.role}
+      aria-label={props["aria-label"]}
+      // role="log" is implicitly aria-live; while streaming, hold
+      // announcements until the completed reply instead of per token.
+      aria-busy={props.isStreaming ? "true" : undefined}
+    >
+      <div
+        ref={scrollRef}
+        class={cn("chat-scroll-view", props.scrollViewClassName)}
+        onScroll={scheduleMeasure}
+      >
+        <div ref={contentRef} class="chat-scroll-content">
+          {props.children}
+        </div>
+      </div>
+
+      {props.overlay?.({
+        container: () => scrollRef,
+        scrollToOffset: (nativeTop) =>
+          controller?.toOffset(nativeTop, { smooth: true }),
+        scrollToLatest: jumpToLatest,
+      })}
+
+      <Show when={awayFromLatest() && !props.jumpHidden}>
+        <button
+          type="button"
+          class={cn(
+            "chat-jump-latest",
+            props.isStreaming && "chat-jump-latest--streaming"
+          )}
+          data-testid="chat-jump-to-latest"
+          aria-label={jumpLabel()}
+          onClick={(event) => {
+            event.preventDefault()
+            jumpToLatest()
+          }}
+        >
+          <ChevronDown size={16} aria-hidden="true" />
+          <span>{t(msg("Jump to latest"))}</span>
+        </button>
+      </Show>
+    </div>
+  )
+}
+
+export default ChatScroller

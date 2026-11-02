@@ -124,7 +124,10 @@ async function traceScrollState(
     ...extra,
     scroll: await readScroll(page),
     streamSnapshot: await page.evaluate(
-      () => window.__dittoChatStreamReaderSnapshot ?? null
+      // Foundation B removed the stream reader snapshot; read defensively.
+      () =>
+        (window as { __dittoChatStreamReaderSnapshot?: unknown })
+          .__dittoChatStreamReaderSnapshot ?? null
     ),
   })
 }

@@ -364,20 +364,11 @@
   line-height: 1.35;
 }
 
-/* Non-iOS specific styles */
-@supports not (-webkit-touch-callout: none) {
-  /* Position follow button for desktop and Android */
-  .follow-button {
-    touch-action: manipulation !important; /* Prevent scroll interference */
-  }
-}
-
 .messages-container {
   --home-keyboard-action-gap: 6px;
   --home-keyboard-accessory-reserve: 44px;
   --home-send-to-message-gap: 14px;
   --home-compose-top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
-  --follow-button-bottom: 208px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
@@ -387,111 +378,103 @@
   position: relative;
 }
 
-/* Ensure messages-container can contain absolutely positioned follow button in widescreen */
-.widescreen-chat-content .messages-container {
-  position: relative;
-}
-
-/* Follow button style for custom ScrollToBottom */
-.follow-button {
+/* Foundation B chat scroller (src/lib/chat/scrollController.ts).
+   column-reverse makes the BOTTOM the scroll origin: scrollTop 0 is the latest
+   message and goes negative as the reader scrolls up. With one inner wrapper
+   in normal order, DOM and reading order stay chronological while the browser
+   keeps the latest message pinned through streaming growth and viewport
+   (keyboard/composer) changes, and prepended history lands beyond the origin
+   without moving what is on screen. Readers above the origin are held by
+   native scroll anchoring (Chromium) or the controller's WebKit fallback.
+   container-type lets the latest turn reserve the viewport in pure CSS
+   (100cqh tracks the live scroller height; no measured buffer). */
+.chat-scroll-view,
+.messages-scroll-view {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  position: fixed;
-  bottom: var(--follow-button-bottom);
-  left: 50%;
-  transform: translateX(-50%);
-  width: 32px;
-  height: 32px;
-  background-color: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: 9999px;
-  box-shadow: var(--shadow-surface);
-  z-index: 21; /* Above sticky SendMessage (z-20) */
-  cursor: pointer;
-  opacity: 0.9;
-  border: none;
-  will-change: transform;
-  pointer-events: auto;
-  touch-action: none;
-  -webkit-touch-callout: none;
-  -webkit-user-select: none;
-  user-select: none;
-  -webkit-tap-highlight-color: rgba(0, 0, 0, 0);
-  padding: 0 !important;
-  margin: 0 !important;
-  gap: 4px;
-  overflow: hidden;
-  transition:
-    opacity 0.2s,
-    transform 0.2s !important;
-}
-
-/* Position follow button relative to chat feed container in widescreen layout */
-.widescreen-chat-content .messages-container .follow-button {
-  position: absolute;
-  bottom: var(--follow-button-bottom);
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-}
-
-.follow-button:hover {
-  opacity: 1;
-  transform: translateX(-50%) scale(1.05);
-}
-
-.follow-button:active {
-  transform: translateX(-50%) scale(0.95);
-}
-
-/* While a reply streams below the fold the jump button stays fully opaque so a
-   scrolled-away reader can still see it, but it remains a plain circle — no
-   typing indicator. */
-.follow-button--streaming {
-  opacity: 1;
-}
-
-.follow-button:hover.follow-button--streaming {
-  transform: translateX(-50%) scale(1.03);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .follow-button {
-    transition:
-      opacity 0.2s,
-      transform 0.2s !important;
-  }
-}
-
-/* Custom ScrollToBottom scroll view container */
-.messages-scroll-view,
-.custom-scroll-view {
-  display: flex;
-  flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
+  flex-direction: column-reverse;
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden; /* Prevent horizontal scroll leak */
-  /* Keep browser anchoring enabled as a baseline, but do not treat it as the
-     full ChatFeed fix. Streaming buffer collapse, sidebar reflow, pagination,
-     and image geometry changes still need the explicit anchor/bottom-pin
-     helpers in src/lib/chat-scroll.ts. */
+  position: relative;
+  container-type: size;
+  overflow-anchor: auto;
+  overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
+.chat-scroll-content {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  box-sizing: border-box;
+}
+
 body.kb-open .messages-container.home-surface-active .messages-scroll-view {
-  justify-content: flex-end;
   overflow-y: hidden !important;
 }
 
-/* Message list wrapper - gesture buffer activates during streaming, collapses after */
-/* Default 0 on load, set via --gesture-buffer when streaming starts, reset when it ends */
+body.kb-open
+  .messages-container.home-surface-active
+  .messages-scroll-view
+  > .chat-scroll-content {
+  justify-content: flex-end;
+}
+
 .messages-list {
   width: min(100%, 68rem);
   margin-inline: auto;
-  padding-bottom: var(--gesture-buffer, 0);
-  transition: padding-bottom 0.4s ease-out;
+}
+
+/* The turn this device just sent fills the viewport, so its prompt sits at
+   the top with the reply streaming below (ChatGPT-style). It is CSS, not a
+   measured buffer: 100cqh is the scroller's live height, so a keyboard
+   opening or closing never leaves a stale band. Kept after the stream ends,
+   so nothing moves then either. */
+.messages-list[data-reserve-latest="true"] .message-pair[data-latest-turn] {
+  box-sizing: border-box;
+  min-height: calc(100cqh - var(--chat-feed-bottom-reserve, 0px) - 12px);
+}
+
+/* Jump to latest: an overlay over the bottom of the scroller, never part of
+   the composer, so the composer's height cannot depend on scroll position. */
+.chat-jump-latest {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--chat-feed-bottom-reserve, 0px) + 12px);
+  transform: translateX(-50%);
+  z-index: 21;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 9999px;
+  background: var(--popover);
+  color: var(--popover-foreground, var(--foreground));
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 44px touch target without a taller pill. */
+.chat-jump-latest::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+
+.chat-jump-latest:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.chat-jump-latest--streaming {
+  box-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
 }
 
 .chat-compose-boundary > div {
@@ -499,18 +482,15 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   margin-inline: auto;
 }
 
-.messages-scroll-view::-webkit-scrollbar,
-.custom-scroll-view::-webkit-scrollbar {
+.messages-scroll-view::-webkit-scrollbar {
   width: 6px;
 }
 
-.messages-scroll-view::-webkit-scrollbar-track,
-.custom-scroll-view::-webkit-scrollbar-track {
+.messages-scroll-view::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.messages-scroll-view::-webkit-scrollbar-thumb,
-.custom-scroll-view::-webkit-scrollbar-thumb {
+.messages-scroll-view::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb-color);
   border-radius: 6px;
 }

@@ -22,6 +22,7 @@ import {
 import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { installIOSViewportPanGuard } from "@/lib/iosViewportPanGuard"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
   evaluateIOSKeyboardState,
@@ -102,18 +103,16 @@ function App() {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
-    // Android Chrome resizes and pans the visual viewport independently of
-    // the layout viewport. Keep the dock on its visible bottom on both events;
-    // iOS follows the same geometry in its keyboard handler below.
+    // `interactive-widget=resizes-content` (index.html) makes Android Chrome
+    // shrink the layout viewport for the keyboard, so the shell follows the
+    // layout height and never chases the visual viewport's pan offset. Chasing
+    // it moved the whole shell on every scroll with Gboard open (Pixel capture,
+    // 2026-11-01). iOS ignores the meta; its keyboard handler below still runs.
     let timeoutId: ReturnType<typeof setTimeout> | null = null
+    let removeIOSPanGuard: (() => void) | null = null
     const updateHeight = () => {
-      const viewportHeight = window.visualViewport?.height ?? window.innerHeight
-      const vh = viewportHeight * 0.01
+      const vh = window.innerHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
-      document.documentElement.style.setProperty(
-        "--android-visual-viewport-offset-top",
-        `${window.visualViewport?.offsetTop ?? 0}px`
-      )
     }
     // Android soft-keyboard detection. iOS gets keyboard state from the richer
     // handler below; Android has no equivalent, so the welcome hero used to stay
@@ -146,7 +145,6 @@ function App() {
       window.addEventListener("resize", updateHeight)
       window.addEventListener("orientationchange", updateHeight)
       window.visualViewport?.addEventListener("resize", updateHeight)
-      window.visualViewport?.addEventListener("scroll", updateHeight)
       window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
       window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
@@ -248,6 +246,7 @@ function App() {
         handleKeyboardDismissed
       )
       handleKeyboard()
+      if (!isNativePlatform()) removeIOSPanGuard = installIOSViewportPanGuard()
     }
 
     return () => {
@@ -256,7 +255,6 @@ function App() {
         window.removeEventListener("resize", updateHeight)
         window.removeEventListener("orientationchange", updateHeight)
         window.visualViewport?.removeEventListener("resize", updateHeight)
-        window.visualViewport?.removeEventListener("scroll", updateHeight)
         window.visualViewport?.removeEventListener(
           "resize",
           handleAndroidKeyboard
@@ -264,12 +262,10 @@ function App() {
         window.removeEventListener("orientationchange", handleAndroidKeyboard)
         document.body.classList.remove("kb-open")
         document.documentElement.style.removeProperty("--keyboard-height")
-        document.documentElement.style.removeProperty(
-          "--android-visual-viewport-offset-top"
-        )
       }
 
       if (isIOS) {
+        removeIOSPanGuard?.()
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
         window.visualViewport?.removeEventListener("scroll", handleKeyboard)
         window.removeEventListener("focusin", handleKeyboard)

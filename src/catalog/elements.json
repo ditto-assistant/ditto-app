@@ -529,19 +529,6 @@
     "contextDepth": 1
   },
   {
-    "id": "element-custom-scroll-to-bottom-custom-scroll-to-bottom",
-    "label": "Custom Scroll To Bottom",
-    "group": "Shared",
-    "source": "src/components/CustomScrollToBottom.tsx",
-    "kind": "composite",
-    "exportName": "default",
-    "line": 102,
-    "endLine": 636,
-    "route": "/chat",
-    "screenId": "chat",
-    "contextDepth": 1
-  },
-  {
     "id": "element-ditto-handle-form-ditto-handle-form",
     "label": "Ditto Handle Form",
     "group": "Shared",

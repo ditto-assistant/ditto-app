@@ -1,0 +1,370 @@
+/**
+ * ScrollController — the single owner of the chat feed's scroll position.
+ *
+ * Foundation B: the feed scroller (`.messages-scroll-view`) is
+ * `flex-direction: column-reverse` with ONE inner wrapper that holds the rows
+ * in normal (chronological) order. The browser therefore treats the BOTTOM as
+ * the scroll origin:
+ *
+ *   scrollTop === 0   the latest message is in view
+ *   scrollTop  <  0   the reader has scrolled up by |scrollTop| px
+ *
+ * Because the origin is the bottom, the cases the old machinery fought need
+ * no script at all:
+ *   - a reply streaming in, a new row, a late image below the fold: a reader
+ *     at the origin stays at the origin (pinned to the latest);
+ *   - the keyboard or composer changing the viewport height: the bottom edge
+ *     is the fixed edge, so the last message stays where it was;
+ *   - older history prepended at the top: it lands on the far side of the
+ *     origin, so the visible rows do not move.
+ *
+ * A reader who has scrolled up while the bottom grows is held by the
+ * browser's own scroll anchoring (`overflow-anchor: auto`, Chromium). Engines
+ * without it (WebKit/Safari as of 17-18) get one fallback here: a bottom-edge
+ * anchor corrected from a ResizeObserver, before paint.
+ *
+ * Everything that still has to move the feed on purpose goes through this
+ * module and nowhere else: jump to latest, a send, opening a thread, a jump
+ * to a day, and resuming a saved reading position. Every write is counted on
+ * `window.__dittoChatScrollWrites` so a capture can prove what moved the feed.
+ */
+
+export const CHAT_SCROLL_SELECTOR = ".messages-scroll-view"
+/** Within this many px of the origin the reader is "at the latest message". */
+export const AT_LATEST_TOLERANCE_PX = 24
+/** Within this many px of the far end the reader is "at the oldest loaded row". */
+export const AT_OLDEST_TOLERANCE_PX = 150
+/** Beyond this many viewports a smooth scroll lands wherever late rows leave it. */
+const SMOOTH_MAX_VIEWPORTS = 3
+/** Frames a saved position may wait for its anchor row to render. */
+const RESTORE_FRAME_BUDGET = 8
+
+const ROW_SELECTOR = "[data-message-id]"
+
+export type ChatScrollWriteReason =
+  | "latest"
+  | "send"
+  | "thread-open"
+  | "restore"
+  | "offset"
+  | "anchor-fallback"
+
+declare global {
+  interface Window {
+    /** Count of programmatic feed scroll writes, by reason (Foundation B). */
+    __dittoChatScrollWrites?: Partial<Record<ChatScrollWriteReason, number>>
+  }
+}
+
+const countWrite = (reason: ChatScrollWriteReason) => {
+  if (typeof window === "undefined") return
+  const writes = (window.__dittoChatScrollWrites ??= {})
+  writes[reason] = (writes[reason] ?? 0) + 1
+}
+
+/* ------------------------------------------------------------------------ *
+ * Geometry. Every reader of the feed's position uses these, never raw
+ * scrollTop arithmetic: in column-reverse scrollTop is 0 at the bottom and
+ * negative above it, and some engines report a small positive value while
+ * rubber-banding past the origin.
+ * ------------------------------------------------------------------------ */
+
+export interface ChatScrollMetrics {
+  /** Native scrollTop (<= 0). */
+  scrollTop: number
+  clientHeight: number
+  scrollHeight: number
+  maxScroll: number
+  /** px between the bottom of the viewport and the latest content. */
+  fromLatest: number
+  /** px between the top of the viewport and the oldest loaded content. */
+  fromOldest: number
+  atLatest: boolean
+  atOldest: boolean
+}
+
+export const readChatScroll = (el: HTMLElement): ChatScrollMetrics => {
+  const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+  const fromLatest = Math.min(maxScroll, Math.max(0, -el.scrollTop))
+  const fromOldest = Math.max(0, maxScroll - fromLatest)
+  return {
+    scrollTop: el.scrollTop,
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    maxScroll,
+    fromLatest,
+    fromOldest,
+    atLatest: fromLatest <= AT_LATEST_TOLERANCE_PX,
+    atOldest: maxScroll > 0 && fromOldest <= AT_OLDEST_TOLERANCE_PX,
+  }
+}
+
+/** Native scrollTop that puts `fromLatest` px of content below the viewport. */
+const nativeTopFor = (el: HTMLElement, fromLatest: number) => {
+  const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+  return -Math.min(maxScroll, Math.max(0, fromLatest))
+}
+
+/* ------------------------------------------------------------------------ *
+ * Saved positions: a row id plus where its bottom edge sat above the bottom
+ * of the viewport. Bottom-relative, because the bottom is the edge this
+ * scroller keeps fixed.
+ * ------------------------------------------------------------------------ */
+
+export interface ChatScrollPosition {
+  fromLatest: number
+  anchor?: { messageId: string; fromBottom: number }
+}
+
+const escapeId = (value: string) =>
+  typeof CSS !== "undefined" && CSS.escape
+    ? CSS.escape(value)
+    : value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')
+
+/** The row nearest the bottom edge of the viewport that is in view. */
+const bottomAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
+  const box = el.getBoundingClientRect()
+  const rows = el.querySelectorAll<HTMLElement>(ROW_SELECTOR)
+  for (let index = rows.length - 1; index >= 0; index -= 1) {
+    const rect = rows[index].getBoundingClientRect()
+    if (rect.top < box.bottom - 1 && rect.bottom > box.top + 1) {
+      return rows[index]
+    }
+  }
+  return undefined
+}
+
+const rowFromBottom = (el: HTMLElement, row: HTMLElement) =>
+  el.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom
+
+export const captureChatScrollPosition = (
+  el: HTMLElement
+): ChatScrollPosition => {
+  const { fromLatest } = readChatScroll(el)
+  const row = bottomAnchorRow(el)
+  const messageId = row?.dataset.messageId
+  return {
+    fromLatest,
+    anchor:
+      row && messageId
+        ? { messageId, fromBottom: rowFromBottom(el, row) }
+        : undefined,
+  }
+}
+
+/* ------------------------------------------------------------------------ *
+ * The controller.
+ * ------------------------------------------------------------------------ */
+
+export interface ChatScrollController {
+  readonly element: HTMLElement
+  metrics: () => ChatScrollMetrics
+  /** Jump to the latest message (scrollTop 0). */
+  toLatest: (options?: {
+    smooth?: boolean
+    reason?: ChatScrollWriteReason
+  }) => void
+  /** Move to a native scrollTop target (<= 0), e.g. a day heading. */
+  toOffset: (nativeTop: number, options?: { smooth?: boolean }) => void
+  capture: () => ChatScrollPosition
+  /** Resume a saved position; resolves to whether it landed. */
+  restore: (position: ChatScrollPosition) => Promise<boolean>
+  dispose: () => void
+}
+
+interface ControllerOptions {
+  reducedMotion?: () => boolean
+}
+
+const supportsNativeAnchoring = () =>
+  typeof CSS !== "undefined" &&
+  typeof CSS.supports === "function" &&
+  CSS.supports("overflow-anchor", "auto")
+
+let activeController: ChatScrollController | null = null
+
+/** The mounted feed's controller, if any. */
+export const activeChatScrollController = () => activeController
+
+export function createChatScrollController(
+  element: HTMLElement,
+  content: HTMLElement,
+  options: ControllerOptions = {}
+): ChatScrollController {
+  let restoreRun = 0
+  const reduced = () => options.reducedMotion?.() === true
+
+  const write = (top: number, reason: ChatScrollWriteReason, smooth = false) => {
+    countWrite(reason)
+    if (smooth && typeof element.scrollTo === "function") {
+      element.scrollTo({ top, behavior: "smooth" })
+    } else {
+      element.scrollTop = top
+    }
+  }
+
+  const shouldSmooth = (target: number, requested?: boolean) =>
+    requested === true &&
+    !reduced() &&
+    Math.abs(element.scrollTop - target) <=
+      element.clientHeight * SMOOTH_MAX_VIEWPORTS
+
+  /* WebKit fallback: no native scroll anchoring, so a reader above the
+     origin would see the bottom's growth push their rows up. Keep the row
+     nearest the viewport's bottom edge at the same distance from it. */
+  let fallbackAnchor: { row: HTMLElement; fromBottom: number } | null = null
+  let fallbackObserver: ResizeObserver | undefined
+  const rememberFallbackAnchor = () => {
+    if (readChatScroll(element).atLatest) {
+      fallbackAnchor = null
+      return
+    }
+    const row = bottomAnchorRow(element)
+    fallbackAnchor = row ? { row, fromBottom: rowFromBottom(element, row) } : null
+  }
+  const onScroll = () => rememberFallbackAnchor()
+  if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
+    element.addEventListener("scroll", onScroll, { passive: true })
+    fallbackObserver = new ResizeObserver(() => {
+      const anchor = fallbackAnchor
+      if (!anchor || !anchor.row.isConnected) {
+        rememberFallbackAnchor()
+        return
+      }
+      if (readChatScroll(element).atLatest) {
+        fallbackAnchor = null
+        return
+      }
+      // Rows moved up on screen when the bottom grew (their distance from the
+      // bottom edge increased): scroll up by the same amount, i.e. make
+      // scrollTop more negative by (current - remembered).
+      const drift = anchor.fromBottom - rowFromBottom(element, anchor.row)
+      if (Math.abs(drift) > 0.5) {
+        write(element.scrollTop + drift, "anchor-fallback")
+      }
+      rememberFallbackAnchor()
+    })
+    fallbackObserver.observe(content)
+    fallbackObserver.observe(element)
+  }
+
+  const controller: ChatScrollController = {
+    element,
+    metrics: () => readChatScroll(element),
+    toLatest: ({ smooth, reason = "latest" } = {}) => {
+      restoreRun += 1
+      fallbackAnchor = null
+      if (element.scrollTop === 0) return
+      write(0, reason, shouldSmooth(0, smooth))
+    },
+    toOffset: (nativeTop, { smooth } = {}) => {
+      restoreRun += 1
+      const target = nativeTopFor(element, -nativeTop)
+      write(target, "offset", shouldSmooth(target, smooth))
+      rememberFallbackAnchor()
+    },
+    capture: () => captureChatScrollPosition(element),
+    restore: (position) => {
+      const run = ++restoreRun
+      return new Promise<boolean>((resolve) => {
+        let frames = 0
+        const attempt = () => {
+          if (run !== restoreRun || !element.isConnected) return resolve(false)
+          // Unlaid-out geometry answers 0 to everything; wait for real rows.
+          const ready = element.clientHeight > 0
+          const row =
+            ready && position.anchor
+              ? element.querySelector<HTMLElement>(
+                  `[data-message-id="${escapeId(position.anchor.messageId)}"]`
+                )
+              : null
+          if (row && position.anchor) {
+            // Scrolling up (more negative) moves rows down toward the
+            // bottom edge, so close the gap by the target minus the current.
+            const drift = position.anchor.fromBottom - rowFromBottom(element, row)
+            if (Math.abs(drift) > 0.5) write(element.scrollTop + drift, "restore")
+            rememberFallbackAnchor()
+            return resolve(true)
+          }
+          frames += 1
+          if (frames < RESTORE_FRAME_BUDGET) {
+            requestAnimationFrame(attempt)
+            return
+          }
+          // The row is gone (deleted, or beyond the loaded page): the reader
+          // gets the newest message, never a stranded offset.
+          if (element.scrollTop !== 0) write(0, "restore")
+          resolve(false)
+        }
+        attempt()
+      })
+    },
+    dispose: () => {
+      restoreRun += 1
+      element.removeEventListener("scroll", onScroll)
+      fallbackObserver?.disconnect()
+      if (activeController === controller) activeController = null
+    },
+  }
+
+  activeController = controller
+  return controller
+}
+
+/* ------------------------------------------------------------------------ *
+ * Send policy. Whether a newly streaming turn is "this device sent it": only
+ * then does the feed jump to the latest and reserve the viewport for the
+ * turn. A `remote-*` slot is another device's (or a background) stream
+ * unless this device's own command send started it.
+ * ------------------------------------------------------------------------ */
+
+export const planPendingMessageSlide = (input: {
+  pendingId: string
+  localSend?: boolean
+  composerFocused: boolean
+}): { isRemote: boolean; slide: boolean } => {
+  const isRemote = input.pendingId.startsWith("remote-") && !input.localSend
+  return { isRemote, slide: !isRemote || !input.composerFocused }
+}
+
+/* ------------------------------------------------------------------------ *
+ * Leave-and-return reading position. Opening Files/Settings/etc. unmounts
+ * the transcript; coming back to the SAME feed resumes where the reader was
+ * when they were mid-history. Selecting a chat clears it (useThreads).
+ * ------------------------------------------------------------------------ */
+
+let activeChatFeedKey: string | null = null
+let chatSurfaceReturn: { key: string; position: ChatScrollPosition } | null =
+  null
+
+/** Identity of the mounted transcript, `${userID}:${kgID}:${threadId}`. */
+export const setActiveChatFeedKey = (key: string | null) => {
+  activeChatFeedKey = key
+}
+
+/** Must run synchronously before the surface signal changes. */
+export const rememberChatSurfaceDeparture = () => {
+  const key = activeChatFeedKey
+  const controller = activeController
+  if (key === null || !controller || !controller.element.isConnected) {
+    chatSurfaceReturn = null
+    return
+  }
+  const metrics = controller.metrics()
+  chatSurfaceReturn =
+    !metrics.atLatest && metrics.maxScroll > 300
+      ? { key, position: controller.capture() }
+      : null
+}
+
+export const takeChatSurfaceReturn = (
+  key: string
+): ChatScrollPosition | null => {
+  const remembered = chatSurfaceReturn
+  chatSurfaceReturn = null
+  return remembered?.key === key ? remembered.position : null
+}
+
+export const clearChatSurfaceReturn = () => {
+  chatSurfaceReturn = null
+}

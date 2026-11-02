@@ -1,0 +1,190 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  activeChatScrollController,
+  clearChatSurfaceReturn,
+  createChatScrollController,
+  planPendingMessageSlide,
+  readChatScroll,
+  rememberChatSurfaceDeparture,
+  setActiveChatFeedKey,
+  takeChatSurfaceReturn,
+} from "./scrollController"
+
+/**
+ * jsdom does no layout, so the column-reverse geometry is modelled by hand:
+ * native scrollTop is 0 at the latest message and negative above it, clamped
+ * to [-(scrollHeight - clientHeight), 0].
+ */
+function feed(options: { height?: number; viewport?: number } = {}) {
+  const state = {
+    top: 0,
+    height: options.height ?? 3000,
+    viewport: options.viewport ?? 600,
+  }
+  const el = document.createElement("div")
+  el.className = "messages-scroll-view"
+  const content = document.createElement("div")
+  el.appendChild(content)
+  document.body.appendChild(el)
+  Object.defineProperties(el, {
+    scrollTop: {
+      configurable: true,
+      get: () => state.top,
+      set: (value: number) => {
+        const max = Math.max(0, state.height - state.viewport)
+        state.top = Math.min(0, Math.max(-max, value))
+      },
+    },
+    scrollHeight: { configurable: true, get: () => state.height },
+    clientHeight: { configurable: true, get: () => state.viewport },
+  })
+  el.getBoundingClientRect = () =>
+    ({ top: 0, bottom: state.viewport, height: state.viewport }) as DOMRect
+  /** A row whose bottom edge sits `fromBottom()` px above the viewport bottom. */
+  const addRow = (id: string, fromBottom: () => number) => {
+    const row = document.createElement("div")
+    row.dataset.messageId = id
+    row.getBoundingClientRect = () => {
+      const bottom = state.viewport - fromBottom()
+      return { top: bottom - 100, bottom, height: 100 } as DOMRect
+    }
+    content.appendChild(row)
+    return row
+  }
+  return { el, content, state, addRow }
+}
+
+afterEach(() => {
+  document.body.innerHTML = ""
+  window.__dittoChatScrollWrites = undefined
+  clearChatSurfaceReturn()
+  setActiveChatFeedKey(null)
+  vi.restoreAllMocks()
+})
+
+describe("readChatScroll (column-reverse geometry)", () => {
+  it("reads distance from the latest message from a negative scrollTop", () => {
+    const { el, state } = feed()
+    state.top = -400
+    const metrics = readChatScroll(el)
+    expect(metrics.fromLatest).toBe(400)
+    expect(metrics.fromOldest).toBe(2000)
+    expect(metrics.atLatest).toBe(false)
+  })
+
+  it("treats a positive rubber-band overscroll as at the latest", () => {
+    const { el, state } = feed()
+    state.top = 6
+    expect(readChatScroll(el)).toMatchObject({ fromLatest: 0, atLatest: true })
+  })
+
+  it("reports the oldest edge when scrolled all the way up", () => {
+    const { el, state } = feed()
+    state.top = -2400
+    expect(readChatScroll(el)).toMatchObject({ atOldest: true, fromOldest: 0 })
+  })
+})
+
+describe("ChatScrollController", () => {
+  it("jumps to the latest with one counted write, and none when already there", () => {
+    const { el, content, state } = feed()
+    const controller = createChatScrollController(el, content)
+    controller.toLatest()
+    expect(window.__dittoChatScrollWrites).toBeUndefined()
+
+    state.top = -900
+    controller.toLatest({ reason: "send" })
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites).toEqual({ send: 1 })
+    controller.dispose()
+  })
+
+  it("restores a saved row to the same distance above the viewport bottom", async () => {
+    const { el, content, state, addRow } = feed()
+    const controller = createChatScrollController(el, content)
+    // Row "r1" sits 1000px above the latest content.
+    addRow("r1", () => 1000 + state.top)
+    const landed = await controller.restore({
+      fromLatest: 800,
+      anchor: { messageId: "r1", fromBottom: 200 },
+    })
+    expect(landed).toBe(true)
+    expect(state.top).toBe(-800)
+    expect(window.__dittoChatScrollWrites).toEqual({ restore: 1 })
+    controller.dispose()
+  })
+
+  it("falls back to the latest message when the saved row never renders", async () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0)
+      return 0
+    })
+    const { el, content, state } = feed()
+    state.top = -700
+    const controller = createChatScrollController(el, content)
+    const landed = await controller.restore({
+      fromLatest: 500,
+      anchor: { messageId: "gone", fromBottom: 10 },
+    })
+    expect(landed).toBe(false)
+    expect(state.top).toBe(0)
+    controller.dispose()
+  })
+
+  it("registers itself as the active feed controller until disposed", () => {
+    const { el, content } = feed()
+    const controller = createChatScrollController(el, content)
+    expect(activeChatScrollController()).toBe(controller)
+    controller.dispose()
+    expect(activeChatScrollController()).toBeNull()
+  })
+})
+
+describe("leave-and-return reading position", () => {
+  it("hands a mid-history departure back to the same feed, once", () => {
+    const { el, content, state, addRow } = feed()
+    const controller = createChatScrollController(el, content)
+    addRow("r1", () => 1000 + state.top)
+    state.top = -900
+    setActiveChatFeedKey("u:kg:t1")
+    rememberChatSurfaceDeparture()
+    expect(takeChatSurfaceReturn("u:kg:other")).toBeNull()
+
+    rememberChatSurfaceDeparture()
+    const position = takeChatSurfaceReturn("u:kg:t1")
+    expect(position?.fromLatest).toBe(900)
+    expect(position?.anchor).toEqual({ messageId: "r1", fromBottom: 100 })
+    expect(takeChatSurfaceReturn("u:kg:t1")).toBeNull()
+    controller.dispose()
+  })
+
+  it("remembers nothing for a reader at the latest message", () => {
+    const { el, content } = feed()
+    const controller = createChatScrollController(el, content)
+    setActiveChatFeedKey("u:kg:t1")
+    rememberChatSurfaceDeparture()
+    expect(takeChatSurfaceReturn("u:kg:t1")).toBeNull()
+    controller.dispose()
+  })
+})
+
+describe("planPendingMessageSlide", () => {
+  it("settles a local send even while the composer is focused", () => {
+    expect(
+      planPendingMessageSlide({
+        pendingId: "remote-turn-1",
+        localSend: true,
+        composerFocused: true,
+      })
+    ).toEqual({ isRemote: false, slide: true })
+  })
+
+  it("treats another device's stream as remote", () => {
+    expect(
+      planPendingMessageSlide({
+        pendingId: "remote-turn-2",
+        composerFocused: true,
+      })
+    ).toEqual({ isRemote: true, slide: false })
+  })
+})

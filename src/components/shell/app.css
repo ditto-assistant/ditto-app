@@ -8,11 +8,11 @@
   background: var(--app-canvas);
 }
 
-/* Android Chrome leaves the layout viewport unchanged when the IME opens
-   and may pan the visual viewport while a focused chat scrolls. Follow both
-   its height and offset so the command drawer meets the keyboard. */
+/* With interactive-widget=resizes-content (index.html) Android Chrome shrinks
+   the layout viewport for the IME, so the shell stays at the top and takes the
+   layout height; it never follows the visual viewport's pan offset. */
 body.platform-android .product-shell {
-  top: var(--android-visual-viewport-offset-top, 0px);
+  top: 0;
   bottom: auto;
   height: calc(var(--vh, 1vh) * 100);
 }
@@ -12311,16 +12311,18 @@ html.dark .mobile-sidebar-wave {
 }
 
 /* The composer's context deck floats up over the bottom of the scroll view,
-   so the list reserves room for it below the last row; the streaming gesture
-   buffer (`--gesture-buffer`, set inline by chat-scroll.ts) stacks on top of
-   that reserve — the shorthand `padding` used to overwrite it, which is what
-   stranded a just-sent prompt mid-screen instead of lifting it to the top. */
-.product-shell .messages-list {
+   so the list reserves room for it below the last row. Declared on the
+   container so the Jump-to-latest overlay and the latest-turn reservation
+   (ChatFeed.css) clear the same reserve. */
+.product-shell .messages-container {
   --chat-feed-bottom-reserve: 72px;
+}
+
+.product-shell .messages-list {
   width: min(100%, var(--app-chat-rail));
   margin-inline: auto;
   padding: 24px clamp(16px, 3vw, var(--app-message-inset))
-    calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+    var(--chat-feed-bottom-reserve);
 }
 
 .product-shell .chat-message-row {
@@ -14605,10 +14607,12 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     streaming, and scroll controller intact; only tighten their presentation to
     the demo's compact one-to-one message geometry.
   */
-  .product-shell .messages-list {
+  .product-shell .messages-container {
     --chat-feed-bottom-reserve: 18px;
-    padding: 22px 14px
-      calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+  }
+
+  .product-shell .messages-list {
+    padding: 22px 14px var(--chat-feed-bottom-reserve);
   }
 
   .product-shell .message-pair {
@@ -17664,13 +17668,20 @@ html.dark
 }
 
 .temporary-scroll {
-  display: flex;
-  flex-direction: column;
-  /* The composer floats over the bottom of this box (it is ChatFeed chrome,
-     not part of the surface), so the last turn needs room to clear it. */
+  scrollbar-width: none;
+}
+
+/* The scroller itself is the column-reverse ChatScroller; the padding and
+   gap belong to its single in-order wrapper. The composer floats over the
+   bottom of this box (it is ChatFeed chrome, not part of the surface), so
+   the last turn needs room to clear it. */
+.temporary-scroll > .chat-scroll-content {
   padding: 12px 16px calc(var(--app-composer-control, 48px) + 72px);
   gap: 18px;
-  scrollbar-width: none;
+}
+
+.temporary-feed {
+  --chat-feed-bottom-reserve: calc(var(--app-composer-control, 48px) + 60px);
 }
 
 .temporary-scroll::-webkit-scrollbar {
