@@ -1,4 +1,4 @@
-import { Bot, Brain, Plug } from "lucide-solid"
+import { Bot, Brain, Loader2, Plug } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
@@ -98,12 +98,27 @@ export default function WelcomeModal(props: {
     setOpenPanel((current) => (current === panel ? null : panel))
 
   const blocked = () =>
-    props.needsTerms && (!agreed() || terms.loading() || terms.saving())
+    pendingChoice() !== null ||
+    (props.needsTerms && (!agreed() || terms.loading() || terms.saving()))
+
+  // Recording consent is two writes in sequence (Terms, then AI processing)
+  // and takes seconds on a slow link, so the button that was pressed says so
+  // until the modal closes instead of looking idle (DITTO-1796).
+  const [pendingChoice, setPendingChoice] = createSignal<WelcomeChoice | null>(
+    null
+  )
+  const busy = (choice: WelcomeChoice) => pendingChoice() === choice
 
   const choose = async (choice: WelcomeChoice) => {
+    if (pendingChoice()) return
     if (props.needsTerms) {
       if (!agreed()) return
-      if (!(await terms.accept(emailChoices()))) return
+      setPendingChoice(choice)
+      const accepted = await terms.accept(emailChoices())
+      if (!accepted) {
+        setPendingChoice(null)
+        return
+      }
     }
     props.onDone(choice)
   }
@@ -313,8 +328,15 @@ export default function WelcomeModal(props: {
                 class="w-full"
                 disabled={blocked()}
                 data-testid="welcome-continue"
+                aria-busy={busy("chat") ? "true" : "false"}
                 onClick={() => void choose("chat")}
               >
+                <Show when={busy("chat")}>
+                  <Loader2
+                    class="mr-2 h-4 w-4 animate-spin"
+                    aria-hidden="true"
+                  />
+                </Show>
                 <T>Continue</T>
               </Button>
             }
@@ -325,8 +347,12 @@ export default function WelcomeModal(props: {
               class="w-full"
               disabled={blocked()}
               data-testid="welcome-connect-apps"
+              aria-busy={busy("apps") ? "true" : "false"}
               onClick={() => void choose("apps")}
             >
+              <Show when={busy("apps")}>
+                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              </Show>
               <T>Connect apps</T>
             </Button>
             <Button
@@ -336,8 +362,12 @@ export default function WelcomeModal(props: {
               class="w-full"
               disabled={blocked()}
               data-testid="welcome-start-chatting"
+              aria-busy={busy("chat") ? "true" : "false"}
               onClick={() => void choose("chat")}
             >
+              <Show when={busy("chat")}>
+                <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
+              </Show>
               <T>Start chatting</T>
             </Button>
           </Show>

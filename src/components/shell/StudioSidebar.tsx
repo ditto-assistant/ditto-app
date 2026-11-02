@@ -494,7 +494,9 @@ function StudioAccount(props: {
         </span>
         <span class="studio-account-copy">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </span>
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
@@ -508,7 +510,9 @@ function StudioAccount(props: {
       >
         <div class="studio-account-menu-identity">
           <strong>{identity.name()}</strong>
-          <small>{identity.detail()}</small>
+          <Show when={identity.detail()}>
+            <small>{identity.detail()}</small>
+          </Show>
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem
