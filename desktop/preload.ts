@@ -59,12 +59,13 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   },
   computerLive: computerLivePreload,
   auth: {
-    googleSignIn: (options: { pairingCode: string }) =>
-      ipcRenderer.invoke("desktop:google-sign-in", {
+    browserSignIn: (options: { provider: string; pairingCode: string }) =>
+      ipcRenderer.invoke("desktop:browser-sign-in", {
+        provider: String(options.provider),
         pairingCode: String(options.pairingCode),
       }),
-    cancelGoogleSignIn: () =>
-      ipcRenderer.invoke("desktop:google-sign-in-cancel"),
+    cancelBrowserSignIn: () =>
+      ipcRenderer.invoke("desktop:browser-sign-in-cancel"),
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),
