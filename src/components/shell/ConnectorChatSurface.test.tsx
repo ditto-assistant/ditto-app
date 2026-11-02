@@ -1414,6 +1414,52 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     expect(field()).toHaveValue("")
   })
 
+  it.each([false, true])(
+    "reconciles a receipt after remount and preserves newer input=%s",
+    async (newer) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      let view = render(() => <ConnectorChatSurface session={active} />)
+      type("Restored unconfirmed send")
+      submitViaEnter()
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.(
+        "Restored unconfirmed send",
+        active.id,
+        actionId,
+        []
+      )
+      flush()
+      view.unmount()
+      view = render(() => <ConnectorChatSurface session={active} />)
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+      if (newer) type("Preserve this newer input")
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "restored-receipt",
+          messageId: "restored-provider-receipt",
+          clientActionId: actionId,
+          text: "Restored unconfirmed send",
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+      expect(field()).toHaveValue(newer ? "Preserve this newer input" : "")
+      expect(mocks.threadSend).toHaveBeenCalledOnce()
+      type("Restored unconfirmed send")
+      submitViaEnter()
+      expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).not.toBe(
+        actionId
+      )
+    }
+  )
+
   it("restores the failed draft's retry notice after switching threads", () => {
     const active = session()
     const other = session()

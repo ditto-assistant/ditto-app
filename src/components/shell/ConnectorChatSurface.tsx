@@ -3105,20 +3105,51 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       actionId: failedSendActionId(),
       sessionID: props.session.id,
       messages: thread.messages(),
+      scope: composerDraft.scope(),
+      scopeKey: composerDraft.scopeKey(),
+      principal: user(),
+      intent: sendIntent() ?? retryIntent(),
     }),
-    ({ actionId, sessionID, messages }) => {
+    ({ actionId, sessionID, messages, scope, scopeKey, principal, intent }) => {
       if (!actionId) return
-      const captured = sentDrafts.get(sessionID)
-      if (captured?.actionId !== actionId) return
       if (
-        messages.some(
+        !messages.some(
           (message) => message.messageId && message.clientActionId === actionId
         )
       )
+        return
+      const captured = sentDrafts.get(sessionID)
+      if (captured) {
+        if (captured.actionId !== actionId) return
         queueMicrotask(() => {
           if (!disposed && sentDrafts.get(sessionID) === captured)
             onThreadSendSuccess(captured.sent)
         })
+        return
+      }
+      // A remount has the persisted identity but no original File objects or
+      // in-memory capture. Retire that receipt through the draft store; clear
+      // visible input only when the restored send still owns it.
+      if (!scope || intent?.actionId !== actionId) return
+      queueMicrotask(() => {
+        if (
+          disposed ||
+          composerDraft.scopeKey() !== scopeKey ||
+          user() !== principal ||
+          (sendIntent() ?? retryIntent())?.actionId !== actionId
+        )
+          return
+        const ownsIntent = sendIntent()?.actionId === actionId
+        composerDraft.discardSent(scope, actionId)
+        if (ownsIntent) resetComposerForSession(false)
+        else {
+          if (retryIntent()?.actionId === actionId) setRetryIntent(undefined)
+          if (failedSendActionId() === actionId)
+            setFailedSendActionId(undefined)
+        }
+        flush()
+        persistDraft(draft())
+      })
     }
   )
   createEffect(
