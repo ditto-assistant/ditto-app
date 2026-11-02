@@ -955,15 +955,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
     )
   )
+  type AttentionNotice =
+    | { id: string; upsert: Parameters<typeof upsertNotification>[0] }
+    | { id: string; upsert?: undefined }
   const collectedAttentionCards = createMemo<{
     cards: AttentionCard[]
     freshCardIDs: string[]
     answers: { uiId: string; label: string; response: string }[]
+    /** Notification writes for newly seen cards, applied by an effect. */
+    notices: AttentionNotice[]
   }>(() => {
     if (!hasGenUICardSurface())
-      return { cards: [], freshCardIDs: [], answers: [] }
+      return { cards: [], freshCardIDs: [], answers: [], notices: [] }
     const cards: AttentionCard[] = []
     const freshCardIDs: string[] = []
+    // A memo may not write reactive state: upserting the notification here
+    // threw REACTIVE_WRITE_IN_OWNED_SCOPE and the feed's error boundary took
+    // the whole conversation down the first time an unanswered card loaded.
+    const notices: AttentionNotice[] = []
     const collect = (
       messageID: string,
       parts: readonly ContentV2[],
@@ -996,18 +1005,21 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         // optimistic → streaming → persisted ids, and keying by message id
         // stacked a duplicate row for each identity of the same card.
         const notificationID = `genui:${typeof uiId === "string" ? uiId : id}`
-        if (!metadata.complete) {
-          upsertNotification({
-            id: notificationID,
-            kind: "gen_ui",
-            title: metadata.title,
-            body: metadata.status,
-            timestamp: Date.now(),
-            cardUI: typeof uiId === "string" ? uiId : undefined,
-          })
-        } else {
-          removeNotification(notificationID)
-        }
+        notices.push(
+          metadata.complete
+            ? { id: notificationID }
+            : {
+                id: notificationID,
+                upsert: {
+                  id: notificationID,
+                  kind: "gen_ui",
+                  title: metadata.title,
+                  body: metadata.status,
+                  timestamp: Date.now(),
+                  cardUI: typeof uiId === "string" ? uiId : undefined,
+                },
+              }
+        )
 
         const card: AttentionCard = {
           id,
@@ -1066,8 +1078,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
     const streaming = streamingAssistant()
     if (streaming) collect(streaming.pendingMessageId, streaming.output, true)
-    return { cards, freshCardIDs, answers }
+    return { cards, freshCardIDs, answers, notices }
   })
+  createEffect(
+    () => collectedAttentionCards().notices,
+    (notices) => {
+      for (const notice of notices) {
+        if (notice.upsert) upsertNotification(notice.upsert)
+        else removeNotification(notice.id)
+      }
+    }
+  )
   // Streaming rebuilds the answers array on every token; re-register only
   // when the answers themselves change.
   createEffect(
