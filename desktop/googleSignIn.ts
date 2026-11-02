@@ -1,0 +1,193 @@
+import { randomBytes, timingSafeEqual } from "node:crypto"
+import {
+  createServer,
+  type IncomingMessage,
+  type Server,
+  type ServerResponse,
+} from "node:http"
+import type { AddressInfo } from "node:net"
+
+/**
+ * Google sign-in for the desktop app runs in the person's default browser, where
+ * their Google session already lives, instead of an embedded Electron window
+ * that starts with no cookies.
+ *
+ * The app opens `<app origin>/connect/desktop-google?port=…&state=…`. That page
+ * signs in with Google and form-POSTs the short-lived Google credential to this
+ * loopback listener, which only accepts one request carrying the matching
+ * one-time state from the app's own origin. The renderer then exchanges the
+ * credential with Firebase exactly as the native mobile flow does.
+ */
+
+export const DESKTOP_GOOGLE_HANDOFF_PATH = "/connect/desktop-google"
+const CALLBACK_PATH = "/callback"
+const MAX_BODY_BYTES = 64 * 1024
+const MAX_TOKEN_LENGTH = 16 * 1024
+export const GOOGLE_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000
+
+export type GoogleSignInCredential = {
+  idToken?: string
+  accessToken?: string
+}
+
+export type GoogleSignInResult =
+  | ({ ok: true } & GoogleSignInCredential)
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
+
+export type GoogleSignInOptions = {
+  /** Origin of the hosted app the desktop window loads. */
+  appOrigin: string
+  chooseAccount: boolean
+  openExternal(url: string): Promise<void>
+  timeoutMs?: number
+  /** Overridable for tests. */
+  createState?: () => string
+}
+
+export type GoogleSignInHandle = {
+  result: Promise<GoogleSignInResult>
+  cancel(): void
+}
+
+const DONE_PAGE = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Signed in to Ditto</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{font:16px system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;background:#0b1220;color:#e6edf7}main{text-align:center;padding:24px}</style>
+</head><body><main><h1>You're signed in</h1><p>Return to the Ditto app. You can close this tab.</p></main></body></html>`
+
+function sameSecret(expected: string, actual: string): boolean {
+  const a = Buffer.from(expected)
+  const b = Buffer.from(actual)
+  return a.length === b.length && timingSafeEqual(a, b)
+}
+
+function readBody(request: IncomingMessage): Promise<string | null> {
+  return new Promise((resolve) => {
+    const chunks: Buffer[] = []
+    let size = 0
+    request.on("data", (chunk: Buffer) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) {
+        resolve(null)
+        request.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    request.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")))
+    request.on("error", () => resolve(null))
+  })
+}
+
+function tokenField(form: URLSearchParams, name: string): string | undefined {
+  const value = form.get(name)?.trim()
+  if (!value || value.length > MAX_TOKEN_LENGTH) return undefined
+  return value
+}
+
+function reply(response: ServerResponse, status: number, body: string): void {
+  response.writeHead(status, {
+    "Cache-Control": "no-store",
+    "Content-Type":
+      status === 200 ? "text/html; charset=utf-8" : "text/plain; charset=utf-8",
+    "Referrer-Policy": "no-referrer",
+  })
+  response.end(body)
+}
+
+export function buildHandoffURL(
+  appOrigin: string,
+  port: number,
+  state: string,
+  chooseAccount: boolean
+): string {
+  const url = new URL(DESKTOP_GOOGLE_HANDOFF_PATH, appOrigin)
+  url.searchParams.set("port", String(port))
+  url.searchParams.set("state", state)
+  if (chooseAccount) url.searchParams.set("prompt", "select_account")
+  return url.toString()
+}
+
+export function startGoogleSignIn(
+  options: GoogleSignInOptions
+): GoogleSignInHandle {
+  const state = options.createState?.() ?? randomBytes(32).toString("base64url")
+  const appOrigin = new URL(options.appOrigin).origin
+  let settle: (result: GoogleSignInResult) => void = () => undefined
+  let settled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let server: Server | undefined
+
+  const result = new Promise<GoogleSignInResult>((resolve) => {
+    settle = (value) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      // Let the success page flush before the listener goes away.
+      setImmediate(() => {
+        server?.close()
+        server?.closeAllConnections()
+      })
+      resolve(value)
+    }
+  })
+
+  server = createServer(async (request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1")
+    if (request.method !== "POST" || url.pathname !== CALLBACK_PATH) {
+      reply(response, 404, "Not found")
+      return
+    }
+    // The one-time state below is what authenticates the request. Chrome sends
+    // `Origin: null` for this https-to-http form POST, so a named origin is
+    // only used to turn away other sites.
+    const origin = request.headers.origin
+    if (origin !== appOrigin && origin !== "null") {
+      reply(response, 403, "Forbidden")
+      return
+    }
+    const body = await readBody(request)
+    if (body === null) {
+      reply(response, 413, "Request too large")
+      return
+    }
+    const form = new URLSearchParams(body)
+    if (!sameSecret(state, form.get("state") ?? "")) {
+      reply(response, 403, "This sign-in link has expired. Try again in Ditto.")
+      return
+    }
+    if (settled) {
+      reply(response, 409, "This sign-in has already finished.")
+      return
+    }
+    const idToken = tokenField(form, "idToken")
+    const accessToken = tokenField(form, "accessToken")
+    if (!idToken && !accessToken) {
+      reply(response, 400, "Google did not return a credential.")
+      settle({ ok: false, code: "failed" })
+      return
+    }
+    reply(response, 200, DONE_PAGE)
+    settle({ ok: true, idToken, accessToken })
+  })
+
+  server.on("error", () => settle({ ok: false, code: "failed" }))
+  server.listen(0, "127.0.0.1", () => {
+    if (settled) return
+    const { port } = server!.address() as AddressInfo
+    timer = setTimeout(
+      () => settle({ ok: false, code: "timeout" }),
+      options.timeoutMs ?? GOOGLE_SIGN_IN_TIMEOUT_MS
+    )
+    options
+      .openExternal(
+        buildHandoffURL(appOrigin, port, state, options.chooseAccount)
+      )
+      .catch(() => settle({ ok: false, code: "failed" }))
+  })
+
+  return {
+    result,
+    cancel: () => settle({ ok: false, code: "cancelled" }),
+  }
+}

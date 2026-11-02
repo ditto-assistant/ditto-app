@@ -14,6 +14,18 @@ export type DittoDesktopAuthSessionClearResult =
   | { ok: true }
   | { error: string; ok: false }
 
+export type DittoDesktopGoogleSignInResult =
+  | { ok: true; idToken?: string; accessToken?: string }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
+
+export interface DittoDesktopAuthAPI {
+  /** Signs in with Google in the default browser and returns its credential. */
+  googleSignIn(options: {
+    chooseAccount: boolean
+  }): Promise<DittoDesktopGoogleSignInResult>
+  cancelGoogleSignIn(): Promise<{ ok: boolean }>
+}
+
 export interface DittoDesktopAPI {
   platform: "electron"
   capabilities?: DesktopCapabilitiesBridge
@@ -22,6 +34,7 @@ export interface DittoDesktopAPI {
   legacyImport?: DittoDesktopLegacyImportAPI
   identity?: DittoDesktopIdentityAPI
   computerLive?: DittoDesktopComputerLiveAPI
+  auth?: DittoDesktopAuthAPI
   clearAuthSession(): Promise<DittoDesktopAuthSessionClearResult>
   openExternal(url: string): Promise<DittoDesktopOpenExternalResult>
   persistWindowStateForSmoke(): Promise<DittoDesktopSmokeHookResult>
