@@ -330,7 +330,9 @@ export default function WelcomeModal(props: {
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
               </Disclosure>
-              <Show when={!updateOnly()}>
+              {/* Shown once the Terms status says this is a first acceptance; an
+                  account re-accepting cannot record signup choices. */}
+              <Show when={terms.tos.status && !updateOnly()}>
                 <Disclosure
                   id="welcome-email-choices"
                   label={<T>Emails from Ditto</T>}

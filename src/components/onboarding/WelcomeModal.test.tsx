@@ -46,7 +46,7 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 describe("WelcomeModal", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    terms.status = null
+    terms.status = { has_accepted: false, ever_accepted: false }
   })
 
   it("is one screen: what Ditto is, then Connect apps or Start chatting", async () => {
@@ -194,6 +194,14 @@ describe("WelcomeModal", () => {
     terms.status = { has_accepted: false, ever_accepted: true }
     render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
     expect(terms.updateOnly()).toBe(true)
+    expect(
+      screen.queryByRole("button", { name: "Emails from Ditto" })
+    ).toBeNull()
+  })
+
+  it("offers no signup choices before the Terms status is known", () => {
+    terms.status = null
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
     expect(
       screen.queryByRole("button", { name: "Emails from Ditto" })
     ).toBeNull()

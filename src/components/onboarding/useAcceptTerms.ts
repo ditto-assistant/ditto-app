@@ -102,6 +102,10 @@ export function useAcceptTerms(options: {
     // deadline's error stayed invisible (DITTO-2140). Commit them first.
     flush()
     try {
+      // A retry does NOT wait on a save that outlived its deadline: a request
+      // stuck behind a VPN may never settle, and the retry is how the person
+      // gets through once the connection is fixed. If the old save lands
+      // after all, the next press sees the Terms recorded and moves on.
       await withDeadline(
         (async () => {
           // A save that outlived the deadline can still land (a paused
@@ -133,7 +137,7 @@ export function useAcceptTerms(options: {
       console.error("Saving consent failed:", getErrorMessage(error))
       const message = t(
         msg(
-          "We couldn't save your agreement. Check your connection (a VPN or firewall can block Ditto) and try again."
+          "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
         )
       )
       setSaveError(message)

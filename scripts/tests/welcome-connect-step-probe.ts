@@ -70,6 +70,14 @@ const only = (process.env.PROBE_CASES ?? "")
   .split(",")
   .map((value) => value.trim())
   .filter(Boolean)
+const KNOWN_CASES = new Set(
+  ALL_CASES.map((c) => `${c.consent ? "ticked" : "unticked"}:${c.network}`)
+)
+const unknown = only.filter((value) => !KNOWN_CASES.has(value))
+if (unknown.length)
+  throw new Error(
+    `PROBE_CASES has unknown case(s) ${unknown.join(", ")}; known: ${[...KNOWN_CASES].join(", ")}`
+  )
 const CASES = only.length
   ? ALL_CASES.filter((c) =>
       only.includes(`${c.consent ? "ticked" : "unticked"}:${c.network}`)
@@ -427,6 +435,10 @@ for (const r of results)
 if (PREVIEW) {
   const allHosts = [...new Set(results.flatMap((r) => r.hosts))].sort()
   console.log(`request hosts: ${allHosts.join(", ")}`)
+}
+if (results.length === 0) {
+  console.log("cases=0: nothing was probed")
+  process.exit(1)
 }
 const failed = results.filter((r) => !r.ok).length
 console.log(
