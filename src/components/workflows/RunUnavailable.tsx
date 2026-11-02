@@ -2,8 +2,8 @@ import { Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { AlertTriangle } from "@/components/shell/AppIcons"
 import {
+  errorPrimaryAction,
   getErrorReference,
-  sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
 import { msg, T, useT } from "@/i18n"
@@ -14,8 +14,9 @@ import { SecondaryAction } from "./WorkflowActions"
  * Why a run or workflow someone asked to open can't be shown, with the
  * reference the team looks it up by (DITTO-1227). A run that was deleted, or
  * that this account can't open, says so and offers somewhere to go instead of
- * spinning on "Running…" or quietly showing the list. Anything else is a
- * failed load: Retry, and Send feedback when retrying is not the fix.
+ * spinning on "Running…" or quietly showing the list. Anything else, a lapsed
+ * sign-in included, is a failed load: Retry, plus the classifier's own action
+ * (Sign in, Send feedback, ...).
  */
 export function RunUnavailable(props: {
   error: unknown
@@ -29,7 +30,9 @@ export function RunUnavailable(props: {
   const status = () =>
     props.error instanceof DittoHTTPError ? props.error.status : undefined
   const gone = () => status() === 404
-  const denied = () => status() === 401 || status() === 403
+  // 401 is a lapsed sign-in, not a refusal: it falls through to the
+  // classifier, which offers Sign in.
+  const denied = () => status() === 403
   const reference = () => getErrorReference(props.error)
   const failure = () =>
     toUserFacingError(props.error, t, {
@@ -49,6 +52,7 @@ export function RunUnavailable(props: {
         : t(msg("You don't have access to this workflow."))
     return failure().title
   }
+  const action = () => errorPrimaryAction(failure(), t, { where: props.where })
   return (
     <div
       role="alert"
@@ -74,12 +78,12 @@ export function RunUnavailable(props: {
               <T>Retry</T>
             </SecondaryAction>
           </Show>
-          <Show when={failure().reportable}>
-            <SecondaryAction
-              onClick={() => sendErrorFeedback(failure(), t, props.where)}
-            >
-              <T>Send feedback</T>
-            </SecondaryAction>
+          <Show when={action()}>
+            {(a) => (
+              <SecondaryAction onClick={() => a().onClick()}>
+                {a().label}
+              </SecondaryAction>
+            )}
           </Show>
         </Show>
       </span>

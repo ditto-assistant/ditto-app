@@ -1439,6 +1439,22 @@ describe("opening a workflow the list doesn't hold", () => {
     )
   })
 
+  it("still opens it when the list itself failed to load", async () => {
+    const listFails = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url === "/api/v2/users/workflow-user/recipes"
+        ? Promise.reject(new Error("list unavailable"))
+        : listFails(url)
+    )
+    params.reset({ r: "recipe-edit" })
+    renderSurface(client())
+
+    flush()
+    expect(
+      await screen.findByTestId("recipe-page", {}, { timeout: 10000 })
+    ).toHaveTextContent("Research workflow")
+  }, 15000)
+
   it("says it is gone, with its reference, when it can't be opened", async () => {
     state.recipeDetail.mockRejectedValue(
       new DittoHTTPError(404, "Workflow not found", {

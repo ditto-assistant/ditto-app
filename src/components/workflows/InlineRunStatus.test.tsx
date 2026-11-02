@@ -350,6 +350,19 @@ describe("InlineRunStatus for a run that can't be opened", () => {
     expect(mocks.open).toHaveBeenCalledWith({ recipeId: "recipe-1" })
   })
 
+  it("treats a lapsed sign-in as a failed load, not a refusal", () => {
+    mocks.runError = new DittoHTTPError(401, "unauthorized", {
+      referenceId: "ref-401",
+    })
+    render(() => <InlineRunStatus recipeId="recipe-1" runId="run-1" />)
+
+    expect(screen.getByRole("alert")).not.toHaveTextContent(
+      "You don't have access"
+    )
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
+    expect(screen.getByText(/ref-401/)).toBeInTheDocument()
+  })
+
   it("offers Retry when loading failed for another reason", async () => {
     mocks.runError = new DittoHTTPError(503, "unavailable", {
       referenceId: "ref-503",

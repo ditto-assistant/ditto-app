@@ -889,7 +889,10 @@ const WorkflowsSurface: Component = () => {
   // the backend decides whether this account may open it.
   const unlistedRecipeId = () => {
     const id = selectedRecipeId()
-    if (!id || selectedRunId() || recipesData() === undefined) return undefined
+    // Wait for the list while it loads; a list that failed to load still
+    // leaves the workflow itself worth asking for.
+    if (!id || selectedRunId()) return undefined
+    if (recipesData() === undefined && !recipesQ.isError) return undefined
     return listedRecipe() ? undefined : id
   }
   const unlistedRecipeQ = useRecipe(unlistedRecipeId)
