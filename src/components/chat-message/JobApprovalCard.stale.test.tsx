@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // The live self-heal fetch is what tells the card whether its snapshot is stale.
@@ -53,6 +54,7 @@ vi.mock("@/api/agentJobs", () => ({
 }))
 
 import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -170,6 +172,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     })
     expect(action.className).toContain("min-h-11")
     await fireEvent.click(action)
+    flush()
     expect(mocks.requestTask).toHaveBeenCalledWith({
       jobId: "docx-1",
       userId: "u1",
@@ -226,6 +229,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeDisabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).not.toHaveBeenCalled()
     expect(mocks.requestTask).not.toHaveBeenCalled()
   })
@@ -256,6 +260,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeEnabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).toHaveBeenCalledWith("u1", "legacy-shared")
   })
 
@@ -314,6 +319,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeEnabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).toHaveBeenCalledWith("u1", "legacy-code-company")
   })
 
@@ -380,6 +386,7 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     const approve = screen.getByRole("button", { name: /approve & run/i })
     expect(approve).toBeDisabled()
     await fireEvent.click(approve)
+    flush()
     expect(mocks.approveJob).not.toHaveBeenCalled()
   })
 })

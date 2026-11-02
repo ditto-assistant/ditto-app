@@ -1,6 +1,6 @@
 import { normalizeCatalogDevice } from "./catalogSelection"
-import { createComponent, ErrorBoundary } from "solid-js"
-import { render } from "solid-js/web"
+import { createComponent, Errored } from "solid-js"
+import { render } from "@solidjs/web"
 import AssetIcon from "./AssetIcon"
 import screensData from "./screens.json"
 import elementContexts from "./element-contexts.json"
@@ -394,7 +394,7 @@ function prepareFrame(
       return
     }
     const ready = doc.querySelector(
-      "[data-catalog-ready],#main-content,.v2-auth-shell,.v2-onboarding,form,.main-surface"
+      "[data-catalog-ready],#main-content,.auth-shell,.v2-onboarding,form,.main-surface"
     )
     const loading =
       doc.querySelector(".catalog-asset-loading") ||
@@ -517,7 +517,7 @@ function prepareFrame(
 function mountIcon(target: HTMLElement, entry: Entry, size: number) {
   const dispose = render(
     () =>
-      createComponent(ErrorBoundary, {
+      createComponent(Errored, {
         fallback: <span>Unavailable</span>,
         get children() {
           return createComponent(AssetIcon, {

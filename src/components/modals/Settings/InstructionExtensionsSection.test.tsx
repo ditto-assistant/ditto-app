@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -7,7 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
-import { createStore } from "solid-js/store"
+import { createStore } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import InstructionExtensionsSection from "./InstructionExtensionsSection"
 
@@ -81,8 +82,11 @@ const mount = () =>
   ))
 const press = (element: HTMLElement) => {
   fireEvent.pointerDown(element, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.pointerUp(element, { button: 0, pointerType: "mouse" })
+  flush()
   fireEvent.click(element)
+  flush()
 }
 beforeEach(() => {
   localStorage.clear()
@@ -100,6 +104,7 @@ it("hydrates proxied query data and restores unsaved edits after remount", async
   const input = await screen.findByRole("textbox", { name: "Style" })
   expect(input).toHaveValue("Keep it clear")
   fireEvent.input(input, { target: { value: "Keep this unsaved draft" } })
+  flush()
   expect(
     JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!).settings
       .extensions[0].text
@@ -121,10 +126,13 @@ it("keeps edits made while save is in flight and advances their revision", async
   mount()
   const input = await screen.findByRole("textbox", { name: "Style" })
   fireEvent.input(input, { target: { value: "First edit" } })
+  flush()
   fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
   expect(mocks.save.mock.calls[0][3].uid).toBe("u")
   fireEvent.input(input, { target: { value: "Newer edit" } })
+  flush()
   const saved = initial()
   saved.revision = 2
   saved.settings.extensions[0].text = "First edit"
@@ -146,9 +154,12 @@ it("hydrates delayed data and hides the previous account while the next loads", 
   expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   mocks.data = initial()
   setStamp(1)
+  flush()
   const input = await screen.findByRole("textbox", { name: "Style" })
   fireEvent.input(input, { target: { value: "Private account draft" } })
+  flush()
   setUid("other")
+  flush()
   await waitFor(() =>
     expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   )
@@ -158,6 +169,7 @@ it("hydrates delayed data and hides the previous account while the next loads", 
   other.settings.extensions[0].text = "Other account"
   mocks.data = other
   setStamp(2)
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Other account"
   )
@@ -169,6 +181,7 @@ it("rehydrates after account state reset without waiting for a new query timesta
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   setVersion(2)
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Keep it clear"
   )
@@ -184,6 +197,7 @@ it("preserves a saved draft while Firebase restores the principal after reload",
   expect(localStorage.getItem("ditto:instruction-draft:u:")).not.toBeNull()
   expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
   setUid("u")
+  flush()
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Unsaved before reload"
   )
@@ -219,12 +233,15 @@ it("restores an agent draft when selecting an already cached scope", async () =>
 it("saves a named user-defined preference topic without rewriting its instruction", async () => {
   mount()
   fireEvent.click(screen.getByText("Topic maintenance and sources"))
+  flush()
   fireEvent.input(screen.getByLabelText("Extension name"), {
     target: { value: "Recipe style" },
   })
+  flush()
   fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
     target: { value: "Recipe measurements and formatting" },
   })
+  flush()
   const maintainTrigger = await screen.findByRole("button", {
     name: "Maintain as (Recipe style)",
   })
@@ -237,6 +254,7 @@ it("saves a named user-defined preference topic without rewriting its instructio
     ok: { ...initial(), revision: 2, settings },
   }))
   fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  flush()
   await waitFor(() => expect(mocks.save).toHaveBeenCalled())
   expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
     title: "Recipe style",
@@ -280,7 +298,9 @@ it("numbers instructions added with the default title", async () => {
   await screen.findByRole("textbox", { name: "Style" })
   const add = screen.getByRole("button", { name: "Add instruction" })
   fireEvent.click(add)
+  flush()
   fireEvent.click(add)
+  flush()
   const added = await screen.findAllByRole("switch", {
     name: /^Enable Custom instruction/,
   })

@@ -70,7 +70,7 @@ const DocumentSearch = Extension.create({
             if (match)
               return DecorationSet.create(transaction.doc, [
                 Decoration.inline(match.from, match.to, {
-                  class: "v2-doc-search-match",
+                  "data-search-match": "",
                   style: "background-color: #ffdf80; color: #202124;",
                 }),
               ])
@@ -101,14 +101,14 @@ function scrollDocumentMatchIntoView(
   match: DocumentEditorMatch
 ): void {
   const scrollOwner = editor.view.dom.closest<HTMLElement>(
-    ".v2-document-content-scroll"
+    ".document-content-scroll"
   )
   if (!scrollOwner || !scrollOwner.clientHeight) return
   const bounds = scrollOwner.getBoundingClientRect()
   const coordinates = editor.view.coordsAtPos(match.from)
   const panel = scrollOwner
-    .closest(".v2-document-editor")
-    ?.querySelector(".v2-doc-search-panel")
+    .closest(".document-editor")
+    ?.querySelector(".doc-search-panel")
   const overlayBottom = panel?.getBoundingClientRect().bottom ?? bounds.top
   const visibleTop = Math.min(
     Math.max(bounds.top, overlayBottom + 12),
@@ -1147,7 +1147,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     ],
     editorProps: {
       attributes: {
-        class: "artifact-markdown-preview v2-doc-page",
+        class: "artifact-markdown-preview doc-page",
         role: "textbox",
         "aria-label": "Document content",
         "aria-multiline": "true",

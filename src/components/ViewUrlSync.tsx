@@ -1,5 +1,5 @@
 import { useBeforeLeave, useLocation, useNavigate } from "@solidjs/router"
-import { batch, createEffect, createMemo, createSignal, on } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import {
   consumeCanonicalGraphNavigation,
   projectActiveGraphLocation,
@@ -23,7 +23,7 @@ import {
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
-import { v2CardSurfaceView } from "@/components/v2/v2CardSurfaceState"
+import { cardSurfaceView } from "@/components/files/cardSurfaceState"
 
 declare global {
   interface Window {
@@ -78,88 +78,83 @@ export default function ViewUrlSync() {
 
   // path -> signals
   createEffect(
-    on(
-      () => [location.pathname + location.search, canHydrate()] as const,
-      ([destination, ready]) => {
-        if (!ready || destination === appliedPath()) return
-        const pathname = location.pathname
-        applyApprovedSurfaceNavigation(() =>
-          batch(() => {
-            // Reset the old graph exactly once before hydrating the new route.
-            projectActiveGraphLocation(location.search)
-            setAppliedPath(destination)
-            replaceNormalization = true
+    () => [location.pathname + location.search, canHydrate()] as const,
+    ([destination, ready]) => {
+      if (!ready || destination === appliedPath()) return
+      const pathname = location.pathname
+      applyApprovedSurfaceNavigation(() => {
+        // Reset the old graph exactly once before hydrating the new route.
+        projectActiveGraphLocation(location.search)
+        setAppliedPath(destination)
+        replaceNormalization = true
 
-            if (consumeCanonicalGraphNavigation(destination) && hydrated())
-              return
-            const firstHydration = !hydrated()
-            const initialLaunch = !window.__dittoInitialViewHydrated
-            window.__dittoInitialViewHydrated = true
-            // A tapped alert opened this window and WebPushLaunchTap routes it;
-            // the launch path must not open its own surface over that.
-            if (initialLaunch && takeWebPushLaunchSurface()) {
-              setHydrated(true)
-              return
-            }
-            // Do not replay startup after a shell remount, or turn Back to chats
-            // into another draft. An existing pending target also survives reloads
-            // of this component; its identity is deliberately absent from the URL.
-            if (
-              firstHydration &&
-              isDefaultChatLaunch(location) &&
-              (pendingAgentThread() || v2CardSurfaceView() === "cards")
-            ) {
-              setHydrated(true)
-              return
-            }
-            if (initialLaunch && isDefaultChatLaunch(location)) {
-              // This is the same local-only pending flow as the New chat action.
-              // The missing ?graph= means Main Memory; no graph switch, query, or
-              // server thread creation is needed, and the saved draft stays intact.
-              surfaces.openNewChat()
-              setHydrated(true)
-              return
-            }
+        if (consumeCanonicalGraphNavigation(destination) && hydrated()) return
+        const firstHydration = !hydrated()
+        const initialLaunch = !window.__dittoInitialViewHydrated
+        window.__dittoInitialViewHydrated = true
+        // A tapped alert opened this window and WebPushLaunchTap routes it;
+        // the launch path must not open its own surface over that.
+        if (initialLaunch && takeWebPushLaunchSurface()) {
+          setHydrated(true)
+          return
+        }
+        // Do not replay startup after a shell remount, or turn Back to chats
+        // into another draft. An existing pending target also survives reloads
+        // of this component; its identity is deliberately absent from the URL.
+        if (
+          firstHydration &&
+          isDefaultChatLaunch(location) &&
+          (pendingAgentThread() || cardSurfaceView() === "cards")
+        ) {
+          setHydrated(true)
+          return
+        }
+        if (initialLaunch && isDefaultChatLaunch(location)) {
+          // This is the same local-only pending flow as the New chat action.
+          // The missing ?graph= means Main Memory; no graph switch, query, or
+          // server thread creation is needed, and the saved draft stays intact.
+          surfaces.openNewChat()
+          setHydrated(true)
+          return
+        }
 
-            if (import.meta.env.VITE_SIMULATOR) {
-              if (
-                firstHydration &&
-                !new URLSearchParams(location.search).has("snapshot")
-              ) {
-                surfaces.applyView(parsePathToView(pathname, location.search))
-              }
-              setHydrated(true)
-              return
-            }
-
-            setHydrated(true)
-
-            // A URL we just wrote reflects state that is already authoritative.
-            // Re-applying it would discard state not encoded in the URL, such as
-            // the chosen agent for an unsent chat (all such drafts share "/").
-            const isReflection = destination === reflectedPath
-            reflectedPath = undefined
-            if (isReflection) {
-              replaceNormalization = false
-              return
-            }
-
-            // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
-            // HomeScreen on mount; don't clobber them with the home surface
-            // before that runs. The reflect effect normalizes the URL afterward
-            // once HomeScreen has switched to the requested surface.
-            if (
-              pathname === "/" &&
-              /[?&](openModal|openTab)=/.test(location.search)
-            ) {
-              return
-            }
-
+        if (import.meta.env.VITE_SIMULATOR) {
+          if (
+            firstHydration &&
+            !new URLSearchParams(location.search).has("snapshot")
+          ) {
             surfaces.applyView(parsePathToView(pathname, location.search))
-          })
-        )
-      }
-    )
+          }
+          setHydrated(true)
+          return
+        }
+
+        setHydrated(true)
+
+        // A URL we just wrote reflects state that is already authoritative.
+        // Re-applying it would discard state not encoded in the URL, such as
+        // the chosen agent for an unsent chat (all such drafts share "/").
+        const isReflection = destination === reflectedPath
+        reflectedPath = undefined
+        if (isReflection) {
+          replaceNormalization = false
+          return
+        }
+
+        // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
+        // HomeScreen on mount; don't clobber them with the home surface
+        // before that runs. The reflect effect normalizes the URL afterward
+        // once HomeScreen has switched to the requested surface.
+        if (
+          pathname === "/" &&
+          /[?&](openModal|openTab)=/.test(location.search)
+        ) {
+          return
+        }
+
+        surfaces.applyView(parsePathToView(pathname, location.search))
+      })
+    }
   )
 
   // signals -> path. We carry the existing search string (?graph=, etc.) through
@@ -167,51 +162,62 @@ export default function ViewUrlSync() {
   // alone would clobber the query. The active graph lives in ?graph= (the single
   // source of truth), so preserving the search is what keeps it sticky across
   // in-app navigation. Comparing path+search keeps the effect at a fixed point.
-  createEffect(() => {
-    // Hydrate an incoming router location before reflecting the previous
-    // surface over it. Also keep simulator navigation state-owned after launch.
-    if (
-      import.meta.env.VITE_SIMULATOR ||
-      !hydrated() ||
-      appliedPath() !== location.pathname + location.search
-    )
-      return
-    const desiredPath = buildViewPath({
-      surface: surfaces.surface(),
-      threadId: surfaces.activeThreadId(),
-      settingsTab: surfaces.settingsTab(),
-      memoriesTab: surfaces.memoriesTab(),
-      filesCategory: filesRouteState().category,
-      filesMemoryView: filesMemoryView(),
-      agentTasksView: agentTasksView(),
-    })
-    const query = new URLSearchParams(location.search)
-    if (
-      surfaces.surface() === "files" &&
-      filesMemoryView() === "closed" &&
-      filesRouteState().artifactId
-    ) {
-      query.set("artifact", filesRouteState().artifactId!)
-      if (filesRouteState().ownerAgentId)
-        query.set("owner", filesRouteState().ownerAgentId!)
-      else query.delete("owner")
-    } else {
-      query.delete("artifact")
-      query.delete("owner")
-    }
-    const search = query.toString()
-    const desired = desiredPath + (search ? `?${search}` : "")
-    if (desired !== location.pathname + location.search) {
-      reflectedPath = desired
-      reflecting = true
-      try {
-        navigate(desired + location.hash, { replace: replaceNormalization })
-      } finally {
-        reflecting = false
+  createEffect(
+    () => {
+      // Hydrate an incoming router location before reflecting the previous
+      // surface over it. Also keep simulator navigation state-owned after launch.
+      if (
+        import.meta.env.VITE_SIMULATOR ||
+        !hydrated() ||
+        appliedPath() !== location.pathname + location.search
+      )
+        return
+      const desiredPath = buildViewPath({
+        surface: surfaces.surface(),
+        threadId: surfaces.activeThreadId(),
+        settingsTab: surfaces.settingsTab(),
+        memoriesTab: surfaces.memoriesTab(),
+        filesCategory: filesRouteState().category,
+        filesMemoryView: filesMemoryView(),
+        agentTasksView: agentTasksView(),
+      })
+      const query = new URLSearchParams(location.search)
+      if (
+        surfaces.surface() === "files" &&
+        filesMemoryView() === "closed" &&
+        filesRouteState().artifactId
+      ) {
+        query.set("artifact", filesRouteState().artifactId!)
+        if (filesRouteState().ownerAgentId)
+          query.set("owner", filesRouteState().ownerAgentId!)
+        else query.delete("owner")
+      } else {
+        query.delete("artifact")
+        query.delete("owner")
       }
+      const search = query.toString()
+      const desired = desiredPath + (search ? `?${search}` : "")
+      return {
+        desired,
+        current: location.pathname + location.search,
+        hash: location.hash,
+      }
+    },
+    (plan) => {
+      if (!plan) return
+      const { desired, current, hash } = plan
+      if (desired !== current) {
+        reflectedPath = desired
+        reflecting = true
+        try {
+          navigate(desired + hash, { replace: replaceNormalization })
+        } finally {
+          reflecting = false
+        }
+      }
+      replaceNormalization = false
     }
-    replaceNormalization = false
-  })
+  )
 
   return null
 }

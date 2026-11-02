@@ -44,8 +44,7 @@ export function setActivityIslandDynamicIslandCapability(
 ): void {
   // Hardware cannot change during a process. Do not let a transient bridge
   // failure downgrade a capability that native code already confirmed.
-  if (dynamicIslandCapability() === true && !capable) return
-  setDynamicIslandCapability(capable)
+  setDynamicIslandCapability((current) => (current === true ? true : capable))
 }
 
 /** Test-only reset for the native capability resolver. */
@@ -77,6 +76,7 @@ export function resolveActivityIslandDeviceContext(
         isNative: false,
         safeAreaAware: true,
       }
+    case "desktop":
     case "web":
       return {
         runtime: "web",

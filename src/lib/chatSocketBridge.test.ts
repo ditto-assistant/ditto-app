@@ -34,6 +34,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  SESSIONS_HEAD_REFRESH,
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
   withStoppedNotice,
@@ -757,7 +758,7 @@ describe("connectorEventInvalidations", () => {
         }),
         SELF
       )
-    ).toEqual([["sessions"], readStatesKey])
+    ).toEqual([SESSIONS_HEAD_REFRESH, readStatesKey])
   })
 
   it("broad-invalidates connector history after a replay gap", () => {
@@ -790,7 +791,7 @@ describe("connectorEventInvalidations", () => {
       )
     ).toEqual([
       ["connector-messages", SELF],
-      ["sessions"],
+      SESSIONS_HEAD_REFRESH,
       ["connector-attention", SELF],
       readStatesKey,
     ])
@@ -1431,6 +1432,47 @@ describe("planStreamEvent", () => {
           "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
       })
     })
+  })
+
+  it("retains server origin when other stream identity fields are absent", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", {
+          messageOrigin: "mcp",
+          streamID: "",
+          messageID: "",
+          turnID: "",
+        }),
+        viewingMain
+      )
+    ).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+  })
+
+  it("carries only the server-owned origin on stream start", () => {
+    const plan = planStreamEvent(
+      mainStream("stream.start", {
+        messageOrigin: "mcp",
+        streamID: "mcp-stream",
+        messageID: "mcp-turn",
+      }),
+      viewingMain
+    )
+    expect(plan).toMatchObject({
+      kind: "stream",
+      phase: "start",
+      identity: { messageOrigin: "mcp" },
+    })
+    const forged = planStreamEvent(
+      mainStream("stream.start", {
+        metadata: { messageOrigin: "mcp", sentFrom: { surface: "mcp" } },
+      }),
+      viewingMain
+    )
+    expect(forged).not.toMatchObject({ identity: { messageOrigin: "mcp" } })
   })
 
   it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {

@@ -1,6 +1,6 @@
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, flush, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatAgentDirectory } from "./useChatAgentDirectory"
 import { useAppScopedThreads } from "./useAppScopedThreads"
@@ -121,9 +121,13 @@ describe("agent directory and owned chats", () => {
     setEnabled(true)
     await screen.findByText("first")
     expect(mocks.fetch.mock.calls[0][0]).toContain("view=agents")
+    expect(mocks.fetch.mock.calls[0][0]).toContain("agentLimit=50")
     mocks.fetch.mockResolvedValueOnce(page("older"))
     await lane.fetchNextPage()
     expect(mocks.fetch.mock.calls[1][0]).toContain("agentCursor=next")
+    // Continuation pages ask for the backend's cap: one round trip per 100
+    // agents, not 50.
+    expect(mocks.fetch.mock.calls[1][0]).toContain("agentLimit=500")
     expect(screen.getByText("first,older")).toBeInTheDocument()
     mocks.fetch.mockResolvedValueOnce(page("Claude Code"))
     setSearch("Claude Code")
@@ -151,9 +155,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")
@@ -178,6 +182,7 @@ describe("agent directory and owned chats", () => {
     await screen.findByText("private")
     mocks.fetch.mockImplementationOnce(() => new Promise(() => {}))
     setKg("different-space")
+    flush()
     expect(screen.queryByText("private")).not.toBeInTheDocument()
   })
 
@@ -201,9 +206,9 @@ describe("agent directory and owned chats", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     await screen.findByText("first")

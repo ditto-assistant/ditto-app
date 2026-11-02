@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -48,16 +48,14 @@ export default function RotatePassphraseDialog(
   const [confirm, setConfirm] = createSignal("")
 
   createEffect(
-    on(
-      () => props.open,
-      () => {
-        setMode("passphrase")
-        setCurrent("")
-        setRecoveryCode("")
-        setNext("")
-        setConfirm("")
-      }
-    )
+    () => props.open,
+    () => {
+      setMode("passphrase")
+      setCurrent("")
+      setRecoveryCode("")
+      setNext("")
+      setConfirm("")
+    }
   )
 
   const pending = () => rotate.isPending || recover.isPending
@@ -75,19 +73,18 @@ export default function RotatePassphraseDialog(
   const submit = (e: Event) => {
     e.preventDefault()
     if (!canSubmit()) return
-    const done = { onSuccess: () => props.onClose() }
     if (mode() === "passphrase") {
       track("secrets", { action: "rotate_passphrase" })
-      rotate.mutate(
-        { currentPassphrase: current(), newPassphrase: next() },
-        done
-      )
+      void rotate
+        .mutate({ currentPassphrase: current(), newPassphrase: next() })
+        .then(() => props.onClose())
+        .catch(() => {})
     } else {
       track("secrets", { action: "recover_passphrase" })
-      recover.mutate(
-        { recoveryCode: recoveryCode().trim(), newPassphrase: next() },
-        done
-      )
+      void recover
+        .mutate({ recoveryCode: recoveryCode().trim(), newPassphrase: next() })
+        .then(() => props.onClose())
+        .catch(() => {})
     }
   }
 
@@ -110,7 +107,7 @@ export default function RotatePassphraseDialog(
           <button
             type="button"
             role="tab"
-            aria-selected={mode() === "passphrase"}
+            aria-selected={mode() === "passphrase" ? "true" : "false"}
             onClick={() => setMode("passphrase")}
             class={cn(
               "flex-1 rounded-md border px-3 py-2 text-sm transition-colors",
@@ -124,7 +121,7 @@ export default function RotatePassphraseDialog(
           <button
             type="button"
             role="tab"
-            aria-selected={mode() === "recovery"}
+            aria-selected={mode() === "recovery" ? "true" : "false"}
             onClick={() => setMode("recovery")}
             class={cn(
               "flex-1 rounded-md border px-3 py-2 text-sm transition-colors",

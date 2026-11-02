@@ -1,13 +1,17 @@
+import { flush } from "solid-js"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderSolid,
   screen,
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { Route, Router } from "@solidjs/router"
+
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -103,9 +107,7 @@ function deferred<T>() {
 
 function renderImport() {
   return render(() => (
-    <Router>
-      <Route path="*" component={ImportTabContent} />
-    </Router>
+    <TestRouter routes={[{ path: "*", component: ImportTabContent }]} />
   ))
 }
 
@@ -136,12 +138,12 @@ describe("passport workspace safety", () => {
 
     await screen.findByText("100 B")
 
-    expect(container.querySelectorAll(".v2-settings-group")).toHaveLength(2)
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(2)
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(container.querySelector(".grid.grid-cols-2")).not.toBeNull()
 
     const metricRows = ["Memories", "Subjects", "Links", "Approx. size"].map(
-      (label) => screen.getByText(label).closest(".v2-settings-row")
+      (label) => screen.getByText(label).closest(".settings-row")
     )
     expect(metricRows[0]).not.toBeNull()
     expect(metricRows.every((row) => row === metricRows[0])).toBe(true)
@@ -149,7 +151,7 @@ describe("passport workspace safety", () => {
     const download = screen.getByRole("button", {
       name: "Download passport.zip",
     })
-    expect(download.closest(".v2-settings-row")).toBe(metricRows[0])
+    expect(download.closest(".settings-row")).toBe(metricRows[0])
 
     const disclosure = screen.getByText("Show technical details")
     expect(disclosure.closest("details")).not.toHaveAttribute("open")
@@ -196,16 +198,17 @@ describe("passport workspace safety", () => {
     })
     await waitFor(() => expect(download).toBeEnabled())
     download.focus()
-    const stats = screen.getByText("Memories").closest(".v2-settings-row")
+    const stats = screen.getByText("Memories").closest(".settings-row")
     const graph = activeGraph()
 
     setActiveGraph({ ...graph, label: "Main memory refreshed" })
+    flush()
 
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
     expect(screen.getByRole("button", { name: "Download passport.zip" })).toBe(
       download
     )
-    expect(screen.getByText("Memories").closest(".v2-settings-row")).toBe(stats)
+    expect(screen.getByText("Memories").closest(".settings-row")).toBe(stats)
     expect(stats).toHaveTextContent("2")
     expect(document.activeElement).toBe(download)
   })
@@ -220,6 +223,7 @@ describe("passport workspace safety", () => {
 
     authState.uid = ""
     setActiveGraph({ ...activeGraph() })
+    flush()
 
     await waitFor(() => expect(download).toBeDisabled())
     expect(passportMocks.estimate).toHaveBeenCalledTimes(1)
@@ -247,6 +251,7 @@ describe("passport workspace safety", () => {
 
     authState.uid = "other-passport-user"
     setActiveGraph({ ...activeGraph() })
+    flush()
 
     await waitFor(() => expect(passportMocks.estimate).toHaveBeenCalledTimes(2))
     expect(download).toBeDisabled()
@@ -279,6 +284,7 @@ describe("passport workspace safety", () => {
       },
     ])
 
+    flush()
     expect(document.querySelector('[data-session-id="session-1"]')).toBe(row)
     expect(row).toHaveTextContent("Fresh")
     expect(row).toHaveTextContent("3 turns")
@@ -320,7 +326,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Initial sample")
     const row = document.querySelector('[data-session-id="session-focus"]')
     const cancel = screen.getByRole("button", { name: "Cancel" })
@@ -367,12 +375,15 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Preview")
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() => expect(passportMocks.getJob).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     passportMocks.upload.mockResolvedValueOnce({
       ok: {
         id: "import-new",
@@ -391,7 +402,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("New preview")
     const newCancel = screen.getByRole("button", { name: "Cancel" })
     newCancel.focus()
@@ -467,7 +480,9 @@ describe("passport workspace safety", () => {
     fireEvent.input(paste, {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await screen.findByText("Old")
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() =>
@@ -475,10 +490,13 @@ describe("passport workspace safety", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Paste JSON"), {
       target: { value: '{"vendor":"paste","memories":[]}' },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 1250))
     await waitFor(() =>
       expect(passportMocks.getJob).toHaveBeenCalledWith("job-b")
@@ -566,7 +584,9 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     await waitFor(() =>
       expect(passportMocks.upload).toHaveBeenCalledWith(
         "paste",
@@ -620,11 +640,14 @@ describe("passport workspace safety", () => {
         value: '{"vendor":"paste","memories":[{"prompt":"p","response":"r"}]}',
       },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Upload & preview" }))
+    flush()
     const commitButton = await screen.findByRole("button", {
       name: "Import 1 memories",
     })
     fireEvent.click(commitButton)
+    flush()
     await waitFor(() => expect(confirmationMocks.show).toHaveBeenCalledOnce())
 
     setActiveGraph({
@@ -635,6 +658,7 @@ describe("passport workspace safety", () => {
       canWrite: true,
       ready: true,
     })
+    flush()
     const confirmation = confirmationMocks.show.mock.calls[0]?.[0] as {
       onConfirm: () => void
     }
@@ -665,6 +689,7 @@ describe("passport workspace safety", () => {
     })
     await waitFor(() => expect(download).toBeEnabled())
     fireEvent.click(download)
+    flush()
     await waitFor(() =>
       expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
     )
@@ -693,3 +718,15 @@ describe("passport workspace safety", () => {
     expect(passportMocks.startExport).not.toHaveBeenCalledWith("app_b_owner")
   })
 })
+
+function render(ui: () => JSX.Element) {
+  return renderSolid(() => (
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui()}
+    </QueryClientProvider>
+  ))
+}

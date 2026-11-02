@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { flush } from "solid-js"
 import {
   fireEvent,
   render,
@@ -7,7 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -30,8 +31,8 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeTools: () => ({
     data: { tools: [], defaultModel: "" },
     isLoading: false,
@@ -73,6 +74,7 @@ import {
 import catalog from "@/simulator/fixtures/workflowTemplates.json"
 import { WorkflowTemplatesResponseSchema } from "@/api/workflowTemplates"
 import type { RecipeWriteSpec } from "@/api/recipes"
+import type { JSX } from "@solidjs/web"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -125,20 +127,24 @@ it("uses the shared drawer for mobile step and connection inspectors", async () 
     fireEvent.input(within(step).getByLabelText("Goal"), {
       target: { value: "Updated mobile draft" },
     })
+    flush()
     expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
     fireEvent.click(within(step).getByLabelText("Close editor"))
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     fireEvent.click(
       screen.getByRole("button", {
         name: /Edit .* connection from First to Second/,
       })
     )
+    flush()
     const connection = await screen.findByRole("dialog", {
       name: "Connection settings: 1. First to 2. Second",
     })
     expect(connection.closest("#v2-top-drawer-root")).not.toBeNull()
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.keyDown(connection, { key: "Escape" })
+    flush()
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(handle.spec().steps[0].goal).toBe("Updated mobile draft")
   } finally {
@@ -332,6 +338,7 @@ describe("RecipeForm inspector (finding #4)", () => {
     // The inspector auto-opens on mount, so its Close button is present.
     expect(screen.getByLabelText("Close editor")).toBeTruthy()
     fireEvent.click(screen.getByLabelText("Close editor"))
+    flush()
     await sleep(50)
     // It must stay closed — the old effect re-selected keys[0] on every null.
     expect(screen.queryByLabelText("Close editor")).toBeNull()
@@ -357,6 +364,7 @@ describe("RecipeForm fanout defaults (finding #6)", () => {
     fireEvent.change(screen.getByLabelText("Type"), {
       target: { value: "fanout" },
     })
+    flush()
     await sleep(1000) // past the autosave debounce
 
     expect(mocks.createRecipe).toHaveBeenCalled()
@@ -424,6 +432,7 @@ describe("RecipeForm keeps suggested next steps through the graph editor", () =>
       steps: [{ name: "Old", kind: "agentic", goal: "Old goal" }],
     })
     handle.load(spec)
+    flush()
     expect(handle.spec().steps.map((s) => s.suggestNextSteps)).toEqual([
       true,
       false,
@@ -436,6 +445,7 @@ describe("RecipeForm keeps suggested next steps through the graph editor", () =>
     fireEvent.change(screen.getByLabelText("Type"), {
       target: { value: "script" },
     })
+    flush()
     expect(handle.spec().steps[0]).toMatchObject({
       kind: "script",
       suggestNextSteps: false,

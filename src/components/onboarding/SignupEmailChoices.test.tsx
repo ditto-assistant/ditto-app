@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, expect, it } from "vitest"
 import SignupEmailChoices, {
   initialSignupEmailChoices,
@@ -18,6 +18,7 @@ it("includes welcome emails and leaves only marketing topics optional", () => {
     screen.getByText(/We'll email you a welcome and setup sequence/)
   ).toBeTruthy()
   fireEvent.click(screen.getByLabelText("Email me the Ditto newsletter."))
+  flush()
   expect(value()).toEqual({
     noticeVersion: "signup-email-2026-10-14-v2",
     onboarding: true,
@@ -26,6 +27,7 @@ it("includes welcome emails and leaves only marketing topics optional", () => {
   })
   expect(controls.map((control) => control.checked)).toEqual([true, false])
   fireEvent.click(screen.getByLabelText("Email me the Ditto newsletter."))
+  flush()
   expect(controls.map((control) => control.checked)).toEqual([false, false])
   expect(value().onboarding).toBe(true)
 })

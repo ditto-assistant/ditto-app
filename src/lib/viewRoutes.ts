@@ -1,4 +1,4 @@
-import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import type { FileCategory } from "@/components/files/filesState"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import {
   type FilesMemoryView,
@@ -51,7 +51,7 @@ import {
 
 export interface ParsedView {
   surface: MainSurface
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   artifactId?: string | null
   ownerAgentId?: string | null
@@ -67,6 +67,8 @@ export interface ParsedView {
 /** Only an ordinary app entry asks for a fresh personal Main child draft.
  * Graph, onboarding, notification, legacy modal and unknown query parameters
  * are intentional destinations. Presentation-only simulator flags are safe.
+ * `/chat` is not an entry: it is the canonical path of the Main chat itself
+ * (see `buildViewPath`), so a refresh or shared link reopens Main's history.
  * This is a launch policy, not the meaning of navigating back to the directory.
  */
 export function isDefaultChatLaunch(location: {
@@ -74,11 +76,43 @@ export function isDefaultChatLaunch(location: {
   search: string
   hash: string
 }): boolean {
-  if (!/^\/(?:chat\/?)?$/.test(location.pathname) || location.hash) return false
+  if (location.pathname !== "/" || location.hash) return false
   const params = new URLSearchParams(location.search)
   return [...params.keys()].every((key) =>
     ["shell", "snapshotTheme"].includes(key)
   )
+}
+
+/** First path segments the shell owns, including legacy aliases. */
+const VIEW_PATH_HEADS = new Set([
+  "",
+  "chat",
+  // Legacy home alias (see onboardingGateDecision HOME_PATHS); falls home.
+  "chats",
+  "files",
+  "friends",
+  "studio",
+  "browser",
+  "search",
+  "temporary",
+  "ai",
+  "connections",
+  "settings",
+  "memories",
+  "code",
+  "tasks",
+  "agents",
+  "automations",
+])
+
+/**
+ * Whether the shell has a surface for this path. Anything else is a broken or
+ * mistyped link and shows a not-found page instead of quietly opening home.
+ * Unknown subtabs of a known surface still normalize to its default tab.
+ */
+export function isKnownViewPath(pathname: string): boolean {
+  const head = pathname.replace(/^\/+|\/+$/g, "").split("/")[0] ?? ""
+  return VIEW_PATH_HEADS.has(head)
 }
 
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
@@ -287,7 +321,7 @@ export function buildViewPath(args: {
   threadId: string | null
   settingsTab: SettingsSurfaceTab
   memoriesTab: MemoriesTab
-  filesCategory?: V2FileCategory
+  filesCategory?: FileCategory
   filesMemoryView?: FilesMemoryView
   agentTasksView?: "tasks" | "code"
 }): string {
@@ -355,7 +389,7 @@ function safeDecodeRouteSegment(value: string): string | null {
   }
 }
 /** `/files` alone is the Library's Suggested tab (`recents`). */
-function normalizeFilesCategory(value: string): V2FileCategory {
+function normalizeFilesCategory(value: string): FileCategory {
   return [
     "recents",
     "favorites",
@@ -366,6 +400,6 @@ function normalizeFilesCategory(value: string): V2FileCategory {
     "images",
     "audio",
   ].includes(value)
-    ? (value as V2FileCategory)
+    ? (value as FileCategory)
     : "recents"
 }

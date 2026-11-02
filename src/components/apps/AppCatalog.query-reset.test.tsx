@@ -1,3 +1,5 @@
+import { TestRouter } from "@/test/renderWithRouter"
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -9,14 +11,12 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
-import { Route, Router } from "@solidjs/router"
-import type { JSX } from "solid-js"
+
+import type { JSX } from "@solidjs/web"
 
 function render(view: () => JSX.Element) {
   return renderSolid(() => (
-    <Router>
-      <Route path="*" component={view} />
-    </Router>
+    <TestRouter routes={[{ path: "*", component: view }]} />
   ))
 }
 vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
@@ -186,7 +186,7 @@ describe("AppCatalog query resets", () => {
     ))
     await screen.findByRole("button", { name: "Connect Zoom" })
     const names = () =>
-      [...container.querySelectorAll(".v2-settings-row-title")].map(
+      [...container.querySelectorAll(".settings-row-title")].map(
         (node) => node.textContent
       )
     expect(names()).toEqual(["Zoom", "Airtable", "Telegram"])
@@ -216,19 +216,23 @@ describe("AppCatalog query resets", () => {
 
     const search = await screen.findByRole("searchbox")
     fireEvent.input(search, { target: { value: "Google" } })
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Google Drive")).toBeInTheDocument()
     )
     const appRow = screen.getByText("Google Drive").closest("article")!
     fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
     const dialog = await screen.findByRole("dialog", {
       name: "Manage Google Drive accounts",
     })
     fireEvent.click(screen.getByRole("button", { name: "Edit label" }))
+    flush()
     const alias = screen.getByRole("textbox", {
       name: "Label for Google Drive account",
     })
     fireEvent.input(alias, { target: { value: "QA unsaved label" } })
+    flush()
     alias.focus()
 
     for (const mode of ["reset", "refetch"] as const) {

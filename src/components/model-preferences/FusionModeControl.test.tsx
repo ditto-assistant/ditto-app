@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
@@ -18,12 +19,14 @@ describe("Fusion access feedback", () => {
           onToggle={toggle}
         />
       ))
+      flush()
       const button = screen.getByRole("switch", { name: "Toggle Fusion mode" })
       expect(button).toHaveAttribute("aria-disabled", "true")
       expect(screen.getByRole("status")).toHaveTextContent(reason)
       await fireEvent.click(button)
       expect(toggle).not.toHaveBeenCalled()
       setDisabled(false)
+      flush()
       expect(screen.queryByRole("status")).toBeNull()
       await fireEvent.click(button)
       expect(toggle).toHaveBeenCalledOnce()
@@ -40,11 +43,14 @@ describe("Fusion access feedback", () => {
         onToggle={toggle}
       />
     ))
+    flush()
     const button = screen.getByRole("switch")
     button.focus()
     setDisabled(true)
+    flush()
     expect(button).toHaveFocus()
     fireEvent.click(button)
+    flush()
     expect(toggle).not.toHaveBeenCalled()
     expect(button).toHaveAttribute("aria-disabled", "true")
   })

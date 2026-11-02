@@ -17,10 +17,8 @@ import {
   createMemo,
   createSignal,
   For,
-  type JSX,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
@@ -42,6 +40,7 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
+import type { JSX } from "@solidjs/web"
 
 type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
 
@@ -221,9 +220,8 @@ function MediaViewer(props: MediaViewerProps) {
   const [fitMode, setFitMode] = createSignal(true)
   const [imageSize, setImageSize] = createSignal({ width: 0, height: 0 })
   const [viewport, setViewport] = createSignal({ width: 0, height: 0 })
-  const fitScale = () => {
+  const fitScale = (view = viewport()) => {
     const image = imageSize()
-    const view = viewport()
     return image.width && image.height && view.width && view.height
       ? Math.min(1, view.width / image.width, view.height / image.height)
       : 1
@@ -249,83 +247,92 @@ function MediaViewer(props: MediaViewerProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
 
-  const boundedPosition = (next: { x: number; y: number }, zoom = scale()) => {
-    const maxX = Math.max(0, (imageSize().width * zoom - viewport().width) / 2)
-    const maxY = Math.max(
-      0,
-      (imageSize().height * zoom - viewport().height) / 2
-    )
+  const boundedPosition = (
+    next: { x: number; y: number },
+    zoom = scale(),
+    view = viewport()
+  ) => {
+    const maxX = Math.max(0, (imageSize().width * zoom - view.width) / 2)
+    const maxY = Math.max(0, (imageSize().height * zoom - view.height) / 2)
     return {
       x: Math.max(-maxX, Math.min(maxX, next.x)),
       y: Math.max(-maxY, Math.min(maxY, next.y)),
     }
   }
-  onMount(() => {
+  onSettled(() => {
     const measure = () => {
       // Leave room for the toolbar without changing the image's base dimensions.
-      setViewport({
+      const view = {
         width: Math.max(1, containerRef.clientWidth - 32),
         height: Math.max(1, containerRef.clientHeight - 96),
-      })
-      setPosition((current) => boundedPosition(current))
+      }
+      setViewport(view)
+      setPosition((current) =>
+        boundedPosition(
+          current,
+          fitMode() ? fitScale(view) : manualScale(),
+          view
+        )
+      )
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(containerRef)
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
   createEffect(
-    on(
-      () =>
-        [
-          props.url,
-          props.artifact?.agentId,
-          props.artifact?.id,
-          props.artifact?.kg,
-        ] as const,
-      (current, previous) => {
-        if (
-          previous &&
-          current.some((value, index) => value !== previous[index])
-        ) {
-          imageRequest += 1
-          imageController?.abort()
-          clearRecoveredImage()
-          triedAuthenticatedImage = false
-          setImageURL(props.url)
-          setImageError("")
-          setImageSize({ width: 0, height: 0 })
-          setImageStatus("loading")
-          setImageAttempt((attempt) => attempt + 1)
-        }
-        setFitMode(true)
-        setPosition({ x: 0, y: 0 })
-        setIsDragging(false)
-        setIsPinching(false)
-        setControlsVisible(true)
+    () =>
+      [
+        props.url,
+        props.artifact?.agentId,
+        props.artifact?.id,
+        props.artifact?.kg,
+      ] as const,
+    (current, previous) => {
+      if (
+        previous &&
+        current.some((value, index) => value !== previous[index])
+      ) {
+        imageRequest += 1
+        imageController?.abort()
+        clearRecoveredImage()
+        triedAuthenticatedImage = false
+        setImageURL(props.url)
+        setImageError("")
+        setImageSize({ width: 0, height: 0 })
+        setImageStatus("loading")
+        setImageAttempt((attempt) => attempt + 1)
       }
-    )
+      setFitMode(true)
+      setPosition({ x: 0, y: 0 })
+      setIsDragging(false)
+      setIsPinching(false)
+      setControlsVisible(true)
+    }
   )
 
   // Audio event handlers
-  createEffect(() => {
-    const audio = audioRef
-    if (!audio || props.type !== "audio") return
+  createEffect(
+    () => props.type,
+    (type) => {
+      const audio = audioRef
+      if (!audio || type !== "audio") return
 
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
-    const handleLoadedMetadata = () => setDuration(audio.duration)
-    const handleEnded = () => setIsPlaying(false)
+      const handleTimeUpdate = () => setCurrentTime(audio.currentTime)
+      const handleLoadedMetadata = () => setDuration(audio.duration)
+      const handleEnded = () => setIsPlaying(false)
 
-    audio.addEventListener("timeupdate", handleTimeUpdate)
-    audio.addEventListener("loadedmetadata", handleLoadedMetadata)
-    audio.addEventListener("ended", handleEnded)
+      audio.addEventListener("timeupdate", handleTimeUpdate)
+      audio.addEventListener("loadedmetadata", handleLoadedMetadata)
+      audio.addEventListener("ended", handleEnded)
 
-    onCleanup(() => {
-      audio.removeEventListener("timeupdate", handleTimeUpdate)
-      audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
-      audio.removeEventListener("ended", handleEnded)
-    })
-  })
+      return () => {
+        audio.removeEventListener("timeupdate", handleTimeUpdate)
+        audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
+        audio.removeEventListener("ended", handleEnded)
+      }
+    }
+  )
 
   const fileDownload = useArtifactFileDownload({
     entry: "media_viewer",
@@ -457,103 +464,108 @@ function MediaViewer(props: MediaViewerProps) {
   }
 
   // Unified touch event handling for pinch zoom
-  createEffect(() => {
-    const container = containerRef
-    if (!container || props.type !== "image") return
+  createEffect(
+    () => props.type,
+    (type) => {
+      const container = containerRef
+      if (!container || type !== "image") return
 
-    const getDistance = (t1: Touch, t2: Touch) =>
-      Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
+      const getDistance = (t1: Touch, t2: Touch) =>
+        Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY)
 
-    const getCenter = (t1: Touch, t2: Touch) => ({
-      x: (t1.clientX + t2.clientX) / 2,
-      y: (t1.clientY + t2.clientY) / 2,
-    })
+      const getCenter = (t1: Touch, t2: Touch) => ({
+        x: (t1.clientX + t2.clientX) / 2,
+        y: (t1.clientY + t2.clientY) / 2,
+      })
 
-    const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
-        e.preventDefault()
-        setIsPinching(true)
-        setIsDragging(false)
+      const handleTouchStart = (e: TouchEvent) => {
+        if (e.touches.length === 2) {
+          e.preventDefault()
+          setIsPinching(true)
+          setIsDragging(false)
 
-        pinchStartDistance = getDistance(e.touches[0], e.touches[1])
-        pinchStartScale = scale()
+          pinchStartDistance = getDistance(e.touches[0], e.touches[1])
+          pinchStartScale = scale()
 
-        // Calculate pinch center in screen coords relative to container center
-        const containerRect = container.getBoundingClientRect()
-        const center = getCenter(e.touches[0], e.touches[1])
-        const pinchScreenX =
-          center.x - containerRect.left - containerRect.width / 2
-        const pinchScreenY =
-          center.y - containerRect.top - containerRect.height / 2
+          // Calculate pinch center in screen coords relative to container center
+          const containerRect = container.getBoundingClientRect()
+          const center = getCenter(e.touches[0], e.touches[1])
+          const pinchScreenX =
+            center.x - containerRect.left - containerRect.width / 2
+          const pinchScreenY =
+            center.y - containerRect.top - containerRect.height / 2
 
-        // Convert to IMAGE coordinates - this is the point in the image under the pinch
-        // This accounts for current pan position, so zoom feels anchored to content
-        const currentPos = position()
-        pinchImagePoint = {
-          x: (pinchScreenX - currentPos.x) / pinchStartScale,
-          y: (pinchScreenY - currentPos.y) / pinchStartScale,
+          // Convert to IMAGE coordinates - this is the point in the image under the pinch
+          // This accounts for current pan position, so zoom feels anchored to content
+          const currentPos = position()
+          pinchImagePoint = {
+            x: (pinchScreenX - currentPos.x) / pinchStartScale,
+            y: (pinchScreenY - currentPos.y) / pinchStartScale,
+          }
         }
       }
-    }
 
-    const handleTouchMove = (e: TouchEvent) => {
-      if (!isPinching() || e.touches.length !== 2) return
-      e.preventDefault()
+      const handleTouchMove = (e: TouchEvent) => {
+        if (!isPinching() || e.touches.length !== 2) return
+        e.preventDefault()
 
-      // Get current pinch center in screen coords
-      const containerRect = container.getBoundingClientRect()
-      const currentCenter = getCenter(e.touches[0], e.touches[1])
-      const pinchScreenX =
-        currentCenter.x - containerRect.left - containerRect.width / 2
-      const pinchScreenY =
-        currentCenter.y - containerRect.top - containerRect.height / 2
+        // Get current pinch center in screen coords
+        const containerRect = container.getBoundingClientRect()
+        const currentCenter = getCenter(e.touches[0], e.touches[1])
+        const pinchScreenX =
+          currentCenter.x - containerRect.left - containerRect.width / 2
+        const pinchScreenY =
+          currentCenter.y - containerRect.top - containerRect.height / 2
 
-      // Calculate new scale
-      const currentDistance = getDistance(e.touches[0], e.touches[1])
-      const scaleRatio = currentDistance / pinchStartDistance
-      const newScale = Math.min(
-        Math.max(pinchStartScale * scaleRatio, fitScale()),
-        4
-      )
+        // Calculate new scale
+        const currentDistance = getDistance(e.touches[0], e.touches[1])
+        const scaleRatio = currentDistance / pinchStartDistance
+        const newScale = Math.min(
+          Math.max(pinchStartScale * scaleRatio, fitScale()),
+          4
+        )
 
-      // Calculate position so the same IMAGE point stays under the current pinch center
-      // This makes zoom feel anchored to what you're looking at, even after panning
-      const newPosition = {
-        x: pinchScreenX - pinchImagePoint.x * newScale,
-        y: pinchScreenY - pinchImagePoint.y * newScale,
+        // Calculate position so the same IMAGE point stays under the current pinch center
+        // This makes zoom feel anchored to what you're looking at, even after panning
+        const newPosition = {
+          x: pinchScreenX - pinchImagePoint.x * newScale,
+          y: pinchScreenY - pinchImagePoint.y * newScale,
+        }
+
+        // If zooming back to 1x, reset position
+        if (newScale <= fitScale()) {
+          setPosition({ x: 0, y: 0 })
+        } else {
+          setPosition(boundedPosition(newPosition, newScale))
+        }
+
+        setScale(newScale)
+        setFitMode(newScale <= fitScale())
       }
 
-      // If zooming back to 1x, reset position
-      if (newScale <= fitScale()) {
-        setPosition({ x: 0, y: 0 })
-      } else {
-        setPosition(boundedPosition(newPosition, newScale))
+      const handleTouchEnd = (e: TouchEvent) => {
+        if (e.touches.length < 2) {
+          setIsPinching(false)
+        }
       }
 
-      setScale(newScale)
-      setFitMode(newScale <= fitScale())
-    }
+      container.addEventListener("touchstart", handleTouchStart, {
+        passive: false,
+      })
+      container.addEventListener("touchmove", handleTouchMove, {
+        passive: false,
+      })
+      container.addEventListener("touchend", handleTouchEnd)
+      container.addEventListener("touchcancel", handleTouchEnd)
 
-    const handleTouchEnd = (e: TouchEvent) => {
-      if (e.touches.length < 2) {
-        setIsPinching(false)
+      return () => {
+        container.removeEventListener("touchstart", handleTouchStart)
+        container.removeEventListener("touchmove", handleTouchMove)
+        container.removeEventListener("touchend", handleTouchEnd)
+        container.removeEventListener("touchcancel", handleTouchEnd)
       }
     }
-
-    container.addEventListener("touchstart", handleTouchStart, {
-      passive: false,
-    })
-    container.addEventListener("touchmove", handleTouchMove, { passive: false })
-    container.addEventListener("touchend", handleTouchEnd)
-    container.addEventListener("touchcancel", handleTouchEnd)
-
-    onCleanup(() => {
-      container.removeEventListener("touchstart", handleTouchStart)
-      container.removeEventListener("touchmove", handleTouchMove)
-      container.removeEventListener("touchend", handleTouchEnd)
-      container.removeEventListener("touchcancel", handleTouchEnd)
-    })
-  })
+  )
 
   // Dragging functionality
   const handleMouseDown = (e: MouseEvent) => {
@@ -703,7 +715,7 @@ function MediaViewer(props: MediaViewerProps) {
           type="button"
           class="image-viewer-icon"
           aria-label={t(msg("Image information"))}
-          aria-expanded={infoOpen()}
+          aria-expanded={infoOpen() ? "true" : "false"}
           aria-controls="image-viewer-information"
           onClick={() => setInfoOpen((open) => !open)}
         >
@@ -847,7 +859,7 @@ function MediaViewer(props: MediaViewerProps) {
           // This viewer owns its own pinch (magnify the media). Without the
           // opt-out, pinching a photo would also resize every label in the app.
           data-native-pinch=""
-          tabIndex={canZoom() ? 0 : undefined}
+          tabindex={canZoom() ? 0 : undefined}
           aria-label={canZoom() ? t(msg("Image canvas")) : undefined}
           onFocusIn={() => setControlsVisible(true)}
           onWheel={canZoom() ? handleWheel : undefined}
@@ -1007,7 +1019,7 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={imageReady() && fitMode()}
+                aria-pressed={imageReady() && fitMode() ? "true" : "false"}
                 disabled={!imageReady()}
                 onClick={(e) => {
                   e.stopPropagation()
@@ -1021,7 +1033,9 @@ function MediaViewer(props: MediaViewerProps) {
               <button
                 type="button"
                 class="media-control-button media-view-mode"
-                aria-pressed={imageReady() && !fitMode() && scale() === 1}
+                aria-pressed={
+                  imageReady() && !fitMode() && scale() === 1 ? "true" : "false"
+                }
                 disabled={!imageReady()}
                 title={t(msg("Actual size (1)"))}
                 aria-label={t(msg("Actual size"))}

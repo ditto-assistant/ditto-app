@@ -1,11 +1,12 @@
-import { ChevronDown } from "@/components/v2/V2AppIcons"
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { ChevronDown } from "@/components/shell/AppIcons"
+import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
 import { autoEffortName, autoTierLevel, autoTierName } from "@/lib/autoDecision"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface TokenUsageDisplayProps {
   usage: TokenUsage
@@ -165,7 +166,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       <Show when={!props.detailsOnly}>
         <button
           type="button"
-          aria-expanded={expanded()}
+          aria-expanded={expanded() ? "true" : "false"}
           onClick={() => setExpanded((v) => !v)}
           class="chat-token-usage-trigger relative -mx-1 flex max-w-[calc(100%+0.5rem)] min-w-0 items-center gap-1 rounded px-1 py-0.5 text-left whitespace-nowrap transition-colors before:absolute before:inset-x-0 before:-inset-y-2 before:content-[''] hover:bg-muted/40 hover:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
           title={t(msg("Token usage and billing for this message"))}

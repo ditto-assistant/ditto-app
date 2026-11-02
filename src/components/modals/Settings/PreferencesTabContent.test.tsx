@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -61,10 +62,12 @@ vi.mock("@/components/appearance-provider", async () => {
             ? { ...current.agentChat, ...patch.agentChat }
             : current.agentChat,
         }))
+        flush()
       },
       resetAppearance: () => {
         mocks.resetAppearance()
         setAppearanceSignal(DEFAULT_APPEARANCE)
+        flush()
       },
     }),
   }
@@ -126,6 +129,7 @@ vi.mock("@/i18n", async () => {
 describe("PreferencesTabContent", () => {
   beforeEach(() => {
     setInterfaceMotionEnabled(true)
+    flush()
     mocks.locale = "en"
     mocks.reducedMotion = false
     mocks.enterKeyPending = false
@@ -282,7 +286,7 @@ describe("PreferencesTabContent", () => {
       <PreferencesTabContent onTabChange={mocks.onTabChange} />
     ))
 
-    const preview = container.querySelector(".v2-personalization-preview-stage")
+    const preview = container.querySelector(".personalization-preview-stage")
     const disclosure = preview?.closest("details")
     expect(preview).toBeInTheDocument()
     expect(preview).not.toBeVisible()
@@ -291,7 +295,7 @@ describe("PreferencesTabContent", () => {
     disclosure!.open = true
     expect(preview).toBeVisible()
     disclosure!.open = false
-    expect(container.querySelector(".v2-personalization-preview-stage")).toBe(
+    expect(container.querySelector(".personalization-preview-stage")).toBe(
       preview
     )
     expect(
@@ -317,8 +321,10 @@ describe("PreferencesTabContent", () => {
       enter.getByRole("radio", { name: "Enter starts a line" })
     )
     expect(mocks.setEnterKeyBehavior).toHaveBeenCalledWith("newline")
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Enter key behavior changed on this device"
+    await waitFor(() =>
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Enter key behavior changed on this device"
+      )
     )
     expect(screen.getByRole("status")).not.toHaveTextContent(/saved|updated/i)
   })
@@ -390,7 +396,7 @@ describe("PreferencesTabContent", () => {
       <>
         <button
           type="button"
-          class="v2-personalization-advanced-theme"
+          class="personalization-advanced-theme"
           data-value="high-contrast"
         >
           Decoy outside advanced appearance
@@ -417,14 +423,23 @@ describe("PreferencesTabContent", () => {
   it("confirms before resetting and announces the completed reset", async () => {
     render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
 
+    // The click handler has no reactive owner; content built there with <T>
+    // throws NoOwnerError in production Solid and only warns in dev.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     await fireEvent.click(
       screen.getByRole("button", { name: "Reset appearance and layout" })
     )
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
     expect(mocks.resetAppearance).not.toHaveBeenCalled()
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
 
     const config = mocks.showConfirmationDialog.mock.calls[0][0]
     expect(config.title).toBe("Reset appearance and layout?")
+    expect(config.content).toBeTypeOf("function")
     config.onConfirm()
 
     expect(mocks.resetAppearance).toHaveBeenCalledTimes(1)

@@ -10,8 +10,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  JSX,
-  on,
   onCleanup,
   useContext,
 } from "solid-js"
@@ -52,10 +50,16 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  markAgentDirectoryChatRead,
+  refreshAgentDirectoryHeads,
+} from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
+import type { JSX } from "@solidjs/web"
 
 const RECENT_PAGE_SIZE = 50
 const PINNED_PAGE_SIZE = 10
@@ -178,6 +182,10 @@ interface ThreadContextType {
    * the sidebar from showing the writer default until the next sessions read.
    */
   applyThreadTitle: (sessionId: string, title: string) => void
+  /** Capture request scope/revisions before fetching remote directory titles. */
+  captureDirectoryTitleUpdate: () => (
+    rows: readonly { threadId: string; title: string; kgID: string }[]
+  ) => void
   updateThread: (
     sessionId: string,
     params: UpdateSessionParams
@@ -206,6 +214,19 @@ export function ThreadProvider(props: {
     []
   )
   const [registeredAgents, setRegisteredAgents] = createSignal<ChatAgent[]>([])
+  // Local revisions order title writes against requests already in flight.
+  // Session updatedAt describes activity, so it cannot order title-only syncs.
+  // Replacing this state on scope changes also rejects an A → B → A response.
+  let titleState = {
+    revisions: new Map<string, number>(),
+    pending: new Map<string, number>(),
+  }
+  const titleRevision = (id: string) => titleState.revisions.get(id) ?? 0
+  const advanceTitleRevision = (id: string) =>
+    titleState.revisions.set(id, titleRevision(id) + 1)
+  const resetTitleState = () => {
+    titleState = { revisions: new Map(), pending: new Map() }
+  }
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
@@ -226,16 +247,15 @@ export function ThreadProvider(props: {
   }
 
   createEffect(
-    on(
-      accountScopedStateVersion,
-      () => {
-        setActiveThreadIdSignal(null)
-        setEditingSession(null)
-        setRegisteredSessions([])
-        setRegisteredAgents([])
-      },
-      { defer: true }
-    )
+    accountScopedStateVersion,
+    () => {
+      resetTitleState()
+      setActiveThreadIdSignal(null)
+      setEditingSession(null)
+      setRegisteredSessions([])
+      setRegisteredAgents([])
+    },
+    { defer: true }
   )
 
   const connectorRecoveryInterval = () =>
@@ -361,6 +381,7 @@ export function ThreadProvider(props: {
       if (!uid || !selected) throw new Error("No selected thread")
       const kgID = activeKgID()
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+      const observedTitleRevision = titleRevision(selected)
       const observedToken = cachedSessionById(selected)?.readToken
       const result = await fetchDittoAPIOrThrow(
         () => chatSidebarItemUrl(uid, selected, kgID),
@@ -373,7 +394,15 @@ export function ThreadProvider(props: {
       const current = cachedSessionById(selected)
       if (current && current.readToken !== observedToken)
         return { ...result, item: current }
-      return { ...result, item: withLocalRead(uid, kgID, result.item) }
+      const item = withLocalRead(uid, kgID, {
+        ...result.item,
+        ...(current && titleRevision(selected) !== observedTitleRevision
+          ? { title: current.title }
+          : {}),
+      })
+      if (current && item.title !== current.title)
+        advanceTitleRevision(selected)
+      return { ...result, item }
     },
     // Without global lanes, keep ONE selected metadata item live. Registered
     // creation/search snapshots cannot refresh server-generated titles on
@@ -419,6 +448,7 @@ export function ThreadProvider(props: {
 
   onCleanup(
     registerGraphScopedStateReset(() => {
+      resetTitleState()
       setActiveThreadIdSignal(null)
       setEditingSession(null)
       setRegisteredSessions([])
@@ -446,6 +476,7 @@ export function ThreadProvider(props: {
           ? { clientRequestID: params.clientRequestID }
           : {}),
         allowedTools: params.allowedTools || [],
+        ...(params.welcome ? { welcome: true } : {}),
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")
@@ -460,7 +491,46 @@ export function ThreadProvider(props: {
   const applyThreadTitle = (sessionId: string, title: string) => {
     const trimmed = title.trim()
     if (!sessionId || trimmed === "") return
+    advanceTitleRevision(sessionId)
     patchSidebarSession(sessionId, { title: trimmed })
+  }
+
+  const captureDirectoryTitleUpdate = () => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    const accountVersion = accountScopedStateVersion()
+    const state = titleState
+    const revisions = new Map(state.revisions)
+    // A fetch begun during PATCH may see the previous server title even if
+    // PATCH completes before that fetch does; keep it ineligible throughout.
+    const pending = new Set(state.pending.keys())
+    return (
+      rows: readonly { threadId: string; title: string; kgID: string }[]
+    ) => {
+      if (
+        !uid ||
+        kgID === undefined ||
+        user()?.uid !== uid ||
+        activeKgID() !== kgID ||
+        accountScopedStateVersion() !== accountVersion ||
+        titleState !== state
+      )
+        return
+      for (const row of rows) {
+        if (
+          row.kgID !== kgID ||
+          pending.has(row.threadId) ||
+          state.pending.has(row.threadId) ||
+          titleRevision(row.threadId) !== (revisions.get(row.threadId) ?? 0)
+        )
+          continue
+        const title = row.title.trim()
+        const current = cachedSessionById(row.threadId)
+        if (!title || !current || current.title === title) continue
+        advanceTitleRevision(row.threadId)
+        patchSidebarSession(row.threadId, { title })
+      }
+    }
   }
 
   const updateThread = async (
@@ -479,32 +549,61 @@ export function ThreadProvider(props: {
       ...(params.status !== undefined ? { status: params.status } : {}),
       ...(params.pinned !== undefined ? { pinned: params.pinned } : {}),
     }
-    const res = await fetchWithDittoHeaders(
-      sessionEndpoint(uid, kgID, sessionId),
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-      }
-    )
-    if (!res.ok) throw new Error("Failed to update thread")
-    await queryClient.cancelQueries({
-      queryKey: selectedSessionKey(kgID, uid, sessionId),
-      exact: true,
-    })
-    if (
+    const state = titleState
+    const inScope = () =>
       user()?.uid === uid &&
       activeKgID() === kgID &&
+      titleState === state &&
       accountScopedStateVersion() === accountVersion
-    ) {
+    if (params.title !== undefined) {
+      state.pending.set(sessionId, (state.pending.get(sessionId) ?? 0) + 1)
+    }
+    let succeeded = false
+    try {
+      const res = await fetchWithDittoHeaders(
+        sessionEndpoint(uid, kgID, sessionId),
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        }
+      )
+      if (!res.ok) throw new Error("Failed to update thread")
+      succeeded = true
+      if (!inScope()) return
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
+      if (!inScope()) return
       // Directory-only mode has no active global lane to refetch. Publish
       // successful edits to every loaded copy, including registered rows.
       patchSidebarSession(sessionId, patch)
       if (patch.status !== undefined && patch.status !== "active") {
         pruneRegisteredSession(sessionId, kgID, uid)
       }
+    } finally {
+      if (params.title !== undefined) {
+        const remaining = (state.pending.get(sessionId) ?? 1) - 1
+        if (remaining) state.pending.set(sessionId, remaining)
+        else state.pending.delete(sessionId)
+        // Failed attempts did not write a title. A successful write fences
+        // every read already in flight, including one begun during PATCH.
+        if (succeeded)
+          state.revisions.set(
+            sessionId,
+            (state.revisions.get(sessionId) ?? 0) + 1
+          )
+      }
+      if (succeeded) {
+        // Always mark the persisted scope stale, but an abandoned scope must
+        // not cancel/refetch a new generation's request under the same key.
+        queryClient.invalidateQueries({
+          queryKey: ["sessions", kgID, uid],
+          refetchType: inScope() ? "active" : "none",
+        })
+      }
     }
-    queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
 
   const touchSession = (sessionId: string) => {
@@ -723,6 +822,8 @@ export function ThreadProvider(props: {
     )
       return
     const provider = session.metadata?.provider
+    const agentId = sessionAgentId(session)
+    const unreadBefore = session.unreadMessages ?? 0
     const requestKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readToken}`
     if (readRequestsInFlight.has(requestKey)) return
     readRequestsInFlight.add(requestKey)
@@ -752,6 +853,10 @@ export function ThreadProvider(props: {
       // quick return cannot show the stale unread state again.
       const latest = cachedSessionById(sessionId)
       if (latest?.readToken !== readToken) {
+        // The chat moved on during the request, so how much of it is still
+        // unread is the server's to say: re-read the directory's head rather
+        // than subtract the count captured before it.
+        void refreshAgentDirectoryHeads(queryClient)
         queryClient.invalidateQueries({
           queryKey: selectedSessionKey(kgID, uid, sessionId),
         })
@@ -761,6 +866,12 @@ export function ThreadProvider(props: {
         })
         return
       }
+      markAgentDirectoryChatRead(
+        queryClient,
+        { kgID, uid },
+        agentId,
+        unreadBefore
+      )
       locallyReadTokens.set(selectedRowKey(uid, kgID, sessionId), readToken)
       if (marked.item?.id === sessionId) {
         patchSidebarSession(sessionId, marked.item)
@@ -824,7 +935,13 @@ export function ThreadProvider(props: {
     queueMicrotask(() => {
       refresh.joinable = false
     })
-    const inScope = () => user()?.uid === uid && activeKgID() === kgID
+    const state = titleState
+    const accountVersion = accountScopedStateVersion()
+    const inScope = () =>
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      titleState === state &&
+      accountScopedStateVersion() === accountVersion
     refresh.done = (async () => {
       try {
         for (
@@ -833,6 +950,7 @@ export function ThreadProvider(props: {
           attempt++
         ) {
           refresh.rerun = false
+          const observedTitleRevision = titleRevision(sessionId)
           const observed = cachedSessionById(sessionId)
           if (!inScope() || !observed) return
           const fresh = await fetchDittoAPIOrThrow(
@@ -843,7 +961,14 @@ export function ThreadProvider(props: {
           const current = cachedSessionById(sessionId)
           if (!current) return
           if (current.readToken === observed.readToken) {
-            patchSidebarSession(sessionId, withLocalRead(uid, kgID, fresh.item))
+            const item = withLocalRead(uid, kgID, {
+              ...fresh.item,
+              ...(titleRevision(sessionId) !== observedTitleRevision
+                ? { title: current.title }
+                : {}),
+            })
+            if (item.title !== current.title) advanceTitleRevision(sessionId)
+            patchSidebarSession(sessionId, item)
             if (!refresh.rerun) return
           }
         }
@@ -857,11 +982,17 @@ export function ThreadProvider(props: {
   // Subscribe to cache writes for this scope's lanes: dataUpdatedAt can repeat
   // when two writes land in the same millisecond, and a reset must re-run the
   // projections even though no observer timestamp advances.
-  const [sidebarCacheVersion, setSidebarCacheVersion] = createSignal(0)
+  // Query observers can notify synchronously while their options are computed.
+  const [sidebarCacheVersion, setSidebarCacheVersion] = createSignal(0, {
+    ownedWrite: true,
+  })
   const unsubscribeSidebarCache = queryClient
     .getQueryCache()
     .subscribe((event) => {
       if (event.type !== "updated" && event.type !== "removed") return
+      // Fetch-start notifications do not change lane data. Feeding them back
+      // into the selected query's enabled computation restarts its own fetch.
+      if (event.type === "updated" && event.action.type === "fetch") return
       const key = event.query.queryKey
       if (
         key.length === 5 &&
@@ -1074,7 +1205,7 @@ export function ThreadProvider(props: {
   }
 
   return (
-    <ThreadContext.Provider
+    <ThreadContext
       value={{
         activeThreadId,
         setActiveThreadId,
@@ -1113,6 +1244,7 @@ export function ThreadProvider(props: {
         threadActivityAt,
         createThread,
         applyThreadTitle,
+        captureDirectoryTitleUpdate,
         updateThread,
         deleteThread,
         forgetThread,
@@ -1120,7 +1252,7 @@ export function ThreadProvider(props: {
       }}
     >
       {props.children}
-    </ThreadContext.Provider>
+    </ThreadContext>
   )
 }
 
@@ -1144,15 +1276,17 @@ export function useThreadSearch(
   const [debouncedSearchQuery, setDebouncedSearchQuery] = createSignal("")
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
-  createEffect(() => {
-    const next = query().trim().slice(0, 128)
-    clearTimeout(debounceTimer)
-    if (!next) {
-      setDebouncedSearchQuery("")
-      return
+  createEffect(
+    () => query().trim().slice(0, 128),
+    (next) => {
+      clearTimeout(debounceTimer)
+      if (!next) {
+        setDebouncedSearchQuery("")
+        return
+      }
+      debounceTimer = setTimeout(() => setDebouncedSearchQuery(next), 250)
     }
-    debounceTimer = setTimeout(() => setDebouncedSearchQuery(next), 250)
-  })
+  )
   onCleanup(() => clearTimeout(debounceTimer))
 
   const searchQuery = debouncedSearchQuery
@@ -1215,9 +1349,11 @@ export function useThreadSearch(
     retry: false,
   }))
 
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
   onCleanup(
     queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" && event.type !== "removed") return
+      if (event.type === "updated" && event.action.type === "fetch") return
       if (
         JSON.stringify(event.query.queryKey) ===
         JSON.stringify(

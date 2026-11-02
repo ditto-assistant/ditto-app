@@ -1,4 +1,4 @@
-import { createSignal, untrack } from "solid-js"
+import { createSignal } from "solid-js"
 
 /**
  * Which chat threads are Ditto Code tasks.
@@ -12,7 +12,7 @@ import { createSignal, untrack } from "solid-js"
  * Two sources say a thread is a code task: the thread's own metadata
  * (`codeTask`, or the Ditto Code endpoint's `inference.systemKind`), and the
  * task list, which knows each task's thread before the session list has
- * loaded it. This module has no other imports so the shell (v2Shell) can read
+ * loaded it. This module has no other imports so the shell (shell) can read
  * it without a cycle.
  */
 
@@ -36,13 +36,14 @@ function load(): Map<string, CodeThreadEntry> {
   }
 }
 
+let entries: ReadonlyMap<string, CodeThreadEntry> = load()
 const [known, setKnown] =
-  createSignal<ReadonlyMap<string, CodeThreadEntry>>(load())
+  createSignal<ReadonlyMap<string, CodeThreadEntry>>(entries)
 
 /**
  * Record that run `jobId` (created at `createdAt`) belongs to `threadId`.
  * Only a newer run replaces the recorded one, and the registry is read
- * untracked here, so callers may record from an effect that also reads it:
+ * from its synchronous snapshot here, so callers may record from an effect that also reads it:
  * with a thread's runs arriving in any order the entry settles on the newest
  * instead of flipping between them.
  */
@@ -54,7 +55,7 @@ export function rememberCodeThread(
   if (!threadId || !jobId) return
   const at =
     typeof createdAt === "number" ? createdAt : Date.parse(createdAt ?? "") || 0
-  const current = untrack(known)
+  const current = entries
   const existing = current.get(threadId)
   if (existing && (existing.jobId === jobId || existing.at > at)) return
   const next = new Map(current)
@@ -65,6 +66,7 @@ export function rememberCodeThread(
     if (oldest === undefined) break
     next.delete(oldest)
   }
+  entries = next
   setKnown(next)
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...next]))

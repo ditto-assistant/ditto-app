@@ -1,6 +1,11 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -128,6 +133,7 @@ describe("useComposioApps", () => {
     })
 
     setFilters({ query: "gmail", limit: 10 })
+    flush()
     await waitFor(() => expect(mocks.listComposioApps).toHaveBeenCalledTimes(3))
     expect(mocks.listComposioApps).toHaveBeenNthCalledWith(3, "user-1", {
       query: "gmail",
@@ -159,7 +165,7 @@ describe("useComposioApps", () => {
         success ? { ok: response } : { err: new Error("Unavailable") }
       )
       const connect = renderWithClient(() => useConnectComposioApp())
-      const operation = connect().mutateAsync({
+      const operation = connect().mutate({
         slug: "confluence",
         connectionId: "ca-existing",
       })
@@ -185,19 +191,92 @@ describe("useComposioApps", () => {
     const connect = renderWithClient(() => useConnectComposioApp())
 
     await expect(
-      connect().mutateAsync({ slug: "gmail", alias: "Work" })
+      connect().mutate({ slug: "gmail", alias: "Work" })
     ).resolves.toEqual(response)
 
     expect(mocks.connectComposioApp).toHaveBeenCalledWith("user-1", "gmail", {
       alias: "Work",
     })
-    expect(invalidate).toHaveBeenCalledWith({
-      queryKey: [COMPOSIO_APPS_QUERY_KEY],
-    })
+    // The refresh runs just after the action settles (see the next test).
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: [COMPOSIO_APPS_QUERY_KEY],
+      })
+    )
     expect(invalidate).toHaveBeenCalledWith({
       queryKey: ["automation-tools"],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["agent-tools"] })
+  })
+
+  // DITTO-1937: the catalog is persisted, so a reload restores it with its old
+  // fetch time. Within staleTime that copy was shown as current, and the app
+  // finished connecting in another window still read "Connect" after reloads.
+  it("revalidates a restored catalog on mount and when the tab regains focus", async () => {
+    const restored = {
+      apps: [{ slug: "notion", connectionStatus: "available" }],
+      total: 1,
+      categories: [],
+    }
+    queryClient.setQueryData(
+      [COMPOSIO_APPS_QUERY_KEY, "user-1", "", "", "", false, "popular", 50, ""],
+      { pages: [restored], pageParams: [""] },
+      // Restored from IndexedDB a minute after it was fetched.
+      { updatedAt: Date.now() - 60_000 }
+    )
+    mocks.listComposioApps.mockResolvedValue({ ok: firstPage })
+    const catalog = renderWithClient(() => useComposioApps())
+
+    await waitFor(() => expect(catalog().data?.pages[0]?.total).toBe(1432))
+    expect(mocks.listComposioApps).toHaveBeenCalledTimes(1)
+    // Back from the hosted window inside the fresh window: still refetched.
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await waitFor(() => expect(mocks.listComposioApps).toHaveBeenCalledTimes(2))
+    focusManager.setFocused(undefined)
+  })
+
+  // DITTO-1937: Solid Query runs mutate() as a Solid action, and isPending is
+  // the action's optimistic flight, so it clears only when every async read the
+  // action touched settles. A catalog refetch started inside it held "Opening…"
+  // on the connect card for as long as the catalog kept refetching.
+  it("settles the connect action while the refreshed catalog is still loading", async () => {
+    const response = {
+      redirectUrl: "https://app.composio.dev/link/lt_123",
+      connectedAccountId: "ca_123",
+    }
+    mocks.connectComposioApp.mockResolvedValue({ ok: response })
+    mocks.listComposioApps
+      .mockResolvedValueOnce({ ok: firstPage })
+      .mockReturnValue(new Promise(() => {}))
+    let connect!: ReturnType<typeof useConnectComposioApp>
+    let catalog!: ReturnType<typeof useComposioApps>
+    const Harness = () => {
+      catalog = useComposioApps()
+      connect = useConnectComposioApp()
+      return (
+        <span data-testid="state">
+          {connect.isPending ? "opening" : "ready"}:
+          {String(catalog.data?.pages[0]?.total ?? 0)}
+        </span>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(view.getByTestId("state").textContent).toBe("ready:1432")
+    )
+
+    await expect(connect.mutate({ slug: "notion" })).resolves.toEqual(response)
+    await waitFor(() => expect(mocks.listComposioApps).toHaveBeenCalledTimes(2))
+
+    await waitFor(() =>
+      expect(view.getByTestId("state").textContent).toBe("ready:1432")
+    )
+    expect(connect.isPending).toBe(false)
   })
 
   it("does not track an old account's pending connection after an account switch", async () => {
@@ -208,7 +287,7 @@ describe("useComposioApps", () => {
       })
     )
     const connect = renderWithClient(() => useConnectComposioApp())
-    const request = connect().mutateAsync({ slug: "outlook" })
+    const request = connect().mutate({ slug: "outlook" })
     await waitFor(() =>
       expect(mocks.connectComposioApp).toHaveBeenCalledWith(
         "user-1",
@@ -236,11 +315,11 @@ describe("useComposioApps", () => {
     )
     const first = renderWithClient(() => useConnectComposioApp())
     const second = renderWithClient(() => useConnectComposioApp())
-    const pending = first().mutateAsync({ slug: "outlook" })
+    const pending = first().mutate({ slug: "outlook" })
     await waitFor(() =>
       expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
     )
-    await expect(second().mutateAsync({ slug: "outlook" })).rejects.toThrow(
+    await expect(second().mutate({ slug: "outlook" })).rejects.toThrow(
       "Finish the current account connection"
     )
     expect(mocks.connectComposioApp).toHaveBeenCalledTimes(1)
@@ -263,12 +342,10 @@ describe("useComposioApps", () => {
       })
     const first = renderWithClient(() => useConnectComposioApp())
     const second = renderWithClient(() => useConnectComposioApp())
-    await expect(first().mutateAsync({ slug: "outlook" })).rejects.toThrow(
-      "failed"
-    )
-    await expect(
-      second().mutateAsync({ slug: "outlook" })
-    ).resolves.toMatchObject({ connectedAccountId: "ca-retried" })
+    await expect(first().mutate({ slug: "outlook" })).rejects.toThrow("failed")
+    await expect(second().mutate({ slug: "outlook" })).resolves.toMatchObject({
+      connectedAccountId: "ca-retried",
+    })
     expect(mocks.connectComposioApp).toHaveBeenCalledTimes(2)
   })
 
@@ -278,7 +355,7 @@ describe("useComposioApps", () => {
     const disconnect = renderWithClient(() => useDisconnectComposioApp())
 
     await expect(
-      disconnect().mutateAsync({ slug: "gmail", connectionId: "ca_123" })
+      disconnect().mutate({ slug: "gmail", connectionId: "ca_123" })
     ).resolves.toEqual({ success: true })
 
     expect(mocks.disconnectComposioApp).toHaveBeenCalledWith(
@@ -305,7 +382,7 @@ describe("useComposioApps", () => {
     )
 
     await expect(
-      updateAlias().mutateAsync({
+      updateAlias().mutate({
         slug: "gmail",
         connectionId: "ca_123",
         alias: "Work",

@@ -1,21 +1,20 @@
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
-import { Bot, Pencil } from "@/components/v2/V2AppIcons"
+import { Bot, Pencil } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   createMemo,
   createSignal,
   For,
-  type JSX,
-  mergeProps,
+  merge,
   Show,
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
-import { conversationModel } from "@/components/v2/conversationContextData"
-import { V2AppMark } from "@/components/v2/V2Brand"
-import V2ActivitySummary from "@/components/v2/V2ActivitySummary"
+import { conversationModel } from "@/components/shell/conversationContextData"
+import { AppMark } from "@/components/shell/Brand"
+import ActivitySummary from "@/components/shell/ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -29,6 +28,7 @@ import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
 import { type AutoDecision } from "@/lib/autoDecision"
+import AgentMessageLabel from "./AgentMessageLabel"
 import RecalledMemories from "./RecalledMemories"
 import ReplyStartLine from "./ReplyStartLine"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -48,8 +48,8 @@ import "./ChatResponsePresentation.css"
 import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
 import {
   genUICardTitleForUI,
-  reviveV2GenUICard,
-} from "@/components/v2/genUIDeckIndex"
+  reviveGenUICard,
+} from "@/components/shell/genUIDeckIndex"
 import {
   type InferenceContext,
   isStructuredKind,
@@ -60,17 +60,23 @@ import SenderTag, {
   type SenderIdentity,
   senderInitials,
 } from "./SenderTag"
+import type { JSX } from "@solidjs/web"
 
 interface ChatMessageProps {
   content?: string
   timestamp: number | Date
   isUser: boolean
+  /** Server-owned delivery origin, separate from caller metadata/source. */
+  messageOrigin?: string
   isOptimistic?: boolean
+  /** Whether the reply is still arriving. Defaults to `isOptimistic`; a
+   *  pending row the server already finished is optimistic (no durable id for
+   *  its actions) but no longer streaming. */
+  isStreaming?: boolean
   // Source identifies the origin (e.g. "realtime" for live mode summaries)
   source?: string
   /** Server-stamped MCP attribution, separate from the caller source label. */
   memoryMetadata?: Record<string, unknown>
-  mcpBrandingEnabled?: boolean
   // Provenance detail for the source; for chat connectors this is the channel
   // or chat label, e.g. "#frontend".
   sourceContext?: string
@@ -158,13 +164,14 @@ interface ChatMessageProps {
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
   // SolidJS: Use mergeProps for defaults instead of destructuring
-  const props = mergeProps(
+  const props = merge(
     {
       isOptimistic: false,
       hideActions: {},
     },
     rawProps
   )
+  const isStreaming = () => props.isStreaming ?? props.isOptimistic
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const responseModel = createMemo(() => conversationModel(props.outputParts))
@@ -318,7 +325,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     const harness = mcpHarnessIdentity({
       mcpHarness: props.memoryMetadata?._dittoMCPHarness,
     })
-    if (props.mcpBrandingEnabled && harness) return harness.name
+    if (harness) return harness.name
     // Older records keep their reported source when no recorded client
     // identity is available; this text does not establish a branded agent.
     return props.source && props.source !== "mcp"
@@ -355,7 +362,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     assistantResponsePresentation({
       parts: props.outputParts,
       legacyText: props.content,
-      isStreaming: props.isOptimistic,
+      // A completed optimistic row is still hydrating its durable copy, so
+      // "No reply was saved" must wait for it.
+      isStreaming: !!props.isOptimistic,
       isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
     })
   )
@@ -488,8 +497,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               </Avatar>
             }
           >
-            <span class="v2-message-glyph-avatar" aria-hidden="true">
-              <V2AppMark size={20} />
+            <span class="message-glyph-avatar" aria-hidden="true">
+              <AppMark size={20} />
             </span>
           </Show>
         </div>
@@ -584,24 +593,34 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
-      class={cn(
-        "chat-message-row flex flex-col w-full", // stack each message
-        props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
-      )}
-      classList={{
-        "is-user": props.isUser,
-        "has-other-author": !!senderIdentity(),
-        "has-compact-message-meta": usesCompactMessageMeta(),
-        "is-assistant": !props.isUser,
-        "is-agent-memory": isAgentMemory(),
-        "is-onboarding-message": isOnboardingMessage(),
-        "is-onboarding-card": isOnboardingCard(),
-        "has-response-layout": !props.isUser && !connectorSource(),
-      }}
+      class={[
+        cn(
+          "chat-message-row flex flex-col w-full", // stack each message
+          props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
+        ),
+        {
+          "is-user": props.isUser,
+          "has-other-author": !!senderIdentity(),
+          "has-compact-message-meta": usesCompactMessageMeta(),
+          "is-assistant": !props.isUser,
+          "is-agent-memory": isAgentMemory(),
+          "is-agent-message": props.isUser && props.messageOrigin === "mcp",
+          "is-onboarding-message": isOnboardingMessage(),
+          "is-onboarding-card": isOnboardingCard(),
+          "has-response-layout": !props.isUser && !connectorSource(),
+        },
+      ]}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
+          <Show
+            when={
+              props.isUser && props.messageOrigin === "mcp" && isArtifactEdit()
+            }
+          >
+            <AgentMessageLabel />
+          </Show>
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -625,6 +644,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={props.isUser && props.messageOrigin === "mcp"}>
+                      <AgentMessageLabel />
+                    </Show>
                     <Show when={isAgentMemory()}>
                       <div
                         class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
@@ -708,19 +730,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           {(provenance) => (
                             <button
                               type="button"
-                              class="v2-gen-ui-provenance"
-                              onClick={() =>
-                                reviveV2GenUICard(provenance().uiId)
-                              }
+                              data-gen-ui-provenance
+                              onClick={() => reviveGenUICard(provenance().uiId)}
                             >
                               <span aria-hidden="true">▣</span>
-                              <span class="v2-gen-ui-provenance-title">
-                                {provenance().cardTitle}
-                              </span>
+                              <span>{provenance().cardTitle}</span>
                               <Show when={provenance().actionLabel}>
-                                <span class="v2-gen-ui-provenance-action">
-                                  · {provenance().actionLabel}
-                                </span>
+                                <span>· {provenance().actionLabel}</span>
                               </Show>
                             </button>
                           )}
@@ -737,7 +753,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     keyPrefix="out"
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
-                                    isMessageStreaming={props.isOptimistic}
+                                    isMessageStreaming={isStreaming()}
                                     compactAssistant
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
@@ -746,7 +762,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     // what Ditto recalled, which stays.
                                     header={
                                       <>
-                                        <Show when={props.isOptimistic}>
+                                        <Show when={isStreaming()}>
                                           <ReplyStartLine
                                             decision={props.autoDecision}
                                             started={agentStarted()}
@@ -754,7 +770,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                         </Show>
                                         <RecalledMemories
                                           parts={props.outputParts}
-                                          starting={!!props.isOptimistic}
+                                          starting={!!isStreaming()}
                                         />
                                       </>
                                     }
@@ -832,7 +848,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <Show
                             when={connectorSource()}
                             fallback={
-                              <MarkdownRenderer>
+                              <MarkdownRenderer math>
                                 {props.content}
                               </MarkdownRenderer>
                             }
@@ -898,7 +914,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         parts={props.outputParts!}
                         keyPrefix="out"
                         genUIEnabled={props.genUIEnabled}
-                        isMessageStreaming={props.isOptimistic}
+                        isMessageStreaming={isStreaming()}
                       />
                     </Show>
                     <Show
@@ -913,14 +929,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                         )
                       }
                     >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                      <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                     </Show>
                   </div>
                 </div>
               </Show>
             }
           >
-            <V2ActivitySummary
+            <ActivitySummary
               open={summaryOpen()}
               onOpenChange={setSummaryOpen}
               title={t(msg("Voice session summary"))}
@@ -941,12 +957,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     parts={props.outputParts!}
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
-                    isMessageStreaming={props.isOptimistic}
+                    isMessageStreaming={isStreaming()}
                     compactAssistant
                     header={
                       <RecalledMemories
                         parts={props.outputParts}
-                        starting={!!props.isOptimistic}
+                        starting={!!isStreaming()}
                       />
                     }
                   />
@@ -954,10 +970,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 <Show
                   when={!(props.outputParts && props.outputParts.length > 0)}
                 >
-                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{props.content}</MarkdownRenderer>
                 </Show>
               </div>
-            </V2ActivitySummary>
+            </ActivitySummary>
           </Show>
         </div>
       </Show>

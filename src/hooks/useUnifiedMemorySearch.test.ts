@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { renderHook } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Memory } from "@/api/memories"
@@ -53,9 +54,11 @@ describe("useUnifiedMemorySearch cancellation", () => {
       }
       const { result } = renderHook(useUnifiedMemorySearch)
       const oldRequest = result.search("old query")
+      flush()
       expect(result.isSearching).toBe(true)
 
       result.clear()
+      flush()
       if (completion === "success") {
         resolveRequest({ memories: [memory], details: {} })
       } else {
@@ -63,11 +66,17 @@ describe("useUnifiedMemorySearch cancellation", () => {
       }
       await oldRequest
 
+      flush()
       expect(result.searchTerm).toBeNull()
+      flush()
       expect(result.isSearching).toBe(false)
+      flush()
       expect(result.subjects).toEqual([])
+      flush()
       expect(result.memories).toEqual([])
+      flush()
       expect(result.externalMemories).toEqual([])
+      flush()
       expect(result.error).toBeNull()
 
       const freshMemory = { ...memory, id: "fresh-memory" }
@@ -76,8 +85,11 @@ describe("useUnifiedMemorySearch cancellation", () => {
         details: {},
       })
       await result.search("fresh query")
+      flush()
       expect(result.searchTerm).toBe("fresh query")
+      flush()
       expect(result.memories).toEqual([freshMemory])
+      flush()
       expect(result.isSearching).toBe(false)
     }
   )

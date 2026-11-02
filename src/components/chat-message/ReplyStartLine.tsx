@@ -177,20 +177,26 @@ export default function ReplyStartLine(props: ReplyStartLineProps) {
       later(() => current() && setPhase("gone"), LEAVE_MS)
     }, wait)
   }
-  createEffect(() => {
-    if (!props.decision || choiceShownAt !== undefined) return
-    choiceShownAt = performance.now()
-    // A choice that lands after the agent started still gets its moment,
-    // unless the line has already gone: bringing it back would push the
-    // reply down under the reader.
-    if (leaveScheduled && untrack(phase) !== "gone") {
-      setPhase("shown")
-      scheduleLeave()
+  createEffect(
+    () => !!props.decision,
+    (hasDecision) => {
+      if (!hasDecision || choiceShownAt !== undefined) return
+      choiceShownAt = performance.now()
+      // A choice that lands after the agent started still gets its moment,
+      // unless the line has already gone: bringing it back would push the
+      // reply down under the reader.
+      if (leaveScheduled && untrack(phase) !== "gone") {
+        setPhase("shown")
+        scheduleLeave()
+      }
     }
-  })
-  createEffect(() => {
-    if (props.started && !leaveScheduled) scheduleLeave()
-  })
+  )
+  createEffect(
+    () => !!props.started,
+    (started) => {
+      if (started && !leaveScheduled) scheduleLeave()
+    }
+  )
 
   return (
     <Show when={phase() !== "gone"}>

@@ -363,7 +363,7 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
   ].includes(id),
   source:
     id === "card-receipt"
-      ? "src/components/v2/v2CardSurfaceState.ts"
+      ? "src/components/files/cardSurfaceState.ts"
       : id === "dialog-feedback-flag"
         ? "src/components/chat-message/FeedbackFlagDialog.tsx"
         : id === "dialog-personality-info"
@@ -377,7 +377,7 @@ export const feedbackReviewCases = cases.map(([id, label, group, caption]) => ({
                 : id.startsWith("live-consent")
                   ? "src/components/LiveModeApprovalDialog.tsx"
                   : group === "approvals"
-                    ? "src/components/v2/V2NotificationsPanel.tsx"
+                    ? "src/components/notifications/NotificationsPanel.tsx"
                     : group === "updates"
                       ? "src/components/UpdateNotification.tsx"
                       : "src/simulator/feedbackReview.ts",

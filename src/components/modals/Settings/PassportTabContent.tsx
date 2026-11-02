@@ -6,13 +6,12 @@ import {
   FileJson,
   Loader2,
   ShieldCheck,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
-  onCleanup,
   Show,
   untrack,
 } from "solid-js"
@@ -26,12 +25,12 @@ import {
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsActionRow,
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsActionRow,
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import type { ActiveGraphTarget } from "@/hooks/useActiveGraph"
@@ -101,8 +100,8 @@ const PASSPORT_CONTENTS: { file: string; desc: string }[] = [
 
 export default function PassportTabContent() {
   return (
-    <V2SettingsPage class="v2-settings-passport-page">
-      <V2SettingsIntro
+    <SettingsPage class="settings-passport-page">
+      <SettingsIntro
         title={<T>Export & backup</T>}
         description={<T>Download a portable copy of your Ditto memory.</T>}
       />
@@ -110,7 +109,7 @@ export default function PassportTabContent() {
       <ExportPassportCard />
 
       <PassportStructureGroup />
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 
@@ -161,8 +160,7 @@ export function ExportPassportCard() {
     ])
   })
 
-  createEffect(() => {
-    estimateScope()
+  createEffect(estimateScope, () => {
     // Read the full state synchronously so slow responses from the previous
     // workspace are cancelled when the alias changes.
     const graph = untrack(activeGraph)
@@ -196,9 +194,9 @@ export function ExportPassportCard() {
       }
       setLoadingEstimate(false)
     })()
-    onCleanup(() => {
+    return () => {
       cancelled = true
-    })
+    }
   })
 
   const handleExport = async () => {
@@ -278,11 +276,11 @@ export function ExportPassportCard() {
   }
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Download passport.zip</T>}
       description={<T>A signed export of the selected workspace.</T>}
     >
-      <V2SettingsRow
+      <SettingsRow
         title={<T>Workspace scope</T>}
         description={<T>Choose what to include.</T>}
         action={
@@ -300,7 +298,7 @@ export function ExportPassportCard() {
       />
       <Show when={exportTarget()}>
         {(target) => (
-          <V2SettingsRow
+          <SettingsRow
             title={<T>Export scope locked</T>}
             description={
               <T>
@@ -315,7 +313,7 @@ export function ExportPassportCard() {
       </Show>
       <Show when={exportBlockedReason()}>
         {(reason) => (
-          <V2SettingsRow
+          <SettingsRow
             title={<T>Workspace unavailable</T>}
             description={reason()}
             icon={<AlertTriangle class="h-4 w-4" aria-hidden="true" />}
@@ -327,7 +325,7 @@ export function ExportPassportCard() {
         )}
       </Show>
       <Show when={!loadingEstimate() && !estimate()}>
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Estimate unavailable</T>}
           description={
             exportError() ??
@@ -341,7 +339,7 @@ export function ExportPassportCard() {
         />
       </Show>
       <Show when={exportError() && estimate()}>
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Export failed</T>}
           description={exportError()}
           icon={<AlertTriangle class="h-4 w-4" aria-hidden="true" />}
@@ -359,7 +357,7 @@ export function ExportPassportCard() {
         status={exportStatus()}
         onExport={handleExport}
       />
-      <V2SettingsActionRow
+      <SettingsActionRow
         title={<T>Verify a passport without signing in</T>}
         description={<T>Open the public browser verifier.</T>}
         icon={<ExternalLink class="h-4 w-4" aria-hidden="true" />}
@@ -369,7 +367,7 @@ export function ExportPassportCard() {
         rel="noopener noreferrer"
         ariaLabel={t(msg("Verify a passport without signing in"))}
       />
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }
 
@@ -383,7 +381,7 @@ function PassportExportSummary(props: {
 }) {
   const t = useT()
   return (
-    <V2SettingsRow
+    <SettingsRow
       title={<T>Contents</T>}
       description={
         <div class="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
@@ -424,7 +422,7 @@ function PassportExportSummary(props: {
               ? props.status || t(msg("Preparing download…"))
               : t(msg("Download passport.zip"))
           }
-          aria-busy={props.exporting}
+          aria-busy={props.exporting ? "true" : "false"}
         >
           <Show
             when={props.exporting}
@@ -440,7 +438,7 @@ function PassportExportSummary(props: {
           </Show>
         </Button>
       }
-      class="v2-settings-row-compact-action"
+      class="settings-row-compact-action"
     />
   )
 }
@@ -470,7 +468,7 @@ function PassportEstimate(props: {
 function PassportStructureGroup() {
   const t = useT()
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Passport format and verification</T>}
       description={<T>Technical details about the files and signature.</T>}
       bodyClass="[overflow-wrap:anywhere]"
@@ -488,7 +486,7 @@ function PassportStructureGroup() {
         <ul class="m-0 list-none p-0" aria-label={t(msg("Passport contents"))}>
           <For each={PASSPORT_CONTENTS}>
             {(item) => (
-              <V2SettingsRow
+              <SettingsRow
                 as="li"
                 title={
                   <code class="rounded bg-muted px-1.5 py-0.5 text-xs text-foreground">
@@ -503,7 +501,7 @@ function PassportStructureGroup() {
           </For>
         </ul>
 
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Tamper-evident by design</T>}
           description={
             <span>
@@ -527,7 +525,7 @@ function PassportStructureGroup() {
           iconStyle="bare"
         />
 
-        <V2SettingsRow
+        <SettingsRow
           title={<T>Verify in your browser</T>}
           description={
             <span>
@@ -549,6 +547,6 @@ function PassportStructureGroup() {
           iconStyle="bare"
         />
       </details>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

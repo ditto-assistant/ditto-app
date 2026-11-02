@@ -1,31 +1,43 @@
+import { flush } from "solid-js"
 vi.unmock("@/lib/toast")
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast, toastNotificationId } from "./toast"
 import {
-  dismissV2NotificationPeek,
-  getV2Notification,
-  isV2NotificationActionPending,
-  markV2NotificationSeen,
-  replaceV2ServerNotifications,
-  resetV2NotificationsForTest,
-  runV2NotificationAction,
-  setV2NotificationPeekPaused,
-  setV2NotificationScope,
-  upsertV2Notification,
-  v2NotificationPeek,
-  v2NotificationPeekQueue,
-  v2Notifications,
-  v2UnreadNotificationCount,
-} from "@/components/v2/v2Notifications"
+  dismissNotificationPeek,
+  getNotification,
+  isNotificationActionPending as isNotificationActionPendingSignal,
+  markNotificationSeen,
+  replaceServerNotifications,
+  resetNotificationsForTest,
+  runNotificationAction,
+  setNotificationPeekPaused,
+  setNotificationScope,
+  upsertNotification,
+  notificationPeek as notificationPeekSignal,
+  notificationPeekQueue as notificationPeekQueueSignal,
+  notificationList as notificationListSignal,
+  unreadNotificationCount as unreadNotificationCountSignal,
+} from "@/components/notifications/notificationList"
+
+// The store commits on Solid's schedule (it cannot flush from inside a
+// mutation's action), so synchronous assertions flush first.
+const isNotificationActionPending = (id: string, actionId: string) => (
+  flush(),
+  isNotificationActionPendingSignal(id, actionId)
+)
+const notificationList = () => (flush(), notificationListSignal())
+const notificationPeek = () => (flush(), notificationPeekSignal())
+const notificationPeekQueue = () => (flush(), notificationPeekQueueSignal())
+const unreadNotificationCount = () => (flush(), unreadNotificationCountSignal())
 
 beforeEach(() => {
   localStorage.clear()
-  resetV2NotificationsForTest()
-  setV2NotificationScope("alice")
+  resetNotificationsForTest()
+  setNotificationScope("alice")
   vi.useFakeTimers()
 })
 afterEach(() => {
-  resetV2NotificationsForTest()
+  resetNotificationsForTest()
   vi.useRealTimers()
   localStorage.clear()
 })
@@ -34,28 +46,28 @@ describe("drawer feedback lifecycle", () => {
   it("expires receipts while preserving important history", () => {
     toast.success("Copied", { duration: 100 })
     toast.error("Couldn't save", { duration: 100 })
-    expect(v2NotificationPeek()?.title).toBe("Copied")
-    expect(v2UnreadNotificationCount()).toBe(1)
+    expect(notificationPeek()?.title).toBe("Copied")
+    expect(unreadNotificationCount()).toBe(1)
     vi.advanceTimersByTime(100)
-    expect(v2NotificationPeek()?.title).toBe("Couldn't save")
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationPeek()?.title).toBe("Couldn't save")
+    expect(notificationList()).toHaveLength(1)
     vi.advanceTimersByTime(100)
-    expect(v2NotificationPeek()).toBeUndefined()
-    expect(v2Notifications()[0].title).toBe("Couldn't save")
+    expect(notificationPeek()).toBeUndefined()
+    expect(notificationList()[0].title).toBe("Couldn't save")
   })
 
   it("updates loading in place, including metadata without a text change", () => {
     const id = toast.loading("Upload", { progress: 10, duration: 50 })
     toast.loading("Upload", { id, progress: 90, duration: 50 })
-    expect(v2Notifications()).toHaveLength(1)
-    expect(v2NotificationPeek()?.feedback?.progress).toBe(90)
+    expect(notificationList()).toHaveLength(1)
+    expect(notificationPeek()?.feedback?.progress).toBe(90)
     vi.advanceTimersByTime(50)
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
     toast.success("Upload", { id, duration: 100 })
-    expect(v2NotificationPeek()?.feedback?.status).toBe("success")
-    expect(v2NotificationPeekQueue()).toHaveLength(1)
+    expect(notificationPeek()?.feedback?.status).toBe("success")
+    expect(notificationPeekQueue()).toHaveLength(1)
     vi.advanceTimersByTime(100)
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("keeps default loading feedback until the operation finishes", () => {
@@ -63,28 +75,28 @@ describe("drawer feedback lifecycle", () => {
       cancel: { label: "Cancel", onClick: vi.fn() },
     })
     const key = toastNotificationId(id)
-    expect(v2NotificationPeek()?.feedback?.duration).toBe(Infinity)
+    expect(notificationPeek()?.feedback?.duration).toBe(Infinity)
     vi.advanceTimersByTime(60_000)
-    expect(v2NotificationPeek()?.id).toBe(key)
-    expect(v2NotificationPeek()?.feedback?.actions?.[0].label).toBe("Cancel")
+    expect(notificationPeek()?.id).toBe(key)
+    expect(notificationPeek()?.feedback?.actions?.[0].label).toBe("Cancel")
 
     toast.success("Workflow drafted", { id })
-    expect(v2NotificationPeek()?.id).toBe(key)
-    expect(v2NotificationPeek()?.feedback?.status).toBe("success")
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationPeek()?.id).toBe(key)
+    expect(notificationPeek()?.feedback?.status).toBe("success")
+    expect(notificationList()).toHaveLength(0)
     vi.advanceTimersByTime(2999)
-    expect(v2NotificationPeek()?.id).toBe(key)
+    expect(notificationPeek()?.id).toBe(key)
     vi.advanceTimersByTime(1)
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(notificationPeek()).toBeUndefined()
   })
 
   it("honors explicit loading preview durations", () => {
     const id = toast.loading("Working", { duration: 250 })
     vi.advanceTimersByTime(249)
-    expect(v2NotificationPeek()?.id).toBe(toastNotificationId(id))
+    expect(notificationPeek()?.id).toBe(toastNotificationId(id))
     vi.advanceTimersByTime(1)
-    expect(v2NotificationPeek()).toBeUndefined()
-    expect(getV2Notification(toastNotificationId(id))?.feedback?.status).toBe(
+    expect(notificationPeek()).toBeUndefined()
+    expect(getNotification(toastNotificationId(id))?.feedback?.status).toBe(
       "loading"
     )
   })
@@ -92,14 +104,14 @@ describe("drawer feedback lifecycle", () => {
   it("pauses expiry while interacting and resumes the remaining time", () => {
     toast.info("Saved", { duration: 1000 })
     vi.advanceTimersByTime(400)
-    setV2NotificationPeekPaused(true)
+    setNotificationPeekPaused(true)
     vi.advanceTimersByTime(10000)
-    expect(v2NotificationPeek()).toBeDefined()
-    setV2NotificationPeekPaused(false)
+    expect(notificationPeek()).toBeDefined()
+    setNotificationPeekPaused(false)
     vi.advanceTimersByTime(599)
-    expect(v2NotificationPeek()).toBeDefined()
+    expect(notificationPeek()).toBeDefined()
     vi.advanceTimersByTime(1)
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(notificationPeek()).toBeUndefined()
   })
 
   it("runs a pending action once and retains it when its promise rejects", async () => {
@@ -112,15 +124,15 @@ describe("drawer feedback lifecycle", () => {
     )
     const id = toast.error("Offline", { action: { label: "Retry", onClick } })
     const key = toastNotificationId(id)
-    const first = runV2NotificationAction(key, "action")
-    await runV2NotificationAction(key, "action")
+    const first = runNotificationAction(key, "action")
+    await runNotificationAction(key, "action")
     expect(onClick).toHaveBeenCalledTimes(1)
-    expect(isV2NotificationActionPending(key, "action")).toBe(true)
+    expect(isNotificationActionPending(key, "action")).toBe(true)
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     reject(new Error("offline"))
     await first
-    expect(isV2NotificationActionPending(key, "action")).toBe(false)
-    expect(v2NotificationPeek()?.id).toBe(key)
+    expect(isNotificationActionPending(key, "action")).toBe(false)
+    expect(notificationPeek()?.id).toBe(key)
     warn.mockRestore()
   })
 
@@ -131,12 +143,12 @@ describe("drawer feedback lifecycle", () => {
       action: { label: "Undo", onClick },
     })
     vi.advanceTimersByTime(8000)
-    await runV2NotificationAction(toastNotificationId(id), "action")
+    await runNotificationAction(toastNotificationId(id), "action")
     expect(onClick).not.toHaveBeenCalled()
   })
 
   it("keeps read and resolved state independent", () => {
-    replaceV2ServerNotifications([
+    replaceServerNotifications([
       {
         id: "srv:approval",
         serverId: "approval",
@@ -148,10 +160,10 @@ describe("drawer feedback lifecycle", () => {
         approvalId: "a",
       },
     ])
-    expect(v2UnreadNotificationCount()).toBe(0)
-    expect(v2Notifications()[0].done).toBeUndefined()
-    expect(v2Notifications()[0].approvalId).toBe("a")
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(notificationList()[0].done).toBeUndefined()
+    expect(notificationList()[0].approvalId).toBe("a")
+    expect(notificationPeek()).toBeUndefined()
   })
 
   it("clears callbacks and pending arrivals across accounts, retaining only scoped safe history", async () => {
@@ -159,19 +171,19 @@ describe("drawer feedback lifecycle", () => {
     const id = toast.error("Alice failed", {
       action: { label: "Retry", onClick },
     })
-    markV2NotificationSeen(toastNotificationId(id))
-    setV2NotificationScope("bob")
-    expect(v2Notifications()).toHaveLength(0)
-    expect(v2NotificationPeek()).toBeUndefined()
-    await runV2NotificationAction(toastNotificationId(id), "action")
+    markNotificationSeen(toastNotificationId(id))
+    setNotificationScope("bob")
+    expect(notificationList()).toHaveLength(0)
+    expect(notificationPeek()).toBeUndefined()
+    await runNotificationAction(toastNotificationId(id), "action")
     toast.success("Late Alice result", { id })
     expect(onClick).not.toHaveBeenCalled()
-    expect(v2Notifications()).toHaveLength(0)
-    setV2NotificationScope("alice")
-    expect(v2Notifications()[0].title).toBe("Alice failed")
-    expect(v2Notifications()[0].feedback?.actions).toBeUndefined()
-    expect(v2UnreadNotificationCount()).toBe(0)
-    expect(v2NotificationPeek()).toBeUndefined()
+    expect(notificationList()).toHaveLength(0)
+    setNotificationScope("alice")
+    expect(notificationList()[0].title).toBe("Alice failed")
+    expect(notificationList()[0].feedback?.actions).toBeUndefined()
+    expect(unreadNotificationCount()).toBe(0)
+    expect(notificationPeek()).toBeUndefined()
   })
 
   it("does not resurrect a promise result after account switching", async () => {
@@ -182,10 +194,10 @@ describe("drawer feedback lifecycle", () => {
       }),
       { loading: "Working", success: "Done" }
     )
-    setV2NotificationScope("bob")
+    setNotificationScope("bob")
     resolve("done")
     await vi.runAllTimersAsync()
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("turns a promise result into the same row", async () => {
@@ -198,14 +210,14 @@ describe("drawer feedback lifecycle", () => {
     )
     resolve("Done")
     await vi.advanceTimersByTimeAsync(0)
-    expect(v2Notifications()).toHaveLength(0)
-    expect(getV2Notification(toastNotificationId(id!))?.title).toBe("Done")
+    expect(notificationList()).toHaveLength(0)
+    expect(getNotification(toastNotificationId(id!))?.title).toBe("Done")
   })
 
   it("clears a single id or all compatibility receipts without deleting server events", () => {
     const a = toast.info("A")
     const b = toast.info("B")
-    upsertV2Notification({
+    upsertNotification({
       id: "srv:keep",
       serverId: "keep",
       kind: "friend",
@@ -214,12 +226,12 @@ describe("drawer feedback lifecycle", () => {
       timestamp: 1,
     })
     toast.dismiss(a)
-    expect(getV2Notification(toastNotificationId(a))).toBeUndefined()
-    expect(getV2Notification(toastNotificationId(b))?.title).toBe("B")
-    expect(v2Notifications()).toHaveLength(1)
+    expect(getNotification(toastNotificationId(a))).toBeUndefined()
+    expect(getNotification(toastNotificationId(b))?.title).toBe("B")
+    expect(notificationList()).toHaveLength(1)
     toast.dismiss()
-    expect(getV2Notification(toastNotificationId(b))).toBeUndefined()
-    expect(v2Notifications().map((entry) => entry.id)).toEqual(["srv:keep"])
-    dismissV2NotificationPeek()
+    expect(getNotification(toastNotificationId(b))).toBeUndefined()
+    expect(notificationList().map((entry) => entry.id)).toEqual(["srv:keep"])
+    dismissNotificationPeek()
   })
 })

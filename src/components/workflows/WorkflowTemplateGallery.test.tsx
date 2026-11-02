@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,6 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 
 const state = vi.hoisted(() => ({
@@ -27,6 +29,8 @@ vi.mock("@/hooks/useWorkflowTemplates", async () => {
   )
   const [dropped, setDropped] = createSignal<string | null>(null)
   state.drop = setDropped
+  flush()
+
   return {
     useWorkflowTemplates: () =>
       state.fail
@@ -55,6 +59,7 @@ vi.mock("@/hooks/useWorkflowTemplates", async () => {
           },
   }
 })
+
 vi.mock("./ConnectAppButton", () => ({
   ConnectAppButton: (props: { requirement: { app: string } }) => (
     <button type="button">Connect {props.requirement.app}</button>
@@ -72,19 +77,31 @@ const cards = () =>
 
 afterEach(() => {
   cleanup()
+  flush()
   state.fail = false
   state.developersOnly = false
   state.drop(null)
+  flush()
 })
 
 describe("WorkflowTemplateGallery", () => {
   it("opens on a handful of everyday starters, each saying what you get and when", async () => {
     renderGallery()
     const meal = await screen.findByRole("button", { name: /Weekly meal plan/ })
+
+    flush()
     expect(cards().length).toBeLessThanOrEqual(6)
+
+    flush()
     expect(cards()).toContain("follow-up-tracker")
+
+    flush()
     expect(meal).toHaveTextContent("A week of dinners and one shopping list")
+
+    flush()
     expect(meal).toHaveTextContent("Weekly on Sun at 10:00 AM")
+
+    flush()
     expect(screen.getByRole("button", { name: "Popular" })).toHaveAttribute(
       "aria-pressed",
       "true"
@@ -99,11 +116,20 @@ describe("WorkflowTemplateGallery", () => {
     )
       .getAllByRole("button")
       .map((b) => b.textContent)
+
+    flush()
     expect(groups[0]).toBe("Popular")
+
+    flush()
     expect(groups[1]).toBe("Everyday")
+
+    flush()
     expect(groups.at(-1)).toBe("For developers")
 
     fireEvent.click(screen.getByRole("button", { name: "Money" }))
+    flush()
+
+    flush()
     expect(cards()).toEqual([
       "bills-and-subscriptions",
       "price-watch",
@@ -117,15 +143,26 @@ describe("WorkflowTemplateGallery", () => {
     const search = screen.getByRole("searchbox", {
       name: "Search ready-made workflows",
     })
+
     fireEvent.input(search, { target: { value: "customer" } })
+    flush()
+
+    flush()
     expect(cards()).toContain("customer-emails")
     // The groups step back while a search is typed.
+
+    flush()
     expect(
       screen.queryByRole("group", { name: "Kinds of workflow" })
     ).toBeNull()
 
     fireEvent.input(search, { target: { value: "zzzz" } })
+    flush()
+
+    flush()
     expect(cards()).toEqual([])
+
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       /Nothing ready-made matches "zzzz"/
     )
@@ -133,11 +170,20 @@ describe("WorkflowTemplateGallery", () => {
 
   it("says so when the group being looked at empties", async () => {
     renderGallery()
+
     fireEvent.click(await screen.findByRole("button", { name: "Money" }))
+    flush()
+
+    flush()
     expect(cards().length).toBeGreaterThan(0)
     // The catalog refetches without that group's templates.
     state.drop("Money")
+    flush()
+
+    flush()
     expect(cards()).toEqual([])
+
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Nothing ready-made in this group yet."
     )
@@ -146,32 +192,52 @@ describe("WorkflowTemplateGallery", () => {
   it("opens on the first kind when there is nothing to lead with", async () => {
     state.developersOnly = true
     renderGallery()
+
     const first = await screen.findByRole("button", { name: "For developers" })
+
+    flush()
     expect(first).toHaveAttribute("aria-pressed", "true")
+
+    flush()
     expect(screen.queryByRole("button", { name: "Popular" })).toBeNull()
+
+    flush()
     expect(cards().length).toBeGreaterThan(0)
   })
 
   it("hands the picked template to the caller", async () => {
     const onPick = renderGallery()
+
     fireEvent.click(
       await screen.findByRole("button", { name: /Weekly meal plan/ })
     )
+    flush()
+
+    flush()
     expect(onPick).toHaveBeenCalledTimes(1)
+
+    flush()
     expect(onPick.mock.calls[0][0]).toMatchObject({ id: "weekly-meal-plan" })
   })
 
   it("offers Connect beside a template that needs an app, without nesting it in the card", async () => {
     renderGallery()
     await screen.findByRole("button", { name: /Weekly meal plan/ })
+
     fireEvent.click(screen.getByRole("button", { name: "Small business" }))
+    flush()
+
     const card = screen
       .getAllByTestId("workflow-starter")
       .find((el) => el.getAttribute("data-template") === "customer-emails")
+
+    flush()
     expect(card).toBeTruthy()
     const connect = within(card as HTMLElement).getByRole("button", {
       name: "Connect Gmail",
     })
+
+    flush()
     expect(
       connect.closest("button")?.parentElement?.closest("button")
     ).toBeNull()
@@ -180,13 +246,21 @@ describe("WorkflowTemplateGallery", () => {
   it("says so when the catalog can't load, and leaves describing it open", async () => {
     state.fail = true
     renderGallery()
+
+    flush()
     expect(await screen.findByRole("status")).toHaveTextContent(/couldn't load/)
+
+    flush()
     expect(cards()).toEqual([])
     // A search typed now has no catalog to look in: it is not "no match".
+
     fireEvent.input(
       screen.getByRole("searchbox", { name: "Search ready-made workflows" }),
       { target: { value: "meal" } }
     )
+    flush()
+
+    flush()
     expect(screen.queryByText(/Nothing ready-made matches/)).toBeNull()
   })
 })

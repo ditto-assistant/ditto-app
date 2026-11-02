@@ -1,4 +1,4 @@
-import { createEffect, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   type AgentArtifactShareState,
@@ -17,7 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Link2, Loader2, Share2 } from "@/components/v2/V2AppIcons"
+import { Link2, Loader2, Share2 } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
@@ -60,13 +60,11 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   }
 
   createEffect(
-    on(
-      () => [props.open, props.pairID] as const,
-      ([open]) => {
-        if (open) void load()
-        else setShare(null)
-      }
-    )
+    () => [props.open, props.pairID] as const,
+    ([open]) => {
+      if (open) void load()
+      else setShare(null)
+    }
   )
 
   const target = () => {
@@ -135,7 +133,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
       }}
     >
       <DialogContent
-        class="v2-message-dialog max-w-sm sm:max-w-md"
+        class="message-dialog max-w-sm sm:max-w-md"
         data-testid="memory-share-dialog"
         onCloseAutoFocus={(event) => {
           const returnTarget = props.returnFocus?.()

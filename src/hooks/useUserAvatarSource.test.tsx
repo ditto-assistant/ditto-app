@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { userQueryKey, useUserAvatarSource } from "./useUser"
 
@@ -61,9 +62,9 @@ describe("useUserAvatarSource", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p>Suspended</p>}>
+        <Loading fallback={<p>Suspended</p>}>
           <View />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const original = screen.getByText("avatar-a")
@@ -72,16 +73,22 @@ describe("useUserAvatarSource", () => {
       { avatarURL: "avatar-a2" },
       { updatedAt: 2 }
     )
+    flush()
     expect(await screen.findByText("avatar-a2")).toBe(original)
 
     void client.resetQueries({ queryKey: userQueryKey("a"), exact: true })
     await waitFor(() => {
+      flush()
       expect(state.fetch).toHaveBeenCalled()
+      flush()
       expect(client.getQueryState(userQueryKey("a"))?.status).toBe("pending")
+      flush()
       expect(client.getQueryState(userQueryKey("a"))?.fetchStatus).toBe(
         "fetching"
       )
+      flush()
       expect(screen.getByText("auth-a")).toBe(original)
+      flush()
       expect(screen.queryByText("Suspended")).toBeNull()
     })
 
@@ -93,10 +100,15 @@ describe("useUserAvatarSource", () => {
     state.uid = "b"
     state.photo = "auth-b"
     setRevision(1)
+    flush()
+    flush()
     expect(await screen.findByText("avatar-b")).toBe(original)
+    flush()
     expect(screen.queryByText("auth-a")).toBeNull()
     client.setQueryData(userQueryKey("b"), { avatarURL: "" }, { updatedAt: 4 })
+    flush()
     expect(await screen.findByText("auth-b")).toBe(original)
+    flush()
     expect(screen.queryByText("Suspended")).toBeNull()
 
     // Old bundled defaults may remain in persisted profiles. They must not
@@ -108,11 +120,15 @@ describe("useUserAvatarSource", () => {
       },
       { updatedAt: 5 }
     )
+    flush()
     expect(await screen.findByText("auth-b")).toBe(original)
     state.photo = "/icons/round/ditto-avatar-192x192.png"
     setRevision(2)
+    flush()
     await waitFor(() => expect(original.textContent).toBe(""))
+    flush()
     expect(original.isConnected).toBe(true)
+    flush()
     expect(screen.queryByText("Suspended")).toBeNull()
   })
 })

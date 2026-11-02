@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import {
   ArrowLeftRight,
   Bot,
   Check,
   Loader2,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import type { AgentTransfer } from "@/api/chatAgents"
@@ -40,9 +41,7 @@ const GraphTransfersInbox: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const transfers = createMemo<IncomingGraphTransfer[]>(() =>
-    incoming.isLoading || incoming.isPending
-      ? []
-      : (incoming.data?.transfers ?? [])
+    incoming.isPending ? [] : (queryData(incoming)?.transfers ?? [])
   )
 
   const confirmAccept = (transfer: IncomingGraphTransfer) => {
@@ -168,7 +167,7 @@ const AgentTransfersInbox: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const transfers = createMemo<AgentTransfer[]>(() =>
-    incoming.isPending ? [] : (incoming.data?.transfers ?? [])
+    incoming.isPending ? [] : (queryData(incoming)?.transfers ?? [])
   )
 
   const accepting = (transfer: AgentTransfer) =>
@@ -247,7 +246,7 @@ const AgentTransfersInbox: Component = () => {
                       <Button
                         size="sm"
                         disabled={accept.isPending || decline.isPending}
-                        aria-busy={accepting(transfer)}
+                        aria-busy={accepting(transfer) ? "true" : "false"}
                         onClick={() => confirmAccept(transfer)}
                       >
                         <Show

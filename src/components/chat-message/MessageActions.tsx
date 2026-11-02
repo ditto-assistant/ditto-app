@@ -9,16 +9,16 @@ import {
   Share2,
   Trash,
   Volume2,
-} from "@/components/v2/V2AppIcons"
-import { Component, createSignal, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import { Component, createMemo, createSignal, Show } from "solid-js"
 import { marked } from "marked"
 import { toast } from "@/lib/toast"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {
-  V2ResponseActionIcon,
-  V2ResponseActions,
-} from "@/components/v2/V2ResponseActions"
+  ResponseActionIcon,
+  ResponseActions,
+} from "@/components/shell/ResponseActions"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +32,7 @@ import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { restoreMathSource, withMath } from "@/lib/markdownMath"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -115,6 +116,8 @@ const paragraphTags = "h1, h2, h3, h4, h5, h6, p, blockquote, pre, table"
  */
 export const renderedMarkdownToPlainText = (element: HTMLElement): string => {
   const clone = element.cloneNode(true) as HTMLElement
+  // Math copies as the TeX it was written in, not KaTeX's glyph spans.
+  restoreMathSource(clone)
 
   clone
     .querySelectorAll("script, style, [aria-hidden='true']")
@@ -157,7 +160,9 @@ export const markdownSourceToPlainText = (source: string): string => {
   const root = document.implementation
     .createHTMLDocument("")
     .createElement("div")
-  root.innerHTML = marked.parse(source, { async: false }) as string
+  root.innerHTML = withMath(
+    () => marked.parse(source, { async: false }) as string
+  )
   return renderedMarkdownToPlainText(root)
 }
 
@@ -178,6 +183,15 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const [shareDialogOpen, setShareDialogOpen] = createSignal(false)
   const [usageDialogOpen, setUsageDialogOpen] = createSignal(false)
+  // Every reply carries these menus, but few are ever opened: mount each
+  // dialog on its first open (then keep it, so closing still animates).
+  const openedOnce = (open: () => boolean) => {
+    let opened = false
+    return createMemo(() => (opened ||= open()))
+  }
+  const shareDialogMounted = openedOnce(shareDialogOpen)
+  const usageDialogMounted = openedOnce(usageDialogOpen)
+  const flagDialogMounted = openedOnce(flagDialogOpen)
   // The model that answered, named as the model picker names it, and the price.
   const readModelName = modelNameReader(useOptionalQueryClient())
   const usageSummary = () => {
@@ -385,7 +399,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         props.isUser && "items-end"
       )}
     >
-      <V2ResponseActions isUser={props.isUser}>
+      <ResponseActions isUser={props.isUser}>
         <Show
           when={
             !props.isUser &&
@@ -398,7 +412,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         >
           <button
             type="button"
-            class="v2-response-save-document"
+            class="response-save-document"
             disabled={responseDocument.pending()}
             onClick={() =>
               responseDocument.saved()
@@ -424,11 +438,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             onClick={handleCopy}
             aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
           >
-            <Show
-              when={copied()}
-              fallback={<V2ResponseActionIcon name="copy" />}
-            >
-              <V2ResponseActionIcon
+            <Show when={copied()} fallback={<ResponseActionIcon name="copy" />}>
+              <ResponseActionIcon
                 name="check"
                 class="motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-75 motion-safe:duration-200"
               />
@@ -455,7 +466,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic}
             aria-label={t(msg("Edit message"))}
           >
-            <V2ResponseActionIcon name="edit" />
+            <ResponseActionIcon name="edit" />
           </Button>
         </Show>
 
@@ -478,14 +489,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "like"}
+            aria-pressed={feedback.feedbackType() === "like" ? "true" : "false"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
                 : t(msg("Like response"))
             }
           >
-            <V2ResponseActionIcon name="positive" />
+            <ResponseActionIcon name="positive" />
           </Button>
           <Button
             variant="ghost"
@@ -496,14 +507,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-pressed={feedback.feedbackType() === "dislike"}
+            aria-pressed={
+              feedback.feedbackType() === "dislike" ? "true" : "false"
+            }
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))
                 : t(msg("Dislike response"))
             }
           >
-            <V2ResponseActionIcon name="negative" />
+            <ResponseActionIcon name="negative" />
           </Button>
         </Show>
 
@@ -520,7 +533,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic && !compactUserActions()}
             aria-label={t(msg("More actions"))}
           >
-            <V2ResponseActionIcon name="more" />
+            <ResponseActionIcon name="more" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}
@@ -591,7 +604,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   class="gap-2"
                   onSelect={() => void handleCopy()}
                 >
-                  <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
+                  <ResponseActionIcon name={copied() ? "check" : "copy"} />
                   <span>{copied() ? <T>Copied!</T> : <T>Copy message</T>}</span>
                 </DropdownMenuItem>
               </Show>
@@ -604,7 +617,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                     handleEditClick()
                   }}
                 >
-                  <V2ResponseActionIcon name="edit" />
+                  <ResponseActionIcon name="edit" />
                   <span>
                     <T>Edit message</T>
                   </span>
@@ -625,7 +638,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 disabled={props.isOptimistic || feedback.isSubmitting()}
                 onSelect={() => handleFeedbackClick("like")}
               >
-                <V2ResponseActionIcon name="positive" />
+                <ResponseActionIcon name="positive" />
                 <span>
                   {feedback.feedbackType() === "like"
                     ? t(msg("Remove like"))
@@ -637,7 +650,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 disabled={props.isOptimistic || feedback.isSubmitting()}
                 onSelect={() => handleFeedbackClick("dislike")}
               >
-                <V2ResponseActionIcon name="negative" />
+                <ResponseActionIcon name="negative" />
                 <span>
                   {feedback.feedbackType() === "dislike"
                     ? t(msg("Remove dislike"))
@@ -780,7 +793,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   setFlagDialogOpen(true)
                 }}
               >
-                <V2ResponseActionIcon name="flag" />
+                <ResponseActionIcon name="flag" />
                 <span>
                   <T>Report response</T>
                 </span>
@@ -813,7 +826,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             </Show>
           </DropdownMenuContent>
         </DropdownMenu>
-      </V2ResponseActions>
+      </ResponseActions>
       <Show when={compactUserActions() && copied()}>
         <span class="sr-only" role="status">
           <T>Copied!</T>
@@ -861,7 +874,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           </Button>
         </div>
       </Show>
-      <Show when={canLinkMemory()}>
+      <Show when={canLinkMemory() && shareDialogMounted()}>
         <MemoryShareDialog
           open={shareDialogOpen()}
           pairID={props.pairID}
@@ -869,7 +882,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           returnFocus={() => moreActionsTrigger}
         />
       </Show>
-      <Show when={props.usage}>
+      <Show when={usageDialogMounted() && props.usage}>
         {(usage) => (
           <UsageDetailsDialog
             open={usageDialogOpen()}
@@ -879,12 +892,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           />
         )}
       </Show>
-      <FeedbackFlagDialog
-        open={flagDialogOpen()}
-        onSubmit={handleFlagSubmit}
-        onClose={() => setFlagDialogOpen(false)}
-        returnFocus={() => moreActionsTrigger}
-      />
+      <Show when={flagDialogMounted()}>
+        <FeedbackFlagDialog
+          open={flagDialogOpen()}
+          onSubmit={handleFlagSubmit}
+          onClose={() => setFlagDialogOpen(false)}
+          returnFocus={() => moreActionsTrigger}
+        />
+      </Show>
     </div>
   )
 }

@@ -6,8 +6,8 @@ import {
   Plug2,
   Server,
   SquarePen,
-} from "@/components/v2/V2AppIcons"
-import { type JSX, Show } from "solid-js"
+} from "@/components/shell/AppIcons"
+import { Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface ThreadItemProps {
   session: Session
@@ -186,7 +187,7 @@ export function ThreadItem(props: ThreadItemProps) {
         props.onSwitch()
       }}
       role="button"
-      tabIndex={props.disabled ? -1 : 0}
+      tabindex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
         if (e.key === "Enter") props.onSwitch()

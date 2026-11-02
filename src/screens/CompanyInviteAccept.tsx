@@ -1,14 +1,7 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Building2, CheckCircle, Loader2, XCircle } from "lucide-solid"
-import {
-  createMemo,
-  createResource,
-  createSignal,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
@@ -16,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
 import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { getErrorMessage } from "@/types/errors"
 
 // CompanyInviteAccept is the standalone landing page for a shareable company
@@ -35,16 +29,16 @@ export default function CompanyInviteAccept() {
 
   // Public lookup of the company name (works even before membership) so the page
   // can say which company the user is joining.
-  const [info] = createResource(token, async (t) => {
-    if (!t) return null
-    const r = await getCompanyInviteLinkInfo(t)
-    return r.ok ?? null
-  })
-  // Loading-safe accessor: reading info() while the resource is loading would
-  // suspend the whole screen at the per-route <Suspense> in FullApp. Checking
-  // info.loading first (a plain reactive boolean) skips the suspending read and
-  // lets the card render immediately with its designed loading-time values.
-  const inviteInfo = () => (info.loading ? undefined : info())
+  const info = useQuery(() => ({
+    queryKey: ["company-invite-info", token()],
+    queryFn: async () => {
+      const r = await getCompanyInviteLinkInfo(token())
+      return r.ok ?? null
+    },
+    enabled: !!token(),
+    retry: false,
+  }))
+  const inviteInfo = () => queryData(info)
   const companyLabel = createMemo(() => {
     const i = inviteInfo()
     if (!i) return t(msg("this company"))
@@ -60,8 +54,8 @@ export default function CompanyInviteAccept() {
   const companies = useCompanies()
   const existingMembership = createMemo(() => {
     const slug = inviteInfo()?.companySlug?.toLowerCase()
-    if (!slug || companies.isLoading || companies.isPending) return undefined
-    return (companies.data?.companies ?? []).find(
+    if (!slug || companies.isPending) return undefined
+    return (queryData(companies)?.companies ?? []).find(
       (c) => c.slug.toLowerCase() === slug
     )
   })
@@ -76,7 +70,7 @@ export default function CompanyInviteAccept() {
   const join = async () => {
     if (
       !user()?.uid ||
-      info.loading ||
+      info.isPending ||
       companies.isPending ||
       accountChangePending()
     ) {
@@ -84,7 +78,7 @@ export default function CompanyInviteAccept() {
     }
     const inviteToken = token()
     try {
-      const res = await redeem.mutateAsync(inviteToken)
+      const res = await redeem.mutate(inviteToken)
       // Joining changes membership + accessible graphs; the hook invalidates the
       // relevant queries. Land the user in the app, on the new company graph when
       // we know its handle.
@@ -146,7 +140,9 @@ export default function CompanyInviteAccept() {
               when={
                 !redeem.isError &&
                 !redeem.isSuccess &&
-                (info.loading || companies.isPending || accountChangePending())
+                (info.isPending ||
+                  companies.isPending ||
+                  accountChangePending())
               }
             >
               <div

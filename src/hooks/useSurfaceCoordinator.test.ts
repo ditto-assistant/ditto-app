@@ -1,4 +1,5 @@
-import { createComputed, createRoot } from "solid-js"
+import { flush, runWithOwner } from "solid-js"
+import { createEffect, createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { ChatAgentSchema } from "@/api/chatAgents"
@@ -10,10 +11,10 @@ import {
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
-  setV2CardSurfaceScope,
-  showV2Cards,
-  v2CardSurfaceView,
-} from "@/components/v2/v2CardSurfaceState"
+  cardSurfaceView,
+  setCardSurfaceScope,
+  showCards,
+} from "@/components/files/cardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
@@ -92,7 +93,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 describe("useSurfaceCoordinator", () => {
   it("routes the sidebar Back action through the settings return command", () => {
     createRoot((dispose) => {
-      useSurfaceCoordinator().returnFromSettings()
+      runWithOwner(null, () => {
+        useSurfaceCoordinator().returnFromSettings()
+      })
+      flush()
+      flush()
       expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
       dispose()
     })
@@ -101,14 +106,26 @@ describe("useSurfaceCoordinator", () => {
   it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openNewChat({ agentId: "research", agentName: "Research" })
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "research", agentName: "Research" })
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()).toEqual({
         agentId: "research",
         agentName: "Research",
       })
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()?.agentId).toBe("main")
-      surfaces.openMainAgent()
+      runWithOwner(null, () => {
+        surfaces.openMainAgent()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()).toBeNull()
       dispose()
     })
@@ -116,13 +133,23 @@ describe("useSurfaceCoordinator", () => {
   afterEach(() => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.closeFriendSearch()
-      surfaces.clearFriendSelection()
-      surfaces.setFriendsSearchQuery("")
+      runWithOwner(null, () => {
+        surfaces.closeFriendSearch()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.clearFriendSelection()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.setFriendsSearchQuery("")
+      })
+      flush()
       dispose()
     })
     clearPendingAgentThread()
     setPersonalMainIsEmpty(false)
+    flush()
     vi.clearAllMocks()
     mocks.activeThreadID = null
     mocks.sessions = []
@@ -130,7 +157,8 @@ describe("useSurfaceCoordinator", () => {
     mocks.kgID = ""
     mocks.genUIEnabled = true
     sessionStorage.clear()
-    setV2CardSurfaceScope(`reset:${crypto.randomUUID()}`)
+    setCardSurfaceScope(`reset:${crypto.randomUUID()}`)
+    flush()
   })
 
   it.each([
@@ -148,16 +176,24 @@ describe("useSurfaceCoordinator", () => {
       ]
       createRoot((dispose) => {
         const surfaces = useSurfaceCoordinator()
-        surfaces.openNewChat()
+        runWithOwner(null, () => {
+          surfaces.openNewChat()
+        })
+        flush()
+        flush()
         expect(pendingAgentThread()).toEqual({
           agentId: "main",
           agentName: expected,
           main: true,
         })
-        surfaces.openNewChat({
-          agentId: "research",
-          agentName: "Explicit Research",
+        runWithOwner(null, () => {
+          surfaces.openNewChat({
+            agentId: "research",
+            agentName: "Explicit Research",
+          })
         })
+        flush()
+        flush()
         expect(pendingAgentThread()).toEqual({
           agentId: "research",
           agentName: "Explicit Research",
@@ -171,10 +207,18 @@ describe("useSurfaceCoordinator", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       mocks.agents = [{ id: "research", name: "Not Main" }]
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()?.agentName).toBe("Main Ditto")
       mocks.agents = [{ id: "main", name: "Renamed Main" }]
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()?.agentName).toBe("Renamed Main")
       dispose()
     })
@@ -194,16 +238,26 @@ describe("useSurfaceCoordinator", () => {
     ]
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openMainAgent()
+      runWithOwner(null, () => {
+        surfaces.openMainAgent()
+      })
+      flush()
+      flush()
       expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(id)
+      flush()
       expect(pendingAgentThread()).toBeNull()
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()).toEqual({
         agentId: id,
         agentName: "Design assistant",
         main: true,
       })
       // A persisted Main may have history, so its draft stays a child.
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
@@ -227,17 +281,28 @@ describe("useSurfaceCoordinator", () => {
     ]
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openMainAgent()
+      runWithOwner(null, () => {
+        surfaces.openMainAgent()
+      })
+      flush()
+      flush()
       expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      flush()
       expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      flush()
       expect(pendingAgentThread()).toEqual({
         agentId: id,
         agentName: "Design assistant",
         main: true,
       })
       // The first send writes this Main instead of creating a child beside it.
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(true)
-      surfaces.openNewChat({ agentId: id, agentName: "Design assistant" })
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: id, agentName: "Design assistant" })
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
@@ -247,14 +312,45 @@ describe("useSurfaceCoordinator", () => {
     mocks.kgID = "app_design_owner"
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openMainAgent()
+      runWithOwner(null, () => {
+        surfaces.openMainAgent()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()).toEqual({
         agentId: "main",
         agentName: "Main Ditto",
         main: true,
       })
+      flush()
       expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(true)
+      dispose()
+    })
+  })
+
+  it("opens Ditto as Main's empty Home draft that continues Main, creating nothing", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      runWithOwner(null, () => {
+        surfaces.openMainChat()
+      })
+      flush()
+      flush()
+      // The new-chat screen, not Main's history and not a thread.
+      expect(mocks.requestNewChat).toHaveBeenCalledOnce()
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(pendingAgentThread()).toEqual({
+        agentId: "main",
+        agentName: "Main Ditto",
+        main: true,
+        continueMain: true,
+      })
+      // Its send goes to personal Main (the `null` alias), not a child.
+      flush()
+      expect(surfaces.mainDraftMainThread()).toBeNull()
       dispose()
     })
   })
@@ -262,16 +358,31 @@ describe("useSurfaceCoordinator", () => {
   it("writes personal Main from its draft only once Main's feed settled empty", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
       // Unknown history keeps the child-thread draft of an established Main.
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(false)
-      setPersonalMainIsEmpty(true)
+      runWithOwner(null, () => {
+        setPersonalMainIsEmpty(true)
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(true)
       // An explicit New Thread on Main Ditto always creates a child.
-      surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(false)
       // Personal emptiness never speaks for a Space's Main.
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
       mocks.kgID = "app_design_owner"
       mocks.agents = [
         ChatAgentSchema.parse({
@@ -281,6 +392,7 @@ describe("useSurfaceCoordinator", () => {
           name: "Main Ditto",
         }),
       ]
+      flush()
       expect(surfaces.mainDraftWritesMain()).toBe(false)
       dispose()
     })
@@ -290,12 +402,21 @@ describe("useSurfaceCoordinator", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
       // No draft: nothing to place.
+      flush()
       expect(surfaces.mainDraftMainThread()).toBeUndefined()
       // Personal Main is the feed with no session id.
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftMainThread()).toBeNull()
       // An explicit New Thread is not a Main draft.
-      surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      runWithOwner(null, () => {
+        surfaces.openNewChat({ agentId: "main", agentName: "Main Ditto" })
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftMainThread()).toBeUndefined()
       dispose()
     })
@@ -315,11 +436,19 @@ describe("useSurfaceCoordinator", () => {
     ]
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftMainThread()).toBe(id)
       // An unknown Space Main has no row yet: its first send creates it.
       mocks.agents = []
-      surfaces.openNewChat()
+      runWithOwner(null, () => {
+        surfaces.openNewChat()
+      })
+      flush()
+      flush()
       expect(surfaces.mainDraftMainThread()).toBeUndefined()
       dispose()
     })
@@ -328,10 +457,16 @@ describe("useSurfaceCoordinator", () => {
   it("opens a thread through one ordered command", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openThread("thread-42")
+      runWithOwner(null, () => {
+        surfaces.openThread("thread-42")
+      })
+      flush()
 
+      flush()
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("thread-42")
+      flush()
       expect(mocks.requestMainAgent).toHaveBeenCalledOnce()
+      flush()
       expect(mocks.setActiveThreadId.mock.invocationCallOrder[0]).toBeLessThan(
         mocks.requestMainAgent.mock.invocationCallOrder[0]
       )
@@ -358,10 +493,15 @@ describe("useSurfaceCoordinator", () => {
 
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openThread("card-4")
+      runWithOwner(null, () => {
+        surfaces.openThread("card-4")
+      })
+      flush()
 
       // The Cards surface hosts notifications now; threads never open there.
-      expect(v2CardSurfaceView()).toBe("chat")
+      flush()
+      expect(cardSurfaceView()).toBe("chat")
+      flush()
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith("card-4")
       dispose()
     })
@@ -370,22 +510,32 @@ describe("useSurfaceCoordinator", () => {
   it("hydrates tabbed views without exposing ordering to the URL adapter", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.applyView({
-        surface: "settings",
-        threadId: null,
-        settingsTab: "storage",
-        memoriesTab: null,
+      runWithOwner(null, () => {
+        surfaces.applyView({
+          surface: "settings",
+          threadId: null,
+          settingsTab: "storage",
+          memoriesTab: null,
+        })
       })
-      surfaces.applyView({
-        surface: "memories",
-        threadId: null,
-        settingsTab: null,
-        memoriesTab: "subjects",
+      flush()
+      runWithOwner(null, () => {
+        surfaces.applyView({
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "subjects",
+        })
       })
+      flush()
 
+      flush()
       expect(mocks.requestSettings).toHaveBeenCalledWith("storage")
+      flush()
       expect(mocks.requestSettings).toHaveBeenCalledOnce()
+      flush()
       expect(mocks.setMemoriesTab).toHaveBeenCalledWith("subjects")
+      flush()
       expect(mocks.requestMemories).toHaveBeenCalledOnce()
       dispose()
     })
@@ -394,8 +544,12 @@ describe("useSurfaceCoordinator", () => {
   it("maps primary Files navigation to the canonical Files command", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openPrimary("files")
+      runWithOwner(null, () => {
+        surfaces.openPrimary("files")
+      })
+      flush()
 
+      flush()
       expect(mocks.requestFiles).toHaveBeenCalledWith({
         workspaceId: null,
         view: "recents",
@@ -408,30 +562,61 @@ describe("useSurfaceCoordinator", () => {
   it("opens Add friend atomically over Friends and preserves the search draft", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.setFriendsSearchQuery("sam")
-      surfaces.openFriend(42)
-      showV2Cards({ threadId: "return-thread", surface: "chat" })
-      const states: Array<[boolean, number | null, string]> = []
-      createComputed(() => {
-        states.push([
-          surfaces.friendSearchOpen(),
-          surfaces.selectedFriendshipId(),
-          v2CardSurfaceView(),
-        ])
+      runWithOwner(null, () => {
+        surfaces.setFriendsSearchQuery("sam")
       })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openFriend(42)
+      })
+      flush()
+      runWithOwner(null, () => {
+        showCards({ threadId: "return-thread", surface: "chat" })
+      })
+      flush()
+      const states: Array<[boolean, number | null, string]> = []
+      createEffect(
+        () =>
+          [
+            surfaces.friendSearchOpen(),
+            surfaces.selectedFriendshipId(),
+            cardSurfaceView(),
+          ] as [boolean, number | null, string],
+        (state) => {
+          runWithOwner(null, () => {
+            states.push(state)
+          })
+          flush()
+        }
+      )
 
-      mocks.requestFriends.mockClear()
-      surfaces.openFriendSearch()
+      runWithOwner(null, () => {
+        mocks.requestFriends.mockClear()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openFriendSearch()
+      })
+      flush()
 
+      flush()
       expect(states).toEqual([
         [false, 42, "cards"],
         [true, null, "chat"],
       ])
+      flush()
       expect(mocks.requestFriends).toHaveBeenCalledOnce()
+      flush()
       expect(surfaces.friendsSearchQuery()).toBe("sam")
-      surfaces.closeFriendSearch()
+      runWithOwner(null, () => {
+        surfaces.closeFriendSearch()
+      })
+      flush()
+      flush()
       expect(surfaces.friendSearchOpen()).toBe(false)
+      flush()
       expect(surfaces.friendsSearchQuery()).toBe("sam")
+      flush()
       expect(mocks.requestFriends).toHaveBeenCalledOnce()
       dispose()
     })
@@ -455,10 +640,21 @@ describe("useSurfaceCoordinator", () => {
     (command) => {
       createRoot((dispose) => {
         const surfaces = useSurfaceCoordinator()
-        surfaces.setFriendsSearchQuery("sam")
-        surfaces.openFriendSearch()
-        surfaces[command]()
+        runWithOwner(null, () => {
+          surfaces.setFriendsSearchQuery("sam")
+        })
+        flush()
+        runWithOwner(null, () => {
+          surfaces.openFriendSearch()
+        })
+        flush()
+        runWithOwner(null, () => {
+          surfaces[command]()
+        })
+        flush()
+        flush()
         expect(surfaces.friendSearchOpen()).toBe(false)
+        flush()
         expect(surfaces.friendsSearchQuery()).toBe("sam")
         dispose()
       })
@@ -468,12 +664,27 @@ describe("useSurfaceCoordinator", () => {
   it("dismisses Add friend when opening a thread or a selected friend", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openFriendSearch()
-      surfaces.openThread("thread-42")
+      runWithOwner(null, () => {
+        surfaces.openFriendSearch()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openThread("thread-42")
+      })
+      flush()
+      flush()
       expect(surfaces.friendSearchOpen()).toBe(false)
-      surfaces.openFriendSearch()
-      surfaces.openFriend(42)
+      runWithOwner(null, () => {
+        surfaces.openFriendSearch()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openFriend(42)
+      })
+      flush()
+      flush()
       expect(surfaces.friendSearchOpen()).toBe(false)
+      flush()
       expect(surfaces.selectedFriendshipId()).toBe(42)
       dispose()
     })
@@ -482,9 +693,17 @@ describe("useSurfaceCoordinator", () => {
   it("keeps Add friend underneath the remote browser overlay", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openFriendSearch()
-      surfaces.openBrowser()
+      runWithOwner(null, () => {
+        surfaces.openFriendSearch()
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openBrowser()
+      })
+      flush()
+      flush()
       expect(mocks.requestBrowser).toHaveBeenCalledOnce()
+      flush()
       expect(surfaces.friendSearchOpen()).toBe(true)
       dispose()
     })
@@ -493,15 +712,23 @@ describe("useSurfaceCoordinator", () => {
   it("routes the Temporary destination to the Temporary Chats surface", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openPrimary("temporary")
+      runWithOwner(null, () => {
+        surfaces.openPrimary("temporary")
+      })
+      flush()
 
+      flush()
       expect(mocks.requestTemporaryChats).toHaveBeenCalledOnce()
       dispose()
     })
   })
   it("Settings opens its own remembered page instead of the last AI page", () => {
     createRoot((dispose) => {
-      useSurfaceCoordinator().openSettings()
+      runWithOwner(null, () => {
+        useSurfaceCoordinator().openSettings()
+      })
+      flush()
+      flush()
       expect(mocks.requestSettings).toHaveBeenCalledWith("preferences")
       dispose()
     })
@@ -510,12 +737,25 @@ describe("useSurfaceCoordinator", () => {
   it("opens first-class AI, Connections, and Archive through their owner commands", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
-      surfaces.openPrimary("ai")
-      surfaces.openPrimary("connections")
-      surfaces.openArchive()
+      runWithOwner(null, () => {
+        surfaces.openPrimary("ai")
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openPrimary("connections")
+      })
+      flush()
+      runWithOwner(null, () => {
+        surfaces.openArchive()
+      })
+      flush()
+      flush()
       expect(mocks.requestAI).toHaveBeenCalledWith(undefined)
+      flush()
       expect(mocks.requestConnections).toHaveBeenCalledWith(undefined)
+      flush()
       expect(mocks.requestArchive).toHaveBeenCalledOnce()
+      flush()
       expect(mocks.requestSettings).not.toHaveBeenCalled()
       dispose()
     })
@@ -535,8 +775,15 @@ describe("useSurfaceCoordinator", () => {
     "openTemporaryChats",
   ] as const)("%s abandons an unsent agent destination", (command) => {
     createRoot((dispose) => {
-      startNewAgentThread({ agentId: "research", agentName: "Research" })
-      useSurfaceCoordinator()[command]()
+      runWithOwner(null, () => {
+        startNewAgentThread({ agentId: "research", agentName: "Research" })
+      })
+      flush()
+      runWithOwner(null, () => {
+        useSurfaceCoordinator()[command]()
+      })
+      flush()
+      flush()
       expect(pendingAgentThread()).toBeNull()
       dispose()
     })
@@ -570,9 +817,18 @@ describe("surface navigation transaction", () => {
       })
       const dispose = createRoot((dispose) => {
         const surfaces = useSurfaceCoordinator()
-        surfaces.openFriendSearch()
-        startNewAgentThread({ agentId: "unsent", agentName: "Unsent" })
-        showV2Cards({ threadId: "before", surface: "chat" })
+        runWithOwner(null, () => {
+          surfaces.openFriendSearch()
+        })
+        flush()
+        runWithOwner(null, () => {
+          startNewAgentThread({ agentId: "unsent", agentName: "Unsent" })
+        })
+        flush()
+        runWithOwner(null, () => {
+          showCards({ threadId: "before", surface: "chat" })
+        })
+        flush()
         vi.clearAllMocks()
         const unregister = registerSurfaceLeaveGuard({
           shouldBlock: () => true,
@@ -600,20 +856,32 @@ describe("surface navigation transaction", () => {
               memoriesTab: null,
             }),
         }
-        actions[destination]()
+        runWithOwner(null, () => {
+          actions[destination]()
+        })
+        flush()
+        flush()
         expect(pendingAgentThread()?.agentId).toBe("unsent")
+        flush()
         expect(surfaces.friendSearchOpen()).toBe(true)
-        expect(v2CardSurfaceView()).toBe("cards")
+        flush()
+        expect(cardSurfaceView()).toBe("cards")
+        flush()
         expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+        flush()
         expect(mocks.requestMainAgent).not.toHaveBeenCalled()
         return { surfaces, dispose, unregister }
       })
       try {
         resolve(false)
         await pending
+        flush()
         expect(pendingAgentThread()?.agentId).toBe("unsent")
+        flush()
         expect(dispose.surfaces.friendSearchOpen()).toBe(true)
-        expect(v2CardSurfaceView()).toBe("cards")
+        flush()
+        expect(cardSurfaceView()).toBe("cards")
+        flush()
         expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
       } finally {
         dispose.unregister()
@@ -642,12 +910,17 @@ describe("surface navigation transaction", () => {
     try {
       root.surfaces.openThread("discarded")
       root.surfaces.openNewChat({ agentId: "latest", agentName: "Latest" })
+      flush()
       expect(beforeLeave).toHaveBeenCalledOnce()
+      flush()
       expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
       resolve(true)
       await pending
+      flush()
       expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+      flush()
       expect(mocks.setActiveThreadId).not.toHaveBeenCalledWith("discarded")
+      flush()
       expect(pendingAgentThread()?.agentId).toBe("latest")
     } finally {
       unregister()

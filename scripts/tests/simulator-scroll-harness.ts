@@ -18,6 +18,7 @@ import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
+  closeMobileAppMenu,
   navigateMobilePrimary,
   openAgentChatDirectory,
   openMobileAppMenu,
@@ -25,6 +26,20 @@ import {
   selectChatFilter,
   selectMobileSettingsSection,
 } from "./simulator-agent-chats"
+
+declare global {
+  interface Window {
+    /**
+     * Installed by the cold-load-error-retry-recovers scenario from an init
+     * script, so removals are counted from before the app boots.
+     */
+    __dittoColdLoadProbe?: {
+      /** Captured by the scenario once the error state is visible. */
+      mainContentAtError?: Element | null
+      mainContentRemovals: number
+    }
+  }
+}
 
 type ScrollReading =
   | {
@@ -153,14 +168,14 @@ async function verifyHeaderSearchPreservesReading(
     triggerViaAppMenu?: boolean
   } = {}
 ) {
-  const header = page.locator(".v2-shell-header")
-  const isStudio = (await page.locator(".v2-studio-shell").count()) > 0
+  const header = page.locator(".shell-header")
+  const isStudio = (await page.locator(".studio-shell").count()) > 0
   const isDesktop = (await header.getAttribute("data-device")) === "desktop"
   const viaAppMenu = options.triggerViaAppMenu || (isStudio && !isDesktop)
   const searchTrigger = viaAppMenu
     ? header.getByRole("button", { name: "Open app menu", exact: true })
     : isStudio
-      ? page.locator(".v2-studio-panel-search")
+      ? page.locator(".studio-panel-search")
       : header.getByRole("button", { name: "Search everything", exact: true })
   await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
   const openSearch = async () => {
@@ -172,7 +187,7 @@ async function verifyHeaderSearchPreservesReading(
       })
       await (
         isStudio
-          ? appMenu.locator(".v2-studio-nav-search")
+          ? appMenu.locator(".studio-nav-search")
           : appMenu.getByRole("button", {
               name: "Search everything",
               exact: true,
@@ -181,8 +196,8 @@ async function verifyHeaderSearchPreservesReading(
       await appMenu.waitFor({ state: "detached", timeout: 15_000 })
       await page.waitForFunction(
         () => {
-          const shell = document.querySelector(".v2-product-shell")
-          const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+          const shell = document.querySelector(".product-shell")
+          const stage = document.querySelector<HTMLElement>(".shell-stage")
           return (
             !shell?.classList.contains("is-mobile-sidebar-open") &&
             Math.abs(stage?.getBoundingClientRect().left ?? 0) <= 1
@@ -196,14 +211,14 @@ async function verifyHeaderSearchPreservesReading(
     }
   }
   const returnFocusSelector = viaAppMenu
-    ? '.v2-shell-header button[aria-label="Open app menu"]'
+    ? '.shell-header button[aria-label="Open app menu"]'
     : isStudio
-      ? ".v2-studio-panel-search"
-      : '.v2-shell-header button[aria-label="Search everything"]'
+      ? ".studio-panel-search"
+      : '.shell-header button[aria-label="Search everything"]'
   if (
     !isStudio &&
     (await page
-      .locator(".v2-desktop-global-rail")
+      .locator(".desktop-global-rail")
       .getByRole("button", { name: "Search everything", exact: true })
       .count())
   ) {
@@ -216,7 +231,7 @@ async function verifyHeaderSearchPreservesReading(
     throw new Error("header search needs a visible mid-history anchor")
   }
   const identity = await page.evaluateHandle(() => {
-    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    const header = document.querySelector<HTMLElement>(".shell-header")
     const main = document.querySelector<HTMLElement>("#main-content")
     const scroller = document.querySelector<HTMLElement>(
       ".messages-scroll-view"
@@ -266,7 +281,7 @@ async function verifyHeaderSearchPreservesReading(
       ({ snapshot, stage, searchOpen }) => {
         const { header, main, scroller } = snapshot
         if (
-          document.querySelector(".v2-shell-header") !== header ||
+          document.querySelector(".shell-header") !== header ||
           document.querySelector("#main-content") !== main ||
           document.querySelector(".messages-scroll-view") !== scroller ||
           snapshot.removed.length
@@ -322,11 +337,11 @@ async function verifyHeaderSearchPreservesReading(
     const leftControl = isStudio
       ? null
       : await searchTrigger.evaluate((element) => {
-          const header = element.closest(".v2-shell-header")!
+          const header = element.closest(".shell-header")!
           const headerBox = header.getBoundingClientRect()
           const buttonBox = element.getBoundingClientRect()
           const visibleTitle = Array.from(
-            header.querySelectorAll(".v2-header-title.is-desktop")
+            header.querySelectorAll(".header-title.is-desktop")
           ).some((title) => {
             const box = title.getBoundingClientRect()
             return box.width > 1 && box.height > 1
@@ -356,7 +371,7 @@ async function verifyHeaderSearchPreservesReading(
 
     for (const closeWith of ["Escape", "Close search"] as const) {
       await openSearch()
-      const search = header.locator(".v2-quick-search.is-header")
+      const search = header.locator(".quick-search.is-header")
       const input = search.getByRole("textbox", {
         name: "Search Ditto",
         exact: true,
@@ -375,9 +390,9 @@ async function verifyHeaderSearchPreservesReading(
         timeout: 15_000,
       })
       const panel = await search.evaluate((element) => {
-        const header = element.closest(".v2-shell-header")!
+        const header = element.closest(".shell-header")!
         const input = element.querySelector("input")!
-        const results = element.querySelector(".v2-quick-search-results")!
+        const results = element.querySelector(".quick-search-results")!
         const headerBox = header.getBoundingClientRect()
         const inputBox = input.getBoundingClientRect()
         const resultsBox = results.getBoundingClientRect()
@@ -390,7 +405,7 @@ async function verifyHeaderSearchPreservesReading(
         return {
           role: element.getAttribute("role"),
           modal: element.getAttribute("aria-modal"),
-          backdropCount: element.querySelectorAll(".v2-quick-search-backdrop")
+          backdropCount: element.querySelectorAll(".quick-search-backdrop")
             .length,
           inputInsideHeader:
             inputBox.top >= headerBox.top &&
@@ -439,11 +454,9 @@ async function verifyHeaderSearchPreservesReading(
         returnFocusSelector,
         { timeout: 15_000 }
       )
+      await header.locator(".workspace-trigger").waitFor({ state: "visible" })
       await header
-        .locator(".v2-workspace-trigger")
-        .waitFor({ state: "visible" })
-      await header
-        .locator(".v2-card-indicator-toggle")
+        .locator(".card-indicator-toggle")
         .waitFor({ state: "visible" })
       await assertStable(`${closeWith}-closed`, false)
     }
@@ -703,21 +716,24 @@ async function sendMessage(page: Page, text: string) {
 }
 
 /**
- * Leave and return through primary navigation without explicitly selecting a
- * thread (which intentionally resets its reader position). Studio exposes the
- * same Folders/Chats links in the desktop sidebar and the narrow app menu.
+ * Leave and return through the shell's own navigation without explicitly
+ * selecting a thread (which intentionally resets its reader position). There
+ * is no rail (DITTO-1753): Library is a launcher item, and the pane's "Back
+ * to agents" returns to chats, on the desktop panel and in the narrow app menu.
  */
 async function navigateChatSurfaceRoundTrip(
   page: Page,
   direction: "away" | "return"
 ) {
-  const label = direction === "away" ? "Library" : "Chats"
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    if (direction === "away") {
+      await navigateMobilePrimary(page, "Library")
+      return
+    }
     await openMobileAppMenu(page)
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
     await menu
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("link", { name: label, exact: true })
+      .getByRole("button", { name: "Back to agents", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
     return
@@ -730,63 +746,91 @@ async function navigateChatSurfaceRoundTrip(
     await exitSettings.click()
     return
   }
-  const tab = page
-    .getByRole("navigation", { name: "Primary navigation", exact: true })
-    .getByRole("link", { name: label, exact: true })
+  if (direction === "away") {
+    await openDesktopLauncherItem(page, "Library")
+    return
+  }
+  const back = page
+    .locator(".studio-panel")
+    .getByRole("button", { name: "Back to agents", exact: true })
     .filter({ visible: true })
-  await tab.waitFor({ state: "visible", timeout: 15_000 })
-  await tab.click()
+  await back.waitFor({ state: "visible", timeout: 15_000 })
+  await back.click()
 }
 
-/** Studio app groups start collapsed; select Recents when testing the flat list. */
-/** Organize the studio rail as one Recents list (Organize sidebar ▸ One list). */
-async function selectStudioRecents(page: Page, sidebar: Locator) {
-  await sidebar
-    .getByRole("button", { name: "Chat navigation options", exact: true })
-    .click()
-  await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
-  const recents = page.getByRole("menuitemradio", {
-    name: "One list",
-    exact: true,
-  })
-  await recents.click()
-  await recents.waitFor({ state: "hidden" })
+/** Desktop destinations are launcher items in the panel header (DITTO-1753). */
+async function openDesktopLauncherItem(page: Page, item: string) {
+  const trigger = page
+    .locator(".studio-panel-head, .shell-sidebar-controls")
+    .getByRole("button", { name: /^Apps, code and tools/ })
+    .filter({ visible: true })
+    .first()
+  await trigger.waitFor({ state: "visible", timeout: 15_000 })
+  await trigger.click()
+  await page.getByRole("menuitem", { name: item, exact: true }).click()
 }
 
 /**
- * The studio rail shows Chats, Folders and Customize directly; Agents & AI
- * and Connections are the two halves of Customize, and Friends lives under
- * More. Settings is the footer gear.
+ * Open one agent's chat history in the pane (DITTO-1753 replaced the
+ * organize menu's flat Recents list with per-agent histories).
+ */
+async function openStudioAgentHistory(scope: Locator, agent: string) {
+  const back = scope.getByRole("button", {
+    name: "Back to agents",
+    exact: true,
+  })
+  if (await back.isVisible()) await back.click()
+  // An agent's history is "All chats" in its ··· menu.
+  await scope
+    .getByRole("list", { name: "Agents", exact: true })
+    .getByRole("button", { name: `Ditto actions for ${agent}`, exact: true })
+    .click()
+  await scope
+    .page()
+    .getByRole("menuitem", { name: "All chats", exact: true })
+    .click()
+  const history = scope.getByRole("list", { name: "Chats", exact: true })
+  await history.waitFor({ state: "visible", timeout: 15_000 })
+  return history
+}
+
+/**
+ * There is no rail (DITTO-1753). Library, Customize, Friends and Temporary
+ * chat are launcher items; Agents & AI and Connections are the two halves of
+ * Customize; Settings is the footer gear; Chats is the pane's "Back to
+ * agents". `scope` is the desktop sidebar or the narrow app menu.
  */
 async function clickStudioDestination(
   page: Page,
-  navigation: Locator,
+  scope: Locator,
   label: string
 ) {
   if (label === "Settings") {
-    await navigation
-      .getByRole("button", { name: "Settings", exact: true })
+    await scope.getByRole("button", { name: "Settings", exact: true }).click()
+    return
+  }
+  if (label === "Chats") {
+    await scope
+      .getByRole("button", { name: "Back to agents", exact: true })
+      .filter({ visible: true })
+      .first()
       .click()
     return
   }
-  if (label === "Friends" || label === "Temporary") {
-    await navigation.getByRole("button", { name: "More", exact: true }).click()
-    await page
-      .getByRole("menuitem", {
-        name: label === "Friends" ? "Friends" : "Temporary chat",
-        exact: true,
-      })
+  const launch = async (item: string) => {
+    await scope
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .filter({ visible: true })
+      .first()
       .click()
-    return
+    await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
   if (label === "Agents & AI" || label === "Connections") {
-    await navigation
-      .getByRole("link", { name: "Customize", exact: true })
-      .click()
+    await launch("Customize")
     if (label === "Connections") {
       // Desktop lists both halves of Customize in the sidebar panel; the
       // mobile section picker lists them too.
-      const panelNav = page.locator(".v2-studio-customize-nav")
+      const panelNav = page.locator(".studio-customize-nav")
       if (await panelNav.isVisible().catch(() => false))
         await panelNav
           .getByRole("tab", { name: "Connectors", exact: true })
@@ -800,7 +844,7 @@ async function clickStudioDestination(
     }
     return
   }
-  await navigation.getByRole("link", { name: label, exact: true }).click()
+  await launch(label === "Temporary" ? "Temporary chat" : label)
 }
 
 /** Top edge of the newest prompt row, relative to the top of the scroll view. */
@@ -866,8 +910,8 @@ async function waitForStreamParagraph(page: Page, n = 4) {
 // descriptors only.
 // ---------------------------------------------------------------------------
 
-const CONNECTOR_SCROLLER = ".v2-connector-chat-scroll"
-const CONNECTOR_FIELD = "textarea.v2-connector-composer-field"
+const CONNECTOR_SCROLLER = ".connector-chat-scroll"
+const CONNECTOR_FIELD = "textarea.connector-composer-field"
 const CONNECTOR_TELEGRAM_A = "external:telegram-sim-1"
 const CONNECTOR_TELEGRAM_B = "external:telegram-sim-2"
 
@@ -980,11 +1024,9 @@ async function sampleConnectorPaints(
             max: Math.round(max),
             rows: rows.length,
             first,
-            surface: !!document.querySelector(
-              '[data-testid="v2-connector-chat"]'
-            ),
+            surface: !!document.querySelector('[data-testid="connector-chat"]'),
             skeleton: !!document.querySelector(
-              ".v2-connector-chat-skeleton-surface"
+              ".connector-chat-skeleton-surface"
             ),
             legacy: !!document.querySelector(".messages-scroll-view"),
             active: describeActive(),
@@ -1091,7 +1133,7 @@ async function startConnectorScrollRecorder(page: Page) {
       w.__connectorScrollRecorderStop?.()
       const el = document.querySelector<HTMLElement>(scroller)
       if (!el) throw new Error("connector scroller is missing")
-      const header = document.querySelector<HTMLElement>(".v2-shell-header")
+      const header = document.querySelector<HTMLElement>(".shell-header")
       const t0 = performance.now()
       const now = () => Math.round(performance.now() - t0)
       const LIMIT = 200
@@ -1142,7 +1184,7 @@ async function startConnectorScrollRecorder(page: Page) {
         }
       })
       resize.observe(el)
-      const stream = el.querySelector(".v2-connector-chat-stream")
+      const stream = el.querySelector(".connector-chat-stream")
       if (stream) resize.observe(stream)
       const read = (f: number) => {
         if (record.frames.length >= 600) {
@@ -1150,7 +1192,7 @@ async function startConnectorScrollRecorder(page: Page) {
           return
         }
         const drawer = header?.querySelector<HTMLElement>(
-          ".v2-header-memory-drawer[data-active='true']"
+          ".header-memory-drawer[data-active='true']"
         )
         record.frames.push({
           f,
@@ -1330,8 +1372,8 @@ async function watchConnectorSurfaceSwaps(page: Page) {
         : node.nodeName
     const bearsSurface = (node: Node) =>
       node instanceof Element &&
-      (node.matches(".v2-connector-chat") ||
-        !!node.querySelector(".v2-connector-chat"))
+      (node.matches(".connector-chat") ||
+        !!node.querySelector(".connector-chat"))
     const main = document.querySelector("#main-content")
     if (!main) return
     w.__connectorSwapObserver = new MutationObserver((records) => {
@@ -1430,12 +1472,12 @@ function assertAnchorPreserved(
 
 async function readSettingsSidebarHeader(page: Page) {
   const header = await page
-    .locator(".v2-mobile-utility-header, .v2-mobile-settings-header")
+    .locator(".mobile-utility-header, .mobile-settings-header")
     .evaluate((element) => {
       const back = element.querySelector<HTMLElement>(
         'button[aria-label="Back to Chats"]'
       )
-      const close = element.querySelector<HTMLElement>(".v2-sidebar-close")
+      const close = element.querySelector<HTMLElement>(".sidebar-close")
       const title = element.querySelector<HTMLElement>(":scope > span")
       if (!back || !close || !title) {
         throw new Error("Settings header is missing its title, Back, or Close")
@@ -1488,14 +1530,17 @@ async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { skipLongThread?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   try {
     trace(`${viewport}/${id}: waitForSimulator`)
     await waitForSimulator(page)
-    trace(`${viewport}/${id}: openLongThread`)
-    await openLongThread(page)
+    if (!options.skipLongThread) {
+      trace(`${viewport}/${id}: openLongThread`)
+      await openLongThread(page)
+    }
     // Route/setup transitions happen before the invariant window. Scenarios
     // start from a stable mounted conversation and must not remount from here.
     remountErrorsByPage.set(page, [])
@@ -1809,7 +1854,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     await pulse.run("features.set", { name: "queryOverlay", on: false })
   })
   const desktop = viewportId === "desktop"
-  if (!desktop && (await page.locator(".v2-tab-bar").count()) > 0)
+  if (!desktop && (await page.locator(".tab-bar").count()) > 0)
     throw new Error("Persistent bottom navigation returned")
   const main = await page.locator("#main-content").elementHandle()
   if (!main) throw new Error("Missing main-content")
@@ -1837,7 +1882,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
-    const studioShell = (await page.locator(".v2-studio-shell").count()) > 0
+    const studioShell = (await page.locator(".studio-shell").count()) > 0
     if (desktop) {
       const exitSettings = page.getByRole("button", {
         name: "Exit settings",
@@ -1845,23 +1890,18 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       })
       if (label !== "Settings" && (await exitSettings.isVisible()))
         await exitSettings.click()
-      const navigation =
-        label === "Settings"
-          ? page.locator(".v2-studio-rail")
-          : page.locator(".v2-studio-rail, .v2-studio-primary-nav")
-      await clickStudioDestination(page, navigation, label)
+      await clickStudioDestination(
+        page,
+        page.locator(".desktop-sidebar"),
+        label
+      )
     } else {
       const drawer = await openMobileMenu()
-      const navigation =
-        label === "Settings"
-          ? studioShell
-            ? page.locator(".v2-studio-rail")
-            : drawer.locator(".v2-mobile-app-menu__footer")
-          : drawer.getByRole("navigation", {
-              name: "Primary navigation",
-              exact: true,
-            })
-      await clickStudioDestination(page, navigation, label)
+      await clickStudioDestination(
+        page,
+        studioShell ? drawer : drawer.locator(".mobile-app-menu__footer"),
+        label
+      )
       await drawer.waitFor({ state: "detached" })
     }
   }
@@ -1895,7 +1935,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     for (const [tab, label] of group.tabs) {
       if (desktop) {
         await page
-          .locator(".v2-studio-settings-nav")
+          .locator(".studio-settings-nav")
           .getByRole("tab", { name: label, exact: true })
           .click()
       } else {
@@ -1908,11 +1948,11 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       // Models' narrow section picker owns the visible title; its duplicate
       // navigation heading is deliberately clipped for screen readers.
       const compactTitle = page.locator(
-        ".v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span"
+        ".settings-mobile-section.is-page-title .settings-section-trigger > span"
       )
       const title = (await compactTitle.isVisible())
         ? compactTitle
-        : page.locator(".v2-navigation-space-header h1")
+        : page.locator(".navigation-space-header h1")
       if (await title.count()) {
         const titleLayout = await title.evaluate((node) => {
           const range = document.createRange()
@@ -1962,34 +2002,22 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   if (!desktop) await selectMobileSettingsSection(page, "Account")
   await page
     .locator(
-      '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+      '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
     )
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
-    const nav = page.locator(".v2-studio-settings-nav")
+    const nav = page.locator(".studio-settings-nav")
     if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
       throw new Error("AI page duplicated in Settings")
     await openPrimary("Chats")
-    await page
-      .getByRole("button", { name: "Chat navigation options", exact: true })
-      .first()
-      .click()
-    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
-  } else {
-    await openAgentChatDirectory(page)
-    const contacts = page.getByRole("region", {
-      name: "Dittos and chats",
-      exact: true,
-    })
-    await contacts.getByRole("button", { name: /^Filter chats:/ }).click()
-    await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
   }
+  // Archive is a launcher item on every width (DITTO-1753).
+  await openPrimary("Archive")
   await page
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(".v2-studio-rail, .v2-studio-primary-nav")
   await openPrimary("Library")
   await page
     .locator('[data-main-surface="files"]')
@@ -2008,17 +2036,25 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   await page
     .locator('[data-main-surface="agent-tasks"]')
     .waitFor({ state: "visible" })
-  const taskNavigation = desktop
-    ? primary
-    : (await openMobileMenu()).getByRole("navigation", {
-        name: "Primary navigation",
-        exact: true,
-      })
-  const selected = await taskNavigation
-    .locator('a[aria-current="page"]')
-    .getAttribute("aria-label")
-  if (selected !== "Library")
-    throw new Error(`Tasks left Folders navigation: ${selected}`)
+  // No rail marks the current destination any more: on desktop the panel
+  // still titles the Library; on every width the pane stays off the agents
+  // directory and offers its way back.
+  const taskScope = desktop
+    ? page.locator(".desktop-sidebar")
+    : await openMobileMenu()
+  if (desktop) {
+    const selected = (
+      await page.locator(".studio-panel-head").innerText()
+    ).trim()
+    if (!selected.startsWith("Library"))
+      throw new Error(`Tasks left Folders navigation: ${selected}`)
+  }
+  await taskScope
+    .getByRole("button", { name: "Back to agents", exact: true })
+    .filter({ visible: true })
+    .first()
+    .waitFor()
+  if (!desktop) await closeMobileAppMenu(page)
   visits.push("folders/tasks")
   await openPrimary("Friends")
   await page
@@ -2139,6 +2175,11 @@ async function main() {
       ios?: boolean
       pwa?: boolean
       prepare?: () => Promise<void>
+      /**
+       * Skip the default sim-history-long setup for scenarios that must own the
+       * first conversation fetch (cold-load scenarios).
+       */
+      skipLongThread?: boolean
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
@@ -2148,11 +2189,11 @@ async function main() {
       {
         id: "visible-chat-completion-stays-quiet",
         run: async () => {
-          const peek = page.locator(".v2-top-drawer-peek")
+          const peek = page.locator(".top-drawer-peek")
           // Startup connector notices occupy the same FIFO lane. Clear them
           // before checking which of this scenario's frames earns a peek.
           for (let i = 0; i < 15 && (await peek.isVisible()); i++) {
-            const dismiss = peek.locator(".v2-top-drawer-dismiss")
+            const dismiss = peek.locator(".top-drawer-dismiss")
             if (await dismiss.isVisible()) await dismiss.click()
             else await peek.waitFor({ state: "hidden", timeout: 10_000 })
           }
@@ -2195,7 +2236,7 @@ async function main() {
           if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
             throw new Error("Visible chat completion raised a drawer peek")
           }
-          await peek.locator(".v2-top-drawer-dismiss").click()
+          await peek.locator(".top-drawer-dismiss").click()
           if (await peek.filter({ hasText: "qa-visible-completion" }).count()) {
             throw new Error("Visible chat completion queued a drawer peek")
           }
@@ -2206,7 +2247,7 @@ async function main() {
             "company-graph"
           )
           await peek.filter({ hasText: "qa-other-graph-completion" }).waitFor()
-          await peek.locator(".v2-top-drawer-dismiss").click()
+          await peek.locator(".top-drawer-dismiss").click()
           await emit(
             "qa-background-task",
             "sim-history-long",
@@ -2274,7 +2315,7 @@ async function main() {
               const input = node as HTMLTextAreaElement
               const rect = input.getBoundingClientRect()
               const shell = document
-                .querySelector(".v2-product-shell")!
+                .querySelector(".product-shell")!
                 .getBoundingClientRect()
               return {
                 android: document.body.classList.contains("platform-android"),
@@ -2331,7 +2372,7 @@ async function main() {
             undefined,
             { timeout: 15_000 }
           )
-          const bell = page.locator(".v2-card-indicator-toggle")
+          const bell = page.locator(".card-indicator-toggle")
           await bell.waitFor({ state: "visible", timeout: 15_000 })
           const unreadCount = async (): Promise<number> => {
             const label = (await bell.getAttribute("aria-label")) ?? ""
@@ -2373,7 +2414,7 @@ async function main() {
             (expected) => {
               const label =
                 document
-                  .querySelector(".v2-card-indicator-toggle")
+                  .querySelector(".card-indicator-toggle")
                   ?.getAttribute("aria-label") ?? ""
               return Number(label.match(/(\d+) unread/)?.[1] ?? 0) === expected
             },
@@ -2389,7 +2430,7 @@ async function main() {
 
           await bell.click()
           const notification = page
-            .locator(".v2-notification-row")
+            .locator(".notification-row")
             .filter({ hasText: "Conversation summarized" })
           await notification.waitFor({ state: "visible", timeout: 15_000 })
           if (
@@ -2413,8 +2454,7 @@ async function main() {
           // Exercise measurement during a slow sidebar close: the detail is
           // visible before its ancestor stage has finished scaling back to 1.
           await page.addStyleTag({
-            content:
-              ".v2-shell-stage { transition-duration: 1500ms !important; }",
+            content: ".shell-stage { transition-duration: 1500ms !important; }",
           })
           await page.evaluate(() => {
             const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
@@ -2470,10 +2510,10 @@ async function main() {
               .click()
             const detail =
               viewport.id === "desktop"
-                ? page.locator(".v2-chat-contact-detail")
+                ? page.locator(".chat-contact-detail")
                 : page
                     .locator('[data-main-surface="chat-contact"]')
-                    .locator(".v2-chat-contact-detail")
+                    .locator(".chat-contact-detail")
             await detail
               .getByRole("tablist", { name: `${name} resources`, exact: true })
               .waitFor()
@@ -2483,7 +2523,7 @@ async function main() {
             await page.waitForFunction(
               () =>
                 !document
-                  .querySelector(".v2-shell-stage")
+                  .querySelector(".shell-stage")
                   ?.getAnimations()
                   .some(
                     (animation) =>
@@ -2493,18 +2533,17 @@ async function main() {
               { timeout: 15_000 }
             )
             const geometry = await detail.evaluate((element) => {
-              const tabs = element.querySelector<HTMLElement>(
-                ".v2-chat-contact-tabs"
-              )!
+              const tabs =
+                element.querySelector<HTMLElement>(".chat-contact-tabs")!
               const panel = element.querySelector<HTMLElement>(
-                ".v2-chat-contact-panel"
+                ".chat-contact-panel"
               )!
               const r = element.getBoundingClientRect()
               const t = tabs.getBoundingClientRect()
               const p = panel.getBoundingClientRect()
               return {
                 links: element.querySelectorAll(
-                  ".v2-chat-contact-linked-agents > button"
+                  ".chat-contact-linked-agents > button"
                 ).length,
                 tabsHeight: t.height,
                 panelHeight: p.height,
@@ -2690,11 +2729,11 @@ async function main() {
                   identity.main === document.querySelector("#main-content"),
                 mainRemoved: identity.mainRemoved,
                 fetchedUnread: !!document.querySelector(
-                  ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                  ".chat-contact-conversations .chat-conversation-button .chat-contact-row__unread"
                 ),
                 unreadGeometry: (() => {
                   const dot = document.querySelector<HTMLElement>(
-                    ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                    ".chat-contact-conversations .chat-conversation-button .chat-contact-row__unread"
                   )
                   const row = dot?.closest("button")
                   const copy = row?.querySelector("strong")?.parentElement
@@ -2704,11 +2743,11 @@ async function main() {
                   const c = copy.getBoundingClientRect()
                   const r = row.getBoundingClientRect()
                   const readRow = document.querySelector<HTMLElement>(
-                    '.v2-chat-contact-conversations [data-chat-thread-id="sim-scoped-focus-read-thread"]'
+                    '.chat-contact-conversations [data-chat-thread-id="sim-scoped-focus-read-thread"]'
                   )
                   if (
                     !readRow ||
-                    readRow.querySelector(".v2-chat-contact-row__unread")
+                    readRow.querySelector(".chat-contact-row__unread")
                   )
                     throw new Error("Missing unmarked read-row control")
                   return {
@@ -2763,7 +2802,7 @@ async function main() {
         id: "v2-desktop-sidebar-resize-preserves-reader",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop resize" }
-          const sidebar = page.locator(".v2-desktop-sidebar")
+          const sidebar = page.locator(".desktop-sidebar")
           const handle = page.getByRole("separator", { name: "Resize sidebar" })
           await handle.waitFor({ state: "visible" })
           const dragTo = async (width: number) => {
@@ -2907,7 +2946,7 @@ async function main() {
         run: async () => {
           if (viewport.id !== "desktop")
             return { skipped: "desktop sidebar surface widths" }
-          const sidebar = page.locator(".v2-desktop-sidebar")
+          const sidebar = page.locator(".desktop-sidebar")
           const handle = page.getByRole("separator", { name: "Resize sidebar" })
           await handle.waitFor({ state: "visible" })
           const panelBox = await sidebar.boundingBox()
@@ -2926,10 +2965,10 @@ async function main() {
           const measure = () =>
             sidebar.evaluate((element) => {
               const logo = element
-                .querySelector(".v2-studio-brand")!
+                .querySelector(".studio-brand")!
                 .getBoundingClientRect()
               const toggle = element
-                .querySelector(".v2-studio-sidebar-toggle")!
+                .querySelector(".studio-sidebar-toggle")!
                 .getBoundingClientRect()
               return {
                 width: element.getBoundingClientRect().width,
@@ -2942,7 +2981,7 @@ async function main() {
             })
           const waitForWidth = async (width: number) => {
             await page.waitForFunction((width) => {
-              const sidebar = document.querySelector(".v2-desktop-sidebar")
+              const sidebar = document.querySelector(".desktop-sidebar")
               return (
                 !!sidebar &&
                 Math.abs(sidebar.getBoundingClientRect().width - width) <= 1
@@ -2956,7 +2995,7 @@ async function main() {
             return state
           }
           const chat = await waitForWidth(373)
-          const appGroups = sidebar.locator(".v2-studio-app-group-toggle")
+          const appGroups = sidebar.locator(".studio-app-group-toggle")
           await appGroups.first().waitFor({ state: "visible" })
           if (
             (await appGroups.count()) < 2 ||
@@ -2973,7 +3012,7 @@ async function main() {
             page.waitForFunction(
               (expanded) => {
                 const toggle = document.querySelector(
-                  ".v2-desktop-sidebar .v2-studio-app-group-toggle"
+                  ".desktop-sidebar .studio-app-group-toggle"
                 )
                 const arrow = toggle?.querySelector('[data-v2-icon="down"]')
                 if (
@@ -3004,7 +3043,7 @@ async function main() {
           const appGroupState = await sidebar.evaluateHandle((element) =>
             [
               ...element.querySelectorAll<HTMLElement>(
-                ".v2-studio-app-group-toggle"
+                ".studio-app-group-toggle"
               ),
             ]
               .slice(0, 2)
@@ -3051,7 +3090,7 @@ async function main() {
                   .click()
                 await page
                   .locator(
-                    '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+                    '.settings-surface-scroll[data-navigation-space="settings"], .account-surface'
                   )
                   .first()
                   .waitFor({ state: "visible" })
@@ -3170,7 +3209,7 @@ async function main() {
         run: async () => {
           if (viewport.id !== "desktop")
             return { skipped: "desktop compact shell geometry" }
-          if ((await page.locator(".v2-studio-shell").count()) === 0)
+          if ((await page.locator(".studio-shell").count()) === 0)
             return { skipped: "Studio desktop shell geometry" }
           await page.evaluate(async () => {
             const pulse = window.__SOLID_PULSE__
@@ -3179,12 +3218,12 @@ async function main() {
             await pulse.run("features.set", { name: "queryOverlay", on: false })
           })
 
-          const sidebar = page.locator(".v2-desktop-sidebar")
-          const header = page.locator(".v2-shell-header")
+          const sidebar = page.locator(".desktop-sidebar")
+          const header = page.locator(".shell-header")
           const resizer = page.getByRole("separator", {
             name: "Resize sidebar",
           })
-          const memory = header.locator(".v2-workspace-trigger")
+          const memory = header.locator(".workspace-trigger")
           const textarea = page.getByTestId("chat-composer-textarea")
           const draft = "Keep this draft through compact desktop shell changes"
           await textarea.fill(draft)
@@ -3202,8 +3241,8 @@ async function main() {
             throw new Error("compact shell requires a mid-history reader")
 
           const probe = await page.evaluateHandle(() => {
-            const sidebar = document.querySelector(".v2-desktop-sidebar")!
-            const header = document.querySelector(".v2-shell-header")!
+            const sidebar = document.querySelector(".desktop-sidebar")!
+            const header = document.querySelector(".shell-header")!
             const main = document.querySelector<HTMLElement>("#main-content")!
             const feed = document.querySelector(".messages-scroll-view")!
             const field = document.querySelector<HTMLTextAreaElement>(
@@ -3224,27 +3263,26 @@ async function main() {
             const measure = () => {
               const sidebarBox = sidebar.getBoundingClientRect()
               const toggle = sidebar.querySelector<HTMLButtonElement>(
-                ".v2-studio-sidebar-toggle"
+                ".studio-sidebar-toggle"
               )
               if (!toggle) throw new Error("sidebar toggle is missing")
               const toggleBox = toggle.getBoundingClientRect()
-              const logo =
-                sidebar.querySelector<HTMLElement>(".v2-studio-brand")
+              const logo = sidebar.querySelector<HTMLElement>(".studio-brand")
               if (!logo) throw new Error("sidebar logo is missing")
               const logoBox = logo.getBoundingClientRect()
               const headerBox = header.getBoundingClientRect()
-              const backing = header.querySelector(".v2-studio-header-card")
+              const backing = header.querySelector(".studio-header-card")
               const backingBox = backing?.getBoundingClientRect()
               const headerStyle = getComputedStyle(header)
               const backingStyle = backing ? getComputedStyle(backing) : null
-              const stage = header.closest(".v2-shell-stage")!
+              const stage = header.closest(".shell-stage")!
               const stageBox = stage.getBoundingClientRect()
               const edge = getComputedStyle(stage, "::before")
-              const shell = stage.closest(".v2-product-shell")!
+              const shell = stage.closest(".product-shell")!
               const shellStyle = getComputedStyle(shell)
               const outerCorner = getComputedStyle(shell, "::after")
               const composerLayer = field.closest(
-                ".v2-primary-compose-shell, .chat-compose-boundary"
+                ".primary-compose-shell, .chat-compose-boundary"
               )
               return {
                 sidebarState: sidebar.getAttribute("data-sidebar-state"),
@@ -3308,7 +3346,7 @@ async function main() {
                   backingStyle?.backgroundColor === headerStyle.backgroundColor,
                 outerCorner: {
                   radius: Number.parseFloat(
-                    shellStyle.getPropertyValue("--v2-shell-corner-radius")
+                    shellStyle.getPropertyValue("--app-shell-corner-radius")
                   ),
                   sidebarRadius: Number.parseFloat(
                     getComputedStyle(sidebar).borderBottomRightRadius
@@ -3529,7 +3567,7 @@ async function main() {
 
             await memory.click()
             await header
-              .locator('.v2-header-memory-drawer[data-active="true"]')
+              .locator('.header-memory-drawer[data-active="true"]')
               .waitFor({ state: "visible" })
             await settle()
             await assertStable("memory-open")
@@ -3666,19 +3704,22 @@ async function main() {
               width: fullViewport.width,
               height: 450,
             })
-            await sidebar.locator(".v2-studio-primary-nav").hover()
+            // No rail (DITTO-1753): wheel over the agents list instead.
+            await sidebar
+              .getByRole("list", { name: "Agents", exact: true })
+              .hover()
             await page.mouse.wheel(0, 300)
             await page.waitForFunction(() => {
               const panel = document.querySelector(
-                ".v2-desktop-sidebar .v2-studio-sidebar"
+                ".desktop-sidebar .studio-sidebar"
               )
               return !!panel && panel.scrollTop > 0
             })
-            const account = sidebar.locator(".v2-studio-account")
-            await sidebar.locator(".v2-studio-footer-settings").focus()
+            const account = sidebar.locator(".studio-account")
+            await sidebar.locator(".studio-footer-settings").focus()
             await page.keyboard.press("Tab")
             const shortViewport = await account.evaluate((element) => {
-              const panel = element.closest(".v2-studio-sidebar")!
+              const panel = element.closest(".studio-sidebar")!
               const bounds = panel.getBoundingClientRect()
               const footer = element.closest("footer")!.getBoundingClientRect()
               const account = element.getBoundingClientRect()
@@ -3722,7 +3763,7 @@ async function main() {
         run: () => runSidebarCreateActions(page),
       },
       {
-        // Folding the panel changes only the panel: the rail and the page's
+        // Folding the pane changes only the pane: the top-bar controls and the page's
         // vertical layout stay put on every desktop destination.
         id: "v2-desktop-sidebar-fold-keeps-layout",
         run: () => runSidebarFoldLayout(page, viewport.id),
@@ -3743,7 +3784,7 @@ async function main() {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
             return { skipped: "V2-only desktop sidebar contract" }
           }
-          const sidebar = page.locator(".v2-desktop-sidebar")
+          const sidebar = page.locator(".desktop-sidebar")
           const resizer = page.getByRole("separator", {
             name: "Resize sidebar",
           })
@@ -3755,7 +3796,7 @@ async function main() {
           const minimumWidth = Number(
             await resizer.getAttribute("aria-valuemin")
           )
-          const header = sidebar.locator(".v2-studio-brand-row")
+          const header = sidebar.locator(".studio-brand-row")
           let metrics: Record<string, unknown> = {}
           try {
             // Exercise the real separator's supported Home action rather than
@@ -3764,7 +3805,7 @@ async function main() {
             await page.keyboard.press("Home")
             await page.waitForFunction(() => {
               const separator = document.querySelector(
-                '[data-testid="v2-desktop-sidebar-resizer"]'
+                '[data-testid="desktop-sidebar-resizer"]'
               )
               return (
                 separator?.getAttribute("aria-valuenow") ===
@@ -3772,11 +3813,11 @@ async function main() {
               )
             })
             const layout = await header.evaluate((element) => {
-              const title = element.querySelector(".v2-wordmark")
+              const title = element.querySelector(".wordmark")
               if (!title) throw new Error("Ditto wordmark is missing")
               const bounds = element.getBoundingClientRect()
               const titleBox = title.getBoundingClientRect()
-              const sidebar = element.closest(".v2-desktop-sidebar")!
+              const sidebar = element.closest(".desktop-sidebar")!
               return {
                 sidebarWidth: sidebar.getBoundingClientRect().width,
                 headerLeft: bounds.left,
@@ -3800,18 +3841,20 @@ async function main() {
                     }
                   }
                 ),
+                // No rail (DITTO-1753): the agents are the pane's rows.
                 destinations: [
                   ...sidebar.querySelectorAll(
-                    ".v2-studio-primary-nav .v2-sidebar-nav-button"
+                    'ul[aria-label="Agents"] .bot-row__open'
                   ),
                 ].map((link) => {
-                  const label = link.querySelector<HTMLElement>("strong")!
+                  // Long names ellipsize by design, so the name's own box
+                  // (not its text run) must stay inside the row.
+                  const label =
+                    link.querySelector<HTMLElement>(".bot-row__name")!
                   const box = link.getBoundingClientRect()
-                  const text = document.createRange()
-                  text.selectNodeContents(label)
-                  const textBox = text.getBoundingClientRect()
+                  const textBox = label.getBoundingClientRect()
                   return {
-                    label: link.getAttribute("aria-label"),
+                    label: label.textContent?.trim(),
                     left: box.left,
                     right: box.right,
                     labelLeft: textBox.left,
@@ -3884,16 +3927,15 @@ async function main() {
               )
             )
               throw new Error(
-                `Primary destinations are clipped at minimum sidebar width: ${JSON.stringify(layout.destinations)}`
+                `Agent rows are clipped at minimum sidebar width: ${JSON.stringify(layout.destinations)}`
               )
+            // The panel-header launcher replaced the organize menu.
             await sidebar
-              .getByRole("button", {
-                name: "Chat navigation options",
-                exact: true,
-              })
+              .locator(".studio-panel-head")
+              .getByRole("button", { name: /^Apps, code and tools/ })
               .click()
             await page
-              .getByRole("menuitem", { name: "All chats", exact: true })
+              .getByRole("menuitem", { name: "Library", exact: true })
               .waitFor({ state: "visible" })
             metrics = { ...layout, menuOpened: true }
           } finally {
@@ -3906,7 +3948,7 @@ async function main() {
               (width) =>
                 Math.abs(
                   (document
-                    .querySelector(".v2-desktop-sidebar")
+                    .querySelector(".desktop-sidebar")
                     ?.getBoundingClientRect().width ?? 0) - width
                 ) <= 1,
               originalWidth
@@ -3916,59 +3958,60 @@ async function main() {
         },
       },
       {
-        // Studio keeps By app / One list in the chats section menu; All chats opens Chats home.
+        // The organize menu is gone (DITTO-1753). The panel header's
+        // launcher is the chat pane's one menu: it opens over an open chat
+        // without replacing it, Escape returns focus to it, and an item
+        // navigates (Archive here) while the chat shell stays mounted.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
           await page.evaluate(() =>
             window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
-          const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
-          const options = sidebar.getByRole("button", {
-            name: "Chat navigation options",
-            exact: true,
-          })
-          await options.waitFor({ state: "visible", timeout: 15_000 })
-          const organize = async (name: "By app" | "One list") => {
-            await options.click()
+          const sidebar = page.locator(".desktop-sidebar .studio-sidebar")
+          await sidebar
+            .getByRole("list", { name: "Agents", exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+          const trigger = sidebar
+            .locator(".studio-panel-head")
+            .getByRole("button", { name: /^Apps, code and tools/ })
+          await trigger.waitFor({ state: "visible", timeout: 15_000 })
+          await trigger.click()
+          const items = ["Library", "Customize", "Archive"]
+          for (const name of items)
             await page
-              .getByRole("menuitem", { name: /Organize sidebar/ })
-              .click()
-            const choice = page.getByRole("menuitemradio", {
-              name,
-              exact: true,
-            })
-            await choice.waitFor({ state: "visible" })
-            return choice
-          }
-          const apps = await organize("By app")
-          if ((await apps.getAttribute("aria-checked")) !== "true")
-            throw new Error("By app is not the default rail organization")
+              .getByRole("menuitem", { name, exact: true })
+              .waitFor({ state: "visible" })
+          await page.keyboard.press("Escape")
           await page
-            .getByRole("menuitemradio", { name: "One list", exact: true })
+            .getByRole("menuitem", { name: "Library", exact: true })
+            .waitFor({ state: "detached" })
+          if (
+            !(await trigger.evaluate((node) => node === document.activeElement))
+          )
+            throw new Error("Closing the launcher lost its trigger focus")
+          if (
+            (await page.evaluate(
+              () => window.__dittoSimulator!.activeChat().threadId
+            )) !== "sim-agent-ops-main"
+          )
+            throw new Error("Opening the launcher changed the open chat")
+          await trigger.click()
+          await page
+            .getByRole("menuitem", { name: "Archive", exact: true })
             .click()
-          await sidebar
-            .getByRole("region", { name: "Recents", exact: true })
-            .waitFor({ state: "visible" })
-          await (await organize("By app")).click()
-          await sidebar
-            .locator(".v2-studio-app-group-toggle")
-            .first()
+          await page
+            .locator('[data-main-surface="archived"]')
             .waitFor({ state: "visible" })
           if (
-            await sidebar
-              .getByRole("region", { name: "Recents", exact: true })
-              .count()
+            !(await main.evaluate(
+              (node) => node === document.getElementById("main-content")
+            ))
           )
-            throw new Error("By app did not replace the flat Recents view")
-          await options.click()
-          await page
-            .getByRole("menuitem", { name: "All chats", exact: true })
-            .click()
-          await page
-            .getByRole("region", { name: "Chats home", exact: true })
-            .waitFor({ state: "visible" })
-          return { allChatsMenu: true, filterChoices: ["By app", "One list"] }
+            throw new Error("Launcher navigation replaced #main-content")
+          return { launcherItems: items, focusReturned: true, sameMain: true }
         },
       },
       {
@@ -3996,7 +4039,7 @@ async function main() {
           await overview.waitFor({ state: "visible", timeout: 15_000 })
           const metrics = await drawer.evaluate((element) => {
             const bounds = element.getBoundingClientRect()
-            const header = document.querySelector(".v2-shell-header")!
+            const header = document.querySelector(".shell-header")!
             const headerBounds = header.getBoundingClientRect()
             return {
               top: bounds.top,
@@ -4005,7 +4048,7 @@ async function main() {
               viewportWidth: document.documentElement.clientWidth,
               attached: Math.abs(bounds.top - headerBounds.bottom) <= 1,
               hasChatDirectory: !!element.querySelector(
-                ".v2-chat-contacts__directory, .v2-chat-contact-panel"
+                ".chat-contacts__directory, .chat-contact-panel"
               ),
             }
           })
@@ -4042,7 +4085,7 @@ async function main() {
           await textarea.click()
 
           const recall = page.locator(
-            '.v2-composer-context-panel > button[aria-label^="Memory recall"]'
+            '.composer-context-panel > button[aria-label^="Memory recall"]'
           )
           await recall.waitFor({ state: "visible", timeout: 15_000 })
           // Recall is a menu trigger, not a toggle: aria-pressed reports the
@@ -4139,13 +4182,13 @@ async function main() {
           // Recall is also a menu trigger now, so scope this to the model chip
           // rather than "the context panel's menu button".
           const modelContext = page.locator(
-            ".v2-composer-context-panel > button.v2-composer-model-chip"
+            ".composer-context-panel > button.composer-model-chip"
           )
           const modelExpandedBefore =
             await modelContext.getAttribute("aria-expanded")
           const modelLabelBefore = await modelContext.getAttribute("aria-label")
           const draftBefore = await textarea.inputValue()
-          const deck = page.locator(".v2-composer-context-deck")
+          const deck = page.locator(".composer-context-deck")
           const contextBox = await deck.boundingBox()
           const modelBox = await modelContext.boundingBox()
           if (!modelBox) throw new Error("Model context has no touch target")
@@ -4206,13 +4249,11 @@ async function main() {
               )
             })
           const drawerMetrics = await page.evaluate(() => {
-            const command = document.querySelector(".v2-mobile-command-region")
+            const command = document.querySelector(".mobile-command-region")
             const form = command?.querySelector(".composer-form-body")
-            const deck = form?.querySelector(".v2-composer-context-deck")
-            const drawer = deck?.querySelector(
-              ".v2-composer-model-drawer-panel"
-            )
-            const context = deck?.querySelector(".v2-composer-context-panel")
+            const deck = form?.querySelector(".composer-context-deck")
+            const drawer = deck?.querySelector(".composer-model-drawer-panel")
+            const context = deck?.querySelector(".composer-context-panel")
             if (!command || !form || !deck || !drawer || !context) {
               throw new Error("mobile model drawer is incomplete")
             }
@@ -4243,7 +4284,7 @@ async function main() {
                 bounds
               ),
               portalCount: document.querySelectorAll(
-                ".v2-composer-context-menu, .v2-composer-context-submenu"
+                ".composer-context-menu, .composer-context-submenu"
               ).length,
               viewportWidth: innerWidth,
               viewportHeight: innerHeight,
@@ -4318,7 +4359,7 @@ async function main() {
           await drawer.waitFor({ state: "hidden", timeout: 15_000 })
           await page
             .waitForFunction(
-              () => document.activeElement?.matches(".v2-composer-model-chip"),
+              () => document.activeElement?.matches(".composer-model-chip"),
               undefined,
               { timeout: 5000 }
             )
@@ -4326,10 +4367,10 @@ async function main() {
               const focus = await page.evaluate(() => ({
                 active: document.activeElement?.tagName,
                 modelExpanded: document
-                  .querySelector(".v2-composer-model-chip")
+                  .querySelector(".composer-model-chip")
                   ?.getAttribute("aria-expanded"),
                 layout: document
-                  .querySelector(".v2-composer-context-deck")
+                  .querySelector(".composer-context-deck")
                   ?.getAttribute("data-layout"),
               }))
               throw new Error(
@@ -4395,8 +4436,8 @@ async function main() {
             await pulse.run("features.set", { name: "queryOverlay", on: false })
           })
           const composer = page.getByTestId("chat-composer-textarea")
-          const trigger = page.locator(".v2-composer-model-chip")
-          const panel = page.locator(".v2-composer-model-picker-panel")
+          const trigger = page.locator(".composer-model-chip")
+          const panel = page.locator(".composer-model-picker-panel")
           const draft = "Keep this draft while browsing the full model catalog"
           await composer.fill(draft)
           await composer.focus()
@@ -4507,7 +4548,7 @@ async function main() {
             )
             const geometry = await panel.evaluate((element) => {
               const form = element.closest(".composer-form-body")
-              const command = element.closest(".v2-mobile-command-region")
+              const command = element.closest(".mobile-command-region")
               const box = element.getBoundingClientRect()
               const viewport = window.visualViewport
               return {
@@ -4590,10 +4631,10 @@ async function main() {
             await providers
               .getByRole("button", { name: /^OpenRouter\b/ })
               .click()
-            const results = panel.locator(".v2-model-picker")
+            const results = panel.locator(".model-picker")
             await page.waitForFunction(() => {
               const list = document.querySelector(
-                ".v2-composer-model-picker-panel .v2-model-picker"
+                ".composer-model-picker-panel .model-picker"
               )
               return (
                 !!list &&
@@ -4612,7 +4653,7 @@ async function main() {
             await page.waitForFunction(
               () =>
                 (document.querySelector(
-                  ".v2-composer-model-picker-panel .v2-model-picker"
+                  ".composer-model-picker-panel .model-picker"
                 )?.scrollTop ?? 0) > 20
             )
             await assertStable("provider-and-inner-scroll")
@@ -4625,7 +4666,7 @@ async function main() {
             await page.keyboard.press("Escape")
             await panel.waitFor({ state: "hidden" })
             await page.waitForFunction(() =>
-              document.activeElement?.matches(".v2-composer-model-chip")
+              document.activeElement?.matches(".composer-model-chip")
             )
             await assertStable("escaped")
             if ((await trigger.getAttribute("aria-label")) !== modelLabel)
@@ -4666,7 +4707,7 @@ async function main() {
 
           await openAgentChatDirectory(page)
           const directory = page.locator(
-            '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
+            '.chat-contacts[aria-label="Dittos and chats"] .chat-contacts__directory'
           )
           await directory.waitFor({ state: "visible", timeout: 45_000 })
 
@@ -4674,10 +4715,10 @@ async function main() {
             page.evaluate(async () => {
               const main = document.querySelector<HTMLElement>("#main-content")
               const contacts = document.querySelector<HTMLElement>(
-                '.v2-chat-contacts[aria-label="Dittos and chats"]'
+                '.chat-contacts[aria-label="Dittos and chats"]'
               )
               const directory = contacts?.querySelector<HTMLElement>(
-                ".v2-chat-contacts__directory"
+                ".chat-contacts__directory"
               )
               if (!main || !contacts || !directory) {
                 throw new Error("mobile Chats surface is incomplete")
@@ -4704,16 +4745,16 @@ async function main() {
                 )
               )
 
-              const rows = directory.querySelectorAll(".v2-chat-contact-row")
+              const rows = directory.querySelectorAll(".chat-contact-row")
               const finalRow = rows.item(rows.length - 1)
               if (!finalRow) throw new Error("Chats directory has no rows")
               const pager = directory.querySelector<HTMLElement>(
-                '.v2-chat-contacts__sentinel button[aria-label="Load older Dittos"]'
+                '.chat-contacts__sentinel button[aria-label="Load older Dittos"]'
               )
               // Messaging apps now precede Agents. The explicit agent pager is
               // the terminal flow block until exhausted, not the final row.
               const terminal =
-                pager?.closest<HTMLElement>(".v2-chat-contacts__sentinel") ??
+                pager?.closest<HTMLElement>(".chat-contacts__sentinel") ??
                 finalRow
               const terminalBox = terminal.getBoundingClientRect()
               const pagerBox = pager?.getBoundingClientRect()
@@ -4730,7 +4771,7 @@ async function main() {
                   getComputedStyle(directory).paddingBottom
                 ),
                 pageDirectoryCount: document.querySelectorAll(
-                  ".v2-mobile-chat-directory"
+                  ".mobile-chat-directory"
                 ).length,
                 outerScrollRange:
                   document.documentElement.scrollHeight -
@@ -4933,11 +4974,11 @@ async function main() {
 
           const metrics = await page.evaluate(() => {
             const form = document.querySelector(".composer-form-body")
-            const header = document.querySelector(".v2-shell-header")
-            const sendSlot = document.querySelector(".v2-composer-send-slot")
-            const sidebar = document.querySelector(".v2-desktop-sidebar")
+            const header = document.querySelector(".shell-header")
+            const sendSlot = document.querySelector(".composer-send-slot")
+            const sidebar = document.querySelector(".desktop-sidebar")
             const studioSidebar = document.querySelector(
-              ".v2-studio-sidebar:not(.is-mobile)"
+              ".studio-sidebar:not(.is-mobile)"
             )
             if (!form || !header || !sendSlot) {
               throw new Error("composer card is incomplete")
@@ -4954,7 +4995,7 @@ async function main() {
             const formStyle = getComputedStyle(form)
             const headerStyle = getComputedStyle(header)
             return {
-              studio: Boolean(header.closest(".v2-studio-shell")),
+              studio: Boolean(header.closest(".studio-shell")),
               formWidth: formBox.width,
               formCenter: formBox.left + formBox.width / 2,
               conversationWidth: messageBox.width,
@@ -5040,7 +5081,7 @@ async function main() {
           }
 
           const textarea = page.getByTestId("chat-composer-textarea")
-          const deck = page.locator(".v2-composer-context-deck")
+          const deck = page.locator(".composer-context-deck")
           const settleDrawer = () =>
             page.waitForFunction(
               () => {
@@ -5063,11 +5104,11 @@ async function main() {
             )
           await textarea.focus()
           await page
-            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .locator('.composer-context-deck[data-layout="context"]')
             .waitFor({ state: "attached", timeout: 15_000 })
           await page
             .locator(
-              '.v2-composer-context-panel[data-active="true"] .v2-composer-model-chip'
+              '.composer-context-panel[data-active="true"] .composer-model-chip'
             )
             .waitFor({ state: "visible", timeout: 15_000 })
 
@@ -5103,7 +5144,7 @@ async function main() {
           await settleDrawer()
           const metrics = await page.evaluate(() => {
             const shelf = document.querySelector(
-              '.v2-composer-context-deck[data-layout="scroll"]'
+              '.composer-context-deck[data-layout="scroll"]'
             )
             const jump = document.querySelector(
               '[data-testid="composer-scroll-to-bottom"]'
@@ -5112,12 +5153,12 @@ async function main() {
               '[data-testid="chat-composer-textarea"]'
             )
             const form = document.querySelector(".composer-form-body")
-            const header = document.querySelector(".v2-shell-header")
+            const header = document.querySelector(".shell-header")
             const commandRegion = document.querySelector(
-              ".v2-mobile-command-region"
+              ".mobile-command-region"
             )
             const contextPanel = document.querySelector(
-              ".v2-composer-context-panel"
+              ".composer-context-panel"
             )
             if (
               !shelf ||
@@ -5135,7 +5176,7 @@ async function main() {
             const jumpBox = jump.getBoundingClientRect()
             const messageBox = message.getBoundingClientRect()
             const formBox = form.getBoundingClientRect()
-            const model = contextPanel.querySelector(".v2-composer-model-chip")
+            const model = contextPanel.querySelector(".composer-model-chip")
             const shelfStyle = getComputedStyle(shelf)
             const formStyle = getComputedStyle(form)
             const contextStyle = getComputedStyle(contextPanel)
@@ -5167,7 +5208,7 @@ async function main() {
             }
 
             return {
-              studio: Boolean(header.closest(".v2-studio-shell")),
+              studio: Boolean(header.closest(".studio-shell")),
               headerRadius: headerStyle.borderRadius,
               headerTopBorder: Number.parseFloat(headerStyle.borderTopWidth),
               headerLeftBorder: Number.parseFloat(headerStyle.borderLeftWidth),
@@ -5393,11 +5434,9 @@ async function main() {
             await page.waitForFunction(
               () => {
                 const reading = window.__dittoReadChatScroll?.()
-                const shelf = document.querySelector(
-                  ".v2-composer-context-deck"
-                )
+                const shelf = document.querySelector(".composer-context-deck")
                 const jumpPanel = document.querySelector(
-                  ".v2-composer-scroll-panel"
+                  ".composer-scroll-panel"
                 )
                 return (
                   !!reading &&
@@ -5418,7 +5457,7 @@ async function main() {
                 '[data-testid="composer-scroll-to-bottom"]'
               ).length,
               layout: document
-                .querySelector(".v2-composer-context-deck")
+                .querySelector(".composer-context-deck")
                 ?.getAttribute("data-layout"),
             }))
             throw new Error(
@@ -5463,9 +5502,7 @@ async function main() {
             await navigateMobilePrimary(page, destination.label)
             await page.waitForTimeout(250)
             const metrics = await page.evaluate((originalMain) => {
-              const command = document.querySelector(
-                ".v2-mobile-command-region"
-              )
+              const command = document.querySelector(".mobile-command-region")
               const form = document.querySelector(".composer-form-body")
               const textarea = document.querySelector(
                 '[data-testid="chat-composer-textarea"]'
@@ -5497,7 +5534,7 @@ async function main() {
                   originalMain.isConnected &&
                   originalMain === document.querySelector("#main-content"),
                 primaryTabs: document.querySelectorAll(
-                  '.v2-tab-bar, [aria-label="Primary tabs"]'
+                  '.tab-bar, [aria-label="Primary tabs"]'
                 ).length,
                 composerCount: document.querySelectorAll(
                   '[data-testid="chat-composer-textarea"]'
@@ -5609,23 +5646,24 @@ async function main() {
               await openAgentChatDirectory(page)
 
               const directory = page.locator(
-                '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
+                '.chat-contacts[aria-label="Dittos and chats"] .chat-contacts__directory'
               )
-              const lastRow = directory.locator(".v2-chat-contact-row").last()
+              const lastRow = directory.locator(".chat-contact-row").last()
               await directory.waitFor({ state: "visible", timeout: 45_000 })
               await lastRow.scrollIntoViewIfNeeded()
               await lastRow.focus()
 
               const metrics = await page.evaluate(() => {
                 const contacts = document.querySelector<HTMLElement>(
-                  '.v2-chat-contacts[aria-label="Dittos and chats"]'
+                  '.chat-contacts[aria-label="Dittos and chats"]'
                 )
                 const directoryElement = contacts?.querySelector<HTMLElement>(
-                  ".v2-chat-contacts__directory"
+                  ".chat-contacts__directory"
                 )
-                const rows = directoryElement?.querySelectorAll<HTMLElement>(
-                  ".v2-chat-contact-row"
-                )
+                const rows =
+                  directoryElement?.querySelectorAll<HTMLElement>(
+                    ".chat-contact-row"
+                  )
                 const lastRowElement = rows?.item(rows.length - 1) ?? null
                 if (!directoryElement || !lastRowElement) {
                   throw new Error("narrow Chats directory is incomplete")
@@ -5658,10 +5696,10 @@ async function main() {
                   }).length,
                   availableBottom,
                   underlyingInert: !!document.querySelector(
-                    '.v2-shell-stage[inert][aria-hidden="true"]'
+                    '.shell-stage[inert][aria-hidden="true"]'
                   ),
                   pageDirectoryCount: document.querySelectorAll(
-                    ".v2-mobile-chat-directory"
+                    ".mobile-chat-directory"
                   ).length,
                   directoryBottom: directoryBox.bottom,
                   directoryScrollable:
@@ -5728,12 +5766,10 @@ async function main() {
 
           const readShellMode = async () =>
             page.evaluate(() => {
-              const desktopSidebar = document.querySelector(
-                ".v2-desktop-sidebar"
-              )
-              const mobileDock = document.querySelector(".v2-tab-bar")
+              const desktopSidebar = document.querySelector(".desktop-sidebar")
+              const mobileDock = document.querySelector(".tab-bar")
               const navigation = document.querySelectorAll(
-                '.v2-studio-header-leading button[aria-label="Open app menu"]'
+                '.studio-header-leading button[aria-label="Open app menu"]'
               )
               return {
                 width: window.innerWidth,
@@ -5766,7 +5802,7 @@ async function main() {
 
           await page.setViewportSize({ width: 1024, height: 900 })
           await page
-            .locator(".v2-desktop-sidebar")
+            .locator(".desktop-sidebar")
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(250)
           const desktop = await readShellMode()
@@ -5792,7 +5828,7 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
           await page
-            .locator(".v2-files-surface")
+            .locator(".files-surface")
             .waitFor({ state: "visible", timeout: 45_000 })
 
           const mainContent = await page
@@ -5819,7 +5855,7 @@ async function main() {
           await page.keyboard.press("ArrowRight")
           await page.waitForTimeout(150)
           const secondAgent = await page.evaluate(() => {
-            const group = document.querySelector(".v2-file-filter-agent-list")
+            const group = document.querySelector(".file-filter-agent-list")
             const labels = group ? [...group.querySelectorAll("label")] : []
             const checked = labels.find(
               (l) => l.querySelector<HTMLInputElement>("input")?.checked
@@ -5841,7 +5877,7 @@ async function main() {
           // which is what this scenario actually guards. Click the label: the
           // input itself is visually covered by its own <span>.
           await page
-            .locator(".v2-file-filter-agent-list label", { hasText: "Launch" })
+            .locator(".file-filter-agent-list label", { hasText: "Launch" })
             .first()
             .click()
           await page.waitForTimeout(150)
@@ -5852,10 +5888,10 @@ async function main() {
           }
           const menuLayout = await page.evaluate(() => {
             const menu = document.querySelector<HTMLElement>(
-              ".v2-file-filter-popover"
+              ".file-filter-popover"
             )
             const sortHeader = menu?.querySelector<HTMLElement>(
-              ".v2-file-filter-section.is-sort > header"
+              ".file-filter-section.is-sort > header"
             )
             if (!menu || !sortHeader) return null
 
@@ -5886,7 +5922,7 @@ async function main() {
 
           const filtered = await page.evaluate((main) => {
             const trigger = document.querySelector<HTMLElement>(
-              ".v2-file-filter-trigger"
+              ".file-filter-trigger"
             )
             return {
               filterLabel: trigger?.getAttribute("aria-label") ?? "",
@@ -5913,15 +5949,13 @@ async function main() {
           }
 
           await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
-          const header = await page.locator(".v2-shell-header").elementHandle()
+          const header = await page.locator(".shell-header").elementHandle()
           const main = await page.locator("#main-content").elementHandle()
           if (!header || !main) {
             throw new Error("Folders shell identity nodes are missing")
           }
 
-          const memoryTrigger = page.locator(
-            ".v2-shell-header .v2-workspace-trigger"
-          )
+          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
           await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
           await memoryTrigger.click()
           await page
@@ -5932,7 +5966,7 @@ async function main() {
           const state = await page.evaluate(
             ({ header, main, desktop }) => {
               const currentHeader =
-                document.querySelector<HTMLElement>(".v2-shell-header")
+                document.querySelector<HTMLElement>(".shell-header")
               const currentMain = document.querySelector("#main-content")
               const result: {
                 sameHeader: boolean
@@ -5946,11 +5980,10 @@ async function main() {
               }
 
               if (!desktop || !currentHeader) return result
-              const memory = currentHeader.querySelector<HTMLElement>(
-                ".v2-workspace-trigger"
-              )
+              const memory =
+                currentHeader.querySelector<HTMLElement>(".workspace-trigger")
               const bell = currentHeader.querySelector<HTMLElement>(
-                ".v2-card-indicator-toggle"
+                ".card-indicator-toggle"
               )
               if (!memory || !bell) {
                 throw new Error("desktop Folders header assets are incomplete")
@@ -6031,8 +6064,8 @@ async function main() {
           await page.waitForTimeout(250)
 
           if (
-            (await page.locator(".v2-storage-folders").count()) > 0 ||
-            (await page.locator("#main-content .v2-library").count()) > 0 ||
+            (await page.locator(".storage-folders").count()) > 0 ||
+            (await page.locator("#main-content .library").count()) > 0 ||
             (await page.getByRole("button", { name: "Add files" }).count()) > 0
           ) {
             throw new Error(
@@ -6041,7 +6074,7 @@ async function main() {
           }
           if (viewport.id === "desktop") {
             await page
-              .locator(".v2-desktop-sidebar")
+              .locator(".desktop-sidebar")
               .getByRole("navigation", { name: "File folders" })
               .waitFor({ state: "visible" })
           }
@@ -6057,21 +6090,18 @@ async function main() {
 
           const geometry = await page.evaluate(() => {
             const graph = document.querySelector<HTMLElement>(
-              ".v2-memory-files-graph"
+              ".memory-files-graph"
             )
             const stage = document.querySelector<HTMLElement>(
-              ".v2-memory-canvas-stage"
+              ".memory-canvas-stage"
             )
             const heading = document.querySelector<HTMLElement>(
-              ".v2-storage-file-heading"
+              ".storage-file-heading"
             )
             const main = document.querySelector<HTMLElement>("#main-content")
-            const workspace = document.querySelector<HTMLElement>(
-              ".v2-files-workspace"
-            )
-            const zoom = document.querySelector<HTMLElement>(
-              ".v2-memory-map-zoom"
-            )
+            const workspace =
+              document.querySelector<HTMLElement>(".files-workspace")
+            const zoom = document.querySelector<HTMLElement>(".memory-map-zoom")
             if (!graph || !stage || !heading || !main || !workspace || !zoom) {
               throw new Error("Files knowledge graph layout is incomplete")
             }
@@ -6114,7 +6144,7 @@ async function main() {
               }),
               overflow: Array.from(
                 document.querySelectorAll<HTMLElement>(
-                  "#main-content, .v2-files-surface, .v2-files-workspace, .v2-files-library-pane, .v2-files-surface .v2-depth-scroll, .v2-storage-overview, .v2-storage-files-tray, .v2-memory-files-graph, .v2-memory-canvas-stage"
+                  "#main-content, .files-surface, .files-workspace, .files-library-pane, .files-surface .depth-scroll, .storage-overview, .storage-files-tray, .memory-files-graph, .memory-canvas-stage"
                 )
               ).map((element) => ({
                 selector: element.id || element.className,
@@ -6212,11 +6242,11 @@ async function main() {
             .waitFor({ state: "visible" })
           if (viewport.id === "desktop") {
             await page
-              .locator(".v2-desktop-sidebar")
+              .locator(".desktop-sidebar")
               .getByRole("navigation", { name: "File folders" })
               .waitFor({ state: "visible" })
           }
-          if ((await page.locator(".v2-memory-files-graph").count()) > 0) {
+          if ((await page.locator(".memory-files-graph").count()) > 0) {
             throw new Error(
               "Back to memories list left the knowledge graph open"
             )
@@ -6561,7 +6591,7 @@ async function main() {
           let settingsFocused: boolean | null = null
 
           if (viewport.id === "desktop") {
-            const sidebar = page.locator(".v2-studio-sidebar")
+            const sidebar = page.locator(".studio-sidebar")
             await sidebar
               .getByRole("button", { name: "Settings", exact: true })
               .click()
@@ -6580,12 +6610,10 @@ async function main() {
             await menu.waitFor({ state: "detached" })
             await selectMobileSettingsSection(page, "Appearance")
             await openMobileAppMenu(page)
+            // The drawer's "Back to agents" replaced the rail's Chats link
+            // (DITTO-1753); it must return to the open chat, not a new one.
             await menu
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Back to agents", exact: true })
               .click()
             await menu.waitFor({ state: "detached" })
           }
@@ -6697,9 +6725,7 @@ async function main() {
           await page.evaluate(() =>
             window.__dittoSimulator!.openSettingsTab("general")
           )
-          const sidebar = await page
-            .locator(".v2-desktop-sidebar")
-            .elementHandle()
+          const sidebar = await page.locator(".desktop-sidebar").elementHandle()
           const main = await page.locator("#main-content").elementHandle()
           if (!sidebar || !main) {
             throw new Error("desktop shell identity nodes are missing")
@@ -6726,13 +6752,13 @@ async function main() {
             .waitFor({ state: "visible", timeout: 15_000 })
           await account.click()
           await page
-            .locator(".v2-account-scroll input[name=handle]")
+            .locator(".account-scroll input[name=handle]")
             .waitFor({ state: "visible", timeout: 15_000 })
 
           const state = await page.evaluate(
             ({ sidebar, main }) => ({
               sameSidebar:
-                document.querySelector(".v2-desktop-sidebar") === sidebar,
+                document.querySelector(".desktop-sidebar") === sidebar,
               sameMain: document.querySelector("#main-content") === main,
             }),
             { sidebar, main }
@@ -6900,8 +6926,8 @@ async function main() {
           // tab, and on Tasks the folder carousel above the task list.
           const folders = page.locator(
             viewport.id === "desktop"
-              ? ".v2-desktop-sidebar .v2-files-sidebar-directory"
-              : "#main-content :is(.v2-library-folders, .v2-storage-folders)"
+              ? ".desktop-sidebar .files-sidebar-directory"
+              : "#main-content :is(.library-folders, .storage-folders)"
           )
           if (viewport.id !== "desktop") {
             await page
@@ -6914,9 +6940,8 @@ async function main() {
               (await page
                 .getByRole("navigation", { name: "File folders" })
                 .count()) !== 1 ||
-              (await page
-                .locator("#main-content .v2-storage-folders")
-                .count()) !== 0
+              (await page.locator("#main-content .storage-folders").count()) !==
+                0
             ) {
               throw new Error(
                 "Desktop Files must have one folder directory in the sidebar"
@@ -7011,14 +7036,10 @@ async function main() {
           await page
             .locator('[data-main-surface="agent-tasks"]')
             .waitFor({ state: "visible" })
-          if (viewport.id !== "desktop") await openMobileAppMenu(page)
-          await page
-            .getByRole("navigation", {
-              name: "Primary navigation",
-              exact: true,
-            })
-            .getByRole("link", { name: "Library", exact: true })
-            .click()
+          // Library is a launcher item now (DITTO-1753), not a rail link.
+          if (viewport.id !== "desktop")
+            await navigateMobilePrimary(page, "Library")
+          else await openDesktopLauncherItem(page, "Library")
           await page
             .locator('[data-main-surface="files"]')
             .waitFor({ state: "visible" })
@@ -7174,11 +7195,11 @@ async function main() {
             await pulse.run("features.set", { name: "flash", on: false })
             await pulse.run("features.set", { name: "queryOverlay", on: false })
           })
-          const header = page.locator(".v2-shell-header")
-          const trigger = header.locator(".v2-studio-context-toggle")
-          const drawer = header.locator(".v2-header-context-drawer")
+          const header = page.locator(".shell-header")
+          const trigger = header.locator(".studio-context-toggle")
+          const drawer = header.locator(".header-context-drawer")
           const activeDrawers = header.locator(
-            ".v2-header-context-drawer[data-active='true'], .v2-header-memory-drawer[data-active='true'], .v2-header-notifications-drawer[data-active='true']"
+            ".header-context-drawer[data-active='true'], .header-memory-drawer[data-active='true'], .header-notifications-drawer[data-active='true']"
           )
           const composer = page.getByTestId("chat-composer-textarea")
           const draft = `Keep this ${viewport.id} draft through header details`
@@ -7293,9 +7314,9 @@ async function main() {
               .getByRole("button", { name: "Show chat details", exact: true })
               .click()
             await header
-              .locator('.v2-header-context-drawer[data-active="true"]')
+              .locator('.header-context-drawer[data-active="true"]')
               .waitFor({ state: "visible" })
-            await drawer.locator(".v2-context-overview").waitFor({
+            await drawer.locator(".context-overview").waitFor({
               state: "visible",
             })
             await page.waitForTimeout(350)
@@ -7307,7 +7328,7 @@ async function main() {
           try {
             await openDetails()
             const geometry = await drawer.evaluate((element) => {
-              const header = element.closest(".v2-shell-header")!
+              const header = element.closest(".shell-header")!
               const a = header.getBoundingClientRect()
               const b = element.getBoundingClientRect()
               return {
@@ -7352,14 +7373,14 @@ async function main() {
             await assertStable("toggle-reopened")
 
             for (const [name, selector] of [
-              ["memory", ".v2-workspace-trigger"],
-              ["notifications", ".v2-card-indicator-toggle"],
+              ["memory", ".workspace-trigger"],
+              ["notifications", ".card-indicator-toggle"],
             ] as const) {
               await header.locator(selector).click()
               await page.waitForFunction(
                 (layout) =>
                   document
-                    .querySelector(".v2-shell-header")
+                    .querySelector(".shell-header")
                     ?.getAttribute("data-header-drawer-layout") === layout,
                 name
               )
@@ -7433,7 +7454,7 @@ async function main() {
           await pane.waitFor({ state: "visible" })
           // The lazy loading fallback has the same landmark label. Wait for
           // the real overview before measuring the settled inspector geometry.
-          const overview = pane.locator(".v2-context-overview")
+          const overview = pane.locator(".context-overview")
           await overview.waitFor({ state: "visible" })
           await overview
             .locator("summary", { hasText: /^Assistant files$/ })
@@ -7451,10 +7472,9 @@ async function main() {
               )
             })
             const geometry = await page.evaluate(() => {
-              const stage =
-                document.querySelector<HTMLElement>(".v2-shell-stage")!
+              const stage = document.querySelector<HTMLElement>(".shell-stage")!
               const header =
-                document.querySelector<HTMLElement>(".v2-shell-header")!
+                document.querySelector<HTMLElement>(".shell-header")!
               const pane = document.querySelector<HTMLElement>(
                 "#v2-context-right-pane"
               )!
@@ -7506,19 +7526,19 @@ async function main() {
           )
             throw new Error("Chat navigation returned inside the inspector")
           const context = overview.locator(
-            ".v2-conversation-context:not(.v2-context-memories)"
+            ".conversation-context:not(.context-memories)"
           )
           await context.waitFor({ state: "visible" })
           const contextNode = await context.elementHandle()
           const contextText = await context.innerText()
           const disclosure = overview
-            .locator("details.v2-contact-resource-disclosure")
+            .locator("details.contact-resource-disclosure")
             .filter({
               has: page.locator("summary", { hasText: /^Assistant files$/ }),
             })
           const summary = disclosure.locator(":scope > summary")
           await summary.click()
-          const resources = disclosure.locator(".v2-contact-resource-content")
+          const resources = disclosure.locator(".contact-resource-content")
           await resources.waitFor({ state: "visible" })
           const resourcesNode = await resources.elementHandle()
           if (
@@ -7800,7 +7820,7 @@ async function main() {
         id: "new-chat-send-lifts-prompt-to-top",
         run: async () => {
           if (viewport.id === "desktop") {
-            await page.getByRole("button", { name: "New chat" }).click()
+            await page.keyboard.press("Alt+n")
           } else {
             await openMobileAppMenu(page)
             await page
@@ -8048,10 +8068,10 @@ async function main() {
       {
         id: "v2-attached-header-notifications-drawer",
         run: async () => {
-          const header = page.locator(".v2-shell-header")
-          const bell = header.locator(".v2-card-indicator-toggle")
-          const memory = header.locator(".v2-workspace-trigger")
-          const drawer = header.locator(".v2-header-notifications-drawer")
+          const header = page.locator(".shell-header")
+          const bell = header.locator(".card-indicator-toggle")
+          const memory = header.locator(".workspace-trigger")
+          const drawer = header.locator(".header-notifications-drawer")
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const before = await readScroll(page)
           const main = await page.locator("#main-content").elementHandle()
@@ -8059,7 +8079,7 @@ async function main() {
           await bell.click()
           await drawer.waitFor({ state: "visible" })
           const metrics = await drawer.evaluate((element) => {
-            const header = element.closest(".v2-shell-header")!
+            const header = element.closest(".shell-header")!
             const a = header.getBoundingClientRect()
             const b = element.getBoundingClientRect()
             return {
@@ -8071,7 +8091,7 @@ async function main() {
                 getComputedStyle(element).backgroundColor,
               layout: header.getAttribute("data-header-drawer-layout"),
               memoryOpen: header
-                .querySelector(".v2-workspace-trigger")
+                .querySelector(".workspace-trigger")
                 ?.getAttribute("aria-expanded"),
             }
           })
@@ -8093,7 +8113,7 @@ async function main() {
           await page.waitForFunction(
             () =>
               document
-                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                .querySelector<HTMLElement>(".header-notifications-drawer")
                 ?.getAttribute("data-active") === "false",
             undefined,
             { timeout: 5_000 }
@@ -8109,7 +8129,7 @@ async function main() {
           await page.waitForFunction(
             () =>
               document
-                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                .querySelector<HTMLElement>(".header-notifications-drawer")
                 ?.getAttribute("data-active") === "false",
             undefined,
             { timeout: 5_000 }
@@ -8118,7 +8138,7 @@ async function main() {
             throw new Error("Memory did not replace notifications")
           await bell.click()
           if (viewport.id === "desktop") {
-            await header.locator(".v2-header-search-trigger").click()
+            await header.locator(".header-search-trigger").click()
           } else {
             await header
               .getByRole("button", { name: "Open app menu", exact: true })
@@ -8129,8 +8149,8 @@ async function main() {
             })
             await appMenu.waitFor({ state: "visible", timeout: 15_000 })
             const search =
-              (await page.locator(".v2-studio-shell").count()) > 0
-                ? appMenu.locator(".v2-studio-nav-search")
+              (await page.locator(".studio-shell").count()) > 0
+                ? appMenu.locator(".studio-nav-search")
                 : appMenu.getByRole("button", {
                     name: "Search everything",
                     exact: true,
@@ -8141,7 +8161,7 @@ async function main() {
           await page.waitForFunction(
             () =>
               document
-                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                .querySelector<HTMLElement>(".header-notifications-drawer")
                 ?.getAttribute("data-active") === "false",
             undefined,
             { timeout: 5_000 }
@@ -8170,19 +8190,15 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
           const before = await readScroll(page)
-          const memoryTrigger = page.locator(
-            ".v2-shell-header .v2-workspace-trigger"
-          )
+          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
           await memoryTrigger.click()
           const drawer = page.locator(
-            '.v2-shell-header[data-device="mobile"][data-header-drawer-layout="memory"] .v2-header-memory-drawer[data-active="true"]'
+            '.shell-header[data-device="mobile"][data-header-drawer-layout="memory"] .header-memory-drawer[data-active="true"]'
           )
           await drawer.waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".v2-shell-header")
-            const memoryDrawer = header?.querySelector(
-              ".v2-header-memory-drawer"
-            )
+            const header = document.querySelector(".shell-header")
+            const memoryDrawer = header?.querySelector(".header-memory-drawer")
             if (!header || !memoryDrawer) return false
             const headerBox = header.getBoundingClientRect()
             const drawerBox = memoryDrawer.getBoundingClientRect()
@@ -8190,10 +8206,8 @@ async function main() {
           })
 
           const metrics = await page.evaluate(() => {
-            const header = document.querySelector(".v2-shell-header")
-            const memoryDrawer = header?.querySelector(
-              ".v2-header-memory-drawer"
-            )
+            const header = document.querySelector(".shell-header")
+            const memoryDrawer = header?.querySelector(".header-memory-drawer")
             const loadOlder = header?.querySelector<HTMLButtonElement>(
               '[data-testid="header-load-older-messages"]'
             )
@@ -8216,7 +8230,7 @@ async function main() {
                 headerStyle.backgroundColor === drawerStyle.backgroundColor,
               drawerOwnedByHeader: header.contains(memoryDrawer),
               portaledMenus:
-                document.querySelectorAll(".v2-workspace-menu").length,
+                document.querySelectorAll(".workspace-menu").length,
               historyLayout: header.getAttribute("data-history-layout"),
               historyDisabled: loadOlder.disabled,
             }
@@ -8285,9 +8299,9 @@ async function main() {
               (id) => window.__dittoSimulator!.openThread(id),
               fixture.id
             )
-            const surface = page.getByTestId("v2-connector-chat")
+            const surface = page.getByTestId("connector-chat")
             const stream = surface.locator(
-              `.v2-connector-chat-stream[data-platform="${fixture.provider}"]`
+              `.connector-chat-stream[data-platform="${fixture.provider}"]`
             )
             await stream.locator(".connector-message").first().waitFor({
               state: "visible",
@@ -8295,7 +8309,7 @@ async function main() {
             })
             if (fixture.provider === "telegram")
               await stream
-                .locator(".is-own .v2-connector-attachment-image")
+                .locator(".is-own .connector-attachment-image")
                 .waitFor({
                   state: "visible",
                   timeout: 15_000,
@@ -8303,10 +8317,10 @@ async function main() {
             await page.waitForTimeout(250)
             const layout = await surface.evaluate((element, providerName) => {
               const rail = element.querySelector<HTMLElement>(
-                ".v2-connector-chat-stream"
+                ".connector-chat-stream"
               )!
               const scroll = element.querySelector<HTMLElement>(
-                ".v2-connector-chat-scroll"
+                ".connector-chat-scroll"
               )!
               const railBox = rail.getBoundingClientRect()
               const scrollBox = scroll.getBoundingClientRect()
@@ -8352,7 +8366,7 @@ async function main() {
                 )
               const attachments = [
                 ...rail.querySelectorAll<HTMLElement>(
-                  ".v2-connector-attachment, .v2-connector-attachment-image, .v2-connector-attachment-video, .v2-connector-attachment-audio, .v2-connector-attachment-chip"
+                  ".connector-attachment, .connector-attachment-image, .connector-attachment-video, .connector-attachment-audio, .connector-attachment-chip"
                 ),
               ].map((attachment) => {
                 const column = attachment.closest(".connector-bubble-column")!
@@ -8360,7 +8374,7 @@ async function main() {
                 // Collage tiles occupy different positions within one message
                 // attachment. Align the collage as a whole with the channel.
                 const alignedElement =
-                  attachment.closest<HTMLElement>(".v2-image-collage") ??
+                  attachment.closest<HTMLElement>(".image-collage") ??
                   attachment
                 const box = alignedElement.getBoundingClientRect()
                 const leftDelta = box.left - column.getBoundingClientRect().left
@@ -8370,7 +8384,7 @@ async function main() {
                   )
                 return {
                   own: row.classList.contains("is-own"),
-                  image: attachment.matches(".v2-connector-attachment-image"),
+                  image: attachment.matches(".connector-attachment-image"),
                   leftDelta,
                 }
               })
@@ -8399,7 +8413,7 @@ async function main() {
                   )
                 const button = buttons[0]
                 const label = button.querySelector<HTMLElement>(
-                  ".v2-connector-mode-label"
+                  ".connector-mode-label"
                 )!
                 const box = button.getBoundingClientRect()
                 const labelBox = label.getBoundingClientRect()
@@ -8508,7 +8522,7 @@ async function main() {
               await page.waitForTimeout(150)
               const visible = await more.evaluate((button) => {
                 const box = button.getBoundingClientRect()
-                const bar = button.closest(".v2-connector-message-actions")!
+                const bar = button.closest(".connector-message-actions")!
                 return (
                   Number(getComputedStyle(bar).opacity) === 1 &&
                   box.width > 1 &&
@@ -8588,12 +8602,10 @@ async function main() {
               await window.__dittoSimulator!.openThread(threadID)
             }, connector.id)
             await page
-              .locator('[data-testid="v2-connector-chat"]')
+              .locator('[data-testid="connector-chat"]')
               .waitFor({ state: "visible", timeout: 45_000 })
             await page
-              .locator(
-                '.v2-shell-header[data-mobile-thread-layout="connector"]'
-              )
+              .locator('.shell-header[data-mobile-thread-layout="connector"]')
               .waitFor({ state: "visible", timeout: 45_000 })
 
             // Require the first 50 provider rows and stable history before
@@ -8605,7 +8617,7 @@ async function main() {
               let last: unknown
               while (performance.now() < deadline) {
                 const scroll = document.querySelector<HTMLElement>(
-                  ".v2-connector-chat-scroll"
+                  ".connector-chat-scroll"
                 )
                 if (scroll) {
                   const geometry = {
@@ -8650,40 +8662,39 @@ async function main() {
             const metrics = await page.evaluate(
               async ({ title, main }) => {
                 const header = document.querySelector<HTMLElement>(
-                  '.v2-shell-header[data-mobile-thread-layout="connector"]'
+                  '.shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-studio-back[aria-label^="Back to "][aria-label$=" chats"]'
+                  '.studio-back[aria-label^="Back to "][aria-label$=" chats"]'
                 )
                 const appMenu = header?.querySelector<HTMLElement>(
-                  '.v2-studio-header-leading button[aria-label="Open app menu"]'
+                  '.studio-header-leading button[aria-label="Open app menu"]'
                 )
-                const memory = header?.querySelector<HTMLElement>(
-                  ".v2-workspace-trigger"
-                )
+                const memory =
+                  header?.querySelector<HTMLElement>(".workspace-trigger")
                 const notifications = header?.querySelector<HTMLElement>(
-                  ".v2-card-indicator-toggle"
+                  ".card-indicator-toggle"
                 )
                 const memoryLabel = memory?.querySelector<HTMLElement>(
-                  ".v2-workspace-trigger-label"
+                  ".workspace-trigger-label"
                 )
                 const memoryCaret = memory?.querySelector<SVGElement>(
-                  ".v2-workspace-trigger-caret"
+                  ".workspace-trigger-caret"
                 )
                 const identity = header?.querySelector<HTMLElement>(
-                  ".v2-header-connector-identity"
+                  ".header-connector-identity"
                 )
                 const heading = header?.querySelector<HTMLElement>(
                   "[data-header-page-title]"
                 )
                 const innerHeader = document.querySelector<HTMLElement>(
-                  ".v2-connector-chat-header"
+                  ".connector-chat-header"
                 )
                 const scroll = document.querySelector<HTMLElement>(
-                  ".v2-connector-chat-scroll"
+                  ".connector-chat-scroll"
                 )
                 const composer = document.querySelector<HTMLTextAreaElement>(
-                  ".v2-connector-composer-field"
+                  ".connector-composer-field"
                 )
                 if (
                   !header ||
@@ -8838,14 +8849,14 @@ async function main() {
 
             const scrollBeforeMemory = Number(metrics.scrollTop)
             await markConnectorScrollRecorder(page, "click")
-            await page.locator(".v2-shell-header .v2-workspace-trigger").click()
+            await page.locator(".shell-header .workspace-trigger").click()
             await page
               .locator(
-                '.v2-shell-header .v2-header-memory-drawer[data-active="true"]'
+                '.shell-header .header-memory-drawer[data-active="true"]'
               )
               .waitFor({ state: "visible", timeout: 15_000 })
             const scrollDuringMemory = await page
-              .locator(".v2-connector-chat-scroll")
+              .locator(".connector-chat-scroll")
               .evaluate((element) => element.scrollTop)
             await markConnectorScrollRecorder(page, "drawer-visible")
             if (Math.abs(scrollDuringMemory - scrollBeforeMemory) > 2) {
@@ -8902,12 +8913,12 @@ async function main() {
               await page.setViewportSize({ width: 320, height: 568 })
               await page.waitForTimeout(200)
               results.narrowHeader = await page
-                .locator(".v2-shell-header")
+                .locator(".shell-header")
                 .evaluate((header) => {
                   const selectors = [
-                    '.v2-studio-header-leading button[aria-label="Open app menu"]',
-                    ".v2-workspace-trigger",
-                    ".v2-card-indicator-toggle",
+                    '.studio-header-leading button[aria-label="Open app menu"]',
+                    ".workspace-trigger",
+                    ".card-indicator-toggle",
                   ]
                   const bounds = selectors.map((selector) => {
                     const control = header.querySelector<HTMLElement>(selector)
@@ -8918,16 +8929,15 @@ async function main() {
                     return control.getBoundingClientRect()
                   })
                   const title = header.querySelector<HTMLElement>(
-                    ".v2-studio-header-title"
+                    ".studio-header-title"
                   )
                   if (!title || title.getBoundingClientRect().width < 32)
                     throw new Error("320px header hides the chat title")
                   const label = header.querySelector<HTMLElement>(
-                    ".v2-workspace-trigger-label"
+                    ".workspace-trigger-label"
                   )
-                  const memory = header.querySelector<HTMLElement>(
-                    ".v2-workspace-trigger"
-                  )
+                  const memory =
+                    header.querySelector<HTMLElement>(".workspace-trigger")
                   if (
                     !label ||
                     !label.textContent?.trim() ||
@@ -9082,8 +9092,8 @@ async function main() {
             return { skipped: "mobile and tablet sidebar search entry" }
           }
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-          const header = page.locator(".v2-shell-header")
-          const isStudio = (await page.locator(".v2-studio-shell").count()) > 0
+          const header = page.locator(".shell-header")
+          const isStudio = (await page.locator(".studio-shell").count()) > 0
           await page
             .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 15_000 })
@@ -9104,7 +9114,7 @@ async function main() {
               })
               .click()
             await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
-            const search = header.locator(".v2-quick-search.is-header")
+            const search = header.locator(".quick-search.is-header")
             const input = search.getByRole("textbox", {
               name: "Search Ditto",
               exact: true,
@@ -9143,7 +9153,7 @@ async function main() {
             const sameShell = await page.evaluate(
               ({ main, header }) =>
                 document.querySelector("#main-content") === main &&
-                document.querySelector(".v2-shell-header") === header,
+                document.querySelector(".shell-header") === header,
               { main, header: headerNode }
             )
             if (!sameShell)
@@ -9172,18 +9182,16 @@ async function main() {
           await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
           const beforeHeaderDrawer = await readScroll(page)
 
-          const memoryTrigger = page.locator(
-            ".v2-shell-header .v2-workspace-trigger"
-          )
+          const memoryTrigger = page.locator(".shell-header .workspace-trigger")
           await memoryTrigger.click()
           await page
             .locator(
-              '.v2-shell-header[data-header-drawer-layout="memory"] .v2-header-memory-drawer[data-active="true"]'
+              '.shell-header[data-header-drawer-layout="memory"] .header-memory-drawer[data-active="true"]'
             )
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
-            const header = document.querySelector(".v2-shell-header")
-            const drawer = header?.querySelector(".v2-header-memory-drawer")
+            const header = document.querySelector(".shell-header")
+            const drawer = header?.querySelector(".header-memory-drawer")
             if (!header || !drawer) return false
             const headerBox = header.getBoundingClientRect()
             const drawerBox = drawer.getBoundingClientRect()
@@ -9191,8 +9199,8 @@ async function main() {
           })
 
           const headerMetrics = await page.evaluate(() => {
-            const header = document.querySelector(".v2-shell-header")
-            const drawer = header?.querySelector(".v2-header-memory-drawer")
+            const header = document.querySelector(".shell-header")
+            const drawer = header?.querySelector(".header-memory-drawer")
             const loadOlderButton = header?.querySelector<HTMLButtonElement>(
               '[data-testid="header-load-older-messages"]'
             )
@@ -9219,7 +9227,7 @@ async function main() {
               historyDisabled: loadOlderButton.disabled,
               historyTabIndex: loadOlderButton.tabIndex,
               portaledMemoryMenus:
-                document.querySelectorAll(".v2-workspace-menu").length,
+                document.querySelectorAll(".workspace-menu").length,
               drawerOwnedByHeader: header.contains(drawer),
             }
           })
@@ -9258,7 +9266,7 @@ async function main() {
           assertScrollTopStable(beforeHeaderDrawer, duringHeaderDrawer, 2)
           await page.keyboard.press("Escape")
           await page
-            .locator('.v2-shell-header[data-header-drawer-layout="history"]')
+            .locator('.shell-header[data-header-drawer-layout="history"]')
             .waitFor({ state: "attached", timeout: 15_000 })
 
           await page
@@ -9268,7 +9276,7 @@ async function main() {
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Drawer regression")
           await page
-            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .locator('.composer-context-deck[data-layout="context"]')
             .waitFor({ state: "attached", timeout: 15_000 })
           await page.waitForFunction(
             () => {
@@ -9285,17 +9293,17 @@ async function main() {
           const beforeComposerDrawer = await readScroll(page)
 
           const modelTrigger = page.locator(
-            ".v2-composer-context-panel .v2-composer-model-chip"
+            ".composer-context-panel .composer-model-chip"
           )
           await modelTrigger.click()
           await page
             .locator(
-              '.v2-composer-context-deck[data-layout="model"] .v2-composer-model-drawer-panel[data-active="true"]'
+              '.composer-context-deck[data-layout="model"] .composer-model-drawer-panel[data-active="true"]'
             )
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(() => {
             const form = document.querySelector(".composer-form-body")
-            const deck = form?.querySelector(".v2-composer-context-deck")
+            const deck = form?.querySelector(".composer-context-deck")
             if (!form || !deck) return false
             const formBox = form.getBoundingClientRect()
             const deckBox = deck.getBoundingClientRect()
@@ -9304,11 +9312,9 @@ async function main() {
 
           const composerMetrics = await page.evaluate(() => {
             const form = document.querySelector(".composer-form-body")
-            const deck = form?.querySelector(".v2-composer-context-deck")
-            const drawer = deck?.querySelector(
-              ".v2-composer-model-drawer-panel"
-            )
-            const context = deck?.querySelector(".v2-composer-context-panel")
+            const deck = form?.querySelector(".composer-context-deck")
+            const drawer = deck?.querySelector(".composer-model-drawer-panel")
+            const context = deck?.querySelector(".composer-context-panel")
             const jump = deck?.querySelector<HTMLButtonElement>(
               '[data-testid="composer-scroll-to-bottom"]'
             )
@@ -9335,7 +9341,7 @@ async function main() {
               jumpDisabled: jump.disabled,
               jumpTabIndex: jump.tabIndex,
               portaledModelMenus: document.querySelectorAll(
-                ".v2-composer-context-menu"
+                ".composer-context-menu"
               ).length,
             }
           })
@@ -9372,7 +9378,7 @@ async function main() {
           assertScrollTopStable(beforeComposerDrawer, duringComposerDrawer, 2)
           await page.keyboard.press("Escape")
           await page
-            .locator('.v2-composer-context-deck[data-layout="context"]')
+            .locator('.composer-context-deck[data-layout="context"]')
             .waitFor({ state: "attached", timeout: 15_000 })
           await textarea.fill("")
 
@@ -9419,8 +9425,8 @@ async function main() {
           const clearanceProbe = await page.evaluateHandle(() => {
             const main = document.querySelector("#main-content")
             const scroller = document.querySelector(".messages-scroll-view")
-            const header = document.querySelector(".v2-shell-header")
-            const backing = header?.querySelector(".v2-studio-header-card")
+            const header = document.querySelector(".shell-header")
+            const backing = header?.querySelector(".studio-header-card")
             const samples: { layout: string | null; clearance: number }[] = []
             let sameMain = true
             let sameScroller = true
@@ -9484,7 +9490,7 @@ async function main() {
             { timeout: 15_000 }
           )
           await page.waitForFunction(() => {
-            const header = document.querySelector(".v2-shell-header")
+            const header = document.querySelector(".shell-header")
             return (
               !!header &&
               !header
@@ -9499,8 +9505,8 @@ async function main() {
             )
           })
           const headerMetrics = await loadOlder.evaluate((button) => {
-            const header = button.closest(".v2-shell-header")
-            const shelf = button.closest(".v2-header-history-deck")
+            const header = button.closest(".shell-header")
+            const shelf = button.closest(".header-history-deck")
             const scrollView = document.querySelector(".messages-scroll-view")
             if (!header || !shelf || !scrollView) {
               throw new Error("chat history header shelf is incomplete")
@@ -9511,7 +9517,7 @@ async function main() {
             const buttonBox = button.getBoundingClientRect()
             const headerStyle = getComputedStyle(header)
             const buttonStyle = getComputedStyle(button)
-            const backing = header.querySelector(".v2-studio-header-card")
+            const backing = header.querySelector(".studio-header-card")
             const outerEdges = (element: Element, sides: string[]) => {
               const style = getComputedStyle(element)
               return sides.map((side) => ({
@@ -9577,7 +9583,7 @@ async function main() {
                 firstMessageTop !== null &&
                 firstMessageTop >= scrollBox.top - 1 &&
                 firstMessageTop < scrollBox.bottom,
-              studio: Boolean(header.closest(".v2-studio-shell")),
+              studio: Boolean(header.closest(".studio-shell")),
               headerHeight: headerBox.height,
               headerBackground: headerStyle.backgroundColor,
               headerRadius: headerStyle.borderRadius,
@@ -9689,12 +9695,12 @@ async function main() {
           })
           await page.waitForTimeout(800)
           await page
-            .locator('.v2-shell-header[data-history-layout="idle"]')
+            .locator('.shell-header[data-history-layout="idle"]')
             .waitFor({ state: "attached", timeout: 15_000 })
           const after = await readScroll(page)
           assertAnchorPreserved(before, after)
           const collapsedHeaderHeight = await page
-            .locator(".v2-shell-header")
+            .locator(".shell-header")
             .evaluate((header) => header.getBoundingClientRect().height)
           if (headerMetrics.studio) {
             if (
@@ -9705,7 +9711,7 @@ async function main() {
               )
             }
             const shelfState = await loadOlder.evaluate((button) => {
-              const shelf = button.closest(".v2-header-history-deck")
+              const shelf = button.closest(".header-history-deck")
               return {
                 visibility: shelf ? getComputedStyle(shelf).visibility : null,
                 hidden: shelf?.getAttribute("aria-hidden") === "true",
@@ -9799,7 +9805,7 @@ async function main() {
           // Ditto home keeps a draft beneath the revealed app menu. Probe the
           // retained composer rather than a duplicate row.
           const stageResearch = page
-            .locator(".v2-shell-stage")
+            .locator(".shell-stage")
             .getByTestId("chat-composer-textarea")
           await stageResearch.waitFor({ state: "visible" })
           await stageResearch.fill("Keep this draft through sidebar reveal")
@@ -9813,10 +9819,9 @@ async function main() {
           const assertHeaderGeometry = () =>
             page.evaluate(() => {
               const header = document.querySelector<HTMLElement>(
-                "#v2-mobile-sidebar .v2-studio-brand-row"
+                "#mobile-sidebar .studio-brand-row"
               )
-              const title =
-                header?.querySelector<HTMLElement>(".v2-studio-brand")
+              const title = header?.querySelector<HTMLElement>(".studio-brand")
               if (!header || !title)
                 throw new Error("Sidebar header is missing")
               const headerBox = header.getBoundingClientRect()
@@ -9849,7 +9854,7 @@ async function main() {
                 actions,
               }
               const sidebarBox = document
-                .querySelector<HTMLElement>("#v2-mobile-sidebar")!
+                .querySelector<HTMLElement>("#mobile-sidebar")!
                 .getBoundingClientRect()
               if (
                 headerBox.left < sidebarBox.left - 1 ||
@@ -9900,7 +9905,7 @@ async function main() {
           })
           if (
             (await page
-              .locator(".v2-studio-header-leading")
+              .locator(".studio-header-leading")
               .getByRole("button")
               .count()) !== 2
           ) {
@@ -9918,11 +9923,10 @@ async function main() {
           const header = await assertHeaderGeometry()
 
           const openState = await page.evaluate((main) => {
-            const shell =
-              document.querySelector<HTMLElement>(".v2-product-shell")
-            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            const shell = document.querySelector<HTMLElement>(".product-shell")
+            const stage = document.querySelector<HTMLElement>(".shell-stage")
             const sidebar =
-              document.querySelector<HTMLElement>("#v2-mobile-sidebar")
+              document.querySelector<HTMLElement>("#mobile-sidebar")
             if (!shell || !stage || !sidebar) {
               throw new Error("mobile sidebar reveal nodes are missing")
             }
@@ -9997,8 +10001,7 @@ async function main() {
           // stage to settle instead of sampling at an arbitrary 80 ms offset.
           await page.waitForFunction(
             () => {
-              const stage =
-                document.querySelector<HTMLElement>(".v2-shell-stage")
+              const stage = document.querySelector<HTMLElement>(".shell-stage")
               return stage && Math.abs(stage.getBoundingClientRect().left) <= 2
             },
             undefined,
@@ -10007,19 +10010,18 @@ async function main() {
 
           const closedState = await page.evaluate(
             ({ main, row }) => {
-              const stage =
-                document.querySelector<HTMLElement>(".v2-shell-stage")
+              const stage = document.querySelector<HTMLElement>(".shell-stage")
               const shell =
-                document.querySelector<HTMLElement>(".v2-product-shell")
+                document.querySelector<HTMLElement>(".product-shell")
               return {
                 rowIdentity:
                   document.querySelector(
-                    '.v2-shell-stage [data-testid="chat-composer-textarea"]'
+                    '.shell-stage [data-testid="chat-composer-textarea"]'
                   ) === row,
                 originalRowConnected: row.isConnected,
                 draft: (row as HTMLTextAreaElement).value,
                 stageDirectories: stage?.querySelectorAll(
-                  ".v2-chat-contacts, .v2-mobile-chat-directory"
+                  ".chat-contacts, .mobile-chat-directory"
                 ).length,
                 focusedLabel:
                   document.activeElement?.getAttribute("aria-label"),
@@ -10100,15 +10102,16 @@ async function main() {
             name: "App menu",
             exact: true,
           })
-          const sidebar = menu.locator(".v2-studio-sidebar-scroll")
+          const sidebar = menu.locator(".studio-sidebar-scroll")
           await sidebar.waitFor({ state: "visible", timeout: 15_000 })
-          await selectStudioRecents(page, sidebar)
-          const recent = sidebar.getByRole("region", {
-            name: "Recents",
+          // The drawer lists agents now (DITTO-1753); the long agents list is
+          // the content that must scroll inside the drawer's one owner.
+          const recent = sidebar.getByRole("list", {
+            name: "Agents",
             exact: true,
           })
           await recent.waitFor({ state: "visible", timeout: 15_000 })
-          const lastChat = recent.locator(".v2-studio-recent").last()
+          const lastChat = recent.locator(".bot-row__open").last()
           await lastChat.waitFor({ state: "visible", timeout: 15_000 })
           await lastChat.scrollIntoViewIfNeeded()
           await lastChat.focus()
@@ -10118,15 +10121,14 @@ async function main() {
           if (!mainContent) throw new Error("V2 main content is missing")
           const metrics = await page.evaluate((main) => {
             const sidebar = document.querySelector<HTMLElement>(
-              "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
+              "#mobile-sidebar .studio-sidebar-scroll"
             )
             const chats = sidebar?.querySelector<HTMLElement>(
-              '[aria-label="Recents"]'
+              'ul[aria-label="Agents"]'
             )
-            const rows =
-              chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
+            const rows = chats?.querySelectorAll<HTMLElement>(".bot-row__open")
             const last = rows?.item((rows.length ?? 0) - 1) ?? null
-            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            const stage = document.querySelector<HTMLElement>(".shell-stage")
             if (!sidebar || !chats || !last || !stage) {
               throw new Error(
                 "mobile Studio chat-list scroll nodes are missing"
@@ -10728,9 +10730,9 @@ async function main() {
             .locator('[data-message-id="sim-image-gallery-8"]')
             .waitFor({ state: "attached" })
           await setScrollFraction(page, 0.35)
-          const isV2Shell =
+          const isShell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
-          if (isV2Shell) {
+          if (isShell) {
             await navigateMobilePrimary(page, "Library")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
@@ -10741,25 +10743,19 @@ async function main() {
             undefined,
             { timeout: 45_000 }
           )
-          if (isV2Shell) {
+          if (isShell) {
             await openMobileAppMenu(page)
             const menu = page.getByRole("dialog", {
               name: "App menu",
               exact: true,
             })
             await menu
-              .getByRole("navigation", {
-                name: "Primary navigation",
-                exact: true,
-              })
-              .getByRole("link", { name: "Chats", exact: true })
+              .getByRole("button", { name: "Back to agents", exact: true })
               .click()
             await menu.waitFor({ state: "detached", timeout: 15_000 })
             await openMobileAppMenu(page)
-            await selectStudioRecents(page, menu)
-            const recent = page
-              .locator("#v2-mobile-sidebar")
-              .getByRole("region", { name: "Recents", exact: true })
+            // The Launch agent's history replaces the old flat Recents list.
+            const recent = await openStudioAgentHistory(menu, "Launch")
             const launchChat = recent.locator(
               'button[data-chat-thread-id="sim-history-long"]'
             )
@@ -11170,6 +11166,152 @@ async function main() {
         },
       },
       {
+        id: "cold-load-error-retry-recovers",
+        // Fail the FIRST conversation fetch. Persisted endpoint overrides
+        // (simulatorOverrides.ts) hydrate from localStorage inside the mock
+        // fetch layer before the first request resolves, so the override is
+        // already active during the app's cold load. Sticky (no `times`) so
+        // Solid Query's automatic retry also fails and the query settles into
+        // its error state instead of silently recovering.
+        prepare: async () => {
+          await page.addInitScript(() => {
+            // The init script reruns on every navigation. Once the scenario
+            // has healed the endpoint, a reload must not reinstall the 500.
+            if (sessionStorage.getItem("ditto-cold-load-healed")) return
+            localStorage.setItem(
+              "ditto-simulator-endpoint-overrides",
+              JSON.stringify([
+                {
+                  matcher: "/conversations?",
+                  override: {
+                    status: 500,
+                    method: "GET",
+                    body: { error: "injected simulator cold-load failure" },
+                  },
+                },
+              ])
+            )
+
+            // Remount probe, active from before the app boots: once
+            // #main-content mounts, any removal of it means the app shell
+            // remounted (a descendant suspended the app-wide Suspense
+            // boundary) — the regression this scenario guards against. It must
+            // observe the initial pending -> error transition too, not just
+            // retry -> success, so it cannot wait until the error state is
+            // visible. Observing `document` works before <html> exists.
+            const probe: NonNullable<Window["__dittoColdLoadProbe"]> = {
+              mainContentRemovals: 0,
+            }
+            window.__dittoColdLoadProbe = probe
+            new MutationObserver((mutations) => {
+              for (const mutation of mutations) {
+                for (const node of mutation.removedNodes) {
+                  if (
+                    node.nodeType === Node.ELEMENT_NODE &&
+                    ((node as Element).id === "main-content" ||
+                      !!(node as Element).querySelector?.("#main-content"))
+                  ) {
+                    probe.mainContentRemovals += 1
+                  }
+                }
+              }
+            }).observe(document, { childList: true, subtree: true })
+          })
+        },
+        skipLongThread: true,
+        run: async () => {
+          await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+
+          const errorHeading = page.getByText("Couldn't load this conversation")
+          await errorHeading.waitFor({ state: "visible", timeout: 45_000 })
+
+          const atError = await page.evaluate(() => {
+            const probe = window.__dittoColdLoadProbe
+            if (probe) {
+              probe.mainContentAtError = document.getElementById("main-content")
+            }
+
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+
+            return {
+              hasProbe: !!probe,
+              hasMainContent: !!probe?.mainContentAtError,
+              bootRemovals: probe?.mainContentRemovals ?? -1,
+              renderedMessages:
+                document.querySelectorAll("[data-message-id]").length,
+            }
+          })
+          if (!atError.hasProbe) {
+            throw new Error(
+              "cold-load probe missing (prepare init script did not run)"
+            )
+          }
+          if (!atError.hasMainContent) {
+            throw new Error("#main-content missing while error state visible")
+          }
+          if (atError.bootRemovals !== 0) {
+            throw new Error(
+              `#main-content removed ${atError.bootRemovals} time(s) during boot -> error transition`
+            )
+          }
+          if (atError.renderedMessages > 0) {
+            throw new Error(
+              `error state rendered alongside ${atError.renderedMessages} message(s)`
+            )
+          }
+
+          await page
+            .locator("#main-content")
+            .getByRole("button", { name: "Try Again" })
+            .click()
+
+          await page.locator('[data-message-id="sim-main-1"]').waitFor({
+            state: "attached",
+            timeout: 45_000,
+          })
+          await errorHeading.waitFor({ state: "detached", timeout: 45_000 })
+          await page.waitForTimeout(600)
+
+          const after = await page.evaluate(() => ({
+            sameMainContentElement:
+              window.__dittoColdLoadProbe!.mainContentAtError ===
+              document.getElementById("main-content"),
+            mainContentRemovals:
+              window.__dittoColdLoadProbe!.mainContentRemovals,
+            renderedMessages:
+              document.querySelectorAll("[data-message-id]").length,
+          }))
+          if (!after.sameMainContentElement || after.mainContentRemovals > 0) {
+            throw new Error(
+              `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
+            )
+          }
+          if (after.renderedMessages === 0) {
+            throw new Error("no messages rendered after retry succeeded")
+          }
+
+          const scroll = await readScroll(page)
+          if (
+            !scroll.wasAtBottom &&
+            scroll.maxScroll > 300 &&
+            scroll.fractionFromTop < 0.85
+          ) {
+            throw new Error(
+              `expected bottom after recovery, got fraction ${scroll.fractionFromTop.toFixed(3)}`
+            )
+          }
+          return {
+            renderedMessages: after.renderedMessages,
+            mainContentRemovals: after.mainContentRemovals,
+            fractionFromTop: scroll.fractionFromTop,
+            wasAtBottom: scroll.wasAtBottom,
+          }
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)
@@ -11365,7 +11507,7 @@ async function main() {
          */
         id: "v2-connector-history-reader-keeps-position",
         run: async () => {
-          const SCROLLER = ".v2-connector-chat-scroll"
+          const SCROLLER = ".connector-chat-scroll"
           const TELEGRAM = "external:telegram-sim-1"
           const openConnector = async () => {
             await page.evaluate(
@@ -11413,7 +11555,7 @@ async function main() {
             return { skipped: "V2-only connector surface" }
           }
           await openConnector()
-          const older = page.locator(".v2-connector-load-older button")
+          const older = page.locator(".connector-load-older button")
           for (let i = 0; i < 3; i += 1) {
             if ((await older.count()) === 0) break
             await older.click()
@@ -11593,7 +11735,7 @@ async function main() {
           })
           try {
             await openConnectorThread(page, "external:slack-sim-frontend")
-            const collage = page.locator(".v2-image-collage")
+            const collage = page.locator(".image-collage")
             try {
               await collage.waitFor({ state: "visible", timeout: 5_000 })
             } catch {
@@ -11606,14 +11748,14 @@ async function main() {
             }
             const before = await page.evaluate(() => {
               const collage =
-                document.querySelector<HTMLElement>(".v2-image-collage")!
+                document.querySelector<HTMLElement>(".image-collage")!
               const scroller = document.querySelector<HTMLElement>(
-                ".v2-connector-chat-scroll"
+                ".connector-chat-scroll"
               )!
               return {
                 height: collage.getBoundingClientRect().height,
                 tiles: collage.querySelectorAll(
-                  ".v2-connector-attachment.is-image"
+                  ".connector-attachment.is-image"
                 ).length,
                 loaded: [
                   ...collage.querySelectorAll<HTMLImageElement>("img"),
@@ -11639,20 +11781,20 @@ async function main() {
               () =>
                 [
                   ...document.querySelectorAll<HTMLImageElement>(
-                    ".v2-image-collage img"
+                    ".image-collage img"
                   ),
                 ].length === 3 &&
                 [
                   ...document.querySelectorAll<HTMLImageElement>(
-                    ".v2-image-collage img"
+                    ".image-collage img"
                   ),
                 ].every((img) => img.complete && img.naturalWidth > 0)
             )
             const after = await page.evaluate(() => {
               const collage =
-                document.querySelector<HTMLElement>(".v2-image-collage")!
+                document.querySelector<HTMLElement>(".image-collage")!
               const scroller = document.querySelector<HTMLElement>(
-                ".v2-connector-chat-scroll"
+                ".connector-chat-scroll"
               )!
               return {
                 height: collage.getBoundingClientRect().height,
@@ -11671,7 +11813,7 @@ async function main() {
               )
             }
             await collage
-              .locator(".v2-connector-attachment-image-link")
+              .locator(".connector-attachment-image-link")
               .first()
               .click()
             await page
@@ -11739,15 +11881,13 @@ async function main() {
           })
           try {
             await openConnectorThread(page, "external:slack-sim-frontend")
-            const frame = page
-              .locator(".v2-connector-attachment.is-image")
-              .last()
+            const frame = page.locator(".connector-attachment.is-image").last()
             await frame.waitFor({ state: "visible" })
             const before = await page.evaluate((sel) => {
               const el = document.querySelector(sel) as HTMLElement
               const frame = [
                 ...el.querySelectorAll<HTMLElement>(
-                  ".v2-connector-attachment.is-image"
+                  ".connector-attachment.is-image"
                 ),
               ].at(-1)!
               const image = frame.querySelector("img")
@@ -11774,7 +11914,7 @@ async function main() {
             await page.waitForFunction(() => {
               const image = [
                 ...document.querySelectorAll<HTMLImageElement>(
-                  ".v2-connector-attachment.is-image img"
+                  ".connector-attachment.is-image img"
                 ),
               ].at(-1)
               return !!image && image.complete && image.naturalWidth > 0
@@ -11783,7 +11923,7 @@ async function main() {
               const el = document.querySelector(sel) as HTMLElement
               const frame = [
                 ...el.querySelectorAll<HTMLElement>(
-                  ".v2-connector-attachment.is-image"
+                  ".connector-attachment.is-image"
                 ),
               ].at(-1)!
               const image = frame.querySelector<HTMLImageElement>("img")
@@ -11974,18 +12114,16 @@ async function main() {
               )
               await page.waitForTimeout(200)
               const idleDock = await page
-                .locator(".v2-connector-composer")
+                .locator(".connector-composer")
                 .evaluate((element) => {
                   if (
                     element.matches('[data-composer-disabled="true"]') ||
                     element.querySelector(".is-action-needed")
                   )
                     return { blankAbove: 0, disclosed: true }
-                  const row = element.querySelector(
-                    ".v2-connector-composer-row"
-                  )!
+                  const row = element.querySelector(".connector-composer-row")!
                   const meta = element.querySelector(
-                    ".v2-connector-composer-meta"
+                    ".connector-composer-meta"
                   )!
                   return {
                     blankAbove:
@@ -12004,10 +12142,10 @@ async function main() {
               const transcript = page.locator(CONNECTOR_SCROLLER)
               const before = await transcript.boundingBox()
               const threadComposer = await page
-                .locator(".v2-connector-composer-row")
+                .locator(".connector-composer-row")
                 .boundingBox()
               const statusHeight = await page
-                .locator(".v2-connector-composer-meta")
+                .locator(".connector-composer-meta")
                 .evaluate((element) => element.getBoundingClientRect().height)
               const transcriptToInput =
                 before && threadComposer
@@ -12021,7 +12159,7 @@ async function main() {
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
               const hint = page
-                .locator(".v2-connector-composer-hint:visible")
+                .locator(".connector-composer-hint:visible")
                 .first()
               if (toggle && (await hint.count())) {
                 const hintBox = await hint.boundingBox()
@@ -12037,7 +12175,7 @@ async function main() {
                   )
               }
               const threadFrameStyle = await page
-                .locator(".v2-connector-composer-row")
+                .locator(".connector-composer-row")
                 .evaluate((element) => {
                   const style = getComputedStyle(element)
                   return [
@@ -12053,13 +12191,13 @@ async function main() {
                 .waitFor({ state: "visible" })
               const after = await transcript.boundingBox()
               const privateComposer = await page
-                .locator(".v2-primary-compose-shell .composer-form-body")
+                .locator(".primary-compose-shell .composer-form-body")
                 .boundingBox()
               const privateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
               const privateFrameStyle = await page
-                .locator(".v2-primary-compose-shell .composer-form-body")
+                .locator(".primary-compose-shell .composer-form-body")
                 .evaluate((element) => {
                   const style = getComputedStyle(element)
                   return [
@@ -12100,7 +12238,7 @@ async function main() {
               if (viewport.id !== "desktop")
                 await page.waitForFunction(() => {
                   const form = document.querySelector(
-                    ".v2-primary-compose-shell .composer-form-body"
+                    ".primary-compose-shell .composer-form-body"
                   )
                   return (
                     form?.getAttribute("data-v2-composer-layout") ===
@@ -12115,9 +12253,7 @@ async function main() {
                 .boundingBox()
               if (
                 viewport.id !== "desktop" &&
-                !(await page
-                  .locator(".v2-composer-context-panel:visible")
-                  .count())
+                !(await page.locator(".composer-context-panel:visible").count())
               )
                 throw new Error(`${provider} focused private context is hidden`)
               if (
@@ -12171,7 +12307,7 @@ async function main() {
           const rows = await native.locator("[data-message-id]").count()
           const transcriptBefore = await native.boundingBox()
           const threadComposerBefore = await page
-            .locator(".v2-connector-composer-row")
+            .locator(".connector-composer-row")
             .boundingBox()
           const toggle = page.getByTestId("composer-mode-thread")
           let toggleBefore = await toggle.boundingBox()
@@ -12211,7 +12347,7 @@ async function main() {
             .waitFor({ state: "visible" })
           const transcriptAfter = await native.boundingBox()
           const privateComposerAfter = await page
-            .locator(".v2-primary-compose-shell .composer-form-body")
+            .locator(".primary-compose-shell .composer-form-body")
             .boundingBox()
           if (
             !transcriptBefore ||
@@ -12257,19 +12393,17 @@ async function main() {
             .fill("Context row layout check")
           await page.waitForTimeout(350)
           await assertTogglePosition()
-          const contextPanel = page.locator(
-            ".v2-composer-context-panel:visible"
-          )
+          const contextPanel = page.locator(".composer-context-panel:visible")
           if (await contextPanel.count()) {
             if (
               await page.locator(".connector-private-context-label").isVisible()
             )
               throw new Error("Private context label covers the active chips")
             await contextPanel
-              .locator(".v2-composer-recall-chip")
+              .locator(".composer-recall-chip")
               .click({ trial: true })
             await contextPanel
-              .locator(".v2-composer-model-chip")
+              .locator(".composer-model-chip")
               .click({ trial: true })
             const controls = await contextPanel.locator("button:visible").all()
             const toggleBox = await toggle.boundingBox()
@@ -12306,7 +12440,7 @@ async function main() {
           await jumpToLatest.click()
           await page.waitForFunction(() => {
             const scroller = document.querySelector<HTMLElement>(
-              ".v2-connector-chat-scroll"
+              ".connector-chat-scroll"
             )!
             return (
               scroller.scrollHeight -
@@ -12351,9 +12485,7 @@ async function main() {
             })
           }
           await page.waitForFunction(() => {
-            const scroller = document.querySelector(
-              ".v2-connector-chat-scroll"
-            )!
+            const scroller = document.querySelector(".connector-chat-scroll")!
             return (
               scroller.scrollHeight -
                 scroller.scrollTop -
@@ -12387,16 +12519,14 @@ async function main() {
           const A = CONNECTOR_TELEGRAM_A
           await openConnectorThread(page, A)
           const field = page.locator(CONNECTOR_FIELD)
-          const toggle = page.locator(".v2-connector-mode-toggle")
+          const toggle = page.locator(".connector-mode-toggle")
           const visibleChoices = toggle.locator("button:visible")
           const composerGeometry = () =>
             field.evaluate((element) => {
               const wrapper = element.parentElement!
-              const composer = element.closest(".v2-connector-composer")!
+              const composer = element.closest(".connector-composer")!
               const dock = composer.parentElement!
-              const meta = composer.querySelector(
-                ".v2-connector-composer-meta"
-              )!
+              const meta = composer.querySelector(".connector-composer-meta")!
               const wrapperBox = wrapper.getBoundingClientRect()
               const center = wrapperBox.top + wrapperBox.height / 2
               const fieldStyle = getComputedStyle(element)
@@ -12411,11 +12541,11 @@ async function main() {
               const toggle = element
                 .closest(".chat-feed-container")!
                 .querySelector(
-                  ".connector-destination-shelf .v2-connector-mode-toggle"
+                  ".connector-destination-shelf .connector-mode-toggle"
                 )!
               const controls = [
-                composer.querySelector(".v2-connector-composer-attach")!,
-                composer.querySelector(".v2-connector-composer-send")!,
+                composer.querySelector(".connector-composer-attach")!,
+                composer.querySelector(".connector-composer-send")!,
               ].filter((control) => control.getBoundingClientRect().height > 0)
               const controlOffsets = controls
                 .filter((control) => control.getBoundingClientRect().height > 0)
@@ -12536,7 +12666,7 @@ async function main() {
           if (
             (await visibleChoices.count()) !== 2 ||
             (await page
-              .getByTestId("v2-connector-composer")
+              .getByTestId("connector-composer")
               .getAttribute("data-mode")) !== "thread" ||
             !(await toggle.isVisible()) ||
             (await field.evaluate(
@@ -12551,9 +12681,9 @@ async function main() {
           await field.pressSequentially("kept through every refetch", {
             delay: 5,
           })
-          const destinationToggle = page.locator(".v2-connector-mode-toggle")
+          const destinationToggle = page.locator(".connector-mode-toggle")
           const selectedDestination = await page
-            .locator('.v2-connector-mode-option[aria-pressed="true"]')
+            .locator('.connector-mode-option[aria-pressed="true"]')
             .getAttribute("data-testid")
           if (
             !(await destinationToggle.isVisible()) ||
@@ -12633,7 +12763,7 @@ async function main() {
           }
           if (
             (await page
-              .locator('.v2-connector-mode-option[aria-pressed="true"]')
+              .locator('.connector-mode-option[aria-pressed="true"]')
               .getAttribute("data-testid")) !== selectedDestination ||
             (await field.inputValue()) !== "kept through every refetch"
           ) {
@@ -13013,7 +13143,9 @@ async function main() {
       try {
         await scenario.prepare?.()
         results.push(
-          await runScenario(page, viewport.id, scenario.id, scenario.run)
+          await runScenario(page, viewport.id, scenario.id, scenario.run, {
+            skipLongThread: scenario.skipLongThread,
+          })
         )
       } finally {
         closingPages.add(page)

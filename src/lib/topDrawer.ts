@@ -39,7 +39,7 @@ export function getTopDrawerPortalRoot(): HTMLElement {
   if (!root) {
     root = document.createElement("div")
     root.id = "v2-top-drawer-root"
-    root.className = "v2-portal-scope"
+    root.className = "portal-scope"
     root.setAttribute("data-modal-interactive-overlay-root", "true")
     document.body.appendChild(root)
   }
@@ -60,18 +60,18 @@ export function acquireTopDrawerDialog(): () => void {
 export function observeTopDrawerGeometry(): () => void {
   const root = getTopDrawerPortalRoot()
   // An existing portal can survive a hot reload. Remove paint tokens copied by
-  // the old observer; .v2-portal-scope already follows the selected live theme.
+  // the old observer; .portal-scope already follows the selected live theme.
   // Header-specific palettes (for example Vermilion's coral chrome) must not
   // become the notification/dialog surface palette.
   for (const property of Array.from(root.style)) {
-    if (property.startsWith("--v2-") || property.startsWith("--ditto-"))
+    if (property.startsWith("--app-") || property.startsWith("--ditto-"))
       root.style.removeProperty(property)
   }
   let header: HTMLElement | null = null
   let frame = 0
   const measure = () => {
     frame = 0
-    const next = document.querySelector<HTMLElement>(".v2-shell-header")
+    const next = document.querySelector<HTMLElement>(".shell-header")
     if (header !== next) {
       if (header) resize.unobserve(header)
       header = next

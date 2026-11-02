@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -80,7 +81,9 @@ describe("app-root error boundary telemetry", () => {
       expect(events().some((e) => e.error === "app root exploded")).toBe(true)
     )
     const caught = events().find((e) => e.error === "app root exploded")!
+    flush()
     expect(caught.component).toBe("AppRoot")
+    flush()
     expect(caught.outdated).toBe(false)
   })
 
@@ -92,6 +95,7 @@ describe("app-root error boundary telemetry", () => {
     await waitFor(() =>
       expect(mocks.attemptPersistedCacheRecovery).toHaveBeenCalled()
     )
+    flush()
     expect(events()).toContainEqual({
       component: "AppRoot",
       action: "cache_recovery_reload",
@@ -106,10 +110,12 @@ describe("app-root error boundary telemetry", () => {
     await waitFor(() =>
       expect(events().some((e) => e.error === "app root exploded")).toBe(true)
     )
+    flush()
     expect(
       events().find((e) => e.error === "app root exploded")!.outdated
     ).toBe(true)
     // An outdated chunk has its own reload path, so recovery must not also fire.
+    flush()
     expect(mocks.attemptPersistedCacheRecovery).not.toHaveBeenCalled()
   })
 })

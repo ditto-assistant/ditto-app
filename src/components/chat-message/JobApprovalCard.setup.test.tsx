@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -76,9 +77,11 @@ describe("JobApprovalCard harness setup", () => {
           target: { value: harness },
         }
       )
+      flush()
       fireEvent.click(
         screen.getByRole("button", { name: `Configure ${label}` })
       )
+      flush()
       expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
       expect(mocks.requestSettings).toHaveBeenCalledOnce()
       expect(harnessSetupRequest()).toMatchObject({

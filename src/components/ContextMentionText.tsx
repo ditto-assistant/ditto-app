@@ -1,10 +1,11 @@
+import { queryData } from "@/lib/queryData"
 import { For, Show, untrack } from "solid-js"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import type { JSX } from "solid-js"
+
 import AppIcon from "@/components/apps/AppIcon"
 import { SiGithub } from "@/lib/brand-icons"
 import {
@@ -13,6 +14,7 @@ import {
   resolveContextMentionDisplay,
   serializedContextMentionPattern,
 } from "@/lib/contextMentionPresentation"
+import type { JSX } from "@solidjs/web"
 
 interface ContextMentionTextProps {
   text: string
@@ -86,7 +88,7 @@ function MemoryMentionChip(props: { shareId: string }) {
   const data = () => {
     if (!share.isSuccess) return undefined
     void share.dataUpdatedAt
-    return untrack(() => share.data)
+    return untrack(() => queryData(share))
   }
   const unavailable = () => share.isError || data() === null
   // Only a share the viewer can read gets a destination: none while it is

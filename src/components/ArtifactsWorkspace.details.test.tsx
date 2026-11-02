@@ -34,7 +34,10 @@ const fixture = vi.hoisted(() => ({
     refetch: vi.fn(),
     fetchNextPage: vi.fn(),
   }),
-  mutation: () => ({ isPending: false, mutate: vi.fn(), mutateAsync: vi.fn() }),
+  mutation: () => ({
+    isPending: false,
+    mutate: vi.fn().mockResolvedValue(undefined),
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({

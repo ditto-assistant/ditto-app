@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Check,
   ClipboardCopy,
@@ -11,7 +12,15 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useNavigate } from "@solidjs/router"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Loading,
+  Show,
+} from "solid-js"
 import {
   formatTeleportBytes,
   isMirrorVerified,
@@ -36,7 +45,7 @@ import {
 } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import { ThemedSelect } from "@/components/ui/themed-select"
-import { V2SettingsPage } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsPage } from "@/components/shell/SettingsPrimitives"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -60,6 +69,11 @@ import { useUser } from "@/hooks/useUser"
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes identity.
+const DesktopTeleport = lazy(
+  () => import("@/components/desktop/DesktopTeleport")
+)
 
 const HARNESSES: { value: TeleportHarness; label: string }[] = [
   { value: "claude-code", label: "Claude Code" },
@@ -129,10 +143,10 @@ const CapsuleCard: Component<{
   // background; the status hook polls while the card is mounted.
   const status = useTeleportCapsuleStatus(() => props.capsule.id)
   const mirrors = createMemo(() =>
-    status.isSuccess ? status.data.mirrors : []
+    status.isSuccess ? (queryData(status)?.mirrors ?? []) : []
   )
   const offloadReady = createMemo(
-    () => status.isSuccess && status.data.offloadReady
+    () => status.isSuccess && queryData(status)?.offloadReady
   )
   return (
     <div
@@ -240,7 +254,7 @@ const CapsuleCard: Component<{
           </For>
         </Show>
         <Show when={offloadReady()}>
-          <span class="text-xs text-[var(--v2-positive,var(--status-positive))]">
+          <span class="text-xs text-[var(--app-positive,var(--status-positive))]">
             <T>Safe to offload</T>
           </span>
         </Show>
@@ -266,10 +280,10 @@ const TeleportTabContent: Component = () => {
   const closeSettingsModal = modal.createCloseHandler(ModalId.settings)
 
   const capsules = createMemo(() =>
-    capsulesQuery.isSuccess ? capsulesQuery.data.capsules : []
+    capsulesQuery.isSuccess ? (queryData(capsulesQuery)?.capsules ?? []) : []
   )
   const userTier = createMemo(() =>
-    userQuery.isSuccess ? (userQuery.data?.planTier ?? 0) : 0
+    userQuery.isSuccess ? (queryData(userQuery)?.planTier ?? 0) : 0
   )
   // Locked below the teleport tier, or when the server reports no capsule
   // allowance for this plan (capsuleLimit 0; -1 is unlimited).
@@ -280,16 +294,16 @@ const TeleportTabContent: Component = () => {
     () =>
       unavailable() ||
       (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
-      (targetsQuery.isSuccess && targetsQuery.data.capsuleLimit === 0)
+      (targetsQuery.isSuccess && queryData(targetsQuery)?.capsuleLimit === 0)
   )
   const targets = createMemo(() =>
-    targetsQuery.isSuccess ? targetsQuery.data.targets : []
+    targetsQuery.isSuccess ? (queryData(targetsQuery)?.targets ?? []) : []
   )
   const quotaGb = createMemo(() =>
-    targetsQuery.isSuccess ? targetsQuery.data.quotaGb : 0
+    targetsQuery.isSuccess ? (queryData(targetsQuery)?.quotaGb ?? 0) : 0
   )
   const endpoints = createMemo(() =>
-    endpointsQuery.isSuccess ? endpointsQuery.data.endpoints : []
+    endpointsQuery.isSuccess ? (queryData(endpointsQuery)?.endpoints ?? []) : []
   )
   const busy = () =>
     verifyMutation.isPending ||
@@ -336,7 +350,7 @@ const TeleportTabContent: Component = () => {
     const capsule = cloudCapsule()
     if (!capsule) return
     try {
-      const session = await launchMutation.mutateAsync({
+      const session = await launchMutation.mutate({
         id: capsule.id,
         session: {
           harness: harness(),
@@ -374,7 +388,12 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <V2SettingsPage class="v2-teleport-settings-page grid-cols-1">
+    <SettingsPage class="teleport-settings-page grid-cols-1">
+      <Show when={window.dittoDesktop?.identity}>
+        <Loading fallback={null}>
+          <DesktopTeleport />
+        </Loading>
+      </Show>
       <section class="space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <Rocket class="h-5 w-5 text-primary" />
@@ -385,11 +404,11 @@ const TeleportTabContent: Component = () => {
             <span
               class="flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
               style={{
-                color: "var(--v2-warning, var(--status-warning))",
+                color: "var(--app-warning, var(--status-warning))",
                 "border-color":
-                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 30%, transparent)",
+                  "color-mix(in oklch, var(--app-warning, var(--status-warning)) 30%, transparent)",
                 "background-color":
-                  "color-mix(in oklch, var(--v2-warning, var(--status-warning)) 8%, var(--v2-surface, var(--card)))",
+                  "color-mix(in oklch, var(--app-warning, var(--status-warning)) 8%, var(--app-surface, var(--card)))",
               }}
             >
               <Lock class="h-3 w-3" /> {tierName()}
@@ -585,7 +604,9 @@ const TeleportTabContent: Component = () => {
                     <button
                       type="button"
                       role="radio"
-                      aria-checked={harness() === option.value}
+                      aria-checked={
+                        harness() === option.value ? "true" : "false"
+                      }
                       class={cn(
                         "rounded-full border px-3 py-1 text-sm",
                         harness() === option.value
@@ -662,7 +683,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

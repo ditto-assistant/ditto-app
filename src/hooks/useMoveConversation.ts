@@ -1,5 +1,5 @@
 import { type InfiniteData, useQueryClient } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import {
   moveConversationBack,
   moveConversationToNewChat,
@@ -111,6 +111,7 @@ export function useMoveConversation() {
     const sourceKey = ["conversations", uid, kgID, sourceThreadId ?? "main"]
 
     setMovingPairId(pairId)
+    flush()
     try {
       let result = await moveConversationToNewChat(
         agentId,
@@ -222,6 +223,7 @@ export function useMoveConversation() {
         ?.agentId || main.agentId
 
     setMovingBack(true)
+    flush()
     try {
       const result = await moveConversationBack(agentId, movedThreadId, kgID)
       if (result.err || !result.ok) {

@@ -1,3 +1,4 @@
+import { messageRenderKey } from "./messageRenderKeys"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
   compactionEntryKey,
@@ -9,6 +10,7 @@ import {
   conversationStartOf,
 } from "@/lib/conversationStart"
 import { localDayKey } from "@/lib/chatTimeDistance"
+import type { FoldedThreadMarker } from "@/lib/foldedThreads"
 import type { Memory } from "@/types/memory"
 
 export type ChatTimelineEntry =
@@ -36,6 +38,13 @@ export type ChatTimelineEntry =
       pairId: string
     }
   | {
+      /** `folded-thread:<threadId>`: one of the agent's other chats. */
+      key: string
+      kind: "folded-thread"
+      thread: FoldedThreadMarker
+      at: Date
+    }
+  | {
       /** `day:2026-09-30`: stable while older rows of that day page in above. */
       key: string
       kind: "day"
@@ -56,6 +65,13 @@ export interface ChatTimelineOptions {
    * one day gets any: a chat held in a single sitting has nothing to separate.
    */
   dayDividers?: boolean
+  /**
+   * The agent's other chats, drawn as pills at the time each began
+   * (DITTO-2110). A pill older than the loaded window waits until older
+   * messages load, so it never appears out of order above them; one newer
+   * than every loaded row closes the timeline.
+   */
+  foldedThreads?: readonly FoldedThreadMarker[]
 }
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
@@ -111,7 +127,7 @@ export function buildChatTimeline(
   const entries = [
     ...visibleMessages.map((message, index) => ({
       entry: {
-        key: `memory:${message.id}`,
+        key: `memory:${messageRenderKey(message.id)}`,
         kind: "memory" as const,
         message,
       },
@@ -161,7 +177,14 @@ export function buildChatTimeline(
     timeline.slice(Math.max(0, boundary)),
     options.hasEarlierMessages === true
   )
-  return options.dayDividers ? withDayDividers(withStarts) : withStarts
+  const withFolded = options.foldedThreads?.length
+    ? withFoldedThreads(
+        withStarts,
+        options.foldedThreads,
+        options.hasEarlierMessages === true
+      )
+    : withStarts
+  return options.dayDividers ? withDayDividers(withFolded) : withFolded
 }
 
 const rowTimestamp = (entry: ChatTimelineEntry) =>
@@ -169,7 +192,61 @@ const rowTimestamp = (entry: ChatTimelineEntry) =>
     ? timestampOrInfinity(entry.message.timestamp)
     : entry.kind === "failed"
       ? failedMessageTimestamp(entry.message)
-      : Number.NaN
+      : entry.kind === "folded-thread"
+        ? entry.at.getTime()
+        : Number.NaN
+
+/**
+ * Place each pill directly above the first row that came after it. Rows that
+ * carry no time of their own (compaction markers) and conversation dividers
+ * keep their place relative to the row they belong to.
+ */
+function withFoldedThreads(
+  timeline: ChatTimelineEntry[],
+  folded: readonly FoldedThreadMarker[],
+  hasEarlierMessages: boolean
+): ChatTimelineEntry[] {
+  const rowTimes = timeline
+    .map(rowTimestamp)
+    .filter((at) => Number.isFinite(at))
+  const windowStart =
+    hasEarlierMessages && rowTimes.length > 0
+      ? Math.min(...rowTimes)
+      : Number.NEGATIVE_INFINITY
+  const pending = folded
+    .filter((thread) => thread.at.getTime() >= windowStart)
+    .map(
+      (thread): ChatTimelineEntry => ({
+        key: `folded-thread:${thread.threadId}`,
+        kind: "folded-thread",
+        thread,
+        at: thread.at,
+      })
+    )
+  if (pending.length === 0) return timeline
+  const result: ChatTimelineEntry[] = []
+  let next = 0
+  for (const entry of timeline) {
+    // A divider sits above its pair; a pill older than that pair goes above
+    // the divider, so compare against the pair the divider introduces.
+    const at =
+      entry.kind === "conversation-start"
+        ? entry.at.getTime()
+        : rowTimestamp(entry)
+    if (Number.isFinite(at)) {
+      while (next < pending.length && rowTimestamp(pending[next]) <= at) {
+        result.push(pending[next])
+        next += 1
+      }
+    }
+    result.push(entry)
+  }
+  while (next < pending.length) {
+    result.push(pending[next])
+    next += 1
+  }
+  return result
+}
 
 /**
  * Insert a divider above the first row of each calendar day (the reader's
@@ -219,7 +296,7 @@ function withConversationStarts(
       (result.length > 0 || hasEarlierMessages)
     ) {
       result.push({
-        key: `conversation-start:${entry.message.id}`,
+        key: `conversation-start:${messageRenderKey(entry.message.id)}`,
         kind: "conversation-start",
         start,
         // A feed restored from the persisted cache holds its timestamps as

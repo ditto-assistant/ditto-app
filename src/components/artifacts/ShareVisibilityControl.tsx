@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { Globe, Link2, Loader2, Network, UserPlus, Users } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
@@ -98,22 +99,12 @@ function ShareAccessDialog(props: {
   const grantAccess = useGrantShareAccess()
   const revokeAccess = useRevokeShareAccess()
 
-  const friends = createMemo(() =>
-    friendsQuery.isLoading || friendsQuery.isPending
-      ? []
-      : (friendsQuery.data ?? [])
-  )
-  const grants = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : (grantsQuery.data ?? [])
-  )
+  const friends = createMemo(() => queryData(friendsQuery) ?? [])
+  const grants = createMemo(() => queryData(grantsQuery) ?? [])
   const groups = createMemo(() =>
-    groupsQuery.isLoading || groupsQuery.isPending
-      ? []
-      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
-          (group) => !group.isMain && group.appID && group.canWrite
-        )
+    (queryData(groupsQuery)?.knowledgeGraphs ?? []).filter(
+      (group) => !group.isMain && group.appID && group.canWrite
+    )
   )
   const grantForUid = (uid: string) =>
     grants().find((grant) => grant.granted_to_user_id === uid)
@@ -254,7 +245,7 @@ function ShareAccessDialog(props: {
         <Show when={props.publicUrl}>
           <div class="flex min-w-0 items-center gap-2">
             <input
-              readOnly
+              readonly
               value={props.publicUrl}
               aria-label={t(msg("Share link"))}
               class="h-9 min-w-0 flex-1 rounded-md border border-border bg-muted px-3 text-xs text-muted-foreground"
@@ -457,7 +448,7 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
                 <Input
                   class="h-11 pl-7"
                   value={identityHandle()}
-                  readOnly={!props.canManagePublicHandle}
+                  readonly={!props.canManagePublicHandle}
                   aria-describedby="ditto-public-handle-help"
                   onInput={(event) =>
                     setIdentityHandle(event.currentTarget.value)

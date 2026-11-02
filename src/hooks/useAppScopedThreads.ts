@@ -9,6 +9,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  untrack,
 } from "solid-js"
 
 import {
@@ -70,15 +71,17 @@ export function useAppScopedThreads(options: {
   const [debounced, setDebounced] = createSignal("")
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  createEffect(() => {
-    const next = options.search().trim().slice(0, 128)
-    clearTimeout(timer)
-    if (!next) {
-      setDebounced("")
-      return
+  createEffect(
+    () => options.search().trim().slice(0, 128),
+    (next) => {
+      clearTimeout(timer)
+      if (!next) {
+        setDebounced("")
+        return
+      }
+      timer = setTimeout(() => setDebounced(next), 250)
     }
-    timer = setTimeout(() => setDebounced(next), 250)
-  })
+  )
   onCleanup(() => clearTimeout(timer))
 
   const provider = () => options.provider().trim()
@@ -168,15 +171,22 @@ export function useAppScopedThreads(options: {
     }
   })
 
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
   onCleanup(
-    client.getQueryCache().subscribe((event) => {
-      // Query-cache notifications can fire synchronously while another
-      // observer is detaching. The owning Show may already be false; never
-      // re-enter its props/accessors from this external subscription.
-      if (JSON.stringify(event.query.queryKey) === observedKey)
-        setRevision((value) => value + 1)
-    })
+    client.getQueryCache().subscribe((event) =>
+      untrack(() => {
+        if (event.type !== "updated" && event.type !== "removed") return
+        // Query-cache notifications can fire synchronously while another
+        // observer is detaching. The owning Show may already be false; never
+        // re-enter its props/accessors from this external subscription.
+        if (JSON.stringify(event.query.queryKey) === observedKey)
+          setRevision((value) => value + 1)
+      })
+    )
   )
   let retained:
     | { scope: string; data: InfiniteData<ChatSidebarList> }

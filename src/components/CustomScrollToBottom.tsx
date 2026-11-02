@@ -2,14 +2,12 @@ import {
   type Component,
   createEffect,
   createSignal,
-  JSX,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "@/components/v2/V2AppIcons"
+import { ChevronDown } from "@/components/shell/AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -31,6 +29,13 @@ import {
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
+import type { JSX } from "@solidjs/web"
+
+// Jump-control settle (see checkOverflow): how long an away state the reader
+// did not cause must hold before the control shows, and how long after a
+// wheel/touch/pointer/key the scroll still counts as the reader's own.
+const JUMP_CONTROL_SETTLE_MS = 160
+const READER_SCROLL_WINDOW_MS = 400
 
 // Re-pin tuning for the fresh-load bottom latch (see scheduleReadyScrollToBottom).
 // After the initial pin settles we keep nudging to the bottom while the feed is
@@ -243,7 +248,31 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     teardownReadyRepin()
   }
 
+  // The jump control is for a reader who is away from the latest message, and
+  // the composer swaps its context deck for it (on a phone the drawer also
+  // changes height). Layout the app causes on its own — a send appending the
+  // prompt, the streaming gesture buffer collapsing at the end of a reply, a
+  // programmatic follow-scroll — crosses the at-bottom tolerance for a frame
+  // or two and comes back. Measured on the simulator (DITTO-1241), the control
+  // flipped on and off on alternate painted frames for ~250 ms after each
+  // reply, so the composer flashed between its two decks. Hiding stays
+  // immediate; showing waits for the away state to settle, unless the reader
+  // is scrolling themselves, which shows it at once.
+  let lastReaderScrollAt = Number.NEGATIVE_INFINITY
+  let jumpControlSettleTimer: ReturnType<typeof setTimeout> | undefined
+  const cancelJumpControlSettle = () => {
+    if (jumpControlSettleTimer === undefined) return
+    clearTimeout(jumpControlSettleTimer)
+    jumpControlSettleTimer = undefined
+  }
+  const markReaderScroll = () => {
+    lastReaderScrollAt = performance.now()
+  }
+  const readerIsScrolling = () =>
+    performance.now() - lastReaderScrollAt < READER_SCROLL_WINDOW_MS
+
   const hideScrollToBottom = () => {
+    cancelJumpControlSettle()
     setShowScrollToBottom(false)
   }
 
@@ -318,7 +347,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     readyScrollFrame = requestAnimationFrame(run)
   }
 
-  onMount(() => {
+  onSettled(() => {
     scrollResetGuard = installScrollResetGuard(scrollContainerRef, {
       restoreFrames: 1,
       restoreWindowFrames: 180,
@@ -326,67 +355,79 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     checkOverflow()
   })
 
+  // Passive, like ChatFeed's own reader-intent listeners: a non-passive wheel
+  // listener moves when Chromium applies the scroll, and the stream reader's
+  // position is captured on the frame after the wheel.
+  onSettled(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const
+    for (const type of events)
+      el.addEventListener(type, markReaderScroll, { passive: true })
+    return () => {
+      for (const type of events)
+        el.removeEventListener(type, markReaderScroll)
+    }
+  })
+
   onCleanup(() => {
+    cancelJumpControlSettle()
     cancelReadyScroll()
     scrollResetGuard?.dispose()
     scrollResetGuard = undefined
   })
 
   createEffect(
-    on(
-      () => [props.scrollOnReady, props.resetKey ?? null] as const,
-      ([isReady, resetKey], was) => {
-        const [, prevResetKey] = was ?? [false, undefined]
+    () => [props.scrollOnReady, props.resetKey ?? null] as const,
+    ([isReady, resetKey], was) => {
+      const [, prevResetKey] = was ?? [false, undefined]
 
-        if (resetKey !== prevResetKey && resetKey !== undefined) {
-          hideScrollToBottom()
+      if (resetKey !== prevResetKey && resetKey !== undefined) {
+        hideScrollToBottom()
+        hasScrolledOnReady = false
+        cancelReadyScroll()
+        scrollResetGuard?.reset(0)
+      }
+
+      if (!isReady) {
+        if (readyScrollPending) {
           hasScrolledOnReady = false
-          cancelReadyScroll()
-          scrollResetGuard?.reset(0)
         }
+        cancelReadyScroll()
+        scrollResetGuard?.reset(0)
+        return
+      }
 
-        if (!isReady) {
-          if (readyScrollPending) {
-            hasScrolledOnReady = false
-          }
-          cancelReadyScroll()
-          scrollResetGuard?.reset(0)
-          return
-        }
-
-        if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
-          if (props.skipReadyScroll) {
-            hasScrolledOnReady = true
-            scrollResetGuard?.remember()
-            checkOverflow()
-            return
-          }
-          // Pin synchronously first: effects run after the DOM swap and before
-          // the browser paints, so a cached thread's first painted frame is
-          // already at the bottom instead of one frame at the top followed by a
-          // jump. The RAF chain below then settles late layout (images, fonts).
-          scrollChatFeedToBottom(scrollContainerRef)
+      if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
+        if (props.skipReadyScroll) {
+          hasScrolledOnReady = true
           scrollResetGuard?.remember()
           checkOverflow()
-          scheduleReadyScrollToBottom()
+          return
         }
+        // Pin synchronously first: effects run after the DOM swap and before
+        // the browser paints, so a cached thread's first painted frame is
+        // already at the bottom instead of one frame at the top followed by a
+        // jump. The RAF chain below then settles late layout (images, fonts).
+        scrollChatFeedToBottom(scrollContainerRef)
+        scrollResetGuard?.remember()
+        checkOverflow()
+        scheduleReadyScrollToBottom()
       }
-    )
+    }
   )
 
   createEffect(
-    on(
-      () => props.scrollRequestKey ?? null,
-      (requestKey) => {
-        if (requestKey === null || !scrollContainerRef) return
+    () => props.scrollRequestKey ?? null,
+    (requestKey) => {
+      if (requestKey === null || !scrollContainerRef) return
 
-        hasScrolledOnReady = false
-        hideScrollToBottom()
-        cancelReadyScroll()
-        scrollResetGuard?.reset(0)
-        scheduleReadyScrollToBottom()
-      }
-    )
+      hasScrolledOnReady = false
+      hideScrollToBottom()
+      cancelReadyScroll()
+      scrollResetGuard?.reset(0)
+      scheduleReadyScrollToBottom()
+    }
   )
 
   /** The empty space below the last message while a reply streams, in px. */
@@ -398,7 +439,8 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     )
   }
 
-  const checkOverflow = () => {
+  /** `settled`: the away state has held for the settle window; show it. */
+  const checkOverflow = (settled = false) => {
     if (!scrollContainerRef) return
     const { scrollTop, scrollHeight, clientHeight } = scrollContainerRef
     // The gesture buffer (and what is retained of it under a short exchange)
@@ -412,12 +454,26 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       distanceFromBottom < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
     const hasOverflow = scrollHeight - bufferPx > clientHeight
     setIsAtTop(scrollTop < SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE)
-    setShowScrollToBottom(hasOverflow && !isAtBottom)
+    const away = hasOverflow && !isAtBottom
+    if (!away) {
+      hideScrollToBottom()
+      return
+    }
+    if (settled || readerIsScrolling()) {
+      cancelJumpControlSettle()
+      setShowScrollToBottom(true)
+      return
+    }
+    if (jumpControlSettleTimer !== undefined || showScrollToBottom()) return
+    jumpControlSettleTimer = setTimeout(() => {
+      jumpControlSettleTimer = undefined
+      checkOverflow(true)
+    }, JUMP_CONTROL_SETTLE_MS)
   }
 
-  const handleScroll = checkOverflow
+  const handleScroll = () => checkOverflow()
 
-  createEffect(() => {
+  onSettled(() => {
     const el = scrollContainerRef
     if (!el) return
     const nativeResize = isNativePlatform()
@@ -478,14 +534,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       characterData: true,
       subtree: true,
     })
-    onCleanup(() => {
+    return () => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
       if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
       bufferObserver.disconnect()
       nativeResize?.dispose()
       mutationObserver.disconnect()
-    })
+    }
   })
 
   const scrollToBottom = () => {
@@ -558,19 +614,28 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         )
       : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION
 
-  createEffect(() => {
-    if (!props.onScrollControlChange) return
+  createEffect(
+    () => ({
+      notify: props.onScrollControlChange,
+      control: {
+        visible: showScrollToBottom(),
+        isStreaming: !!props.isStreaming,
+        label: scrollControlLabel(),
+        description: scrollControlDescription(),
+        activate: activateScrollToBottom,
+      },
+    }),
+    ({ notify, control }) => {
+      notify?.(control)
+    }
+  )
 
-    props.onScrollControlChange({
-      visible: showScrollToBottom(),
-      isStreaming: !!props.isStreaming,
-      label: scrollControlLabel(),
-      description: scrollControlDescription(),
-      activate: activateScrollToBottom,
-    })
-  })
-
-  createEffect(() => props.onAtTopChange?.(isAtTop()))
+  createEffect(
+    () => [props.onAtTopChange, isAtTop()] as const,
+    ([notify, atTop]) => {
+      notify?.(atTop)
+    }
+  )
 
   onCleanup(() => {
     props.onScrollControlChange?.(null)
@@ -578,7 +643,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   })
 
   // Mobile scroll selection fix (#549)
-  createEffect(() => {
+  onSettled(() => {
     const el = scrollContainerRef
     if (!el) return
 
@@ -610,13 +675,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
 
     el.addEventListener("touchstart", handleTouchStart, { passive: true })
     el.addEventListener("touchmove", handleTouchMove, { passive: true })
-    onCleanup(() => {
+    return () => {
       el.removeEventListener("touchstart", handleTouchStart)
       el.removeEventListener("touchmove", handleTouchMove)
-    })
+    }
   })
 
-  createEffect(() => {
+  onSettled(() => {
     const initialHeight = window.innerHeight
     let isKeyboardVisible = false
     let previousDiff = 0
@@ -651,9 +716,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     }
 
     window.addEventListener("resize", handleResize)
-    onCleanup(() => {
-      window.removeEventListener("resize", handleResize)
-    })
+    return () => window.removeEventListener("resize", handleResize)
   })
 
   return (

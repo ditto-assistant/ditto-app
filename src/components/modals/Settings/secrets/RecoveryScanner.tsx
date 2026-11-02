@@ -46,9 +46,12 @@ export default function RecoveryScanner(props: {
     props.onScan(code)
   }
   onCleanup(stop)
-  createEffect(() => {
-    if (props.disabled) stop()
-  })
+  createEffect(
+    () => props.disabled,
+    (disabled) => {
+      if (disabled) stop()
+    }
+  )
 
   const start = async () => {
     stop()

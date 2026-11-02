@@ -1,6 +1,11 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck, ShieldX, TriangleAlert } from "lucide-solid"
+import {
+  offeredOptInScopes,
+  OPT_IN_SCOPES,
+  optInConsentFields,
+} from "@/lib/oauthOptInScopes"
 import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import {
   createEffect,
@@ -10,7 +15,6 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { FeaturesResponseSchema } from "@/api/features"
 import {
   ChatAgentsResponseSchema,
   type ConnectionDuration,
@@ -25,6 +29,7 @@ import {
   isNavigableOAuthRedirect,
   type OAuthAuthorizeRequest,
 } from "@/api/oauth"
+import { FeaturesResponseSchema } from "@/api/features"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import {
   AgentConnectionForm,
@@ -40,6 +45,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -247,6 +253,7 @@ const NOT_FOR_BARE_CLIENTS = [
  * discovery advertises, but authorize grants it only memory access, so listing
  * the rest would promise access it never gets. A bare client asking for
  * nothing else is refused by the backend; its request is shown unfiltered.
+ * Opt-in scopes are never listed here: they are checkboxes the person ticks.
  */
 export function grantedConsentScopes(
   scope: string | undefined,
@@ -256,7 +263,9 @@ export function grantedConsentScopes(
   const kept = bareClient
     ? requested.filter((s) => !NOT_FOR_BARE_CLIENTS.includes(s))
     : requested
-  const granted = kept.some((s) => s !== "offline_access") ? kept : requested
+  const granted = (
+    kept.some((s) => s !== "offline_access") ? kept : requested
+  ).filter((s) => !(OPT_IN_SCOPES as readonly string[]).includes(s))
   const labels = new Set<string>()
   return granted.filter((s) => {
     const label = consentScopeLabel(s)
@@ -377,7 +386,8 @@ export function buildConsentRequest(
   spendingEnabled = false,
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS,
   selectedAgentIds?: readonly string[],
-  automaticRouting = false
+  automaticRouting = false,
+  confirmedOptIns: readonly string[] = []
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
   const withAgent = usesAgentConnection(params.scope) && !automaticRouting
@@ -389,6 +399,8 @@ export function buildConsentRequest(
     dailySpendTokens
   )
   if (!spending) return null
+  const optIns = optInConsentFields(spending.scope, confirmedOptIns)
+  if (!optIns) return null
   const target = withAgent ? agentTargetFor(connection) : undefined
   const selected = selectedAgentIds?.map((id) => id.trim())
   if (
@@ -404,6 +416,7 @@ export function buildConsentRequest(
   return {
     ...params,
     ...spending,
+    ...optIns,
     authorization_duration_seconds: seconds,
     connection_name: connection.name.trim() || undefined,
     ...(target
@@ -497,7 +510,11 @@ export default function OAuthConsent() {
   const listedScopes = () => grantedConsentScopes(scope(), bareClient())
   // A registered app's audience is unknown until this answers: never let the
   // person authorize before they can see whether they are inside it.
-  const contextLoading = () => contextQuery.isLoading
+  const contextLoading = () =>
+    !!user()?.uid &&
+    !!clientId() &&
+    !/^https?:\/\//i.test(clientId()) &&
+    contextQuery.isPending
   const accessDenied = () =>
     consentContext()?.isApp === true && consentContext()?.allowed === false
   const externalSignIn = () =>
@@ -508,16 +525,24 @@ export default function OAuthConsent() {
 
   // Consent selects owned agents, independently of the app's active graph.
   // The backend override must match POST authorization, including on staging.
+  const automaticRoutingAvailable = () =>
+    !contextQuery.isError &&
+    (contextQuery.isSuccess
+      ? consentContext()?.isApp !== true
+      : /^https?:\/\//i.test(clientId())) &&
+    hasMemoryReadWriteScopes(scope())
+  const automaticRouting = () =>
+    automaticRoutingAvailable() && usesAgentConnection(scope())
   const agentsQuery = useDittoQuery({
     queryKey: () => ["oauth-consent-agents", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/chat-agents?status=active", apiBase()),
     schema: ChatAgentsResponseSchema,
-    enabled: () => usesAgentConnection(scope()),
+    enabled: () =>
+      usesAgentConnection(scope()) && !contextLoading() && !automaticRouting(),
     staleTime: 60_000,
     retry: false,
   })
-  const agents = () =>
-    agentsQuery.isPending ? undefined : agentsQuery.data?.agents
+  const agents = () => queryData(agentsQuery)?.agents
   const agentOptions = createMemo(() => {
     const rows = agents() ?? []
     const main = rows.find((agent) => agent.id === MAIN_AGENT_ID)
@@ -534,8 +559,27 @@ export default function OAuthConsent() {
   ])
 
   const [spendingEnabled, setSpendingEnabled] = createSignal(false)
+  // Opt-in scopes (partner CRM) start unticked, whatever the client asked for.
+  const [confirmedOptIns, setConfirmedOptIns] = createSignal<string[]>([])
+  const setOptInConfirmed = (scope: string, checked: boolean) =>
+    setConfirmedOptIns((current) =>
+      checked
+        ? [...new Set([...current, scope])]
+        : current.filter((s) => s !== scope)
+    )
   const [dailySpendTokens, setDailySpendTokens] = createSignal(
     DEFAULT_DAILY_SPEND_TOKENS
+  )
+  // Optional access is one account holder's consent: switching the acting
+  // account starts over rather than carrying a tick or a cap to the next one.
+  createEffect(
+    () => user()?.uid,
+    () => {
+      setConfirmedOptIns([])
+      setSpendingEnabled(false)
+      setDailySpendTokens(DEFAULT_DAILY_SPEND_TOKENS)
+    },
+    { defer: true }
   )
 
   // Connection fields: name defaults to the client, 7 days recommended.
@@ -555,33 +599,35 @@ export default function OAuthConsent() {
   // generated client id. Adopt the registered name unless the person has
   // already typed their own (DITTO-1057).
   const fallbackConnectionName = untrack(() => connection().name)
-  createEffect(() => {
-    const registered = profile()?.name?.trim()
-    if (!registered) return
-    setConnection((current) =>
-      current.name === fallbackConnectionName
-        ? { ...current, name: registered }
-        : current
-    )
-  })
-  const routingFeatures = useDittoQuery({
+  createEffect(
+    () => profile()?.name?.trim(),
+    (registered) => {
+      if (!registered) return
+      setConnection((current) =>
+        current.name === fallbackConnectionName
+          ? { ...current, name: registered }
+          : current
+      )
+    }
+  )
+  // Partner program members may add CRM access to a memory connection that
+  // did not ask for it; anyone sees the boxes for CRM scopes a client asked for.
+  const consentFeatures = useDittoQuery({
     queryKey: () => ["oauth-consent-features", apiBase() ?? ""],
     url: () => consentAPIURL("/api/v5/features", apiBase()),
     schema: FeaturesResponseSchema,
     enabled: () => usesAgentConnection(scope()),
-    retry: false,
+    retry: 1,
+    // Read once: a failed refetch on focus would drop isSuccess and silently
+    // retract a CRM box the person already ticked.
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
-  const autoRoutingEnabled = () =>
-    !contextQuery.isError &&
-    consentContext()?.isApp !== true &&
-    hasMemoryReadWriteScopes(scope()) &&
-    routingFeatures.isSuccess &&
-    routingFeatures.data?.features?.mcp_auto_routing === true
-  const [preferAutomaticRouting, setPreferAutomaticRouting] = createSignal(true)
-  const automaticRouting = () =>
-    autoRoutingEnabled() &&
-    preferAutomaticRouting() &&
-    usesAgentConnection(scope())
+  const partnerProgram = () =>
+    consentFeatures.isSuccess &&
+    queryData(consentFeatures)?.features?.partner_program === true
+  const offeredOptIns = () =>
+    partnerConsent() ? [] : offeredOptInScopes(scope(), partnerProgram())
   const creatingAgent = () => connection().agentId === NEW_AGENT_ID
   const selectedOptions = () =>
     agentOptions().filter((agent) => selectedAgentIds().includes(agent.id))
@@ -591,7 +637,6 @@ export default function OAuthConsent() {
       (id) => !agentOptions().some((agent) => agent.id === id)
     )
   const setAgentSelected = (id: string, checked: boolean) => {
-    setPreferAutomaticRouting(false)
     const next = checked
       ? [...selectedAgentIds(), id]
       : selectedAgentIds().filter((selected) => selected !== id)
@@ -633,7 +678,8 @@ export default function OAuthConsent() {
       spendingEnabled(),
       dailySpendTokens(),
       creatingAgent() ? undefined : selectedAgentIds(),
-      automaticRouting()
+      automaticRouting(),
+      confirmedOptIns().filter((s) => offeredOptIns().includes(s))
     )
   )
 
@@ -643,17 +689,22 @@ export default function OAuthConsent() {
   // disagreed with it for non-password providers (social logins are allowed in
   // without email verification), causing an infinite /oauth/consent <-> /login
   // redirect loop ("Too many redirects").
-  createEffect(() => {
-    if (isLoading()) return
-    const currentUser = user()
-    if (!canAccessAuthenticatedRoutes(currentUser)) {
-      const current = new URLSearchParams(window.location.search)
-      const redirectPath = `/oauth/consent?${current.toString()}`
-      navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
-        replace: true,
-      })
+  createEffect(
+    () => ({
+      loading: isLoading(),
+      allowed: canAccessAuthenticatedRoutes(user()),
+    }),
+    ({ loading, allowed }) => {
+      if (loading) return
+      if (!allowed) {
+        const current = new URLSearchParams(window.location.search)
+        const redirectPath = `/oauth/consent?${current.toString()}`
+        navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
+          replace: true,
+        })
+      }
     }
-  })
+  )
 
   const hasValidParams = () =>
     clientId() &&
@@ -663,8 +714,11 @@ export default function OAuthConsent() {
     codeChallengeMethod() === "S256" &&
     responseType() === "code"
 
+  const [accountChanging, setAccountChanging] = createSignal(false)
   const busy = () =>
-    consentState() === "authorizing" || consentState() === "denying"
+    accountChanging() ||
+    consentState() === "authorizing" ||
+    consentState() === "denying"
 
   let cancelRequested = false
   const handleAllow = async () => {
@@ -748,17 +802,25 @@ export default function OAuthConsent() {
   // whose attempt failed gets one fresh try rather than a stuck screen.
   let autoContinuedFor = ""
   let lastAccountKey = ""
-  createEffect(() => {
-    const key = `${user()?.uid ?? ""}|${clientId()}`
-    if (key !== lastAccountKey) {
-      lastAccountKey = key
-      autoContinuedFor = ""
+  createEffect(
+    () => ({
+      key: `${user()?.uid ?? ""}|${clientId()}`,
+      skip: trustedSkip(),
+      valid: hasValidParams(),
+      state: consentState(),
+      changing: accountChanging(),
+    }),
+    ({ key, skip, valid, state, changing }) => {
+      if (key !== lastAccountKey) {
+        lastAccountKey = key
+        autoContinuedFor = ""
+      }
+      if (changing || !skip || !valid || state !== "idle") return
+      if (autoContinuedFor === key) return
+      autoContinuedFor = key
+      untrack(() => void handleAllow())
     }
-    if (!trustedSkip() || !hasValidParams() || consentState() !== "idle") return
-    if (autoContinuedFor === key) return
-    autoContinuedFor = key
-    untrack(() => void handleAllow())
-  })
+  )
   const autoSigningIn = () =>
     trustedSkip() &&
     (consentState() === "idle" || consentState() === "authorizing")
@@ -878,6 +940,7 @@ export default function OAuthConsent() {
                       signInOnly() ? <T>Signing in as</T> : <T>Connecting as</T>
                     }
                     disabled={busy()}
+                    onPendingChange={setAccountChanging}
                     onBeforeSwitch={() => {
                       setConsentState("idle")
                       setErrorMessage("")
@@ -1131,36 +1194,77 @@ export default function OAuthConsent() {
                         </Show>
                       </fieldset>
                     </Show>
+                    <Show when={offeredOptIns().length > 0}>
+                      <fieldset
+                        class="space-y-2 rounded-lg border border-border p-3"
+                        disabled={busy()}
+                        aria-describedby="oauth-optional-access-description"
+                      >
+                        <legend class="px-1 text-sm font-medium">
+                          <T>Optional access</T>
+                        </legend>
+                        <p
+                          id="oauth-optional-access-description"
+                          class="text-xs leading-relaxed text-muted-foreground"
+                        >
+                          {optInConsentFields(
+                            spendingConsentFields(
+                              scope(),
+                              spendingEnabled(),
+                              dailySpendTokens()
+                            )?.scope,
+                            []
+                          ) === null ? (
+                            <T>
+                              This app asked only for this access. Turn on what
+                              you want to allow.
+                            </T>
+                          ) : (
+                            <T>
+                              Off unless you turn it on. You can connect without
+                              it.
+                            </T>
+                          )}
+                        </p>
+                        <For each={offeredOptIns()}>
+                          {(s) => (
+                            <label
+                              class="flex min-h-11 cursor-pointer items-start gap-3"
+                              for={`oauth-opt-in-${s}`}
+                            >
+                              <input
+                                id={`oauth-opt-in-${s}`}
+                                type="checkbox"
+                                class="mt-1 h-4 w-4 accent-primary"
+                                checked={confirmedOptIns().includes(s)}
+                                onChange={(event) =>
+                                  setOptInConfirmed(
+                                    s,
+                                    event.currentTarget.checked
+                                  )
+                                }
+                              />
+                              <span class="text-sm">
+                                {consentScopeLine(s, t)}
+                              </span>
+                            </label>
+                          )}
+                        </For>
+                      </fieldset>
+                    </Show>
                     <Show
                       when={
-                        usesAgentConnection(scope()) && autoRoutingEnabled()
+                        usesAgentConnection(scope()) &&
+                        automaticRoutingAvailable()
                       }
                     >
-                      <label class="flex items-start gap-3 rounded-lg border border-border p-3">
-                        <input
-                          type="checkbox"
-                          class="mt-1"
-                          checked={preferAutomaticRouting()}
-                          onChange={(event) =>
-                            setPreferAutomaticRouting(
-                              event.currentTarget.checked
-                            )
-                          }
-                          disabled={busy()}
-                        />
-                        <span class="space-y-1 text-sm">
-                          <span class="block font-medium">
-                            <T>Organize MCP memories automatically</T>
-                          </span>
-                          <span class="block text-xs text-muted-foreground">
-                            <T>
-                              Ditto chooses the right agent and session within
-                              the permissions listed above. Turn this off to
-                              select a fixed destination.
-                            </T>
-                          </span>
-                        </span>
-                      </label>
+                      <p class="rounded-lg border border-border p-3 text-sm">
+                        <T>
+                          Memories are organized automatically. Ditto chooses
+                          the right agent and session within the permissions
+                          listed above.
+                        </T>
+                      </p>
                     </Show>
                     <Show
                       when={usesAgentConnection(scope()) && !automaticRouting()}
@@ -1196,7 +1300,6 @@ export default function OAuthConsent() {
                             value={creatingAgent() ? "new" : "existing"}
                             disabled={busy()}
                             onChange={(event) => {
-                              setPreferAutomaticRouting(false)
                               setConnection((current) => ({
                                 ...current,
                                 agentId:
@@ -1301,7 +1404,6 @@ export default function OAuthConsent() {
                                     variant="outline"
                                     class="min-h-11"
                                     onClick={() => {
-                                      setPreferAutomaticRouting(false)
                                       setSelectedAgentIds([MAIN_AGENT_ID])
                                       setConnection((current) => ({
                                         ...current,

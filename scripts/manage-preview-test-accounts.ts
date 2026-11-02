@@ -47,6 +47,7 @@
  * across runs. The backend enables the provisioning endpoint when DITTO_ENV=local.
  * `destroy --local` removes the accounts again.
  */
+import { provisionEncryptedScenario } from "./preview-encrypted-scenario"
 import { execFileSync } from "node:child_process"
 import { createSign, randomBytes } from "node:crypto"
 import {
@@ -64,7 +65,6 @@ import {
   Resolver,
 } from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
-import { AI_DATA_CONSENT_VERSION } from "../src/api/aiDataConsentPolicy"
 import { dirname, join } from "node:path"
 import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
 import {
@@ -80,7 +80,6 @@ import {
   COMMENT_MARKER,
   confirmedPreviewFixture,
   decodeCommentState,
-  defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
   featuresNotGrantedMessage,
@@ -91,6 +90,7 @@ import {
   missingGrantedFeatures,
   missingRequiredFeatures,
   type ProvisionOutcome,
+  provisionRequestBody,
   prScope,
   publicProvisionFailure,
   renderComment,
@@ -583,29 +583,9 @@ async function provision(
   scope: string,
   signal: AbortSignal
 ): Promise<ProvisionResponse | "unsupported"> {
-  const body: Record<string, unknown> = {
-    fixtureState: account.fixtureState ?? "ready",
-    aiConsentVersion: AI_DATA_CONSENT_VERSION,
-    scope,
-    planTier: account.planTier,
-    firstName: account.firstName,
-    lastName: account.lastName,
-  }
-  if (account.balanceTokens !== undefined)
-    body.balanceTokens = account.balanceTokens
-  if (account.memories) body.memories = account.memories
-  if (account.backroomRole) body.backroomRole = account.backroomRole
-  if (account.orgRole) {
-    body.orgRole = account.orgRole
-    // Every account of one scope joins the same default org unless the roster
-    // names one, so owner and members of a PR land in one organization.
-    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
-    if (!account.orgSlug) body.orgName = "Preview QA " + scope
-    // The backend verifies the scope against this account's uid and email and
-    // requires orgSlug to start with it, so previews cannot share an org.
-    body.scope = scope
-  }
-  if (account.features?.length) body.features = account.features
+  // The backend verifies `scope` against this account's uid and email and
+  // requires orgSlug to start with it, so previews cannot share an org.
+  const body = provisionRequestBody(account, scope)
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -1027,6 +1007,79 @@ async function seed() {
             ": Firebase login ready; backend branch has no preview-test-account endpoint"
         )
         return outcome
+      }
+      if (account.scenario) {
+        activeSteps.set(account.handle, "Encrypted agent scenario")
+        const scenario = await provisionEncryptedScenario({
+          api: apiURL,
+          scope,
+          uid,
+          email: account.email,
+          password: account.password,
+          idToken: session.idToken,
+          signal,
+        })
+        outcome.scenario = scenario.scenario
+        outcome.scenarioAgents = scenario.agents
+        // Seed through the canonical writer only AFTER graph enrollment.
+        if (account.memories) {
+          const seeded = await fetch(
+            `${apiURL}/api/v2/users/${encodeURIComponent(uid)}/preview-test-account`,
+            {
+              method: "POST",
+              redirect: "error",
+              signal,
+              headers: {
+                Authorization: `Bearer ${session.idToken}`,
+                "Content-Type": "application/json",
+                "X-Email": account.email,
+                "X-Device-ID": DEVICE_ID,
+                "X-Platform": "ci",
+              },
+              body: JSON.stringify({
+                planTier: account.planTier,
+                memories: account.memories,
+              }),
+            }
+          )
+          if (!seeded.ok)
+            throw new Error(
+              "Encrypted scenario memory seed failed: " + seeded.status
+            )
+          const seedResult = (await seeded.json()) as ProvisionResponse
+          const protection = await fetch(
+            `${apiURL}/api/v5/graphs/user_memories_${uid}/encryption`,
+            {
+              redirect: "error",
+              signal,
+              headers: { Authorization: `Bearer ${session.idToken}` },
+            }
+          )
+          if (!protection.ok)
+            throw new Error("Encrypted scenario protection check failed")
+          const protectionState = (await protection.json()) as {
+            enrolled?: boolean
+            unencryptedMemories?: number
+            memoryCount?: number
+          }
+          if (
+            !protectionState.enrolled ||
+            protectionState.unencryptedMemories !== 0 ||
+            (protectionState.memoryCount ?? 0) < account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario memories are not fully protected"
+            )
+          result.memoriesInserted = seedResult.memoriesInserted
+          result.memoriesSkipped = seedResult.memoriesSkipped
+          if (
+            seedResult.memoriesInserted + seedResult.memoriesSkipped !==
+            account.memories.count
+          )
+            throw new Error(
+              "Encrypted scenario did not confirm all seeded memories"
+            )
+        }
       }
       outcome.balance = result.balance
       if (!confirmedPreviewFixture(result, account.fixtureState ?? "ready")) {

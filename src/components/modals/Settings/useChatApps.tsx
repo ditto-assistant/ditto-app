@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, createResource } from "solid-js"
+import { createEffect, createMemo, refresh } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   Connection,
@@ -20,6 +20,7 @@ import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { flexiblePlanRestricts } from "@/api/billingResources"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
 import { track } from "@/lib/analytics"
 import { announceConnectionBonus } from "@/lib/connectionBonus"
 import { savePendingConnectorOAuth } from "@/lib/connectorOAuth"
@@ -42,7 +43,11 @@ const BOT_APPS: { id: string; kind: BotKind; name: string }[] = [
  * merged state, and the Apps tab renders them in different places.
  */
 export function useChatApps(
-  options: { openBillingOnPaidPlanRequired?: boolean } = {}
+  options: {
+    openBillingOnPaidPlanRequired?: boolean
+    /** Where a connect failure happened, for the error drawer and its report. */
+    where?: string
+  } = {}
 ) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -64,23 +69,25 @@ export function useChatApps(
   // Apps, screen flashes, then dies; reload, same thing). The resources now
   // resolve to an outcome and the failure is surfaced as retryable state.
   type ListOutcome<T> = { ok: T } | { err: Error }
-  const [connectorsResource, { refetch: refetchConnectors }] = createResource(
-    async (): Promise<ListOutcome<Connector[]>> => {
+  const connectorsResource = createMemo<ListOutcome<Connector[]> | undefined>(
+    async () => {
       const result = await listConnectors()
       return result.err ? { err: result.err } : { ok: result.ok }
-    }
+    },
+    { loadingValue: undefined }
   )
-
-  const [connectionsResource, { refetch: refetchConnections }] = createResource(
-    async (): Promise<ListOutcome<Connection[]>> => {
+  const connectionsResource = createMemo<ListOutcome<Connection[]> | undefined>(
+    async () => {
       const result = await listConnections()
       return result.err ? { err: result.err } : { ok: result.ok }
-    }
+    },
+    { loadingValue: undefined }
   )
+  const refetchConnectors = () => refresh(connectorsResource)
+  const refetchConnections = () => refresh(connectionsResource)
 
   let seenProjectionRevision = connectorProjectionRevision()
-  createEffect(() => {
-    const revision = connectorProjectionRevision()
+  createEffect(connectorProjectionRevision, (revision) => {
     if (revision === seenProjectionRevision) return
     seenProjectionRevision = revision
     void refetchConnections()
@@ -90,12 +97,11 @@ export function useChatApps(
     outcome && "ok" in outcome ? outcome.ok : null
 
   const connections = createMemo<Connection[]>((previous = []) => {
-    // `loading` is also true during a background refetch, and a failed refresh
-    // replaces `latest` with its error outcome. Keep the last good rows mounted
-    // in both cases so an open diagnostics dialog and its poll can recover.
-    const outcome = connectionsResource.latest
+    // Retain the last good rows after a failed refresh so an open diagnostics
+    // dialog and its poll can recover.
+    const outcome = connectionsResource()
     return outcome && "ok" in outcome ? outcome.ok : previous
-  }, [])
+  })
 
   // Sessions own the Chats → Connections folders. Refresh them whenever the
   // set or sync state of live connectors changes, including the initial Apps
@@ -103,19 +109,22 @@ export function useChatApps(
   // the import. A signature guard keeps diagnostics polling from repeatedly
   // invalidating an unchanged sidebar.
   let lastSessionsRefreshSignature = ""
-  createEffect(() => {
-    const signature = connections()
-      .filter((connection) => connection.status !== "disconnected")
-      .map(
-        (connection) =>
-          `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
-      )
-      .sort()
-      .join("|")
-    if (!signature || signature === lastSessionsRefreshSignature) return
-    lastSessionsRefreshSignature = signature
-    void queryClient.invalidateQueries({ queryKey: ["sessions"] })
-  })
+  createEffect(
+    () =>
+      connections()
+        .filter((connection) => connection.status !== "disconnected")
+        .map(
+          (connection) =>
+            `${connection.id}:${connection.status}:${connection.messageCount}:${connection.lastSyncedAt ?? ""}`
+        )
+        .sort()
+        .join("|"),
+    (signature) => {
+      if (!signature || signature === lastSessionsRefreshSignature) return
+      lastSessionsRefreshSignature = signature
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    }
+  )
 
   // Map provider id to its LIVE connection, so a row knows whether to offer
   // "Connect" or the connected state.
@@ -136,27 +145,19 @@ export function useChatApps(
 
   // Keep the last good catalog through a refetch (the one after a granted
   // connection bonus, a retry): blanking it would drop every catalog-backed
-  // row until the request lands. `state` gates the read because `.latest` on
-  // a never-resolved resource suspends.
-  const allConnectors = createMemo<Connector[]>((previous) => {
-    const state = connectorsResource.state
-    if (state !== "ready" && state !== "refreshing") return previous
-    return unwrap(connectorsResource.latest) ?? previous
-  }, [])
-  // Sticky: once a catalog has loaded, a later failed refresh still leaves
-  // allConnectors showing it, so a further refresh is not a first load.
-  const hasCatalog = createMemo<boolean>((previous) => {
-    const state = connectorsResource.state
-    if (state !== "ready" && state !== "refreshing") return previous
-    const outcome = connectorsResource.latest
+  // row until the request lands. The async memo starts with an empty outcome
+  // so the initial read never suspends the containing settings surface.
+  const allConnectors = createMemo<Connector[]>(
+    (previous = []) => unwrap(connectorsResource()) ?? previous
+  )
+  // Once loaded, retain the catalog through background refreshes and failures.
+  const hasCatalog = createMemo<boolean>((previous = false) => {
+    const outcome = connectorsResource()
     return previous || (!!outcome && "ok" in outcome)
-  }, false)
+  })
 
-  /** The first failed list load, if either list errored. */
   const listError = createMemo<Error | null>(() => {
-    if (connectorsResource.loading || connectionsResource.loading) return null
-    for (const resource of [connectorsResource, connectionsResource]) {
-      const outcome = resource.latest
+    for (const outcome of [connectorsResource(), connectionsResource()]) {
       if (outcome && "err" in outcome) return outcome.err
     }
     return null
@@ -170,13 +171,13 @@ export function useChatApps(
   // Used by the open connection dialog only. Keep freshness scoped to the
   // diagnostics surface instead of polling every Apps row in the background.
   const refreshConnections = () => {
-    if (connectionsResource.loading) return
+    if (!connectionsResource()) return
     void refetchConnections()
   }
 
   const botInstallCount = (kind: BotKind): number => {
     const status = kind === "slack" ? slackStatus : discordStatus
-    if (status.isLoading || status.isPending) return 0
+    if (status.isPending) return 0
     return status.data?.installs?.length ?? 0
   }
 
@@ -269,12 +270,15 @@ export function useChatApps(
     // allowed to resurrect a flow the user explicitly abandoned.
     if (signal?.aborted) return { kind: "error" }
     if (result.err) {
-      toast.error(
-        t(msg("Couldn't connect {{provider}}: {{error}}"), {
-          provider,
-          error: result.err.message,
-        })
-      )
+      track("connectors", { action: "connect_failed", provider })
+      // The toast says what to do ("check the country code", "try again in 12
+      // minutes") from the error's code, and carries its reference. The raw
+      // error ("HTTP 422: ...") never reaches it (DITTO-1965).
+      const name = apps().find((app) => app.id === provider)?.name ?? provider
+      notifyError(result.err, t, {
+        operation: t(msg("Couldn't connect {{provider}}"), { provider: name }),
+        where: options.where ?? "Apps › Connect",
+      })
       return { kind: "error", error: result.err }
     }
     const challenge = result.ok.challenge
@@ -359,7 +363,7 @@ export function useChatApps(
   return {
     apps,
     // Pending only until a catalog exists; a refresh keeps showing it.
-    loading: () => connectorsResource.loading && !hasCatalog(),
+    loading: () => !connectorsResource() && !hasCatalog(),
     error: listError,
     retryLists,
     refreshConnections,

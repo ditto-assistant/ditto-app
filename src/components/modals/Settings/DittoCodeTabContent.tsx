@@ -10,14 +10,15 @@ import {
   Search,
   Star,
   Terminal,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  JSX,
+  lazy,
+  Loading,
   Show,
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
@@ -26,9 +27,9 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { msg, T, useT } from "@/i18n"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
@@ -44,6 +45,22 @@ import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
 import { useFeatures } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
+import type { JSX } from "@solidjs/web"
+
+// Desktop-only panels; each renders only behind its Electron bridge gate, so
+// web and mobile builds never download them.
+const DesktopLegacyImport = lazy(
+  () => import("@/components/desktop/DesktopLegacyImport")
+)
+const DesktopLocalTasks = lazy(
+  () => import("@/components/desktop/DesktopLocalTasks")
+)
+const DesktopCapabilities = lazy(
+  () => import("@/components/desktop/DesktopCapabilities")
+)
+const DesktopDevicesPanel = lazy(
+  () => import("@/components/desktop/DesktopDevicesPanel")
+)
 
 // The visible model id for the backend Ditto Code fallback
 // (agentjobs.AgentModel), used when the user has not selected one.
@@ -122,8 +139,11 @@ function isSelectedModel(model: LLMModel, selected: string): boolean {
   return selected === dittoCodeModelRef(model) || selected === model.name
 }
 
-function SettingsGroup(props: { title: string; children: JSX.Element }) {
-  return <V2SettingsGroup title={props.title}>{props.children}</V2SettingsGroup>
+function DittoCodeSettingsGroup(props: {
+  title: string
+  children: JSX.Element
+}) {
+  return <SettingsGroup title={props.title}>{props.children}</SettingsGroup>
 }
 
 function SettingsSection(props: {
@@ -134,14 +154,14 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="v2-settings-row v2-settings-row-expanded">
-      <span class="v2-settings-row-icon">
+    <div class="settings-row settings-row-expanded">
+      <span class="settings-row-icon">
         <Icon class="h-4 w-4" />
       </span>
-      <div class="v2-settings-row-content">
-        <h3 class="v2-settings-row-title">{props.title}</h3>
-        <p class="v2-settings-row-description">{props.description}</p>
-        <div class="v2-settings-row-controls">{props.children}</div>
+      <div class="settings-row-content">
+        <h3 class="settings-row-title">{props.title}</h3>
+        <p class="settings-row-description">{props.description}</p>
+        <div class="settings-row-controls">{props.children}</div>
       </div>
     </div>
   )
@@ -219,35 +239,44 @@ const DittoCodeTabContent: Component = () => {
     createSignal<typeof keyStorageQuery.data>()
   const [multiHarness, setMultiHarness] = createSignal(false)
   let retainedUID = user()?.uid
-  createEffect(() => {
-    const uid = user()?.uid
-    void keyStorageQuery.dataUpdatedAt
-    void featuresQuery.dataUpdatedAt
-    const denied =
-      hasErrorStatus(keyStorageQuery.error, 401) ||
-      hasErrorStatus(keyStorageQuery.error, 403) ||
-      hasErrorStatus(featuresQuery.error, 401) ||
-      hasErrorStatus(featuresQuery.error, 403)
-    if (!uid || uid !== retainedUID || denied) {
-      setRetainedKeys(undefined)
-      setMultiHarness(false)
-      setDraftInstructions(null)
-      setSearch("")
+  createEffect(
+    () => {
+      const uid = user()?.uid
+      void keyStorageQuery.dataUpdatedAt
+      void featuresQuery.dataUpdatedAt
+      const denied =
+        hasErrorStatus(keyStorageQuery.error, 401) ||
+        hasErrorStatus(keyStorageQuery.error, 403) ||
+        hasErrorStatus(featuresQuery.error, 401) ||
+        hasErrorStatus(featuresQuery.error, 403)
+      const keys = uid
+        ? client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
+            "keyStorage",
+            uid,
+          ])
+        : undefined
+      const flags = uid
+        ? client.getQueryData<NonNullable<typeof featuresQuery.data>>([
+            "features",
+            uid,
+          ])
+        : undefined
+      return { uid, denied, keys, flags }
+    },
+    ({ uid, denied, keys, flags }) => {
+      if (!uid || uid !== retainedUID || denied) {
+        setRetainedKeys(undefined)
+        setMultiHarness(false)
+        setDraftInstructions(null)
+        setSearch("")
+      }
+      retainedUID = uid
+      if (!uid || denied) return
+      if (keys !== undefined) setRetainedKeys(() => keys)
+      if (flags !== undefined)
+        setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
     }
-    retainedUID = uid
-    if (!uid || denied) return
-    const keys = client.getQueryData<NonNullable<typeof keyStorageQuery.data>>([
-      "keyStorage",
-      uid,
-    ])
-    const flags = client.getQueryData<NonNullable<typeof featuresQuery.data>>([
-      "features",
-      uid,
-    ])
-    if (keys !== undefined) setRetainedKeys(() => keys)
-    if (flags !== undefined)
-      setMultiHarness(flags.features[FLAG_MULTI_HARNESS] === true)
-  })
+  )
   // Raw provider ids with an enabled key, to gate BYO harness selection
   // (harness.keyProvider is a raw provider id like "claude"/"openai"/"cursor").
   const enabledKeyProviders = createMemo(() => {
@@ -259,15 +288,16 @@ const DittoCodeTabContent: Component = () => {
   })
   const [search, setSearch] = createSignal("")
 
-  createEffect(() => {
-    const q = search().trim()
-    const current = services.promptFilters()
-    if (current.search === q) return
-    services.setPromptFilters({
-      ...current,
-      search: q,
-    })
-  })
+  createEffect(
+    () => ({ q: search().trim(), current: services.promptFilters() }),
+    ({ q, current }) => {
+      if (current.search === q) return
+      services.setPromptFilters({
+        ...current,
+        search: q,
+      })
+    }
+  )
 
   const catalogOptions = createMemo(() => {
     const counts = new Map<ProviderCatalogID, number>()
@@ -293,17 +323,22 @@ const DittoCodeTabContent: Component = () => {
     () => services.promptFilters().catalogProvider || "openrouter"
   )
 
-  createEffect(() => {
-    if (catalogOptions().some((option) => option.id === activeCatalog())) {
-      return
+  createEffect(
+    () => ({
+      valid: catalogOptions().some((option) => option.id === activeCatalog()),
+      current: services.promptFilters(),
+    }),
+    ({ valid, current }) => {
+      if (valid) {
+        return
+      }
+      services.setPromptFilters({
+        ...current,
+        catalogProvider: "openrouter",
+        vendor: null,
+      })
     }
-    const current = services.promptFilters()
-    services.setPromptFilters({
-      ...current,
-      catalogProvider: "openrouter",
-      vendor: null,
-    })
-  })
+  )
 
   const selectCatalog = (catalogProvider: ProviderCatalogID) => {
     const current = services.promptFilters()
@@ -373,9 +408,23 @@ const DittoCodeTabContent: Component = () => {
     draftInstructions() !== dittoCode.customInstructions
 
   return (
-    <V2SettingsPage>
-      <div class="v2-settings-stack">
-        <SettingsGroup title={t(msg("Ditto Code"))}>
+    <SettingsPage>
+      <div class="settings-stack">
+        <Loading fallback={null}>
+          <Show when={window.dittoDesktop?.legacyImport}>
+            <DesktopLegacyImport />
+          </Show>
+          <Show when={window.dittoDesktop?.local}>
+            <DesktopLocalTasks />
+          </Show>
+          <Show when={window.dittoDesktop?.capabilities}>
+            <DesktopCapabilities />
+          </Show>
+          <Show when={window.dittoDesktop?.identity}>
+            <DesktopDevicesPanel />
+          </Show>
+        </Loading>
+        <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
           <Show when={multiHarness()}>
             <SettingsSection
               title={t(msg("Default harness"))}
@@ -596,7 +645,7 @@ const DittoCodeTabContent: Component = () => {
               <Textarea
                 value={instructionsValue()}
                 onInput={(e) => setDraftInstructions(e.currentTarget.value)}
-                maxLength={MAX_CUSTOM_INSTRUCTIONS}
+                maxlength={MAX_CUSTOM_INSTRUCTIONS}
                 rows={6}
                 aria-label={t(msg("Custom instructions"))}
                 placeholder={t(
@@ -643,9 +692,9 @@ const DittoCodeTabContent: Component = () => {
               </div>
             </div>
           </SettingsSection>
-        </SettingsGroup>
+        </DittoCodeSettingsGroup>
       </div>
-    </V2SettingsPage>
+    </SettingsPage>
   )
 }
 

@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   Wrench,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { AgentTool, AgentToolsResponse } from "@/api/agentTools"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
@@ -121,6 +121,29 @@ const groupLabel = (tool: AgentTool) => {
 const isConnectedAppSource = (source: AgentTool["group"]) =>
   source === "composio" || source === "app"
 
+// Native partner tool names are reserved by the backend. Saved allowlists
+// contain names only, so only these exact identifiers can be redacted here.
+const partnerToolNames = new Set([
+  "get_partner_guide",
+  "get_partner_pipeline",
+  "get_partner_flow",
+  "get_partner_template",
+  "get_partner_brand_assets",
+  "register_partner_lead",
+  "get_partner_deal",
+  "list_partner_deals",
+  "update_partner_deal",
+  "add_partner_deal_update",
+  "get_partner_deal_activity",
+  "get_partner_crm_dashboard",
+  "create_partner_deal_blocker",
+  "update_partner_deal_blocker",
+  "resolve_partner_deal_blocker",
+  "set_partner_deal_commercials",
+  "record_partner_deal_payment",
+  "set_partner_crm_manager",
+])
+
 export function AgentToolPicker(props: {
   showHeading?: boolean
   catalog?: AgentToolsResponse
@@ -147,20 +170,27 @@ export function AgentToolPicker(props: {
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
     const known = new Set(catalog.map((tool) => tool.name))
-    const unavailable = props.selected
-      .filter((name) => !known.has(name))
-      .map((name) => ({
-        name,
-        label: name.replaceAll("_", " "),
-        description: "This tool is not currently connected.",
-        group: "mcp",
-        connectionId: "unavailable",
-        connectionName: "Unavailable",
-        personalConnection: true,
-        // Keep saved-but-uncatalogued tools removable from the allowlist.
-        available: true,
-        blockedReason: "",
-      }))
+    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const redactedCount = unavailableNames.filter((name) =>
+      partnerToolNames.has(name)
+    ).length
+    let redactedIndex = 0
+    const unavailable = unavailableNames.map((name) => ({
+      name,
+      // Saved selections may outlive partner admission or belong to a
+      // shared agent. Keep them removable without disclosing partner tools.
+      label: partnerToolNames.has(name)
+        ? `${t(msg("Unavailable"))}${redactedCount > 1 ? ` (${++redactedIndex})` : ""}`
+        : name.replaceAll("_", " "),
+      description: "This tool is not currently connected.",
+      group: "mcp",
+      connectionId: "unavailable",
+      connectionName: "Unavailable",
+      personalConnection: true,
+      // Keep saved-but-uncatalogued tools removable from the allowlist.
+      available: true,
+      blockedReason: "",
+    }))
     return [...catalog, ...unavailable]
   })
 
@@ -227,17 +257,19 @@ export function AgentToolPicker(props: {
 
   // A user can choose Limited access before the catalog resolves. Seed it once
   // the tools arrive so the initial state still means "everything is on".
+  let catalogEffectInitialized = false
   createEffect(
-    on(
-      () => props.catalog,
-      (catalog, prev) => {
-        if (!catalog || prev) return
-        if (props.mode === "custom" && props.selected.length === 0) {
-          props.onSelectedChange(available().map((tool) => tool.name))
-        }
-      },
-      { defer: true }
-    )
+    () => props.catalog,
+    (catalog, prev) => {
+      if (!catalogEffectInitialized) {
+        catalogEffectInitialized = true
+        return
+      }
+      if (!catalog || prev) return
+      if (props.mode === "custom" && props.selected.length === 0) {
+        props.onSelectedChange(available().map((tool) => tool.name))
+      }
+    }
   )
 
   const toggle = (name: string) => {
@@ -358,7 +390,7 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "all"}
+          aria-checked={props.mode === "all" ? "true" : "false"}
           onClick={() => setMode("all")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "all"
@@ -381,7 +413,7 @@ export function AgentToolPicker(props: {
         <button
           type="button"
           role="radio"
-          aria-checked={props.mode === "custom"}
+          aria-checked={props.mode === "custom" ? "true" : "false"}
           onClick={() => setMode("custom")}
           class={`flex min-h-16 items-center justify-between gap-2 rounded-xl px-3 py-3 text-left transition-colors ${
             props.mode === "custom"
@@ -584,7 +616,9 @@ export function AgentToolPicker(props: {
                           <div class="flex min-h-14 items-center gap-2 px-3">
                             <button
                               type="button"
-                              aria-expanded={expandedGroup() === group.id}
+                              aria-expanded={
+                                expandedGroup() === group.id ? "true" : "false"
+                              }
                               onClick={() => openGroup(group.id)}
                               class="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 text-left"
                             >
@@ -736,6 +770,8 @@ export function AgentToolPicker(props: {
                                               aria-expanded={
                                                 expandedCategory() ===
                                                 category.id
+                                                  ? "true"
+                                                  : "false"
                                               }
                                               onClick={() =>
                                                 openCategory(category.id)
@@ -849,7 +885,7 @@ function ToolChips(props: {
           return (
             <button
               type="button"
-              aria-pressed={selected()}
+              aria-pressed={selected() ? "true" : "false"}
               aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
               disabled={!interactive()}
               onClick={() => props.onToggle(tool.name)}
@@ -902,7 +938,7 @@ function ConnectedAppRows(props: {
               <div class="flex min-h-12 items-center gap-2 px-2.5">
                 <button
                   type="button"
-                  aria-expanded={props.expanded === app.id}
+                  aria-expanded={props.expanded === app.id ? "true" : "false"}
                   onClick={() => props.onExpand(app.id)}
                   class="flex min-w-0 flex-1 items-center gap-2 py-2 text-left"
                 >
@@ -983,7 +1019,7 @@ function ConnectedAppRows(props: {
                               return (
                                 <button
                                   type="button"
-                                  aria-pressed={selected()}
+                                  aria-pressed={selected() ? "true" : "false"}
                                   aria-label={`${selected() ? "Disable" : "Enable"} ${tool.label}`}
                                   disabled={!interactive()}
                                   onClick={() => props.onToggle(tool.name)}

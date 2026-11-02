@@ -1,4 +1,4 @@
-import { Loader2 } from "@/components/v2/V2AppIcons"
+import { Loader2 } from "@/components/shell/AppIcons"
 import {
   type Accessor,
   type Component,
@@ -6,7 +6,6 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -265,21 +264,19 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
   }
   onCleanup(() => window.clearTimeout(markTimer))
   createEffect(
-    on(
-      () => [props.focusId?.(), visible()] as const,
-      ([id, list]) => {
-        if (!id) return
-        const index = list.findIndex((r) => r.id === id)
-        if (index < 0) {
-          // Answered elsewhere, or not loaded yet: wait for the list.
-          if (recs.loaded()) props.onFocused?.()
-          return
-        }
-        if (index >= SUGGESTIONS_SHOWN) setExpanded(true)
-        // Two frames: past this render and the surface's own focus moves.
-        requestAnimationFrame(() => requestAnimationFrame(() => reveal(id)))
+    () => [props.focusId?.(), visible()] as const,
+    ([id, list]) => {
+      if (!id) return
+      const index = list.findIndex((r) => r.id === id)
+      if (index < 0) {
+        // Answered elsewhere, or not loaded yet: wait for the list.
+        if (recs.loaded()) props.onFocused?.()
+        return
       }
-    )
+      if (index >= SUGGESTIONS_SHOWN) setExpanded(true)
+      // Two frames: past this render and the surface's own focus moves.
+      requestAnimationFrame(() => requestAnimationFrame(() => reveal(id)))
+    }
   )
 
   return (
@@ -293,42 +290,46 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
         </h2>
         <ul class="workflow-suggestions-list">
           <For each={shown()}>
-            {(rec) => (
-              <li
-                ref={(el) => {
-                  rows.set(rec.id, el)
-                  onCleanup(() => rows.delete(rec.id))
-                }}
-                tabIndex={-1}
-                class="workflow-suggestion"
-                classList={{ "is-marked": marked() === rec.id }}
-                data-recommendation-id={rec.id}
-              >
-                <Show
-                  when={!hidden().has(rec.id)}
-                  fallback={
-                    <p class="workflow-suggestion-receipt" role="status">
-                      <span>
-                        <T>Won't suggest tasks like this one again.</T>
-                      </span>
-                      <TextAction onClick={() => undo(rec.id)}>
-                        <T>Undo</T>
-                      </TextAction>
-                    </p>
-                  }
+            {(rec) => {
+              onCleanup(() => rows.delete(rec.id))
+              return (
+                <li
+                  ref={(el) => {
+                    rows.set(rec.id, el)
+                  }}
+                  tabindex={-1}
+                  class={[
+                    "workflow-suggestion",
+                    { "is-marked": marked() === rec.id },
+                  ]}
+                  data-recommendation-id={rec.id}
                 >
-                  <Suggestion
-                    rec={rec}
-                    drafting={drafting() === rec.id}
-                    busy={drafting() !== null}
-                    onCreate={() => void create(rec)}
-                    onCancelDraft={cancelDraft}
-                    onNotInterested={() => notInterested(rec)}
-                    onOpenChat={props.onOpenChat}
-                  />
-                </Show>
-              </li>
-            )}
+                  <Show
+                    when={!hidden().has(rec.id)}
+                    fallback={
+                      <p class="workflow-suggestion-receipt" role="status">
+                        <span>
+                          <T>Won't suggest tasks like this one again.</T>
+                        </span>
+                        <TextAction onClick={() => undo(rec.id)}>
+                          <T>Undo</T>
+                        </TextAction>
+                      </p>
+                    }
+                  >
+                    <Suggestion
+                      rec={rec}
+                      drafting={drafting() === rec.id}
+                      busy={drafting() !== null}
+                      onCreate={() => void create(rec)}
+                      onCancelDraft={cancelDraft}
+                      onNotInterested={() => notInterested(rec)}
+                      onOpenChat={props.onOpenChat}
+                    />
+                  </Show>
+                </li>
+              )
+            }}
           </For>
         </ul>
         <Show when={more() > 0}>
@@ -336,7 +337,7 @@ export const SuggestedWorkflows: Component<SuggestedWorkflowsProps> = (
             <TextAction
               disclosure
               open={expanded()}
-              aria-expanded={expanded()}
+              aria-expanded={expanded() ? "true" : "false"}
               onClick={() => setExpanded(!expanded())}
             >
               <Show when={expanded()} fallback={<T>Show more</T>}>
@@ -390,7 +391,7 @@ const Suggestion: Component<{
             <TextAction
               disclosure
               open={open()}
-              aria-expanded={open()}
+              aria-expanded={open() ? "true" : "false"}
               aria-controls={chatsId()}
               onClick={() => setOpen(!open())}
             >
@@ -417,7 +418,7 @@ const Suggestion: Component<{
       <ActionRow class="workflow-suggestion-actions">
         <PrimaryAction
           disabled={props.busy}
-          aria-busy={props.drafting}
+          aria-busy={props.drafting ? "true" : "false"}
           onClick={() => props.onCreate()}
         >
           <Show when={props.drafting} fallback={<T>Review</T>}>
@@ -501,7 +502,7 @@ const Occurrence: Component<{
   }
   const line = () => (
     <>
-      <time dateTime={props.occurrence.at}>
+      <time datetime={props.occurrence.at}>
         {shortDate(props.occurrence.at)}
       </time>
       <span class="workflow-suggestion-chat-title">{title()}</span>
@@ -533,7 +534,7 @@ const Occurrence: Component<{
           <button
             type="button"
             class="workflow-suggestion-chat"
-            aria-busy={checking()}
+            aria-busy={checking() ? "true" : "false"}
             onClick={() => void open(sessionId())}
           >
             {line()}

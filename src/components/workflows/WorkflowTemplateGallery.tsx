@@ -177,7 +177,7 @@ const GroupChip: Component<{
 }> = (props) => (
   <button
     type="button"
-    aria-pressed={props.active}
+    aria-pressed={props.active ? "true" : "false"}
     onClick={props.onPick}
     class={cn(
       "min-h-11 shrink-0 rounded-full border px-3 text-sm! whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 md:min-h-8",
@@ -247,12 +247,14 @@ export const TemplateAppChips: Component<{ template: WorkflowTemplate }> = (
     <For each={props.template.apps}>
       {(app) => (
         <span
-          class="shrink-0 rounded px-1.5 py-0.5 text-xs font-medium"
-          classList={{
-            "bg-primary/10 text-primary": props.template.ready,
-            "bg-amber-500/10 text-amber-700 dark:text-amber-300":
-              !props.template.ready,
-          }}
+          class={[
+            "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium",
+            {
+              "bg-primary/10 text-primary": props.template.ready,
+              "bg-amber-500/10 text-amber-700 dark:text-amber-300":
+                !props.template.ready,
+            },
+          ]}
         >
           {app}
         </span>

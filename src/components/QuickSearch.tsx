@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { FileText, Loader2 } from "lucide-solid"
 import {
   Bot,
@@ -7,19 +8,18 @@ import {
   Search,
   Sparkles,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
-import { createHotkeys } from "@tanstack/solid-hotkeys"
+import { createHotkeys } from "@/lib/hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -51,7 +51,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
-import { withoutDittoCode } from "@/components/v2/dittoCodeFilter"
+import { withoutDittoCode } from "@/components/shell/dittoCodeFilter"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -163,11 +163,11 @@ const ACCENTS: Record<AccentKey, typeof MONOCHROME_ACCENT> = {
 }
 
 const SECTION_HEADER_BASE =
-  "v2-quick-search-section text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
+  "quick-search-section text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
 const ROW_BASE =
-  "v2-quick-search-result w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors text-left cursor-pointer border border-transparent"
+  "quick-search-result w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors text-left cursor-pointer border border-transparent"
 const CHIP_BASE =
-  "v2-quick-search-result-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
+  "quick-search-result-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const t = useT()
@@ -233,11 +233,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const [fileQuery, setFileQuery] = createSignal(
     props.initialQuery?.trim() ?? ""
   )
-  createEffect(() => {
-    const value = inputValue().trim()
-    const timer = setTimeout(() => setFileQuery(value), 250)
-    onCleanup(() => clearTimeout(timer))
-  })
+  createEffect(
+    () => inputValue().trim(),
+    (value) => {
+      const timer = setTimeout(() => setFileQuery(value), 250)
+      return () => clearTimeout(timer)
+    }
+  )
   const filesEnabled = () =>
     props.isOpen && hasSection("files") && fileQuery().length >= 2
   const fileSearch = useRecentArtifactsInfinite({
@@ -252,7 +254,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     fileQuery() !== inputValue().trim() ||
     fileSearch.isPending
       ? []
-      : (fileSearch.data?.pages.flatMap((page) => page.items).slice(0, 5) ?? [])
+      : (queryData(fileSearch)
+          ?.pages.flatMap((page) => page.items)
+          .slice(0, 5) ?? [])
   )
   const filesLoading = displayed(
     () =>
@@ -464,42 +468,36 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Focus follows the actual open state. Only header presentation survives a
   // pointer close, and reopening cancels the pending removal without a remount.
   createEffect(
-    on(
-      () => props.isOpen,
-      (open) => {
-        clearTimeout(headerExitTimer)
-        headerExitTimer = undefined
-        if (open) {
-          dismissed = false
-          setPresentedOpen(true)
-          requestAnimationFrame(() => {
-            if (props.isOpen && !isDialog())
-              inputRef()?.focus({ preventScroll: true })
-          })
-          return
-        }
-        clearTimeout(debounceTimer)
-        const panel = panelRef()
-        if (
-          isHeader() &&
-          panel?.isConnected &&
-          interfaceSpatialMotionAllowed()
-        ) {
-          const owner = panel.closest(".v2-shell-header") ?? panel
-          const duration =
-            parseFloat(
-              getComputedStyle(owner).getPropertyValue("--v2-motion-state")
-            ) || 190
-          headerExitTimer = setTimeout(finishHeaderExit, duration)
-        } else {
-          finishHeaderExit()
-        }
+    () => props.isOpen,
+    (open) => {
+      clearTimeout(headerExitTimer)
+      headerExitTimer = undefined
+      if (open) {
+        dismissed = false
+        setPresentedOpen(true)
+        requestAnimationFrame(() => {
+          if (props.isOpen && !isDialog())
+            inputRef()?.focus({ preventScroll: true })
+        })
+        return
       }
-    )
+      clearTimeout(debounceTimer)
+      const panel = panelRef()
+      if (isHeader() && panel?.isConnected && interfaceSpatialMotionAllowed()) {
+        const owner = panel.closest(".shell-header") ?? panel
+        const duration =
+          parseFloat(
+            getComputedStyle(owner).getPropertyValue("--app-motion-state")
+          ) || 190
+        headerExitTimer = setTimeout(finishHeaderExit, duration)
+      } else {
+        finishHeaderExit()
+      }
+    }
   )
 
-  createEffect(() => {
-    if (!isHeaderClosing()) return
+  createEffect(isHeaderClosing, (closing) => {
+    if (!closing) return
     const observer = new MutationObserver(() => {
       if (!interfaceSpatialMotionAllowed()) finishHeaderExit()
     })
@@ -507,92 +505,99 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       attributes: true,
       attributeFilter: ["data-interface-motion", "data-interface-input"],
     })
-    onCleanup(() => observer.disconnect())
+    return () => observer.disconnect()
   })
 
-  createEffect(() => {
-    // Header presence may mount after the open-state effect. Tracking the DOM
-    // ref enrolls first-open and replacement nodes in dismissal handling.
-    const panel = panelRef()
-    if (!props.isOpen || !isHeader() || !panel) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing) return
-      event.preventDefault()
-      event.stopPropagation()
-      dismiss()
-    }
-    const onOutsideInteraction = (event: Event) => {
-      if (event.target instanceof Node && !panel.contains(event.target)) {
-        props.onClose()
+  // Track replacement nodes as well as open state for dismissal handling.
+  createEffect(
+    () => (props.isOpen && isHeader() ? panelRef() : undefined),
+    (panel) => {
+      if (!panel) return
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (event.key !== "Escape" || event.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        dismiss()
+      }
+      const onOutsideInteraction = (event: Event) => {
+        if (event.target instanceof Node && !panel.contains(event.target)) {
+          props.onClose()
+        }
+      }
+      panel.addEventListener("keydown", onKeyDown)
+      document.addEventListener("pointerdown", onOutsideInteraction)
+      document.addEventListener("focusin", onOutsideInteraction)
+      return () => {
+        panel.removeEventListener("keydown", onKeyDown)
+        document.removeEventListener("pointerdown", onOutsideInteraction)
+        document.removeEventListener("focusin", onOutsideInteraction)
       }
     }
-    panel.addEventListener("keydown", onKeyDown)
-    document.addEventListener("pointerdown", onOutsideInteraction)
-    document.addEventListener("focusin", onOutsideInteraction)
-    onCleanup(() => {
-      panel.removeEventListener("keydown", onKeyDown)
-      document.removeEventListener("pointerdown", onOutsideInteraction)
-      document.removeEventListener("focusin", onOutsideInteraction)
-    })
-  })
+  )
 
   // The on-screen keyboard can shrink the visual viewport without resizing
   // the layout viewport. Keep attached results above it, with their own scroll
   // area, while the header and the underlying page keep their geometry.
-  createEffect(() => {
-    const panel = panelRef()
-    if (!props.isOpen || !isHeader() || !inputRef() || !panel) return
-    const viewport = window.visualViewport
-    const updateAvailableHeight = () => {
-      const bottom = viewport
-        ? viewport.offsetTop + viewport.height
-        : window.innerHeight
-      panel.style.setProperty(
-        "--v2-search-available-height",
-        `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
-      )
+  createEffect(
+    () => (props.isOpen && isHeader() && inputRef() ? panelRef() : undefined),
+    (panel) => {
+      if (!panel) return
+      const viewport = window.visualViewport
+      const updateAvailableHeight = () => {
+        const bottom = viewport
+          ? viewport.offsetTop + viewport.height
+          : window.innerHeight
+        panel.style.setProperty(
+          "--app-search-available-height",
+          `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
+        )
+      }
+      updateAvailableHeight()
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(updateAvailableHeight)
+      observer?.observe(panel)
+      viewport?.addEventListener("resize", updateAvailableHeight)
+      viewport?.addEventListener("scroll", updateAvailableHeight)
+      window.addEventListener("resize", updateAvailableHeight)
+      return () => {
+        observer?.disconnect()
+        viewport?.removeEventListener("resize", updateAvailableHeight)
+        viewport?.removeEventListener("scroll", updateAvailableHeight)
+        window.removeEventListener("resize", updateAvailableHeight)
+      }
     }
-    updateAvailableHeight()
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(updateAvailableHeight)
-    observer?.observe(panel)
-    viewport?.addEventListener("resize", updateAvailableHeight)
-    viewport?.addEventListener("scroll", updateAvailableHeight)
-    window.addEventListener("resize", updateAvailableHeight)
-    onCleanup(() => {
-      observer?.disconnect()
-      viewport?.removeEventListener("resize", updateAvailableHeight)
-      viewport?.removeEventListener("scroll", updateAvailableHeight)
-      window.removeEventListener("resize", updateAvailableHeight)
-    })
-  })
+  )
 
-  createEffect(() => {
-    const resultCount = navigationResults().length
+  createEffect(
+    () => navigationResults().length,
+    (resultCount) => {
+      setSelectedResultIndex((currentIndex) => {
+        if (resultCount === 0) return -1
+        if (currentIndex < 0) return 0
+        return Math.min(currentIndex, resultCount - 1)
+      })
+    }
+  )
 
-    setSelectedResultIndex((currentIndex) => {
-      if (resultCount === 0) return -1
-      if (currentIndex < 0) return 0
-      return Math.min(currentIndex, resultCount - 1)
-    })
-  })
+  createEffect(
+    () =>
+      props.isOpen && selectedResultIndex() >= 0
+        ? navigationResults()[selectedResultIndex()]
+        : undefined,
+    (selectedResult) => {
+      if (!selectedResult) return
 
-  createEffect(() => {
-    if (!props.isOpen || selectedResultIndex() < 0) return
+      requestAnimationFrame(() => {
+        const selectedElement = panelRef()?.querySelector<HTMLElement>(
+          "[data-quick-search-result][data-selected='true']"
+        )
 
-    const selectedResult = navigationResults()[selectedResultIndex()]
-    if (!selectedResult) return
-
-    requestAnimationFrame(() => {
-      const selectedElement = panelRef()?.querySelector<HTMLElement>(
-        "[data-quick-search-result][data-selected='true']"
-      )
-
-      selectedElement?.scrollIntoView({ block: "nearest" })
-    })
-  })
+        selectedElement?.scrollIntoView({ block: "nearest" })
+      })
+    }
+  )
 
   onCleanup(() => {
     clearTimeout(debounceTimer)
@@ -601,7 +606,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   // A seeded term arrives already typed, so run it immediately instead of
   // waiting for an input event that will never come.
-  onMount(() => {
+  onSettled(() => {
     const seeded = props.initialQuery?.trim()
     if (!seeded || !memorySearchEnabled()) return
     setSelectedResultIndex(0)
@@ -724,7 +729,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const activateSelectedResult = () => {
     const selectedResult =
       navigationResults()[selectedResultIndex()] ?? navigationResults()[0]
-    if (!selectedResult) return
+    if (!selectedResult) {
+      // With nothing else to open, Enter means the one action on screen:
+      // look inside saved memories for the typed words (DITTO-1772).
+      if (canEnableMemoryContentSearch()) enableMemoryContentSearch()
+      return
+    }
 
     if (selectedResult.type === "thread") {
       handleThreadClick(selectedResult.thread)
@@ -764,21 +774,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     () => [
       {
         hotkey: "ArrowDown",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           moveSelection(1)
         },
       },
       {
         hotkey: "ArrowUp",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           moveSelection(-1)
         },
       },
       {
         hotkey: "Enter",
-        callback: (event) => {
+        callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
           activateSelectedResult()
         },
@@ -801,7 +811,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         inert={!props.isOpen}
         aria-hidden={!props.isOpen ? "true" : undefined}
         class={cn(
-          "v2-quick-search",
+          "quick-search",
           isSurface()
             ? "is-surface h-full min-h-0"
             : isHeader()
@@ -814,7 +824,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         {/* Compact desktop panel; full-width drawer on mobile. */}
         <div
           class={cn(
-            "v2-quick-search-panel overflow-hidden",
+            "quick-search-panel overflow-hidden",
             isSurface()
               ? "mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pb-28 pt-6 sm:px-6 sm:pb-10 sm:pt-10"
               : isHeader()
@@ -834,8 +844,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </header>
           </Show>
           {/* Search input */}
-          <div class="v2-quick-search-header">
-            <label class="v2-search-field v2-quick-search-field">
+          <div class="quick-search-header">
+            <label class="search-field quick-search-field">
               <Search aria-hidden="true" />
               <input
                 ref={setInputRef}
@@ -861,7 +871,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               <button
                 type="button"
                 onClick={dismiss}
-                class="v2-icon-action v2-quick-search-close"
+                class="icon-action quick-search-close"
                 aria-label={t(msg("Close search"))}
               >
                 <X aria-hidden="true" />
@@ -871,14 +881,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
           {/* Results */}
           <div
-            class={cn(
-              "v2-quick-search-results overflow-y-auto overflow-x-hidden",
-              isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
-            )}
-            classList={{
-              "has-content":
-                !!inputValue().trim() || !!props.showAgentsWhenEmpty,
-            }}
+            class={[
+              cn(
+                "quick-search-results overflow-y-auto overflow-x-hidden",
+                isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
+              ),
+              {
+                "has-content":
+                  !!inputValue().trim() || !!props.showAgentsWhenEmpty,
+              },
+            ]}
           >
             {/* Idle hint — skipped in picker mode, where agents render up front. */}
             <Show
@@ -916,7 +928,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     <div class="text-sm text-foreground">
                       <T>Search memories</T>
                     </div>
-                    <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 truncate">
+                    <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 truncate">
                       <T>Search saved memory content for this query</T>
                     </div>
                   </div>
@@ -933,8 +945,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 !hasResults()
               }
             >
-              <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                <T>No results found</T>
+              <div
+                class="px-4 py-8 text-center text-sm text-muted-foreground"
+                data-testid="quick-search-empty"
+              >
+                {/* Memory content has not been searched yet, so "No results"
+                    would be a claim about the user's memories that nobody
+                    checked (DITTO-1772). Say what was searched instead. */}
+                <Show
+                  when={canEnableMemoryContentSearch()}
+                  fallback={<T>No results found</T>}
+                >
+                  {t(
+                    msg(
+                      "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+                    )
+                  )}
+                </Show>
               </div>
             </Show>
 
@@ -981,7 +1008,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             {(label) => (
                               <div class="mx-1 my-2 flex items-center gap-2">
                                 <div class="h-px flex-1 bg-border" />
-                                <span class="v2-quick-search-subsection text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                <span class="quick-search-subsection text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
                                   {label()}
                                 </span>
                                 <div class="h-px flex-1 bg-border" />
@@ -1026,12 +1053,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               <Show
                                 when={thread.updatedAt}
                                 fallback={
-                                  <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
+                                  <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                                     {thread.description}
                                   </div>
                                 }
                               >
-                                <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
+                                <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                                   {formatTimestamp(thread.updatedAt)}
                                 </div>
                               </Show>
@@ -1125,7 +1152,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               {t(setting.pageTitle ?? setting.label)}
                             </div>
-                            <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
+                            <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                               <T>Settings</T>
                             </div>
                           </div>
@@ -1181,7 +1208,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               {feature.title}
                             </div>
-                            <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                            <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
                               {feature.summary}
                             </div>
                           </div>
@@ -1380,7 +1407,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             </div>
                             <Show when={display().metadata}>
                               <div
-                                class="v2-quick-search-result-detail text-xs text-muted-foreground truncate"
+                                class="quick-search-result-detail text-xs text-muted-foreground truncate"
                                 title={display().metadata}
                               >
                                 {display().metadata}
@@ -1388,7 +1415,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             </Show>
                             <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
                               <Show when={memory.timestamp}>
-                                <span class="v2-quick-search-result-detail text-[10px] text-muted-foreground">
+                                <span class="quick-search-result-detail text-[10px] text-muted-foreground">
                                   {formatTimestamp(
                                     memory.timestamp.toISOString()
                                   )}

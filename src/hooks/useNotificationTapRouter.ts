@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { createEffect, createSignal } from "solid-js"
 import {
   openWorkflowTarget,
@@ -7,9 +8,9 @@ import { markNotificationRead } from "@/api/notifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
   fileSuggestionTargetFromNotification,
-  ingestV2SocketNotification,
-  markV2NotificationSeen,
-} from "@/components/v2/v2Notifications"
+  ingestSocketNotification,
+  markNotificationSeen,
+} from "@/components/notifications/notificationList"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
@@ -125,7 +126,7 @@ export function useNotificationTapRouter() {
     if (!target.kgID) {
       setActiveGraphAlias("main")
     } else {
-      const graph = accessibleGraphs.data?.knowledgeGraphs.find(
+      const graph = queryData(accessibleGraphs)?.knowledgeGraphs.find(
         (item) => item.kgID === target.kgID
       )
       if (graph) setActiveGraphAlias(graph.alias)
@@ -157,7 +158,7 @@ export function useNotificationTapRouter() {
       return
     }
     const graph = accessibleGraphs.isSuccess
-      ? accessibleGraphs.data?.knowledgeGraphs.find((item) =>
+      ? queryData(accessibleGraphs)?.knowledgeGraphs.find((item) =>
           target.kgID === "" ? item.isMain : item.kgID === target.kgID
         )
       : undefined
@@ -235,7 +236,7 @@ export function useNotificationTapRouter() {
       tap.id ||
       ""
     if (parsed.success) {
-      ingestV2SocketNotification(
+      ingestSocketNotification(
         {
           type: "notification",
           data: parsed.data,
@@ -246,7 +247,7 @@ export function useNotificationTapRouter() {
     }
     if (notificationID) {
       suppressForegroundNotification(notificationID)
-      markV2NotificationSeen(`srv:${notificationID}`)
+      markNotificationSeen(`srv:${notificationID}`)
       // A tap made offline still refreshes the inbox; the next sync marks it.
       void markNotificationRead(notificationID)
         .catch(() => undefined)
@@ -255,23 +256,37 @@ export function useNotificationTapRouter() {
     openNotificationFromData(tap.data, parsed.success ? parsed.data : undefined)
   }
 
-  createEffect(() => {
-    const target = pendingFileSuggestionTarget()
-    if (!target || !auth.user()?.uid || accessibleGraphs.isPending) return
-    routeToFileSuggestions(target)
-  })
-
-  createEffect(() => {
-    const target = pendingJobTarget()
-    if (
-      !target ||
-      !auth.user()?.uid ||
-      (target.kgID && !accessibleGraphs.isSuccess)
-    ) {
-      return
+  createEffect(
+    () => ({
+      target: pendingFileSuggestionTarget(),
+      uid: auth.user()?.uid,
+      pending: accessibleGraphs.isPending,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, pending }) => {
+      if (!target || !uid || pending) return
+      routeToFileSuggestions(target)
     }
-    routeToJob(target)
-  })
+  )
+
+  createEffect(
+    () => ({
+      target: pendingJobTarget(),
+      uid: auth.user()?.uid,
+      success: accessibleGraphs.isSuccess,
+      graphs: accessibleGraphs.isSuccess
+        ? queryData(accessibleGraphs)
+        : undefined,
+    }),
+    ({ target, uid, success }) => {
+      if (!target || !uid || (target.kgID && !success)) {
+        return
+      }
+      routeToJob(target)
+    }
+  )
 
   return {
     jobTargetFromData,

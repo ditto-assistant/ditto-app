@@ -1,11 +1,12 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  mutate: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
 }))
@@ -15,15 +16,18 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
-  useRecipesList: () => ({ data: undefined }),
+  useDeleteRecipe: () => ({ mutate: vi.fn(), isPending: false }),
+  useRecipesList: () => ({ isSuccess: true, data: undefined }),
   useCreateRecipe: () => ({
     isPending: false,
-    mutateAsync: mocks.mutateAsync,
+    mutate: mocks.mutate,
   }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteRecipe: () => ({ mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({
+    get isSuccess() {
+      return mocks.byKeyData !== undefined
+    },
     get data() {
       return mocks.byKeyData
     },
@@ -42,6 +46,7 @@ import {
   __resetSupersededProposals,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
+import type { JSX } from "@solidjs/web"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -81,7 +86,7 @@ const proposal = {
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
     __resetSupersededProposals()
-    mocks.mutateAsync.mockReset()
+    mocks.mutate.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
   })
@@ -99,7 +104,7 @@ describe("RecipeApprovalCard self-heal", () => {
   })
 
   it("stamps the idempotency key on the complete recipe spec", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "recipe-1" })
+    mocks.mutate.mockResolvedValue({ id: "recipe-1" })
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
@@ -107,9 +112,10 @@ describe("RecipeApprovalCard self-heal", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: /save workflow/i }))
+    flush()
 
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(mocks.mutateAsync.mock.calls[0][0]).toEqual({
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1))
+    expect(mocks.mutate.mock.calls[0][0]).toEqual({
       ...proposal.spec,
       idempotencyKey: "call-1",
     })

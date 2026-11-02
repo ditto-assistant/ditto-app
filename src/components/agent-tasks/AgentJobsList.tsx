@@ -1,17 +1,17 @@
+import { queryData } from "@/lib/queryData"
 import {
   createEffect,
   createMemo,
   createSignal,
   For,
   Match,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
 import { Layers, Plus, Search, Terminal, X } from "lucide-solid"
-import { Portal } from "solid-js/web"
+import { Portal } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import type { AgentJob } from "@/api/agentJobs"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
@@ -101,29 +101,27 @@ export function AgentJobsList(
   // This consumes approval-card requests immediately (before the list refetch)
   // and restores only the selection saved for the current scope on reload.
   createEffect(
-    on(
-      () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
-      ([uid, graph, requested]) => {
-        if (!uid || !graph.ready) {
-          setSelectedWorkflowId(undefined)
-          setSelectedJobId(undefined)
-          return
-        }
-        const kgID = graph.kgID
-        if (
-          requested?.workflowId &&
-          requested.userId === uid &&
-          requested.kgID === kgID
-        ) {
-          setSelectedJobId(undefined)
-          setSelectedWorkflowId(requested.workflowId)
-          return
-        }
-        const jobId = selectedAgentTaskForScope(uid, kgID)
+    () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
+    ([uid, graph, requested]) => {
+      if (!uid || !graph.ready) {
         setSelectedWorkflowId(undefined)
-        setSelectedJobId(jobId)
+        setSelectedJobId(undefined)
+        return
       }
-    )
+      const kgID = graph.kgID
+      if (
+        requested?.workflowId &&
+        requested.userId === uid &&
+        requested.kgID === kgID
+      ) {
+        setSelectedJobId(undefined)
+        setSelectedWorkflowId(requested.workflowId)
+        return
+      }
+      const jobId = selectedAgentTaskForScope(uid, kgID)
+      setSelectedWorkflowId(undefined)
+      setSelectedJobId(jobId)
+    }
   )
 
   const selectWorkflow = (id: string) => {
@@ -155,133 +153,116 @@ export function AgentJobsList(
   // a child job because the workflow view encompasses its children.
   let lastAutoSelectedWorkflowId: string | undefined
   createEffect(
-    on(
-      () =>
-        !workflowsQuery.isLoading &&
-        !workflowsQuery.isPending &&
-        workflowsQuery.status === "success"
-          ? workflowsQuery.data?.workflows
-          : undefined,
-      (workflows) => {
-        if (!workflows) return
-        const uid = user()?.uid ?? ""
-        const graph = activeGraph()
-        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
-        const running = workflows.find(
-          (w) =>
-            (w.status === "running" ||
-              w.status === "fanning_out" ||
-              w.status === "synthesizing") &&
-            shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
-              workflowId: w.id,
-            })
-        )
-        if (search().trim() || statusFilter() !== "all") {
-          // Seen while filtered: count it as handled so clearing the filters
-          // does not open it on a later poll.
-          if (running) lastAutoSelectedWorkflowId = running.id
-          return
-        }
-        if (
-          running &&
-          running.id !== selectedWorkflowId() &&
-          running.id !== lastAutoSelectedWorkflowId
-        ) {
-          lastAutoSelectedWorkflowId = running.id
-          // Fires from a background poll (e.g. a workflow approved on another
-          // device), so the user may be mid-read in chat — the list→detail
-          // <Show> swap must not reset the chat scroll (same guard as the
-          // manual selectWorkflow path).
-          withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
-        }
+    () =>
+      !workflowsQuery.isPending && workflowsQuery.status === "success"
+        ? queryData(workflowsQuery)?.workflows
+        : undefined,
+    (workflows) => {
+      if (!workflows) return
+      const uid = user()?.uid ?? ""
+      const graph = activeGraph()
+      if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
+      const running = workflows.find(
+        (w) =>
+          (w.status === "running" ||
+            w.status === "fanning_out" ||
+            w.status === "synthesizing") &&
+          shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
+            workflowId: w.id,
+          })
+      )
+      if (search().trim() || statusFilter() !== "all") {
+        // Seen while filtered: count it as handled so clearing the filters
+        // does not open it on a later poll.
+        if (running) lastAutoSelectedWorkflowId = running.id
+        return
       }
-    )
+      if (
+        running &&
+        running.id !== selectedWorkflowId() &&
+        running.id !== lastAutoSelectedWorkflowId
+      ) {
+        lastAutoSelectedWorkflowId = running.id
+        // Fires from a background poll (e.g. a workflow approved on another
+        // device), so the user may be mid-read in chat — the list→detail
+        // <Show> swap must not reset the chat scroll (same guard as the
+        // manual selectWorkflow path).
+        withScrollPreservationSync(() => setSelectedWorkflowId(running.id))
+      }
+    }
   )
 
   // Auto-select a running standalone job only when one first appears. Skip
   // jobs that belong to a workflow — the workflow auto-select handles those.
   let lastAutoSelectedId: string | undefined
   createEffect(
-    on(
-      () =>
-        [
-          !query.isLoading && !query.isPending && query.status === "success"
-            ? query.data?.jobs
-            : undefined,
-          !workflowsQuery.isLoading &&
-          !workflowsQuery.isPending &&
-          workflowsQuery.status === "success"
-            ? workflowsQuery.data?.workflows
-            : undefined,
-        ] as const,
-      ([jobs]) => {
-        if (!jobs) return
-        const uid = user()?.uid ?? ""
-        const graph = activeGraph()
-        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
-        // Re-runs when workflows change too, so a job newly absorbed into a
-        // workflow is excluded from standalone auto-selection.
-        const exclude = workflowJobIds()
-        const running = jobs.find(
-          (j) =>
-            !exclude.has(j.id) &&
-            (j.status === "running" || j.status === "pending") &&
-            shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
-              jobId: j.id,
-            })
-        )
-        if (search().trim() || statusFilter() !== "all") {
-          // Same deferred-open guard as the workflow auto-select above.
-          if (running) lastAutoSelectedId = running.id
-          return
-        }
-        if (
-          running &&
-          running.id !== selectedJobId() &&
-          running.id !== lastAutoSelectedId
-        ) {
-          lastAutoSelectedId = running.id
-          // Same background-poll guard as the workflow auto-select above.
-          withScrollPreservationSync(() => setSelectedJobId(running.id))
-        }
+    () =>
+      [
+        !query.isPending && query.status === "success"
+          ? queryData(query)?.jobs
+          : undefined,
+        !workflowsQuery.isPending && workflowsQuery.status === "success"
+          ? queryData(workflowsQuery)?.workflows
+          : undefined,
+      ] as const,
+    ([jobs]) => {
+      if (!jobs) return
+      const uid = user()?.uid ?? ""
+      const graph = activeGraph()
+      if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
+      // Re-runs when workflows change too, so a job newly absorbed into a
+      // workflow is excluded from standalone auto-selection.
+      const exclude = workflowJobIds()
+      const running = jobs.find(
+        (j) =>
+          !exclude.has(j.id) &&
+          (j.status === "running" || j.status === "pending") &&
+          shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
+            jobId: j.id,
+          })
+      )
+      if (search().trim() || statusFilter() !== "all") {
+        // Same deferred-open guard as the workflow auto-select above.
+        if (running) lastAutoSelectedId = running.id
+        return
       }
-    )
+      if (
+        running &&
+        running.id !== selectedJobId() &&
+        running.id !== lastAutoSelectedId
+      ) {
+        lastAutoSelectedId = running.id
+        // Same background-poll guard as the workflow auto-select above.
+        withScrollPreservationSync(() => setSelectedJobId(running.id))
+      }
+    }
   )
 
   const selectedJob = (): AgentJob | undefined =>
-    detailQuery.isLoading ||
-    detailQuery.isPending ||
-    detailQuery.status !== "success"
+    detailQuery.isPending || detailQuery.status !== "success"
       ? undefined
-      : (detailQuery.data as AgentJob | undefined)
+      : (queryData(detailQuery) as AgentJob | undefined)
   const selectedWorkflow = (): AgentWorkflow | undefined =>
-    workflowDetailQuery.isLoading ||
-    workflowDetailQuery.isPending ||
-    workflowDetailQuery.status !== "success"
+    workflowDetailQuery.isPending || workflowDetailQuery.status !== "success"
       ? undefined
-      : (workflowDetailQuery.data as AgentWorkflow | undefined)
+      : (queryData(workflowDetailQuery) as AgentWorkflow | undefined)
 
   // Hide jobs that belong to a workflow from the top-level standalone list —
   // they're presented inside the workflow's detail view instead, so the panel
   // stays grouped by user-visible task (one workflow, not N child jobs).
   const workflowJobIds = () => {
     const ids = new Set<string>()
-    if (
-      workflowsQuery.isLoading ||
-      workflowsQuery.isPending ||
-      workflowsQuery.status !== "success"
-    )
+    if (workflowsQuery.isPending || workflowsQuery.status !== "success")
       return ids
-    for (const wf of workflowsQuery.data?.workflows ?? []) {
+    for (const wf of queryData(workflowsQuery)?.workflows ?? []) {
       for (const id of wf.jobIds) ids.add(id)
     }
     return ids
   }
   const standaloneJobs = () => {
-    if (query.isLoading || query.isPending || query.status !== "success")
-      return []
+    if (query.isPending || query.status !== "success") return []
     const exclude = workflowJobIds()
-    return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
+    return (queryData(query)?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
 
   const canMutateJob = (job: AgentJob | undefined) => {
@@ -299,17 +280,15 @@ export function AgentJobsList(
   }
 
   const findJob = (jobId: string): AgentJob | undefined =>
-    (!query.isLoading && !query.isPending && query.status === "success"
-      ? query.data?.jobs
+    (!query.isPending && query.status === "success"
+      ? queryData(query)?.jobs
       : undefined
     )?.find((job) => job.id === jobId) ??
     (selectedJobId() === jobId ? selectedJob() : undefined)
 
   const findWorkflow = (workflowId: string): AgentWorkflow | undefined =>
-    (!workflowsQuery.isLoading &&
-    !workflowsQuery.isPending &&
-    workflowsQuery.status === "success"
-      ? workflowsQuery.data?.workflows
+    (!workflowsQuery.isPending && workflowsQuery.status === "success"
+      ? queryData(workflowsQuery)?.workflows
       : undefined
     )?.find((workflow) => workflow.id === workflowId) ??
     (selectedWorkflowId() === workflowId ? selectedWorkflow() : undefined)
@@ -342,14 +321,14 @@ export function AgentJobsList(
     const job = findJob(jobId)
     if (!canMutateJob(job)) return
     const prompt =
-      (!query.isLoading && !query.isPending && query.status === "success"
-        ? query.data?.jobs
+      (!query.isPending && query.status === "success"
+        ? queryData(query)?.jobs
         : undefined
       )?.find((j) => j.id === jobId)?.prompt ??
       (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
       title: t(msg("Delete task?")),
-      content: (
+      content: () => (
         <div>
           <div>
             <T>
@@ -358,7 +337,7 @@ export function AgentJobsList(
             </T>
           </div>
           <Show when={prompt}>
-            <p class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--v2-muted)]">
+            <p class="mt-2.5 line-clamp-2 text-sm leading-snug text-[var(--app-muted)]">
               {prompt}
             </p>
           </Show>
@@ -480,11 +459,9 @@ function CombinedListView(props: {
   // (parity with the hidden memory-delete / artifact-publish controls).
   const isWritable = useSelectedKgWritable()
   const workflows = () =>
-    props.workflowsQuery.isLoading ||
-    props.workflowsQuery.isPending ||
-    props.workflowsQuery.status !== "success"
+    props.workflowsQuery.isPending || props.workflowsQuery.status !== "success"
       ? []
-      : (props.workflowsQuery.data?.workflows ?? [])
+      : (queryData(props.workflowsQuery)?.workflows ?? [])
   // Key both <For> lists by stable id (not the workflow/job object), then read
   // the latest object from an id→object map. Background 15s polls parse fresh
   // objects every refetch; keying on object identity would recreate every row's
@@ -511,7 +488,7 @@ function CombinedListView(props: {
   const allJobs = () =>
     props.jobsQuery.isPending || props.jobsQuery.status !== "success"
       ? []
-      : (props.jobsQuery.data?.jobs ?? [])
+      : (queryData(props.jobsQuery)?.jobs ?? [])
   const allJobsById = createMemo(
     () => new Map(allJobs().map((job) => [job.id, job]))
   )
@@ -565,11 +542,13 @@ function CombinedListView(props: {
   let restoreCreateActionFocus = false
   const NewTaskAction = () => {
     let button!: HTMLButtonElement
+    // Solid 2 detaches the old branch before cleanup can inspect activeElement.
+    let focused = false
     onCleanup(() => {
       restoreCreateActionFocus =
-        isWritable() && document.activeElement === button
+        isWritable() && (focused || document.activeElement === button)
     })
-    onMount(() => {
+    onSettled(() => {
       if (!restoreCreateActionFocus) return
       restoreCreateActionFocus = false
       button.focus({ preventScroll: true })
@@ -579,8 +558,16 @@ function CombinedListView(props: {
         ref={(element) => (button = element)}
         type="button"
         onClick={openNewAgent}
-        class="flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm! font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        classList={{ "w-full": !props.createActionTarget }}
+        onFocus={() => {
+          focused = true
+        }}
+        onBlur={() => {
+          if (button.isConnected) focused = false
+        }}
+        class={[
+          "flex min-h-11 items-center justify-center gap-2 rounded-lg bg-primary px-3 py-2 text-sm! font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+          { "w-full": !props.createActionTarget },
+        ]}
       >
         <Plus class="h-4 w-4" />
         <T>New Task</T>

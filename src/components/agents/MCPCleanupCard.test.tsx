@@ -8,21 +8,17 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { notifyError } from "@/lib/errors"
 import { DittoBackendError } from "@/types/errors"
 import MCPCleanupCard from "./MCPCleanupCard"
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   kg: "app-team",
   reactiveKg: undefined as (() => string) | undefined,
   decide: vi.fn(),
   scan: vi.fn(),
   rows: [] as unknown[],
-}))
-vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => mocks.enabled,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "owner" }) }),
@@ -60,7 +56,6 @@ const show = (client = new QueryClient()) =>
     </QueryClientProvider>
   ))
 beforeEach(() => {
-  mocks.enabled = true
   mocks.kg = "app-team"
   mocks.reactiveKg = undefined
   mocks.rows = [proposal]
@@ -74,7 +69,7 @@ it("shows selected history before approval and scopes the decision to its graph"
   expect(screen.getByText("Working on routing")).toBeVisible()
   expect(screen.getByText("2 saved memories")).toBeVisible()
   expect(mocks.decide).not.toHaveBeenCalled()
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "proposal", "approve")
   )
@@ -90,26 +85,27 @@ it("dismisses a proposal and offers undo for an applied change", async () => {
     },
   ]
   show()
-  fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "proposal", "dismiss")
   )
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
   )
-  fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Undo" }))
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "applied", "undo")
   )
 })
-it("keeps the feature hidden outside rollout", () => {
-  mocks.enabled = false
+it("offers cleanup review without feature flags", () => {
   show()
-  expect(screen.queryByText("MCP thread cleanup")).toBeNull()
+  expect(
+    screen.getByRole("button", { name: "Review MCP history" })
+  ).toBeVisible()
 })
 it("keeps a queued approval scoped to the graph shown when clicked", async () => {
   show()
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   mocks.kg = "app-other"
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "proposal", "approve")
@@ -131,10 +127,12 @@ it("refreshes a stale approval and restarts review without reapplying it", async
     })
   )
   show(client)
-  fireEvent.click(screen.getByRole("button", { name: "Review MCP history" }))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Review MCP history" })
+  )
   await screen.findByRole("button", { name: "Continue reviewing history" })
   invalidate.mockClear()
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   await screen.findByText(/This suggestion is out of date and was removed/)
   await waitFor(() =>
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["mcpCleanup"] })
@@ -146,7 +144,9 @@ it("refreshes a stale approval and restarts review without reapplying it", async
       screen.getByRole("button", { name: "Review MCP history" })
     ).toBeEnabled()
   )
-  fireEvent.click(screen.getByRole("button", { name: "Review MCP history" }))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Review MCP history" })
+  )
   await waitFor(() =>
     expect(mocks.scan).toHaveBeenLastCalledWith("app-team", "")
   )
@@ -162,9 +162,11 @@ it("preserves review progress when an approval is temporarily busy", async () =>
     new DittoBackendError({ status: 409, message: "conflict" })
   )
   show()
-  fireEvent.click(screen.getByRole("button", { name: "Review MCP history" }))
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Review MCP history" })
+  )
   await screen.findByRole("button", { name: "Continue reviewing history" })
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   await screen.findByText(/A session changed or is busy/)
   expect(notifyError).not.toHaveBeenCalled()
   await waitFor(() =>
@@ -172,7 +174,7 @@ it("preserves review progress when an approval is temporarily busy", async () =>
       screen.getByRole("button", { name: "Continue reviewing history" })
     ).toBeEnabled()
   )
-  fireEvent.click(
+  await fireEvent.click(
     screen.getByRole("button", { name: "Continue reviewing history" })
   )
   await waitFor(() =>
@@ -186,7 +188,7 @@ it("keeps undo conflicts distinct and reports unexpected errors", async () => {
     new DittoBackendError({ status: 409, message: "conflict" })
   )
   show()
-  fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Undo" }))
   await screen.findByText(/Undo is available only/)
   expect(notifyError).not.toHaveBeenCalled()
   mocks.decide.mockRejectedValueOnce(
@@ -195,7 +197,7 @@ it("keeps undo conflicts distinct and reports unexpected errors", async () => {
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
   )
-  fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Undo" }))
   await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1))
 })
 
@@ -232,13 +234,13 @@ it("keeps each decision loading independently through out-of-order completion", 
   )
   show(client)
   const [a, b] = screen.getAllByTestId("mcp-cleanup-proposal")
-  fireEvent.click(within(a).getByRole("button", { name: "Approve" }))
+  await fireEvent.click(within(a).getByRole("button", { name: "Approve" }))
   expect(within(a).getByRole("button", { name: "Approving…" })).toBeDisabled()
   expect(within(a).getByRole("button", { name: "Dismiss" })).toBeDisabled()
   expect(within(b).getByRole("button", { name: "Dismiss" })).toBeEnabled()
   expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled()
-  fireEvent.click(within(b).getByRole("button", { name: "Dismiss" }))
-  fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+  await fireEvent.click(within(b).getByRole("button", { name: "Dismiss" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Undo" }))
   await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(3))
   second.resolve({ status: "ok" })
   // A row remains blocked until its reconciliation completes, even after POST.
@@ -282,10 +284,10 @@ it("blocks duplicate decisions on one row and releases only a failed row", async
   show()
   const [a, b] = screen.getAllByTestId("mcp-cleanup-proposal")
   const approve = within(a).getByRole("button", { name: "Approve" })
-  fireEvent.click(approve)
-  fireEvent.click(approve)
-  fireEvent.click(within(a).getByRole("button", { name: "Dismiss" }))
-  fireEvent.click(within(b).getByRole("button", { name: "Approve" }))
+  await fireEvent.click(approve)
+  await fireEvent.click(approve)
+  await fireEvent.click(within(a).getByRole("button", { name: "Dismiss" }))
+  await fireEvent.click(within(b).getByRole("button", { name: "Approve" }))
   await waitFor(() => expect(mocks.decide).toHaveBeenCalledTimes(2))
   first.reject(new DittoBackendError({ status: 500, message: "private" }))
   await waitFor(() => expect(notifyError).toHaveBeenCalledTimes(1))
@@ -308,15 +310,16 @@ it("scopes pending rows and late failures to the clicked graph", async () => {
     graph === "app-team" ? first.promise : second.promise
   )
   show()
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith("app-team", "proposal", "approve")
   )
   setKg("app-other")
+  flush()
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled()
   )
-  fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+  await fireEvent.click(screen.getByRole("button", { name: "Approve" }))
   await waitFor(() =>
     expect(mocks.decide).toHaveBeenCalledWith(
       "app-other",

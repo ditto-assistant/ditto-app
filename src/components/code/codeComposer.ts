@@ -8,7 +8,7 @@ import type { PromptContextMention } from "@/api/LLM"
  * Code mode has one input, the chat composer: the same mentions, drafts,
  * keyboard handling and look as Chats. On the start view the composer does not
  * send a chat turn; it hands the prompt to the surface, which starts a code
- * task in the picked workspace (see `V2CodeSurface`). Like Temporary Chats,
+ * task in the picked workspace (see `CodeSurface`). Like Temporary Chats,
  * the composer sits in ChatFeed's chrome and the surface inside its Switch, so
  * there is no shared provider — a module-level registration carries the
  * handoff.

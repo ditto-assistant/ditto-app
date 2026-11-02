@@ -371,6 +371,12 @@ export const RecipeListResponseSchema = z.object({
 /** The step did its work, but its answer couldn't be put in its output shape. */
 export const FAILURE_OUTPUT_FORMAT = "output_format"
 
+/**
+ * A connected app (Gmail, …) refused a call because its saved connection lacks
+ * a permission the call needs. Reconnecting the app is the fix.
+ */
+export const FAILURE_APP_RECONNECT = "app_reconnect_required"
+
 // Why a run or a step failed, when the backend knows the failure: a code
 // ("output_format") and one plain sentence written for the workflow's owner
 // ("Ditto finished the work but couldn't format the result. Run it again.").

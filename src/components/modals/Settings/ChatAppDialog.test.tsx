@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -5,7 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { Connection } from "@/api/connectors"
 import {
@@ -14,6 +15,7 @@ import {
   chatAppStatus,
   CONNECTION_DIAGNOSTICS_REFRESH_MS,
 } from "./ChatAppDialog"
+import type { JSX } from "@solidjs/web"
 
 vi.mock("@/i18n", () => ({
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
@@ -160,6 +162,7 @@ describe("account-based history connection", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Connect", exact: true })
       )
+      flush()
       await waitFor(() =>
         expect(onConnect).toHaveBeenCalledWith("account-app", { start: "1" })
       )
@@ -174,15 +177,18 @@ describe("account-based history connection", () => {
       if (multiSelect) {
         for (const option of Array.from(select.options)) option.selected = true
         fireEvent.change(select)
+        flush()
         expect(
           Array.from(select.selectedOptions, (option) => option.value)
         ).toEqual(["native-account", "second-account"])
       } else {
         fireEvent.change(select, { target: { value: "native-account" } })
+        flush()
       }
       fireEvent.click(
         screen.getByRole("button", { name: "Connect", exact: true })
       )
+      flush()
       await waitFor(() =>
         expect(onConnect).toHaveBeenLastCalledWith("account-app", {
           nativeConnectionID: multiSelect
@@ -244,6 +250,7 @@ it.each([
     fireEvent.click(
       screen.getByRole("button", { name: "Connect", exact: true })
     )
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Try connecting again"
@@ -254,6 +261,7 @@ it.each([
     fireEvent.click(
       screen.getByRole("button", { name: "Connect", exact: true })
     )
+    flush()
     await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2))
     expect(onConnect).toHaveBeenLastCalledWith("account-app", { start: "1" })
   }
@@ -333,16 +341,20 @@ describe("ChatAppDialog connection diagnostics", () => {
     expect(screen.getByText("12")).toBeVisible()
     expect(screen.queryByText("provider-internal-sentinel")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Reconnect Telegram" }))
+    flush()
     expect(screen.getByText("Phone number")).toBeVisible()
     const phone = screen.getByRole("textbox")
     fireEvent.input(phone, { target: { value: "+14165550123" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
     await waitFor(() => expect(onConnect).toHaveBeenCalled())
     expect(onConnect.mock.calls[0][0]).toBe("telegram")
     expect(onConnect.mock.calls[0][1]).toEqual({ phone: "+14165550123" })
     expect(onDisconnect).not.toHaveBeenCalled()
     expect(screen.getByText("12")).toBeVisible()
     setApp({ ...app()!, connection: makeConnection(), needsAttention: false })
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Automatic")
     expect(
       screen.queryByRole("button", { name: "Reconnect Telegram" })
@@ -427,12 +439,14 @@ describe("ChatAppDialog connection diagnostics", () => {
         })
       )
     )
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Automatic")
 
     vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
     expect(onRefresh).toHaveBeenCalledTimes(2)
 
     setApp(null)
+    flush()
     vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
     expect(onRefresh).toHaveBeenCalledTimes(2)
   })
@@ -460,6 +474,40 @@ describe("ChatAppDialog connection diagnostics", () => {
 })
 
 describe("ChatAppDialog connection flow", () => {
+  it("explains Slack's read and write permissions before connecting", () => {
+    const app: ChatApp = {
+      id: "slack",
+      name: "Slack",
+      logoKey: "slack",
+      description: "",
+      connector: {
+        id: "slack",
+        name: "Slack",
+        authKind: "oauth",
+        logoKey: "slack",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: true,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    renderDialog(() => app)
+
+    expect(
+      screen.getByText(/Ditto can read your Slack conversations and files/)
+    ).toHaveTextContent(
+      "send messages and upload files as you, and manage conversations"
+    )
+    expect(screen.queryByText(/authorize read-only access/)).toBeNull()
+  })
+
   it.each([
     ["whatsapp", "WhatsApp"],
     ["googlemessages", "Google Messages"],
@@ -492,6 +540,7 @@ describe("ChatAppDialog connection flow", () => {
     renderDialog(openApp, vi.fn(), onConnect)
 
     fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
 
     await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
     expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
@@ -544,9 +593,12 @@ describe("pending connection billing access", () => {
     ).toBeNull()
     expect(onConnect).not.toHaveBeenCalled()
     setRestricted(false)
+    flush()
     setChecking(false)
+    flush()
     expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
     setRestricted(true)
+    flush()
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
     expect(
       screen.getByText(/Chat connections require a paid plan/)
@@ -559,7 +611,9 @@ describe("pending connection billing access", () => {
     const onConnect = vi.fn()
     const retry = vi.fn(() => {
       setFailed(false)
+      flush()
       setRestricted(false)
+      flush()
     })
     render(() => (
       <ChatAppDialog
@@ -598,6 +652,7 @@ describe("pending connection billing access", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Retry plan access" }))
+    flush()
     expect(retry).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
     expect(onConnect).not.toHaveBeenCalled()
@@ -624,10 +679,12 @@ describe("pending connection billing access", () => {
     expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
     expect(onConnect).not.toHaveBeenCalled()
     setChecking(false)
+    flush()
     expect(
       screen.getByRole("button", { name: "Reconnect Slack" })
     ).toBeVisible()
     setRestricted(true)
+    flush()
     expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
     expect(
       screen.getByText(/Chat connections require a paid plan/)
@@ -666,6 +723,7 @@ describe("Slack reconnect", () => {
     renderDialog(() => app, vi.fn(), onConnect)
     const button = screen.getByRole("button", { name: "Reconnect Slack" })
     fireEvent.click(button)
+    flush()
     expect(button).toBeDisabled()
     expect(onConnect).toHaveBeenCalledWith(
       "slack",
@@ -690,6 +748,7 @@ describe("Slack reconnect", () => {
       onConnect
     )
     fireEvent.click(screen.getByRole("button", { name: "Reconnect Slack" }))
+    flush()
     const signal = onConnect.mock.calls[0][2] as AbortSignal
     result.unmount()
     expect(signal.aborted).toBe(true)

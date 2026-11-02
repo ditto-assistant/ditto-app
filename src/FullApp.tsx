@@ -1,19 +1,16 @@
-import { Route, Router } from "@solidjs/router"
+import { createRouter, type RouteSectionProps } from "@solidjs/router"
 import { Briefcase, Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
-  JSX,
   lazy,
-  onMount,
+  Loading,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
-import WebPushNotificationsController, {
-  WebPushLaunchTap,
-} from "@/components/WebPushNotificationsController"
+import WebPushNotificationsController from "@/components/WebPushNotificationsController"
 import { GraphParamProvider } from "@/hooks/activeGraphParam"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
@@ -52,10 +49,9 @@ import { LazyShow } from "@/lib/LazyShow"
 import Layout from "@/components/ui/Layout"
 import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
-import HomeScreen from "@/components/HomeScreen"
-import ViewUrlSync from "@/components/ViewUrlSync"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
+import ShellRoute from "@/components/ShellRoute"
 import LiveActionBridge from "@/components/LiveActionBridge"
-import { ErrorActionHost } from "@/lib/errors/ErrorActionHost"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { ReferralClaimSync } from "@/hooks/useReferralClaim"
@@ -64,6 +60,12 @@ import { markAppBooted } from "@/lib/updateService"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
+import type { JSX } from "@solidjs/web"
+
+// Desktop-only; never downloaded unless the Electron bridge exposes it.
+const DesktopComputerController = lazy(
+  () => import("@/desktop/DesktopComputerController")
+)
 
 const Login = lazy(() => import("@/components/Login"))
 const DeviceAuth = lazy(() => import("@/screens/DeviceAuth"))
@@ -221,21 +223,26 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   const region = useRegionStatus()
 
   let hasTracked = false
-  createEffect(() => {
-    if (hasTracked || region.isLoading) return
-    hasTracked = true
-    if (region.isBlocked) {
-      track("Region Blocked", { country: region.countryCode })
+  createEffect(
+    () => ({
+      loading: region.isLoading,
+      blocked: region.isBlocked,
+      country: region.countryCode,
+    }),
+    ({ loading, blocked, country }) => {
+      if (hasTracked || loading) return
+      hasTracked = true
+      if (blocked) track("Region Blocked", { country })
     }
-  })
+  )
 
   return (
     <Show
       when={!region.isBlocked}
       fallback={
-        <Suspense fallback={<PageLoader />}>
+        <Loading fallback={<PageLoader />}>
           <RegionBlocked />
-        </Suspense>
+        </Loading>
       }
     >
       {props.children}
@@ -243,11 +250,344 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   )
 }
 
+const FullAppRouter = createRouter({
+  routes: [
+    {
+      path: "/",
+      component: (props: RouteSectionProps) => (
+        <RouterErrorBoundary>
+          <GraphParamProvider>
+            <LiveActionBridge />
+            {props.children}
+          </GraphParamProvider>
+        </RouterErrorBoundary>
+      ),
+      children: [
+        /* One route, two paths: /signup renders the
+                                    same component in create-account mode and
+                                    toggling modes never remounts the card. */
+
+        {
+          path: ["/login", "/signup"],
+          component: () => (
+            <Layout class="login-layout">
+              <Loading fallback={<PageLoader />}>
+                <Login />
+              </Loading>
+            </Layout>
+          ),
+        },
+
+        {
+          path: "/onboarding",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute signedOutPath="/signup">
+                <OnboardingScreen />
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/rewards",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <CampaignReward />
+            </Loading>
+          ),
+        },
+
+        /* Shared referral links. Stores the code
+                                    and forwards to signup or home; public on
+                                    purpose, so it sits outside the V2 door. */
+
+        {
+          path: "/r/:code",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <ReferralLanding />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/device",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              {/* v2's door already qualified this visitor, so a signed-out
+                                        session means an existing user: send them to Sign in,
+                                        not Create account (main's default). */}
+              <AuthenticatedRoute signedOutPath="/login">
+                <Layout class="device-auth-layout">
+                  <DeviceAuth />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/cli-auth",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <CLIAuth />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/google/callback",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <GoogleOAuthCallback />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/github/callback",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <GitHubOAuthCallback />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/slack/callback",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <SlackOAuthCallback />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/discord/callback",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <DiscordOAuthCallback />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/slack-link",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <SlackLinkScreen />
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/oauth/:provider",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <ConnectorOAuthCallback />
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/discord-link",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <DiscordLinkScreen />
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/oauth/consent",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <Layout class="oauth-consent-layout">
+                <OAuthConsent />
+              </Layout>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/mcp",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <MCPSettings />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/mcp/newkey",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <MCPSettings autoOpenCreate />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/agent/claim",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <AgentClaim />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/apps/invite/:token",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <AppInviteAccept />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/companies/join/:token",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <CompanyInviteAccept />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/apps/tryout/:token",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <TryoutAccept />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/graphs/transfers",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <GraphTransfers />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/kg/claim/:token",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <AuthenticatedRoute>
+                <Layout class="device-auth-layout">
+                  <KgKeyClaim />
+                </Layout>
+              </AuthenticatedRoute>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/apps/consent/:id",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <Layout class="oauth-consent-layout">
+                <AppConsent />
+              </Layout>
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/openclaw",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <OpenClawConnect />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/hermes",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <HermesConnect />
+            </Loading>
+          ),
+        },
+
+        {
+          path: "/connect/claude",
+          component: () => (
+            <Loading fallback={<PageLoader />}>
+              <ClaudeConnect />
+            </Loading>
+          ),
+        },
+
+        /*
+                              Catch-all renders the main app for "/" and every
+                              surface path (/chat/:id, /files, /settings/:tab,
+                              /memories/:tab, /agents), and a not-found page
+                              for any other path (see ShellRoute). A single matched route
+                              keeps HomeScreen/ChatFeed mounted across surface
+                              navigation — switching paths only updates the
+                              location signal, never remounting the scroll
+                              surface. ViewUrlSync maps the path <-> view state.
+                              Specific routes above take precedence.
+                            */
+
+        {
+          path: "*",
+          component: () => (
+            <Loading fallback={<AppSkeleton />}>
+              <RegionGate>
+                <AuthenticatedRoute preserveRedirect={false}>
+                  <ShellRoute />
+                </AuthenticatedRoute>
+              </RegionGate>
+            </Loading>
+          ),
+        },
+      ],
+    },
+  ],
+})
+
 const FullApp = () => {
   // Reaching FullApp means the app rendered past the root error boundary without
   // crashing, so any prior persisted-cache poison is gone — release the one-shot
   // recovery guard so a future unrelated crash can also self-heal once.
-  onMount(() => {
+  onSettled(() => {
     markAppRenderHealthy()
     // Tells the update service the cached build actually renders, which is
     // what keeps a waiting update a PROMPT rather than an unconsented rescue
@@ -266,346 +606,49 @@ const FullApp = () => {
   })
 
   return (
-    <ImageViewerProvider>
-      <SettingsSidebarProvider>
-        <ThreadProvider>
-          <ConversationProvider>
-            <AIDataConsentProvider>
-              <ChatSocketProvider>
-                <LiveModeProvider>
-                  <ComposeProvider>
-                    <ReadAloudProvider>
-                      <MemoryNodeViewerProvider>
-                        <ModalProvider registry={modalRegistry}>
-                          <BookmarkProvider>
-                            <SimulatorSnapshotController />
-                            <NativeNotificationsController />
-                            <WebPushNotificationsController />
-                            <TimezoneSync />
-                            <ReferralClaimSync />
-                            <MemoryLinkHandler />
-                            <ComposeModal />
-                            <Router>
-                              <Route
-                                path="/"
-                                component={(props) => (
-                                  <RouterErrorBoundary>
-                                    <GraphParamProvider>
-                                      <LiveActionBridge />
-                                      {props.children}
-                                    </GraphParamProvider>
-                                  </RouterErrorBoundary>
-                                )}
-                              >
-                                {/* One route, two paths: /signup renders the
-                                    same component in create-account mode and
-                                    toggling modes never remounts the card. */}
-                                <Route
-                                  path={["/login", "/signup"]}
-                                  component={() => (
-                                    <Layout class="login-layout">
-                                      <Suspense fallback={<PageLoader />}>
-                                        <Login />
-                                      </Suspense>
-                                    </Layout>
-                                  )}
-                                />
-                                <Route
-                                  path="/onboarding"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute signedOutPath="/signup">
-                                        <OnboardingScreen />
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/rewards"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <CampaignReward />
-                                    </Suspense>
-                                  )}
-                                />
-                                {/* Shared referral links. Stores the code
-                                    and forwards to signup or home; public on
-                                    purpose, so it sits outside the V2 door. */}
-                                <Route
-                                  path="/r/:code"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <ReferralLanding />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/device"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      {/* v2's door already qualified this visitor, so a signed-out
-                                        session means an existing user: send them to Sign in,
-                                        not Create account (main's default). */}
-                                      <AuthenticatedRoute signedOutPath="/login">
-                                        <Layout class="device-auth-layout">
-                                          <DeviceAuth />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/cli-auth"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <CLIAuth />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/google/callback"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <GoogleOAuthCallback />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/github/callback"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <GitHubOAuthCallback />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/slack/callback"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <SlackOAuthCallback />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/discord/callback"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <DiscordOAuthCallback />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/slack-link"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <SlackLinkScreen />
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/oauth/:provider"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <ConnectorOAuthCallback />
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/discord-link"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <DiscordLinkScreen />
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/oauth/consent"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <Layout class="oauth-consent-layout">
-                                        <OAuthConsent />
-                                      </Layout>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/mcp"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <MCPSettings />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/mcp/newkey"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <MCPSettings autoOpenCreate />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/agent/claim"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <AgentClaim />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/apps/invite/:token"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <AppInviteAccept />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/companies/join/:token"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <CompanyInviteAccept />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/apps/tryout/:token"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <TryoutAccept />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/graphs/transfers"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <GraphTransfers />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/kg/claim/:token"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute>
-                                        <Layout class="device-auth-layout">
-                                          <KgKeyClaim />
-                                        </Layout>
-                                      </AuthenticatedRoute>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/apps/consent/:id"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <Layout class="oauth-consent-layout">
-                                        <AppConsent />
-                                      </Layout>
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/openclaw"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <OpenClawConnect />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/hermes"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <HermesConnect />
-                                    </Suspense>
-                                  )}
-                                />
-                                <Route
-                                  path="/connect/claude"
-                                  component={() => (
-                                    <Suspense fallback={<PageLoader />}>
-                                      <ClaudeConnect />
-                                    </Suspense>
-                                  )}
-                                />
-                                {/*
-                              Catch-all renders the main app for "/" and every
-                              surface path (/chat/:id, /files, /settings/:tab,
-                              /memories/:tab, /agents). A single matched route
-                              keeps HomeScreen/ChatFeed mounted across surface
-                              navigation — switching paths only updates the
-                              location signal, never remounting the scroll
-                              surface. ViewUrlSync maps the path <-> view state.
-                              Specific routes above take precedence.
-                            */}
-                                <Route
-                                  path="*"
-                                  component={() => (
-                                    <Suspense fallback={<AppSkeleton />}>
-                                      <RegionGate>
-                                        <AuthenticatedRoute
-                                          preserveRedirect={false}
-                                        >
-                                          <Layout class="main-layout">
-                                            <ViewUrlSync />
-                                            <WebPushLaunchTap />
-                                            <ErrorActionHost />
-                                            <HomeScreen />
-                                          </Layout>
-                                        </AuthenticatedRoute>
-                                      </RegionGate>
-                                    </Suspense>
-                                  )}
-                                />
-                              </Route>
-                            </Router>
-                            <FeedbackCommentModalHost />
-                          </BookmarkProvider>
-                        </ModalProvider>
-                      </MemoryNodeViewerProvider>
-                    </ReadAloudProvider>
-                  </ComposeProvider>
-                  <LiveMode />
-                  <LiveModeDock />
-                </LiveModeProvider>
-              </ChatSocketProvider>
-            </AIDataConsentProvider>
-          </ConversationProvider>
-        </ThreadProvider>
-      </SettingsSidebarProvider>
-    </ImageViewerProvider>
+    <Loading fallback={<AppSkeleton />}>
+      <ImageViewerProvider>
+        <SettingsSidebarProvider>
+          <ThreadProvider>
+            <ConversationProvider>
+              <AIDataConsentProvider>
+                <ChatSocketProvider>
+                  <LiveModeProvider>
+                    <ComposeProvider>
+                      <ReadAloudProvider>
+                        <MemoryNodeViewerProvider>
+                          <ModalProvider registry={modalRegistry}>
+                            <BookmarkProvider>
+                              <SimulatorSnapshotController />
+                              <DesktopCommandController />
+                              <Show when={window.dittoDesktop?.computerLive}>
+                                <Loading fallback={null}>
+                                  <DesktopComputerController />
+                                </Loading>
+                              </Show>
+                              <NativeNotificationsController />
+                              <WebPushNotificationsController />
+                              <TimezoneSync />
+                              <ReferralClaimSync />
+                              <MemoryLinkHandler />
+                              <ComposeModal />
+                              <FullAppRouter />
+                              <FeedbackCommentModalHost />
+                            </BookmarkProvider>
+                          </ModalProvider>
+                        </MemoryNodeViewerProvider>
+                      </ReadAloudProvider>
+                    </ComposeProvider>
+                    <LiveMode />
+                    <LiveModeDock />
+                  </LiveModeProvider>
+                </ChatSocketProvider>
+              </AIDataConsentProvider>
+            </ConversationProvider>
+          </ThreadProvider>
+        </SettingsSidebarProvider>
+      </ImageViewerProvider>
+    </Loading>
   )
 }
 
@@ -614,11 +657,17 @@ export default FullApp
 function SimulatorSnapshotController() {
   const threads = useThreads()
 
-  onMount(() => {
+  onSettled(() => {
     installSimulatorScrollProbe()
     installSimulatorControls(threads, queryClient)
     installSimulatorSnapshotController(threads)
   })
 
+  return null
+}
+
+function DesktopCommandController() {
+  const { setActiveThreadId } = useThreads()
+  onSettled(() => installDesktopCommandHandler({ setActiveThreadId }))
   return null
 }

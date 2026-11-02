@@ -6,7 +6,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  on,
   onCleanup,
   Show,
 } from "solid-js"
@@ -64,16 +63,14 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     setDraft(null)
   })
   createEffect(
-    on(
-      props.kg,
-      () => {
-        setPassphrase("")
-        // Keep the one-time recovery kit visible even if the graph changes.
-        // Its acknowledgement must NEVER authorize the newly selected graph.
-        if (!holdRecovery()) setDraft(null)
-      },
-      { defer: true }
-    )
+    props.kg,
+    () => {
+      setPassphrase("")
+      // Keep the one-time recovery kit visible even if the graph changes.
+      // Its acknowledgement must NEVER authorize the newly selected graph.
+      if (!holdRecovery()) setDraft(null)
+    },
+    { defer: true }
   )
   const state = createMemo(() => (query.isSuccess ? query.data : undefined))
   const status = () => {
@@ -100,20 +97,18 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     if (disposed || kgID !== props.kg() || !pass || enable.isPending) return
     const s = state()
     if (!s || s.kgId !== kgID || !canStart(s)) return
-    enable.mutate(
-      { kgID, passphrase: pass },
-      {
-        onSuccess: () => {
-          if (!disposed) {
-            setDraft(null)
-            setHoldRecovery(false)
-          }
-        },
-        onSettled: () => {
-          if (!disposed) setPassphrase("")
-        },
-      }
-    )
+    enable
+      .mutate({ kgID, passphrase: pass })
+      .then(() => {
+        if (!disposed) {
+          setDraft(null)
+          setHoldRecovery(false)
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!disposed) setPassphrase("")
+      })
   }
   const begin = () => {
     const s = state()
@@ -138,11 +133,13 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
         <Show when={state() && !query.isError}>
           <span
             role="status"
-            class="flex shrink-0 items-center gap-1.5 text-sm"
-            classList={{
-              "text-emerald-600 dark:text-emerald-500": status() === "done",
-              "text-muted-foreground": status() !== "done",
-            }}
+            class={[
+              "flex shrink-0 items-center gap-1.5 text-sm",
+              {
+                "text-emerald-600 dark:text-emerald-500": status() === "done",
+                "text-muted-foreground": status() !== "done",
+              },
+            ]}
           >
             <Show when={status() === "done"}>
               <ShieldCheck class="size-4" aria-hidden="true" />
@@ -352,7 +349,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                     type="submit"
                     class="min-h-11 w-full sm:w-auto"
                     disabled={!passphrase() || enable.isPending}
-                    aria-busy={enable.isPending}
+                    aria-busy={enable.isPending ? "true" : "false"}
                   >
                     <T>Encrypt my memories</T>
                   </Button>

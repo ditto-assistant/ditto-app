@@ -89,23 +89,21 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
     name: "Primary navigation",
     exact: true,
   })
-  const directory = menu.locator(".v2-chat-contacts__directory")
+  const directory = menu.locator(".chat-contacts__directory")
   const read = () =>
     menu.evaluate((element) => {
-      const body = element.querySelector<HTMLElement>(
-        ".v2-mobile-app-menu__body"
-      )!
+      const body = element.querySelector<HTMLElement>(".mobile-app-menu__body")!
       const pinned = element.querySelector<HTMLElement>(
-        ".v2-mobile-app-menu__navigation"
+        ".mobile-app-menu__navigation"
       )!
       const footer = element.querySelector<HTMLElement>(
-        ".v2-mobile-app-menu__footer"
+        ".mobile-app-menu__footer"
       )!
       const nav = pinned?.querySelector<HTMLElement>(
         '[aria-label="Primary navigation"]'
       )
       const directory = body.querySelector<HTMLElement>(
-        ".v2-chat-contacts__directory"
+        ".chat-contacts__directory"
       )!
       const account = footer.querySelector<HTMLElement>(
         '[aria-label="Account settings"]'
@@ -196,7 +194,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
     before.directoryMax > 20,
     "Pinned-navigation regression needs a genuinely long directory"
   )
-  const lastRow = directory.locator(".v2-chat-contact-row").last()
+  const lastRow = directory.locator(".chat-contact-row").last()
   await lastRow.scrollIntoViewIfNeeded()
   await lastRow.focus()
   await waitForControlFocus(page, lastRow, "Last directory row")
@@ -258,8 +256,8 @@ async function directoryLayout(directory: Locator) {
     const rows = Array.from(
       element.querySelectorAll<HTMLElement>("[data-chat-row-id]")
     ).map((row) => {
-      const mark = row.querySelector(".v2-chat-contact-mark")!
-      const copy = row.querySelector(".v2-chat-contact-row__copy")!
+      const mark = row.querySelector(".chat-contact-mark")!
+      const copy = row.querySelector(".chat-contact-row__copy")!
       const rect = row.getBoundingClientRect()
       return {
         id: row.dataset.chatRowId,
@@ -276,11 +274,9 @@ async function directoryLayout(directory: Locator) {
       }
     })
     const toolbar = element.querySelector<HTMLElement>(
-      ".v2-chat-contacts__toolbar"
+      ".chat-contacts__toolbar"
     )!
-    const search = toolbar.querySelector<HTMLElement>(
-      ".v2-chat-contacts__search"
-    )!
+    const search = toolbar.querySelector<HTMLElement>(".chat-contacts__search")!
     const filter = toolbar.querySelector<HTMLElement>(
       '[aria-label^="Filter chats:"]'
     )!
@@ -408,7 +404,10 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
-  if (await page.locator(".v2-studio-shell").count()) {
+  // Branch on the shell only once it has mounted: right after
+  // domcontentloaded neither shell exists and the legacy path would run.
+  await page.locator("#main-content").waitFor({ timeout: 60_000 })
+  if (await page.locator(".studio-shell").count()) {
     const composer = page.getByTestId("chat-composer-textarea")
     await composer.waitFor({ state: "visible" })
     const draft = `Retained narrow draft ${testCase.id}`
@@ -428,30 +427,59 @@ export async function runNarrowChatLayout(
     try {
       await openMobileAppMenu(page)
       const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-      const layout = await menu.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const links = Array.from(
-          element.querySelectorAll<HTMLElement>(
-            ".v2-studio-primary-nav a[aria-label]"
-          )
-        ).map((link) => link.getBoundingClientRect())
-        return {
-          left: box.left,
-          right: box.right,
-          width: box.width,
-          links: links.length,
-          smallTargets: links.filter(
-            (link) => link.width < 44 || link.height < 44
-          ).length,
-        }
+      // No destination rail (DITTO-1753): the drawer is the agents pane, and
+      // every destination is a launcher item. The launcher trigger and its
+      // items are the narrow navigation targets now.
+      await menu.getByRole("list", { name: "Agents", exact: true }).waitFor()
+      const launcher = menu.getByRole("button", {
+        name: /^Apps, code and tools/,
       })
+      assert(
+        (await launcher.count()) === 1 &&
+          (await page
+            .locator(".v2-studio-rail, .studio-primary-nav")
+            .count()) === 0,
+        "Studio narrow drawer must expose one launcher and no rail"
+      )
+      const trigger = await launcher.boundingBox()
+      await launcher.click()
+      const items = page.getByRole("menuitem")
+      await page
+        .getByRole("menuitem", { name: "Library", exact: true })
+        .waitFor()
+      const itemBoxes = (
+        await Promise.all((await items.all()).map((item) => item.boundingBox()))
+      ).filter((box) => !!box)
+      const box = await menu.boundingBox()
+      const layout = {
+        left: box?.x ?? -999,
+        right: (box?.x ?? 0) + (box?.width ?? 0),
+        width: box?.width ?? 0,
+        trigger,
+        links: itemBoxes.length,
+        clippedItems: itemBoxes.filter(
+          (item) => item.x < -1 || item.x + item.width > testCase.viewport.width
+        ).length,
+        smallTargets: itemBoxes.filter(
+          (item) => item.width < 44 || item.height < 44
+        ).length,
+      }
+      await page.keyboard.press("Escape")
+      await page
+        .getByRole("menuitem", { name: "Library", exact: true })
+        .waitFor({ state: "detached" })
       assert(
         layout.left >= -1 &&
           layout.right <= testCase.viewport.width &&
           layout.width > 0 &&
-          layout.links === 4 &&
+          layout.links >= 4 &&
+          layout.clippedItems === 0 &&
           layout.smallTargets === 0,
         `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
+      )
+      assert(
+        !!trigger && trigger.width >= 44 && trigger.height >= 44,
+        `Studio launcher touch target is below 44px: ${JSON.stringify(trigger)}`
       )
       await closeMobileAppMenu(page)
       assert(
@@ -477,7 +505,7 @@ export async function runNarrowChatLayout(
   })
   const underlyingDraft = `Retained narrow draft ${testCase.id}`
   await composer.fill(underlyingDraft)
-  const navigation = page.locator(".v2-header-navigation")
+  const navigation = page.locator(".header-navigation")
   assert(
     (await navigation.getByRole("button").count()) === 1 &&
       (await navigation
@@ -490,12 +518,12 @@ export async function runNarrowChatLayout(
   )
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
-    const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
+    const stage = document.querySelector<HTMLElement>(".shell-stage")!
     const composer = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="chat-composer-textarea"]'
     )!
     const opener = document.querySelector(
-      '.v2-header-navigation [aria-label="Open app menu"]'
+      '.header-navigation [aria-label="Open app menu"]'
     )!
     const targets = [main, stage, composer, opener]
     const beforeTop = main.scrollTop
@@ -549,7 +577,7 @@ export async function runNarrowChatLayout(
       path: artifactDirectory + "/unified-nav-phone-320-light-chats.png",
     })
 
-  const scroller = home.locator(".v2-chat-contacts__directory")
+  const scroller = home.locator(".chat-contacts__directory")
   const box = await scroller.boundingBox()
   assert(box, "Chats scroll container is missing")
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
@@ -557,7 +585,7 @@ export async function runNarrowChatLayout(
   await page.waitForFunction(
     () =>
       (document.querySelector<HTMLElement>(
-        "#v2-mobile-sidebar .v2-chat-contacts__directory"
+        "#mobile-sidebar .chat-contacts__directory"
       )?.scrollTop ?? 0) > 20
   )
   let closed
@@ -596,7 +624,7 @@ export async function runNarrowChatLayout(
           exact: true,
           includeHidden: true,
         })
-        .count()) === 0 && (await page.locator(".v2-tab-bar").count()) === 0,
+        .count()) === 0 && (await page.locator(".tab-bar").count()) === 0,
       "Mobile primary navigation remains duplicated at the bottom"
     )
     const drawerContacts = menu
@@ -615,19 +643,19 @@ export async function runNarrowChatLayout(
         .getByRole("button", { name: "Create", exact: true })
         .count()) === 1 &&
         (await menu
-          .locator(".v2-mobile-app-menu__footer")
+          .locator(".mobile-app-menu__footer")
           .getByRole("button", { name: "Create", exact: true })
           .count()) === 0,
       "Drawer must expose only its toolbar Create control, never footer Create"
     )
     assert(
-      (await menu.locator(".v2-mobile-settings-directory").count()) === 0,
+      (await menu.locator(".mobile-settings-directory").count()) === 0,
       "App menu repeats a Settings subsection directory"
     )
     assert(
       (await menu
         .locator(
-          '.v2-mobile-app-menu__spaces, [aria-label="Memories"], [aria-label^="Memory:"]'
+          '.mobile-app-menu__spaces, [aria-label="Memories"], [aria-label^="Memory:"]'
         )
         .count()) === 0,
       "Mobile drawer must not duplicate the header Space switcher"
@@ -642,23 +670,23 @@ export async function runNarrowChatLayout(
       "App menu does not display real account identity"
     )
     await menu
-      .locator(".v2-mobile-app-menu__footer")
+      .locator(".mobile-app-menu__footer")
       .getByRole("button", { name: "Settings", exact: true })
       .waitFor()
     await menu
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
       .waitFor()
     const chrome = await menu.evaluate((element) => {
-      const header = element.querySelector(".v2-mobile-app-menu__header")!
-      const title = header.querySelector(".v2-mobile-app-menu__title")!
+      const header = element.querySelector(".mobile-app-menu__header")!
+      const title = header.querySelector(".mobile-app-menu__title")!
       const buttons = Array.from(header.querySelectorAll("button")).map(
         (button) => ({
           label: button.getAttribute("aria-label"),
           ...button.getBoundingClientRect().toJSON(),
         })
       )
-      const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
+      const stage = document.querySelector<HTMLElement>(".shell-stage")!
       return {
         buttons,
         title: title.getBoundingClientRect().toJSON(),
@@ -668,7 +696,7 @@ export async function runNarrowChatLayout(
         hidden: stage.getAttribute("aria-hidden"),
         focusedInside: element.contains(document.activeElement),
         stageDirectories: stage.querySelectorAll(
-          ".v2-chat-contacts, .v2-mobile-chat-directory"
+          ".chat-contacts, .mobile-chat-directory"
         ).length,
         directoryCount: document.querySelectorAll(
           '[aria-label="Dittos and chats"]'
@@ -740,7 +768,7 @@ export async function runNarrowChatLayout(
       }
       const base = rgba(getComputedStyle(element).backgroundColor)
       const layers = ["header", "body", "footer"].map((part) => {
-        const layer = element.querySelector(`.v2-mobile-app-menu__${part}`)!
+        const layer = element.querySelector(`.mobile-app-menu__${part}`)!
         return { part, rgba: rgba(getComputedStyle(layer).backgroundColor) }
       })
       const luminance = (color: number[]) => {
@@ -750,7 +778,7 @@ export async function runNarrowChatLayout(
         })
         return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
       }
-      const title = element.querySelector(".v2-mobile-app-menu__title h2")!
+      const title = element.querySelector(".mobile-app-menu__title h2")!
       const foreground = rgba(getComputedStyle(title).color)
       const header = layers[0]!.rgba
       const background = base.map((channel, index) =>
@@ -788,9 +816,9 @@ export async function runNarrowChatLayout(
     // measured above. A long roster must not obscure footer/global actions.
     const controls = menu
       .locator("button, a")
-      .filter({ hasNot: page.locator(".v2-chat-contact-mark") })
+      .filter({ hasNot: page.locator(".chat-contact-mark") })
     for (const control of await controls.all()) {
-      if (await control.evaluate((node) => !!node.closest(".v2-chat-contacts")))
+      if (await control.evaluate((node) => !!node.closest(".chat-contacts")))
         continue
       await control.scrollIntoViewIfNeeded()
       const rect = await control.boundingBox()
@@ -804,7 +832,7 @@ export async function runNarrowChatLayout(
           (await control.innerText())
       )
     }
-    const wave = menu.locator(".v2-mobile-sidebar-wave")
+    const wave = menu.locator(".mobile-sidebar-wave")
     if (testCase.reducedMotion) {
       assert(
         (await wave.count()) === 1 &&
@@ -1022,8 +1050,7 @@ export async function runNarrowChatLayout(
     })
     await waitForControlFocus(page, recentTrigger, "Filter selection")
     assert(
-      (await recentTrigger.locator(".v2-chat-contacts__filter-dot").count()) ===
-        1,
+      (await recentTrigger.locator(".chat-contacts__filter-dot").count()) === 1,
       "Explicit Recents has no visible indicator"
     )
     await page.keyboard.press("Escape")
@@ -1034,7 +1061,7 @@ export async function runNarrowChatLayout(
       .waitFor()
     await selectChatFilter(page, home, "Dittos")
     assert(
-      (await home.locator(".v2-chat-contacts__filter-dot").count()) === 0,
+      (await home.locator(".chat-contacts__filter-dot").count()) === 0,
       "Default Agents retains the nondefault indicator"
     )
 
@@ -1095,7 +1122,7 @@ export async function runNarrowChatLayout(
     }
     for (const label of ["Writing", "Main Memory"]) {
       await closeMobileAppMenu(page)
-      const header = page.locator(".v2-shell-header")
+      const header = page.locator(".shell-header")
       const trigger = header.getByRole("button", {
         name: /^Memory: .*Activate to switch memories\.$/,
       })
@@ -1182,7 +1209,7 @@ export async function runNarrowChatLayout(
     await page.locator('[data-main-surface="account"]').waitFor()
     await openMobileAppMenu(page)
     await menu
-      .locator(".v2-mobile-app-menu__footer")
+      .locator(".mobile-app-menu__footer")
       .getByRole("button", { name: "Settings", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
@@ -1244,7 +1271,7 @@ export async function runNarrowChatLayout(
     // Global creation must dismiss its drawer only when it actually navigates.
     await openAgentChatDirectory(page)
     await menu
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
       .click()
     const createSheet = page.getByRole("dialog", {
@@ -1259,7 +1286,7 @@ export async function runNarrowChatLayout(
       "Escape from Create also dismissed its drawer"
     )
     const createTrigger = menu
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", {
         name: "Create",
         exact: true,
@@ -1273,7 +1300,7 @@ export async function runNarrowChatLayout(
     await composer.waitFor({ state: "visible" })
     assert(
       !(await page
-        .locator(".v2-shell-stage")
+        .locator(".shell-stage")
         .evaluate((node) => (node as HTMLElement).inert)),
       "Create → New chat left the destination inert behind the drawer"
     )
@@ -1289,7 +1316,7 @@ export async function runNarrowChatLayout(
     })
     if (await back.isVisible()) await back.click()
     const newAgent = drawerContacts
-      .locator(".v2-chat-contacts__toolbar")
+      .locator(".chat-contacts__toolbar")
       .getByRole("button", {
         name: "Create",
         exact: true,
@@ -1346,7 +1373,7 @@ export async function runNarrowChatLayout(
     )
     assert(
       !(await page
-        .locator(".v2-shell-stage")
+        .locator(".shell-stage")
         .evaluate((node) => (node as HTMLElement).inert)) &&
         (await composer.isVisible()),
       "New Ditto success left its composer isolated behind the drawer"

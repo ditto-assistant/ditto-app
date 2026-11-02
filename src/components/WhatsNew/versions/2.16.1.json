@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read math in chat replies",
+          "description": "Math in replies and reasoning now appears as formatted notation instead of raw LaTeX. Copying a message still gives you the original LaTeX source."
+        }
+      ]
+    },
+    {
+      "title": "Memories",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to all subjects from the ingesting view",
+          "description": "When you filter subjects to show only those currently ingesting, use “Show all subjects” to return to the full list."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,1029 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { ChevronLeft } from "lucide-solid"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { Session } from "@/api/sessions"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { LocalChatRows } from "@/desktop/lazy-local-chats"
+import { localServiceName } from "@/desktop/local-chat-state"
+import type { LocalService } from "@/desktop/local-chat-model"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
+import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useFeature } from "@/hooks/useFeatures"
+import { useChatSections } from "@/hooks/useChatSections"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
+import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { msg, T, useAppLocale, useT } from "@/i18n"
+import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
+import { toast } from "@/lib/toast"
+import { isDittoCodeSession } from "./dittoCodeFilter"
+import AgentAvatar from "./AgentAvatar"
+import { BrandIcon } from "./Brand"
+import AgentRowMenu from "./AgentRowMenu"
+import RemoteSessions from "./RemoteSessions"
+import ThreadRowMenu from "./ThreadRowMenu"
+import { ThreadTitle } from "./ThreadTitle"
+import {
+  APP_LABELS,
+  recentThreadsByAgent,
+  setSidebarDrill,
+  sidebarDrill,
+  type SidebarDrill,
+  useAgentPaneDirectory,
+  workingAgentIds,
+} from "./agentPane"
+import "./BotSidebar.css"
+
+const agentDescription = (agent: ChatAgent): string => {
+  const value = agent.metadata.description
+  return typeof value === "string" ? value.trim() : ""
+}
+
+/**
+ * Directory agents the pane loads by itself. The first page can hold nothing
+ * listable (Ditto Code, connector agents and coding clients are filtered out,
+ * and Ditto may sort later), so the pane keeps reading until the directory
+ * ends rather than showing a "Load older" button. Bounded so a huge directory
+ * cannot download forever; search still reaches the rest. Counted in agents,
+ * so an older backend that clamps pages to 100 stops at the same size as the
+ * current one (50, then 500), and in requests, so pages that add no listable
+ * agents cannot keep the pane reading.
+ */
+const AUTO_DIRECTORY_AGENTS = 550
+const AUTO_DIRECTORY_REQUESTS = 6
+
+/** Agents whose recent threads the person folded, remembered per browser. */
+const COLLAPSED_KEY = "ditto.v2.agentPane.collapsed"
+function readCollapsed(): ReadonlySet<string> {
+  try {
+    const value: unknown = JSON.parse(
+      localStorage.getItem(COLLAPSED_KEY) ?? "[]"
+    )
+    return new Set(
+      Array.isArray(value)
+        ? value.filter((id): id is string => typeof id === "string")
+        : []
+    )
+  } catch {
+    return new Set()
+  }
+}
+function writeCollapsed(ids: ReadonlySet<string>): void {
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]))
+  } catch {
+    // Private windows and blocked storage just forget the fold.
+  }
+}
+
+/** Recent threads shown under Ditto and under every other agent. */
+const MAIN_RECENT_LIMIT = 5
+const AGENT_RECENT_LIMIT = 3
+
+/**
+ * The left pane: Ditto agents and nothing else (DITTO-1753).
+ *
+ * Agents come from the agent directory, a bounded server-paged list ordered
+ * by pinned and latest activity. Ditto, the main agent, leads. Under each
+ * agent sit only its pinned threads and the ones active in the last day,
+ * read from the threads page the shell already loaded; older threads stay in
+ * the agent's history, its drill-in, which loads them only when opened.
+ * Opening an agent opens its conversation where it left off; a new thread is
+ * started on purpose from the agent's ··· menu, and its full history is in the
+ * same menu. Messaging apps and coding clients are in the launcher, not here.
+ */
+export default function BotSidebar(props: { onNavigate?: () => void }) {
+  const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const modal = useModal()
+  const { isThreadStreaming, streamingThreadIds, threadAgentId } =
+    useThreadStreaming()
+  const pane = useAgentPaneDirectory()
+  const { directory, agents, primary } = pane
+  // Every agent with a reply in flight animates, not just the open one.
+  const working = createMemo(() =>
+    workingAgentIds(
+      streamingThreadIds(),
+      threads.sessions(),
+      agents(),
+      threadAgentId
+    )
+  )
+  const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
+  const updateAgent = useUpdateChatAgent()
+  const sections = useChatSections()
+  const confirm = useConfirmationDialog()
+  // Hidden at once on archive, before the directory refetch lands.
+  const [archived, setArchived] = createSignal<ReadonlySet<string>>(new Set())
+  const others = createMemo(() =>
+    pane.others().filter((agent) => !archived().has(agent.id))
+  )
+  const groupedAgents = createMemo(() => {
+    const all = others()
+    if (!sections.available())
+      return [{ id: "", name: "", agents: all, threadIds: [] as string[] }]
+    const entries = sections.sections().map((section) => ({
+      id: section.id,
+      name: section.name,
+      // Folded threads are pills in their agent's chat, not section rows.
+      threadIds: threadsFolded() ? [] : section.threadIds,
+      agents: sections.agentsAvailable()
+        ? all.filter((agent) => section.agentIds.includes(agent.id))
+        : [],
+    }))
+    if (!sections.agentsAvailable()) {
+      entries.push({ id: "", name: "", agents: all, threadIds: [] })
+      return entries
+    }
+    const assigned = new Set(
+      sections.sections().flatMap((section) => section.agentIds)
+    )
+    const unassigned = all.filter((agent) => !assigned.has(agent.id))
+    if (unassigned.length || !entries.length)
+      entries.push({
+        id: "",
+        name: entries.length ? t(msg("Unassigned")) : "",
+        agents: unassigned,
+        threadIds: [],
+      })
+    return entries
+  })
+  const [editingSection, setEditingSection] = createSignal("")
+  const [sectionName, setSectionName] = createSignal("")
+  const createSectionFor = async (agent: ChatAgent) => {
+    const created = await sections.createForAgent(
+      t(msg("New section")),
+      agent.id
+    )
+    if (created) {
+      setSectionName(created.name)
+      setEditingSection(created.id)
+    }
+  }
+  const saveSectionName = () => {
+    const id = editingSection()
+    if (!id) return
+    setEditingSection("")
+    if (
+      sectionName() === groupedAgents().find((group) => group.id === id)?.name
+    )
+      return
+    void sections.rename(id, sectionName())
+  }
+  const [collapsed, setCollapsed] =
+    createSignal<ReadonlySet<string>>(readCollapsed())
+  const isCollapsed = (agent: ChatAgent) => collapsed().has(agent.id)
+  const toggleCollapsed = (agent: ChatAgent): void => {
+    const next = new Set(collapsed())
+    if (next.has(agent.id)) next.delete(agent.id)
+    else next.add(agent.id)
+    setCollapsed(next)
+    writeCollapsed(next)
+  }
+
+  let autoRequests = 0
+  createEffect(
+    () => ({
+      more: directory.hasNextPage(),
+      busy: directory.isFetching(),
+      failed: directory.isError(),
+      loaded: directory.agents().length,
+    }),
+    (state) => {
+      if (!state.more || state.busy || state.failed) return
+      if (state.loaded >= AUTO_DIRECTORY_AGENTS) return
+      if (autoRequests >= AUTO_DIRECTORY_REQUESTS) return
+      autoRequests += 1
+      void directory.fetchNextPage()
+    }
+  )
+
+  const recent = createMemo(() =>
+    threadsFolded()
+      ? new Map<string, Session[]>()
+      : recentThreadsByAgent(
+          threads
+            .sessions()
+            .filter(
+              (session) => session.pinned || !sections.sectionOf(session.id)
+            ),
+          agents(),
+          Date.now(),
+          (agent) =>
+            agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
+        )
+  )
+  // Folded threads (DITTO-2110) live as pills in each agent's main chat, so
+  // the pane lists agents only.
+  const recentOf = (agent: ChatAgent): Session[] =>
+    threadsFolded() ? [] : (recent().get(agent.id) ?? [])
+
+  const mainThreadOf = (agent: ChatAgent): string =>
+    agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
+  const onChat = () => mainSurface() === "chat"
+  const isActive = (agent: ChatAgent): boolean => {
+    // A Main draft (launch, or Ditto before Main exists) is Ditto's too.
+    if (
+      agent.kind === "main" &&
+      mainSurface() === "new-chat" &&
+      pendingAgentThread()?.main
+    )
+      return true
+    if (!onChat()) return false
+    const active = threads.activeThreadId()
+    return agent.kind === "main"
+      ? active === null || active === "main" || active === agent.mainThreadId
+      : active === mainThreadOf(agent)
+  }
+  const agentName = (agent: ChatAgent): string =>
+    agent.kind === "main" ? t(msg("Ditto")) : agent.name
+
+  // Every agent, Ditto included, opens on its conversation's latest messages;
+  // no thread is created. Threads are started only on purpose (New Thread in
+  // the ··· menu) or opened from the list (DITTO-1753).
+  const openBot = (agent: ChatAgent): void => {
+    if (agent.kind === "main") surfaces.openMainAgent()
+    else {
+      threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
+      surfaces.openThread(mainThreadOf(agent))
+    }
+    props.onNavigate?.()
+  }
+  const openRecent = (agent: ChatAgent, session: Session): void => {
+    threads.registerThreadMetadata(session, [agent])
+    surfaces.openThread(session.id)
+    props.onNavigate?.()
+  }
+
+  const setArchivedFlag = (id: string, on: boolean): void => {
+    const next = new Set(archived())
+    if (on) next.add(id)
+    else next.delete(id)
+    setArchived(next)
+  }
+  const restoreAgent = async (agent: ChatAgent): Promise<void> => {
+    try {
+      await updateAgent.mutate({
+        agentId: agent.id,
+        input: { status: "active" },
+      })
+      setArchivedFlag(agent.id, false)
+    } catch {
+      // useUpdateChatAgent reports the failure.
+    }
+  }
+  // Archive, not delete: the agent leaves the pane and its chats stay in
+  // Archive, so it can come back.
+  const archiveAgent = (agent: ChatAgent): void => {
+    confirm.showConfirmationDialog({
+      title: t(msg("Archive {{name}}?"), { name: agent.name }),
+      content: () => (
+        <p>
+          <T>
+            It leaves your agents. Its chats stay in Archive, and you can undo
+            this.
+          </T>
+        </p>
+      ),
+      confirmLabel: t(msg("Archive agent")),
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          await updateAgent.mutate({
+            agentId: agent.id,
+            input: { status: "archived" },
+          })
+        } catch {
+          return
+        }
+        setArchivedFlag(agent.id, true)
+        if (isActive(agent)) surfaces.openMainAgent()
+        toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+          duration: 8_000,
+          action: {
+            label: t(msg("Undo")),
+            onClick: () => void restoreAgent(agent),
+          },
+        })
+      },
+    })
+  }
+
+  const newBot = (): void => {
+    threads.setEditingSession(null)
+    modal.createOpenHandler(ModalId.newThread, undefined, "agent")()
+    props.onNavigate?.()
+  }
+
+  // The newest message when the directory sent one; otherwise what the
+  // agent is for, or how many chats it has.
+  const lastMessageLine = (agent: ChatAgent): string => {
+    const last = agent.lastMessage
+    if (!last?.text.trim()) return ""
+    return last.fromSelf
+      ? t(msg("You: {{text}}"), { text: last.text })
+      : last.text
+  }
+  const subtitle = (agent: ChatAgent): string =>
+    lastMessageLine(agent) ||
+    agentDescription(agent) ||
+    (agent.threadCount > 1
+      ? t(msg("{{count}} chats"), { count: agent.threadCount })
+      : "")
+  const unreadOf = (agent: ChatAgent): number => agent.unreadMessages ?? 0
+
+  const UnreadCount = (row: { agent: ChatAgent }) => (
+    <Show when={unreadOf(row.agent) > 0}>
+      <span
+        class="bot-row__count"
+        role="img"
+        aria-label={
+          unreadOf(row.agent) === 1
+            ? t(msg("1 unread message"))
+            : t(msg("{{count}} unread messages"), {
+                count: unreadOf(row.agent),
+              })
+        }
+      >
+        {unreadOf(row.agent) > 99 ? "99+" : unreadOf(row.agent)}
+      </span>
+    </Show>
+  )
+
+  // Folds an agent's recent threads. It sits on its own line above them,
+  // so it costs no width beside the agent's name, and only exists when the
+  // agent has threads to fold.
+  const CollapseToggle = (row: { agent: ChatAgent }) => (
+    <Show when={recentOf(row.agent).length}>
+      <button
+        type="button"
+        class="bot-row__toggle"
+        aria-expanded={isCollapsed(row.agent) ? "false" : "true"}
+        aria-label={t(msg("Recent {{name}} chats"), {
+          name: agentName(row.agent),
+        })}
+        onClick={() => toggleCollapsed(row.agent)}
+      >
+        <BrandIcon
+          name={isCollapsed(row.agent) ? "forward" : "down"}
+          size={12}
+        />
+        <span aria-hidden="true">
+          {t(msg("Today · {{count}}"), { count: recentOf(row.agent).length })}
+        </span>
+      </button>
+    </Show>
+  )
+
+  const RecentThreads = (row: { agent: ChatAgent }) => (
+    <Show when={recentOf(row.agent).length && !isCollapsed(row.agent)}>
+      <ul
+        class="bot-recent"
+        aria-label={t(msg("Recent {{name}} chats"), {
+          name: agentName(row.agent),
+        })}
+      >
+        <For each={recentOf(row.agent)} keyed={(session) => session.id}>
+          {(session) => (
+            <li class="bot-thread">
+              <button
+                type="button"
+                class="bot-thread__open"
+                data-chat-thread-id={session().id}
+                aria-current={
+                  onChat() && threads.activeThreadId() === session().id
+                    ? "page"
+                    : undefined
+                }
+                onClick={() => openRecent(row.agent, session())}
+              >
+                <ThreadTitle
+                  threadId={session().id}
+                  title={session().title}
+                  streaming={isThreadStreaming(session().id)}
+                />
+                <Show when={session().pinned}>
+                  <BrandIcon name="pin" size={12} />
+                </Show>
+                <Show when={threads.isThreadUnread(session())}>
+                  <span class="bot-row__unread" aria-label={t(msg("Unread"))} />
+                </Show>
+              </button>
+              <ThreadRowMenu
+                session={session()}
+                onNavigate={props.onNavigate}
+              />
+            </li>
+          )}
+        </For>
+      </ul>
+    </Show>
+  )
+
+  return (
+    <div class="bot-sidebar">
+      <Switch>
+        <Match
+          when={(() => {
+            const current = sidebarDrill()
+            return current?.kind === "local" ? current.service : undefined
+          })()}
+        >
+          {(service) => (
+            <LocalChatPane
+              service={service()}
+              onBack={() => setSidebarDrill(null)}
+              onNavigate={props.onNavigate}
+            />
+          )}
+        </Match>
+        <Match when={sidebarDrill()}>
+          {(current) => (
+            <BotThreads
+              drill={current()}
+              onBack={() => setSidebarDrill(null)}
+              onNavigate={props.onNavigate}
+              isStreaming={isThreadStreaming}
+              isWorking={isWorking}
+            />
+          )}
+        </Match>
+        <Match when={true}>
+          <Show when={primary()}>
+            {(main) => (
+              <div class="bot-primary">
+                <div class="bot-primary__line">
+                  <button
+                    type="button"
+                    class="bot-primary__card"
+                    aria-current={isActive(main()) ? "page" : undefined}
+                    data-unread={unreadOf(main()) > 0 ? "" : undefined}
+                    onClick={() => openBot(main())}
+                  >
+                    <AgentAvatar
+                      agent={main()}
+                      size={40}
+                      working={isWorking(main())}
+                    />
+                    <span class="bot-primary__copy">
+                      <span class="bot-primary__name">
+                        <T>Ditto</T>
+                      </span>{" "}
+                      <span class="bot-row__subtitle">
+                        <T>Your main agent</T>
+                      </span>
+                    </span>
+                    <UnreadCount agent={main()} />
+                    <Show when={isThreadStreaming(mainThreadOf(main()))}>
+                      <span
+                        class="bot-row__live"
+                        aria-label={t(msg("Replying"))}
+                      />
+                    </Show>
+                  </button>
+                  <AgentRowMenu
+                    agentId="main"
+                    agentName={t(msg("Ditto"))}
+                    mainThreadId={main().mainThreadId || undefined}
+                    onNavigate={props.onNavigate}
+                    newThread={!threadsFolded()}
+                    onShowHistory={
+                      threadsFolded()
+                        ? undefined
+                        : () =>
+                            setSidebarDrill({ kind: "agent", agent: main() })
+                    }
+                  />
+                </div>
+                <CollapseToggle agent={main()} />
+                <RecentThreads agent={main()} />
+              </div>
+            )}
+          </Show>
+          <Show
+            when={!directory.isPending() || agents().length}
+            fallback={<BotSkeleton />}
+          >
+            <Show when={directory.isError() && !agents().length}>
+              <p class="bot-status" role="status">
+                <T>Couldn’t load your agents.</T>{" "}
+                <button type="button" onClick={() => void directory.refetch()}>
+                  <T>Try again</T>
+                </button>
+              </p>
+            </Show>
+            <h3 class="bot-heading">
+              <span>
+                <T>Your agents</T>
+              </span>
+              <button
+                type="button"
+                class="bot-heading__action"
+                onClick={newBot}
+              >
+                <BrandIcon name="plus" size={14} />
+                <span>
+                  <T>New agent</T>
+                </span>
+              </button>
+            </h3>
+            <For each={groupedAgents()} keyed={(group) => group.id}>
+              {(group) => (
+                <section aria-label={group().name || t(msg("Agents"))}>
+                  <Show when={group().name}>
+                    <h4 class="bot-heading">
+                      <Show
+                        when={group().id && editingSection() === group().id}
+                        fallback={
+                          <Show
+                            when={group().id}
+                            fallback={<span>{group().name}</span>}
+                          >
+                            <button
+                              type="button"
+                              aria-label={t(msg("Rename {{name}}"), {
+                                name: group().name,
+                              })}
+                              onClick={() => {
+                                setSectionName(group().name)
+                                setEditingSection(group().id)
+                              }}
+                            >
+                              {group().name}
+                            </button>
+                          </Show>
+                        }
+                      >
+                        <input
+                          aria-label={t(msg("Section name"))}
+                          value={sectionName()}
+                          onInput={(event) =>
+                            setSectionName(event.currentTarget.value)
+                          }
+                          onBlur={saveSectionName}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter")
+                              event.currentTarget.blur()
+                            if (event.key === "Escape") {
+                              const heading = event.currentTarget.parentElement
+                              setEditingSection("")
+                              queueMicrotask(() =>
+                                heading
+                                  ?.querySelector<HTMLButtonElement>(
+                                    "button:not(.bot-section-remove)"
+                                  )
+                                  ?.focus()
+                              )
+                            }
+                          }}
+                          autofocus
+                        />
+                      </Show>
+                      <Show when={group().id}>
+                        <button
+                          type="button"
+                          class="bot-heading__action bot-section-remove"
+                          aria-label={t(msg("Delete section {{name}}"), {
+                            name: group().name,
+                          })}
+                          onClick={() =>
+                            confirm.showConfirmationDialog({
+                              title: t(msg("Delete section {{name}}?"), {
+                                name: group().name,
+                              }),
+                              content: () => (
+                                <p>
+                                  <T>
+                                    Agents and chats stay available after the
+                                    section is deleted.
+                                  </T>
+                                </p>
+                              ),
+                              confirmLabel: t(msg("Delete section")),
+                              variant: "destructive",
+                              onConfirm: () => sections.remove(group().id),
+                            })
+                          }
+                        >
+                          <BrandIcon name="trash" size={14} />
+                        </button>
+                      </Show>
+                    </h4>
+                  </Show>
+                  <ul
+                    class="bot-list"
+                    aria-label={group().name || t(msg("Agents"))}
+                  >
+                    <For each={group().threadIds}>
+                      {(threadId) => (
+                        <li class="bot-row">
+                          <button
+                            type="button"
+                            class="bot-row__open"
+                            onClick={() => {
+                              surfaces.openThread(threadId)
+                              props.onNavigate?.()
+                            }}
+                          >
+                            <ThreadTitle
+                              threadId={threadId}
+                              title={
+                                threads
+                                  .sessions()
+                                  .find((session) => session.id === threadId)
+                                  ?.title || t(msg("Chat"))
+                              }
+                              streaming={isThreadStreaming(threadId)}
+                            />
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                    <For each={group().agents} keyed={(agent) => agent.id}>
+                      {(agent) => (
+                        <li class="bot-row">
+                          <div class="bot-row__line">
+                            <button
+                              type="button"
+                              class="bot-row__open"
+                              aria-current={
+                                isActive(agent()) ? "page" : undefined
+                              }
+                              data-unread={
+                                unreadOf(agent()) > 0 ? "" : undefined
+                              }
+                              onClick={() => openBot(agent())}
+                            >
+                              <AgentAvatar
+                                agent={agent()}
+                                size={36}
+                                working={isWorking(agent())}
+                              />
+                              <span class="bot-row__copy">
+                                <span class="bot-row__name">
+                                  {agent().name}
+                                </span>{" "}
+                                <Show when={subtitle(agent())}>
+                                  <span class="bot-row__subtitle">
+                                    {subtitle(agent())}
+                                  </span>
+                                </Show>
+                              </span>
+                              <UnreadCount agent={agent()} />
+                              <Show
+                                when={isThreadStreaming(mainThreadOf(agent()))}
+                              >
+                                <span
+                                  class="bot-row__live"
+                                  aria-label={t(msg("Replying"))}
+                                />
+                              </Show>
+                            </button>
+                            <span class="bot-row__threads bot-row__menu">
+                              <AgentRowMenu
+                                agentId={agent().id}
+                                agentName={agent().name}
+                                mainThreadId={agent().mainThreadId || undefined}
+                                onNavigate={props.onNavigate}
+                                newThread={!threadsFolded()}
+                                onShowHistory={
+                                  threadsFolded()
+                                    ? undefined
+                                    : () =>
+                                        setSidebarDrill({
+                                          kind: "agent",
+                                          agent: agent(),
+                                        })
+                                }
+                                onArchive={() => archiveAgent(agent())}
+                                sections={sections.sections()}
+                                sectionId={group().id || undefined}
+                                onNewSection={
+                                  sections.agentsAvailable()
+                                    ? () => void createSectionFor(agent())
+                                    : undefined
+                                }
+                                onMoveSection={
+                                  sections.agentsAvailable()
+                                    ? (id) =>
+                                        void (id
+                                          ? sections.fileAgent(id, agent().id)
+                                          : sections.unfileAgent(agent().id))
+                                    : undefined
+                                }
+                              />
+                            </span>
+                          </div>
+                          <CollapseToggle agent={agent()} />
+                          <RecentThreads agent={agent()} />
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </section>
+              )}
+            </For>
+          </Show>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
+function BotSkeleton() {
+  return (
+    <div class="bot-skeleton" aria-hidden="true">
+      <For each={[0, 1, 2, 3]}>
+        {() => (
+          <div class="bot-skeleton__row">
+            <span class="bot-skeleton__avatar" />
+            <span class="bot-skeleton__line" />
+          </div>
+        )}
+      </For>
+    </div>
+  )
+}
+
+/**
+ * One agent's (or messaging app's) threads, loaded from the server only when
+ * the person drills in. Adapted from Alan Gothard's AgentThreadsPanel
+ * (ditto-app#3519).
+ */
+/**
+ * A desktop service's chats on this computer, opened from the launcher. The
+ * rows, sign-in and Manage controls are the lazily loaded native feature and
+ * render nothing outside the Electron app.
+ */
+function LocalChatPane(props: {
+  service: LocalService
+  onBack: () => void
+  onNavigate?: () => void
+}) {
+  const t = useT()
+  const title = () =>
+    t(msg("{{service}} on this Mac"), {
+      service: localServiceName(props.service),
+    })
+  return (
+    <section class="bot-threads" aria-label={title()}>
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+      </header>
+      <div class="bot-threads__identity">
+        <ConnectorLogo provider={props.service} size={28} />
+        <span>{title()}</span>
+      </div>
+      <LocalChatRows
+        provider={props.service}
+        showSetup
+        onNavigate={props.onNavigate}
+      />
+    </section>
+  )
+}
+
+function BotThreads(props: {
+  drill: SidebarDrill
+  onBack: () => void
+  onNavigate?: () => void
+  isStreaming: (threadId: string) => boolean
+  isWorking: (agent: ChatAgent) => boolean
+}) {
+  const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const surfaces = useSurfaceCoordinator()
+  const threads = useThreads()
+  const [search, setSearch] = createSignal("")
+  const agent = () =>
+    props.drill.kind === "agent" ? props.drill.agent : undefined
+  const provider = () =>
+    props.drill.kind === "app" ? props.drill.provider : ""
+  const lane = useAppScopedThreads({
+    provider,
+    agentId: () => (agent()?.kind === "main" ? "main" : (agent()?.id ?? "")),
+    search,
+    enabled: () => !!provider() || !!agent(),
+  })
+  // A coding client's bot lists its live remote sessions first: they exist
+  // outside the paged thread lanes until their first turn is saved.
+  const harness = () => {
+    const value = agent()?.metadata.mcpHarness
+    return value && typeof value === "object" && "id" in value
+      ? String((value as { id: unknown }).id)
+      : ""
+  }
+  const title = () => {
+    const current = agent()
+    if (current) return current.name || t(msg("Ditto"))
+    return APP_LABELS[provider()] ?? provider()
+  }
+  // An agent's history is its main chat's pills under fold_threads
+  // (DITTO-2110); an app's chats and a coding client's live sessions stay.
+  const rows = createMemo(() =>
+    lane
+      .sessions()
+      .filter(() => !(threadsFolded() && agent()))
+      .filter(
+        (session) =>
+          session.status !== "archived" &&
+          session.status !== "deleted" &&
+          !isDittoCodeSession(session)
+      )
+  )
+  const open = (session: Session): void => {
+    const current = agent()
+    threads.registerThreadMetadata(session, current ? [current] : undefined)
+    surfaces.openThread(session.id)
+    props.onNavigate?.()
+  }
+  const newChat = (): void => {
+    const current = agent()
+    if (!current) return
+    surfaces.openNewChat({ agentId: current.id, agentName: current.name })
+    props.onNavigate?.()
+  }
+  const { locale } = useAppLocale()
+  const isMainThread = (session: Session): boolean => {
+    const current = agent()
+    return (
+      !!current &&
+      (session.id === current.mainThreadId || session.id === current.id)
+    )
+  }
+  const when = (session: Session): string => {
+    const at = Date.parse(session.lastActivityAt || session.updatedAt)
+    if (!Number.isFinite(at)) return ""
+    return (
+      formatChatTimeDistance(at, Date.now(), t, locale())?.label ??
+      t(msg("Just now"))
+    )
+  }
+
+  return (
+    <section class="bot-threads" aria-label={title()}>
+      <header class="bot-threads__head">
+        <button
+          type="button"
+          class="bot-threads__back"
+          aria-label={t(msg("Back to agents"))}
+          onClick={props.onBack}
+        >
+          <ChevronLeft size={16} />
+          <span>
+            <T>All agents</T>
+          </span>
+        </button>
+        <span class="bot-threads__spacer" />
+        <Show when={agent()}>
+          {(current) => (
+            <>
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="bot-threads__new"
+                  aria-label={t(msg("New chat with {{name}}"), {
+                    name: title(),
+                  })}
+                  title={t(msg("New chat with {{name}}"), { name: title() })}
+                  onClick={newChat}
+                >
+                  <BrandIcon name="chat-plus" size={16} />
+                </button>
+              </Show>
+              <AgentRowMenu
+                agentId={current().kind === "main" ? "main" : current().id}
+                agentName={title()}
+                mainThreadId={current().mainThreadId || undefined}
+                onNavigate={props.onNavigate}
+                newThread={!threadsFolded()}
+              />
+            </>
+          )}
+        </Show>
+      </header>
+      <div class="bot-threads__identity">
+        <Show
+          when={agent()}
+          fallback={
+            <span class="bot-row__logo">
+              <ConnectorLogo provider={provider()} size={18} />
+            </span>
+          }
+        >
+          {(current) => (
+            <AgentAvatar
+              agent={current()}
+              size={32}
+              working={props.isWorking(current())}
+            />
+          )}
+        </Show>
+        <h3>{title()}</h3>
+      </div>
+      {/* An agent drill lists no chats while folded: nothing to search. */}
+      <Show when={!threadsFolded() || !agent()}>
+        <input
+          class="bot-threads__search"
+          type="search"
+          value={search()}
+          placeholder={t(msg("Search chats"))}
+          aria-label={t(msg("Search {{name}} chats"), { name: title() })}
+          onInput={(event) => setSearch(event.currentTarget.value)}
+        />
+      </Show>
+      <Show when={harness()}>
+        <RemoteSessions
+          harness={harness()}
+          compact
+          onNavigate={props.onNavigate}
+        />
+      </Show>
+      <Show
+        when={!lane.isPending() || rows().length}
+        fallback={<BotSkeleton />}
+      >
+        <Show when={!rows().length && !lane.isError()}>
+          <p class="bot-status">
+            {search().trim() ? (
+              <T>No chats match.</T>
+            ) : (
+              <T>No other chats yet.</T>
+            )}
+          </p>
+        </Show>
+        <ul class="bot-list" aria-label={t(msg("Chats"))}>
+          <For each={rows()} keyed={(session) => session.id}>
+            {(session) => (
+              <li class="bot-thread">
+                <button
+                  type="button"
+                  class="bot-thread__open"
+                  data-chat-thread-id={session().id}
+                  aria-current={
+                    threads.activeThreadId() === session().id
+                      ? "page"
+                      : undefined
+                  }
+                  onClick={() => open(session())}
+                >
+                  <ThreadTitle
+                    threadId={session().id}
+                    title={
+                      isMainThread(session())
+                        ? t(msg("Main chat"))
+                        : session().title
+                    }
+                    streaming={props.isStreaming(session().id)}
+                  />
+                  <Show when={when(session())}>
+                    <span class="bot-thread__when">{when(session())}</span>
+                  </Show>
+                </button>
+                <ThreadRowMenu
+                  session={session()}
+                  onNavigate={props.onNavigate}
+                />
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+      <InfiniteListSentinel
+        hasMore={lane.hasNextPage}
+        isFetching={lane.isFetching}
+        isError={lane.isError}
+        fetchNext={() => void lane.fetchNextPage()}
+        label={t(msg("chats"))}
+        quiet
+      />
+    </section>
+  )
+}

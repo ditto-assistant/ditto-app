@@ -36,6 +36,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { queryData } from "@/lib/queryData"
 import { getErrorMessage } from "@/types/errors"
 
 type ActionState = "idle" | "approving" | "declining" | "done"
@@ -61,15 +62,22 @@ export default function AppConsent() {
   // Redirect to login if not authenticated, preserving the consent id so the
   // user lands back here after signing in. Uses the same gate Login uses so
   // social logins (no email verification) don't bounce in a redirect loop.
-  createEffect(() => {
-    if (authLoading()) return
-    if (!canAccessAuthenticatedRoutes(user())) {
-      const redirectPath = `/apps/consent/${consentId()}`
-      navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
-        replace: true,
-      })
+  createEffect(
+    () => ({
+      loading: authLoading(),
+      allowed: canAccessAuthenticatedRoutes(user()),
+      id: consentId(),
+    }),
+    ({ loading, allowed, id }) => {
+      if (loading) return
+      if (!allowed) {
+        const redirectPath = `/apps/consent/${id}`
+        navigate(`/login?redirect=${encodeURIComponent(redirectPath)}`, {
+          replace: true,
+        })
+      }
     }
-  })
+  )
 
   // Server-driven consent request. Public-read so it can load regardless of
   // auth, but we only render the approve/decline UI once the user is allowed in.
@@ -87,10 +95,8 @@ export default function AppConsent() {
     staleTime: 0,
   })
 
-  const request = createMemo<ConsentRequest | undefined>(() =>
-    consentQuery.isLoading || consentQuery.isPending
-      ? undefined
-      : consentQuery.data?.consentRequest
+  const request = createMemo<ConsentRequest | undefined>(
+    () => queryData(consentQuery)?.consentRequest
   )
 
   // The set of scopes the user has checked. Main-KG scopes start unchecked and
@@ -98,16 +104,18 @@ export default function AppConsent() {
   const [checked, setChecked] = createSignal<Record<string, boolean>>({})
   const [initialized, setInitialized] = createSignal(false)
 
-  createEffect(() => {
-    const req = request()
-    if (!req || initialized()) return
-    const next: Record<string, boolean> = {}
-    for (const scope of req.requestedScopes) {
-      next[scope] = !isMainScope(scope)
+  createEffect(
+    () => ({ req: request(), initialized: initialized() }),
+    ({ req, initialized }) => {
+      if (!req || initialized) return
+      const next: Record<string, boolean> = {}
+      for (const scope of req.requestedScopes) {
+        next[scope] = !isMainScope(scope)
+      }
+      setChecked(next)
+      setInitialized(true)
     }
-    setChecked(next)
-    setInitialized(true)
-  })
+  )
 
   const [actionState, setActionState] = createSignal<ActionState>("idle")
   const [decision, setDecision] = createSignal<"approved" | "declined" | null>(
@@ -179,7 +187,7 @@ export default function AppConsent() {
         <CardContent class="space-y-4">
           <Switch>
             {/* Loading */}
-            <Match when={consentQuery.isLoading || consentQuery.isPending}>
+            <Match when={consentQuery.isPending}>
               <div class="flex flex-col items-center gap-3 py-6 text-center">
                 <DittoLoader
                   size={48}
@@ -296,11 +304,13 @@ export default function AppConsent() {
                         <li>
                           <label
                             for={inputId}
-                            class="flex cursor-pointer items-start gap-3 rounded-lg border p-3"
-                            classList={{
-                              "border-amber-500/60 bg-amber-500/5": main,
-                              "border-border": !main,
-                            }}
+                            class={[
+                              "flex cursor-pointer items-start gap-3 rounded-lg border p-3",
+                              {
+                                "border-amber-500/60 bg-amber-500/5": main,
+                                "border-border": !main,
+                              },
+                            ]}
                           >
                             <input
                               id={inputId}
@@ -310,11 +320,7 @@ export default function AppConsent() {
                               onChange={() => toggle(scope)}
                             />
                             <Icon
-                              class="mt-0.5 h-4 w-4 shrink-0"
-                              classList={{
-                                "text-amber-600": main,
-                                "text-muted-foreground": !main,
-                              }}
+                              class={`mt-0.5 h-4 w-4 shrink-0 ${main ? "text-amber-600" : "text-muted-foreground"}`}
                             />
                             <div class="min-w-0 flex-1">
                               <span class="block text-sm font-medium">

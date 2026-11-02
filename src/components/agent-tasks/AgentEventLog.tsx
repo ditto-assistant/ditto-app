@@ -3,8 +3,7 @@ import {
   createMemo,
   createSignal,
   For,
-  on,
-  onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
@@ -39,9 +38,9 @@ const STEP_STYLES: Record<
   { color: string; bg: string; border: string; label: string }
 > = {
   tool: {
-    color: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
-    border: "border-[var(--v2-warning,var(--status-warning))]/20",
+    color: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[var(--app-warning,var(--status-warning))]/10",
+    border: "border-[var(--app-warning,var(--status-warning))]/20",
     label: msg("Tool"),
   },
   code: {
@@ -51,15 +50,15 @@ const STEP_STYLES: Record<
     label: msg("Code"),
   },
   output: {
-    color: "text-[var(--v2-positive,var(--status-positive))]",
-    bg: "bg-[var(--v2-positive,var(--status-positive))]/10",
-    border: "border-[var(--v2-positive,var(--status-positive))]/20",
+    color: "text-[var(--app-positive,var(--status-positive))]",
+    bg: "bg-[var(--app-positive,var(--status-positive))]/10",
+    border: "border-[var(--app-positive,var(--status-positive))]/20",
     label: msg("Output"),
   },
   status: {
-    color: "text-[var(--v2-warning,var(--status-warning))]",
-    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
-    border: "border-[var(--v2-warning,var(--status-warning))]/20",
+    color: "text-[var(--app-warning,var(--status-warning))]",
+    bg: "bg-[var(--app-warning,var(--status-warning))]/10",
+    border: "border-[var(--app-warning,var(--status-warning))]/20",
     label: msg("Status"),
   },
   thinking: {
@@ -568,10 +567,12 @@ function StartupProgress(props: StartupProgressProps) {
   const [elapsed, setElapsed] = createSignal(
     Math.max(0, (Date.now() - createdTime) / 1000)
   )
-  const interval = setInterval(() => {
-    setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
-  }, 1000)
-  onCleanup(() => clearInterval(interval))
+  onSettled(() => {
+    const interval = setInterval(() => {
+      setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
+    }, 1000)
+    return () => clearInterval(interval)
+  })
 
   const reached = createMemo(() =>
     startupStepIndex(props.cloudRunStatus, props.firstEventAt, props.events)
@@ -685,33 +686,24 @@ export function AgentEventLog(props: AgentEventLogProps) {
   // reappear over live activity.
   const [seenEvents, setSeenEvents] = createSignal<AgentJobEvent[]>([])
 
-  // Reset only on a real job switch. props.jobId is read off props.job — a
-  // fresh object on every poll — so memoize it; createMemo notifies only on a real
-  // value change, avoiding a per-poll reset (the bug that defeated the earlier
-  // attempt at this). Keyed on the job id, not createdAt: two jobs created in the
-  // same instant share a createdAt and would otherwise bleed events into each other.
-  const jobKey = createMemo(() => props.jobId)
-  createEffect(on(jobKey, () => setSeenEvents([]), { defer: true }))
-
-  // Merge each incoming batch by id, preserving id order. Empty batches are
-  // ignored so the list never regresses to empty mid-run.
-  createEffect(() => {
-    const incoming = props.events
-    if (incoming.length === 0) return
-    setSeenEvents((prev) => {
-      if (prev.length === 0) return [...incoming].sort((a, b) => a.id - b.id)
-      const byId = new Map(prev.map((e) => [e.id, e]))
-      let added = false
-      for (const e of incoming) {
-        if (!byId.has(e.id)) {
-          byId.set(e.id, e)
-          added = true
+  let previousJobId: string | undefined
+  createEffect(
+    () => [props.jobId, props.events] as const,
+    ([jobId, incoming]) => {
+      const switched = jobId !== previousJobId
+      previousJobId = jobId
+      if (!switched && incoming.length === 0) return
+      setSeenEvents((previous) => {
+        const prev = switched ? [] : previous
+        const byId = new Map(prev.map((event) => [event.id, event]))
+        for (const event of incoming) {
+          if (!byId.has(event.id)) byId.set(event.id, event)
         }
-      }
-      if (!added) return prev
-      return Array.from(byId.values()).sort((a, b) => a.id - b.id)
-    })
-  })
+        if (byId.size === prev.length) return prev
+        return Array.from(byId.values()).sort((a, b) => a.id - b.id)
+      })
+    }
+  )
 
   const filteredEvents = createMemo(() =>
     collapseAdjacentDuplicateActions(
@@ -735,35 +727,31 @@ export function AgentEventLog(props: AgentEventLogProps) {
 
   // Scroll to bottom on initial load
   let hasScrolledInitially = false
-  createEffect(() => {
-    if (
-      !hasScrolledInitially &&
-      expanded() &&
-      filteredEvents().length > 0 &&
-      containerRef
-    ) {
-      hasScrolledInitially = true
-      requestAnimationFrame(() => {
-        containerRef?.scrollTo({ top: containerRef.scrollHeight })
-      })
+  createEffect(
+    () => expanded() && filteredEvents().length > 0,
+    (hasEvents) => {
+      if (!hasScrolledInitially && hasEvents && containerRef) {
+        hasScrolledInitially = true
+        requestAnimationFrame(() => {
+          containerRef?.scrollTo({ top: containerRef.scrollHeight })
+        })
+      }
     }
-  })
+  )
 
   // Auto-scroll when new events arrive if snapped to bottom
   createEffect(
-    on(
-      () => filteredEvents().length,
-      () => {
-        if (containerRef && expanded() && snappedToBottom()) {
-          requestAnimationFrame(() => {
-            containerRef?.scrollTo({ top: containerRef.scrollHeight })
-          })
-        }
-        if (containerRef && expanded() && !snappedToBottom()) {
-          setShowScrollBtn(true)
-        }
+    () => filteredEvents().length,
+    () => {
+      if (containerRef && expanded() && snappedToBottom()) {
+        requestAnimationFrame(() => {
+          containerRef?.scrollTo({ top: containerRef.scrollHeight })
+        })
       }
-    )
+      if (containerRef && expanded() && !snappedToBottom()) {
+        setShowScrollBtn(true)
+      }
+    }
   )
 
   const handleScroll = () => {
@@ -794,11 +782,11 @@ export function AgentEventLog(props: AgentEventLogProps) {
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
-        aria-expanded={expanded()}
+        aria-expanded={expanded() ? "true" : "false"}
         class="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
       >
         <div
-          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-[var(--v2-positive,var(--status-positive))] animate-pulse" : "bg-muted-foreground/40"}`}
+          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-[var(--app-positive,var(--status-positive))] animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
           {props.executionKind === "docx" ? (
@@ -808,7 +796,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
           )}
         </span>
         <Show when={props.isRunning}>
-          <span class="ml-auto text-[10px] text-[var(--v2-positive,var(--status-positive))] font-medium">
+          <span class="ml-auto text-[10px] text-[var(--app-positive,var(--status-positive))] font-medium">
             <T>LIVE</T>
           </span>
         </Show>
@@ -856,7 +844,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                     when={props.jobCreatedAt}
                     fallback={
                       <div class="flex items-center gap-2">
-                        <div class="h-1.5 w-1.5 rounded-full bg-[var(--v2-positive,var(--status-positive))] animate-pulse" />
+                        <div class="h-1.5 w-1.5 rounded-full bg-[var(--app-positive,var(--status-positive))] animate-pulse" />
                         <span class="text-sm">
                           <T>Waiting for agent output...</T>
                         </span>
@@ -876,7 +864,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                         }
                       >
                         <div class="flex items-center gap-2">
-                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--v2-positive,var(--status-positive))]" />
+                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--app-positive,var(--status-positive))]" />
                           <span class="text-sm">
                             <T>Preparing the document pipeline…</T>
                           </span>

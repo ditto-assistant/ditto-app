@@ -1,7 +1,8 @@
-import { type JSX, mergeProps, Show, splitProps } from "solid-js"
+import { merge, omit, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 import DittoSweepGlyph from "./DittoSweepGlyph"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoLoaderProps extends JSX.HTMLAttributes<HTMLDivElement> {
   /** Spinner size in px. */
@@ -29,14 +30,9 @@ export interface DittoLoaderProps extends JSX.HTMLAttributes<HTMLDivElement> {
  * smile's ends and the face winks. Announced via role="status".
  */
 const DittoLoader = (props: DittoLoaderProps) => {
-  const merged = mergeProps({ size: 40 }, props)
-  const [local, rest] = splitProps(merged, [
-    "size",
-    "label",
-    "delayedLabel",
-    "done",
-    "class",
-  ])
+  const merged = merge({ size: 40 }, props)
+  const local = merged
+  const rest = omit(merged, "size", "label", "delayedLabel", "done", "class")
 
   return (
     <div

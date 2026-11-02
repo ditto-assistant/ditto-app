@@ -1,5 +1,5 @@
 import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import { type Accessor, createEffect, createSignal } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
   checkComposioConnection,
@@ -217,37 +217,39 @@ export function useComposioConnectionCompletion(
   const { user } = useAuth()
   const client = useQueryClient()
   const t = useT()
-  createEffect(() => {
-    const uid = user()?.uid
-    if (!uid) return
-    // Watch before applying the enabled predicate: a chat tile becomes enabled
-    // precisely when a matching persisted attempt appears in another window.
-    if (storageObservers.size === 0) {
-      window.addEventListener("storage", pendingStorageChanged)
-      try {
-        completionChannel = new BroadcastChannel(
-          COMPOSIO_CONNECTION_COMPLETE_KEY
-        )
-        completionChannel.onmessage = (event) => reconnectReturned(event.data)
-      } catch {
-        /* The durable storage signal remains available. */
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      if (!uid) return
+      // Watch before applying the enabled predicate: a chat tile becomes enabled
+      // precisely when a matching persisted attempt appears in another window.
+      if (storageObservers.size === 0) {
+        window.addEventListener("storage", pendingStorageChanged)
+        try {
+          completionChannel = new BroadcastChannel(
+            COMPOSIO_CONNECTION_COMPLETE_KEY
+          )
+          completionChannel.onmessage = (event) => reconnectReturned(event.data)
+        } catch {
+          /* The durable storage signal remains available. */
+        }
+      }
+      const users = storageObservers.get(client) ?? new Map<string, number>()
+      users.set(uid, (users.get(uid) ?? 0) + 1)
+      storageObservers.set(client, users)
+      return () => {
+        const count = (users.get(uid) ?? 1) - 1
+        if (count) users.set(uid, count)
+        else users.delete(uid)
+        if (users.size === 0) storageObservers.delete(client)
+        if (storageObservers.size === 0) {
+          window.removeEventListener("storage", pendingStorageChanged)
+          completionChannel?.close()
+          completionChannel = undefined
+        }
       }
     }
-    const users = storageObservers.get(client) ?? new Map<string, number>()
-    users.set(uid, (users.get(uid) ?? 0) + 1)
-    storageObservers.set(client, users)
-    onCleanup(() => {
-      const count = (users.get(uid) ?? 1) - 1
-      if (count) users.set(uid, count)
-      else users.delete(uid)
-      if (users.size === 0) storageObservers.delete(client)
-      if (storageObservers.size === 0) {
-        window.removeEventListener("storage", pendingStorageChanged)
-        completionChannel?.close()
-        completionChannel = undefined
-      }
-    })
-  })
+  )
   let running = false
   const warned = new Set<string>()
   const refresh = async () => {
@@ -378,19 +380,20 @@ export function useComposioConnectionCompletion(
       running = false
     }
   }
-  createEffect(() => {
-    revision()
-    const uid = user()?.uid
-    if (!enabled() || !uid || read(uid).length === 0) return
-    void refresh()
-    const timer = window.setInterval(() => void refresh(), 3000)
-    const focus = () => void refresh()
-    window.addEventListener("focus", focus)
-    onCleanup(() => {
-      window.clearInterval(timer)
-      window.removeEventListener("focus", focus)
-    })
-  })
+  createEffect(
+    () => ({ revision: revision(), uid: user()?.uid, enabled: enabled() }),
+    ({ uid, enabled }) => {
+      if (!enabled || !uid || read(uid).length === 0) return
+      void refresh()
+      const timer = window.setInterval(() => void refresh(), 3000)
+      const focus = () => void refresh()
+      window.addEventListener("focus", focus)
+      return () => {
+        window.clearInterval(timer)
+        window.removeEventListener("focus", focus)
+      }
+    }
+  )
   return (slug: string, id: string, name?: string, reconnect = false) => {
     const uid = user()?.uid
     if (!uid) return

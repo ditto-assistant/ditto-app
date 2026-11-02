@@ -54,11 +54,13 @@ export const WorkflowBuildProgress: Component<{
       <For each={stages()}>
         {(stage) => (
           <li
-            class="flex items-center gap-2"
-            classList={{
-              "text-muted-foreground": state(stage) === "pending",
-              "font-medium": state(stage) === "active",
-            }}
+            class={[
+              "flex items-center gap-2",
+              {
+                "text-muted-foreground": state(stage) === "pending",
+                "font-medium": state(stage) === "active",
+              },
+            ]}
             aria-current={state(stage) === "active" ? "step" : undefined}
             data-state={state(stage)}
           >

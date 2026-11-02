@@ -4,7 +4,7 @@
  * Provides the exact same AuthContextType interface with a fake user.
  */
 
-import { Accessor, createContext, JSX, useContext } from "solid-js"
+import { Accessor, createContext, useContext } from "solid-js"
 import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
@@ -12,6 +12,7 @@ import {
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
+import type { JSX } from "@solidjs/web"
 
 const simulatorEmail = () => {
   if (typeof window === "undefined") return SIMULATOR_EMAIL
@@ -115,7 +116,5 @@ export const AuthProvider = (props: AuthProviderProps) => {
     getToken: async () => SIMULATOR_TOKEN,
   }
 
-  return (
-    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-  )
+  return <AuthContext value={value}>{props.children}</AuthContext>
 }

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -20,7 +21,15 @@ vi.mock("@/api/kg", () => ({ getKGGraphOverview: mocks.overview }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => mocks.activeKg,
 }))
-vi.mock("./MemoryMapView", () => ({ default: () => <div>Selected topic</div> }))
+vi.mock("./MemoryMapView", () => ({
+  default: (props: { unclustered?: boolean; cluster?: { id: number } }) => (
+    <div>
+      {props.unclustered
+        ? "Unclustered subjects map"
+        : `Selected topic ${props.cluster?.id ?? ""}`}
+    </div>
+  ),
+}))
 
 type Cluster = KGGraphOverview["clusters"][number]
 const cluster = (id: number, label: string, size = 4): Cluster => ({
@@ -30,12 +39,16 @@ const cluster = (id: number, label: string, size = 4): Cluster => ({
   fingerprint: `topic-${id}`,
   coherence: 1,
 })
-const graph = (clusters: Cluster[]): KGGraphOverview => ({
+const graph = (
+  clusters: Cluster[],
+  unclusteredSubjects = 0
+): KGGraphOverview => ({
   nodes: [],
   edges: [],
   clusters,
   clusterEdges: [],
   hasMoreClusters: false,
+  unclusteredSubjects,
 })
 // The app renders inside a translation provider; <Plural> needs one to pick
 // and interpolate its form.
@@ -74,6 +87,7 @@ describe("MemoryGraphOverview search and map", () => {
   it("keeps an explicit topic view after the overview remounts", async () => {
     await open([cluster(1, "Travel")])
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     cleanup()
     await open([cluster(1, "Travel")])
     expect(screen.getByRole("button", { name: "Map view" })).toHaveAttribute(
@@ -86,13 +100,16 @@ describe("MemoryGraphOverview search and map", () => {
     const search = await open([cluster(1, "Travel"), cluster(2, "Cooking")])
     expect(count(2)).toBeVisible()
     fireEvent.input(search, { target: { value: " TRAVEL " } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(count(1)).toBeVisible()
     fireEvent.input(search, { target: { value: "missing" } })
+    flush()
     expect(topicButtons()).toHaveLength(0)
     expect(count(0)).toBeVisible()
     expect(screen.getByText("No matching topics")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Clear search" }))
+    flush()
     expect(topicButtons()).toHaveLength(2)
     expect(count(2)).toBeVisible()
   })
@@ -105,6 +122,7 @@ describe("MemoryGraphOverview search and map", () => {
       screen.getByRole("button", { name: "Explore Cooking, 4 subjects" })
     ).toHaveTextContent(/4 subjects$/)
     fireEvent.input(search, { target: { value: "Solo" } })
+    flush()
     expect(screen.getByText("1 topic")).toBeVisible()
     expect(screen.queryByText("1 topics")).toBeNull()
   })
@@ -112,12 +130,14 @@ describe("MemoryGraphOverview search and map", () => {
   it("finds the displayed fallback label for an empty topic name", async () => {
     const search = await open([cluster(1, ""), cluster(2, "Cooking")])
     fireEvent.input(search, { target: { value: "UNNAMED TOPIC" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Explore Unnamed topic, 4 subjects" })
     ).toBeVisible()
     expect(count(1)).toBeVisible()
     fireEvent.input(search, { target: { value: "Cooking" } })
+    flush()
     expect(
       screen.queryByRole("button", { name: /Explore Unnamed topic/ })
     ).toBeNull()
@@ -130,6 +150,7 @@ describe("MemoryGraphOverview search and map", () => {
       cluster(2, "Travel", 4),
     ])
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     const travel = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
     })
@@ -140,11 +161,14 @@ describe("MemoryGraphOverview search and map", () => {
     expect(before.color).not.toBe("")
     expect(before.width).not.toBe("")
     fireEvent.input(search, { target: { value: "Travel" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(travel.style.borderColor).toBe(before.color)
     expect(travel.style.width).toBe(before.width)
     fireEvent.click(screen.getByRole("button", { name: "List view" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     expect(travel.style.borderColor).toBe(before.color)
     expect(travel.style.width).toBe(before.width)
   })
@@ -166,10 +190,12 @@ describe("MemoryGraphOverview search and map", () => {
     reads.id = 0
     reads.size = 0
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     expect(topicButtons()).toHaveLength(80)
     expect(reads.id).toBeLessThanOrEqual(80 * 12)
     expect(reads.size).toBeLessThanOrEqual(80 * 12)
     fireEvent.input(search, { target: { value: "Topic 79" } })
+    flush()
     expect(topicButtons()).toHaveLength(1)
     expect(count(1)).toBeVisible()
   })
@@ -183,8 +209,10 @@ describe("MemoryGraphOverview search and map", () => {
     renderOverview()
     const search = await screen.findByRole("searchbox")
     fireEvent.input(search, { target: { value: "Travel" } })
+    flush()
     expect(search).toHaveValue("Travel")
     setKg("second")
+    flush()
     await screen.findByRole("button", { name: "Explore Cooking, 4 subjects" })
     expect(screen.getByRole("searchbox")).toHaveValue("")
   })
@@ -199,12 +227,14 @@ describe("MemoryGraphOverview search and map", () => {
     renderOverview()
     await screen.findByRole("searchbox")
     fireEvent.click(screen.getByRole("button", { name: "Map view" }))
+    flush()
     const before = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
     })
     const oldColor = before.style.borderColor
     const oldWidth = before.style.width
     setActiveKg("second")
+    flush()
     await waitFor(() => expect(count(1)).toBeVisible())
     const after = screen.getByRole("button", {
       name: "Explore Travel, 4 subjects",
@@ -227,4 +257,54 @@ it("defaults to topic list when the host has no matchMedia API", async () => {
   } finally {
     vi.unstubAllGlobals()
   }
+})
+
+it("keeps failures local and recovers through an uncached retry", async () => {
+  mocks.overview.mockRejectedValueOnce(new Error("offline"))
+  mocks.overview.mockResolvedValue({ ok: graph([cluster(1, "Travel")]) })
+  renderOverview()
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
+  flush()
+  await screen.findByRole("button", { name: "Explore Travel, 4 subjects" })
+  expect(screen.getByRole("searchbox")).toHaveValue("")
+  expect(mocks.overview).toHaveBeenLastCalledWith("", "no-cache")
+})
+
+// DITTO-2013: the overview lists clusters only, so subjects the clustering left
+// out were reachable from no map view. They must appear as one more entry that
+// opens the unclustered map, without counting as a topic.
+describe("MemoryGraphOverview unclustered subjects", () => {
+  it("offers subjects outside every cluster as their own entry", async () => {
+    mocks.overview.mockResolvedValue({
+      ok: graph([cluster(1, "Travel"), cluster(2, "Cooking")], 7),
+    })
+    renderOverview()
+    const other = await screen.findByRole("button", {
+      name: "Explore Other subjects, 7 subjects",
+    })
+    expect(topicButtons()).toHaveLength(3)
+    expect(count(2)).toBeVisible()
+    fireEvent.click(other)
+    flush()
+    expect(
+      await screen.findByText("Unclustered subjects map")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "All topics" }))
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Explore Travel, 4 subjects",
+      })
+    )
+    flush()
+    expect(await screen.findByText("Selected topic 1")).toBeInTheDocument()
+  })
+
+  it("hides the entry when every subject is clustered or the backend is older", async () => {
+    await open([cluster(1, "Travel")])
+    expect(topicButtons()).toHaveLength(1)
+    expect(
+      screen.queryByRole("button", { name: /Explore Other subjects/ })
+    ).toBeNull()
+  })
 })

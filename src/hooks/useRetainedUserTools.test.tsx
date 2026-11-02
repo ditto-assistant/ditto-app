@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useCodeModePreference } from "./useCodeModePreference"
 import { useGitHubToolPreferences } from "./useGitHubToolPreferences"
@@ -88,30 +89,41 @@ describe("Apps tool preference query resets", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p>Suspended</p>}>
+        <Loading fallback={<p>Suspended</p>}>
           <View />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const code = screen.getByLabelText("Code Mode")
     const github = screen.getByLabelText("GitHub tools")
     const readOnly = screen.getByLabelText("GitHub read only")
+    flush()
     expect(code).toBeChecked()
+    flush()
     expect(github).not.toBeChecked()
+    flush()
     expect(readOnly).toBeChecked()
     readOnly.focus()
     void client.resetQueries({ queryKey: ["user", "a"], exact: true })
     await waitFor(() => {
+      flush()
       expect(client.getQueryState(["user", "a"])).toMatchObject({
         status: "pending",
         fetchStatus: "fetching",
       })
+      flush()
       expect(screen.queryByText("Suspended")).toBeNull()
+      flush()
       expect(screen.getByLabelText("Code Mode")).toBe(code)
+      flush()
       expect(code).toBeChecked()
+      flush()
       expect(github).not.toBeChecked()
+      flush()
       expect(readOnly).toBeChecked()
+      flush()
       expect(readOnly).not.toBeDisabled()
+      flush()
       expect(document.activeElement).toBe(readOnly)
     })
     resolve({
@@ -123,9 +135,13 @@ describe("Apps tool preference query resets", () => {
       expect(client.getQueryState(["user", "a"])?.status).toBe("success")
     )
     await waitFor(() => {
+      flush()
       expect(code).not.toBeChecked()
+      flush()
       expect(github).toBeChecked()
+      flush()
       expect(readOnly).not.toBeChecked()
+      flush()
       expect(document.activeElement).toBe(readOnly)
     })
     client.setQueryData(
@@ -140,9 +156,13 @@ describe("Apps tool preference query resets", () => {
     await waitFor(() => expect(code).toBeChecked())
     state.uid = "b"
     setRevision(1)
+    flush()
     await waitFor(() => {
+      flush()
       expect(code).not.toBeChecked()
+      flush()
       expect(github).toBeChecked()
+      flush()
       expect(readOnly).not.toBeChecked()
     })
     client.setQueryData(["user", "b"], {
@@ -157,8 +177,11 @@ describe("Apps tool preference query resets", () => {
       { updatedAt: Date.now() + 2 }
     )
     await waitFor(() => {
+      flush()
       expect(code).not.toBeChecked()
+      flush()
       expect(github).toBeChecked()
+      flush()
       expect(readOnly).not.toBeChecked()
     })
   })

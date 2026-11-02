@@ -1,6 +1,9 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "@solidjs/web"
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
+import { render as renderSolid, screen } from "@solidjs/testing-library"
+
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -64,17 +67,15 @@ describe("ImportTabContent layout", () => {
 
   it("uses flat Settings groups while preserving focused import controls", async () => {
     const { container } = render(() => (
-      <Router>
-        <Route path="*" component={ImportTabContent} />
-      </Router>
+      <TestRouter routes={[{ path: "*", component: ImportTabContent }]} />
     ))
 
     expect(
       await screen.findByRole("region", { name: "Import your memory" })
-    ).toHaveClass("v2-settings-group")
+    ).toHaveClass("settings-group")
     expect(
       screen.getByRole("region", { name: "What gets imported?" })
-    ).toHaveClass("v2-settings-group")
+    ).toHaveClass("settings-group")
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
 
     expect(
@@ -89,3 +90,15 @@ describe("ImportTabContent layout", () => {
     ).toBeInTheDocument()
   })
 })
+
+function render(ui: () => JSX.Element) {
+  return renderSolid(() => (
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      {ui()}
+    </QueryClientProvider>
+  ))
+}

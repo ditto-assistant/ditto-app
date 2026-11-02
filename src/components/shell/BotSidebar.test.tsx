@@ -1,0 +1,809 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { Session } from "@/api/sessions"
+import BotSidebar from "./BotSidebar"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { setSidebarDrill } from "./agentPane"
+
+const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
+  id,
+  kind: "chat",
+  name: id,
+  mainThreadId: `${id}-main`,
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 1,
+  lastActivityAt: null,
+  metadata: {},
+  connections: [],
+  ...extra,
+})
+
+const thread = (id: string, extra: Partial<Session> = {}): Session =>
+  ({
+    id,
+    title: id,
+    status: "active",
+    type: "chat",
+    pinned: false,
+    createdAt: "2026-10-01T00:00:00Z",
+    updatedAt: "2026-10-01T00:00:00Z",
+    ...extra,
+  }) as Session
+
+const mocks = vi.hoisted(() => ({
+  agents: (() => []) as () => ChatAgent[],
+  pending: false,
+  error: false,
+  hasMore: false,
+  fetching: (() => false) as () => boolean,
+  counts: null as null | {
+    providers: { provider: string; total: number; unread?: number }[]
+  },
+  laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
+  laneRows: [] as Session[],
+  sessions: [] as Session[],
+  streaming: [] as string[],
+  surface: "chat",
+  openThread: vi.fn(),
+  openMainAgent: vi.fn(),
+  openMainChat: vi.fn(),
+  openNewChat: vi.fn(),
+  register: vi.fn(),
+  openModal: vi.fn(),
+  fetchNextPage: vi.fn(),
+  refetch: vi.fn(),
+  updateAgent: vi.fn(async () => ({})),
+  confirm: vi.fn(),
+  toastSuccess: vi.fn(),
+  sections: [] as {
+    id: string
+    name: string
+    position: number
+    threadIds: string[]
+    agentIds: string[]
+  }[],
+  agentsAvailable: false,
+  createForAgent: vi.fn(),
+  fileAgent: vi.fn(),
+  unfileAgent: vi.fn(),
+  renameSection: vi.fn(),
+  foldThreads: false,
+}))
+
+vi.mock("@/hooks/useChatSections", () => ({
+  useChatSections: () => ({
+    sections: () => mocks.sections,
+    sectionOf: (threadId: string) =>
+      mocks.sections.find((section) => section.threadIds.includes(threadId)),
+    available: () => true,
+    agentsAvailable: () => mocks.agentsAvailable,
+    createForAgent: mocks.createForAgent,
+    fileAgent: mocks.fileAgent,
+    unfileAgent: mocks.unfileAgent,
+    rename: mocks.renameSection,
+    remove: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useChatAgentDirectory", () => ({
+  useChatAgentDirectory: () => ({
+    agents: () => mocks.agents(),
+    isPending: () => mocks.pending,
+    isError: () => mocks.error,
+    isFetching: () => mocks.fetching(),
+    hasNextPage: () => mocks.hasMore,
+    fetchNextPage: mocks.fetchNextPage,
+    refetch: mocks.refetch,
+  }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => null,
+    sessions: () => mocks.sessions,
+    isThreadUnread: () => false,
+    sidebarCounts: () => mocks.counts,
+    registerThreadMetadata: mocks.register,
+    setEditingSession: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openThread: mocks.openThread,
+    openMainAgent: mocks.openMainAgent,
+    openMainChat: mocks.openMainChat,
+    openNewChat: mocks.openNewChat,
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.surface,
+}))
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({
+    isThreadStreaming: (id: string) => mocks.streaming.includes(id),
+    streamingThreadIds: () => mocks.streaming,
+  }),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: 10 },
+  useModal: () => ({
+    createOpenHandler:
+      (...args: unknown[]) =>
+      () =>
+        mocks.openModal(...args),
+  }),
+}))
+vi.mock("@/hooks/useAppScopedThreads", () => ({
+  useAppScopedThreads: (options: {
+    agentId?: () => string
+    enabled?: () => boolean
+  }) => {
+    mocks.laneOptions.push(options)
+    return {
+      sessions: () => mocks.laneRows,
+      isPending: () => false,
+      isFetching: () => false,
+      isError: () => false,
+      hasNextPage: () => false,
+      fetchNextPage: vi.fn(),
+      isSearchPending: () => false,
+      refetch: vi.fn(),
+    }
+  },
+}))
+vi.mock("./RemoteSessions", () => ({
+  default: (props: { harness?: string }) => (
+    <p>remote sessions for {props.harness}</p>
+  ),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: (key: string) => () =>
+    key === "fold_threads" && mocks.foldThreads,
+}))
+vi.mock("./AgentRowMenu", () => ({
+  default: (props: {
+    agentName: string
+    newThread?: boolean
+    onShowHistory?: () => void
+    onArchive?: () => void
+    onNewSection?: () => void
+  }) => (
+    <>
+      <button aria-label={`Ditto actions for ${props.agentName}`}>
+        Actions
+      </button>
+      {props.newThread !== false && (
+        <button aria-label={`New thread in ${props.agentName}`} />
+      )}
+      {props.onShowHistory && (
+        <button
+          aria-label={`${props.agentName} chats`}
+          onClick={() => props.onShowHistory?.()}
+        />
+      )}
+      {props.onArchive && (
+        <button
+          aria-label={`Archive ${props.agentName}`}
+          onClick={() => props.onArchive?.()}
+        />
+      )}
+      {props.onNewSection && (
+        <button onClick={() => props.onNewSection?.()}>
+          Create section for {props.agentName}
+        </button>
+      )}
+    </>
+  ),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useUpdateChatAgent: () => ({ mutate: mocks.updateAgent }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: (config: { onConfirm?: () => unknown }) =>
+      mocks.confirm(config),
+  }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn() },
+}))
+vi.mock("./ThreadRowMenu", () => ({ default: () => null }))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => null,
+}))
+
+describe("BotSidebar", () => {
+  beforeEach(() => {
+    mocks.sections = []
+    mocks.agentsAvailable = false
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      agent("ops", {
+        name: "Ops agent",
+        threadCount: 4,
+        metadata: { description: "Keeps the lights on" },
+      }),
+      agent("code", {
+        name: "Ditto Code",
+        metadata: { system: "ditto-code" },
+      }),
+      agent("claude", {
+        kind: "mcp",
+        name: "Claude Code",
+        metadata: { mcpHarness: { id: "claude-code" } },
+      }),
+      agent("codex", {
+        kind: "mcp",
+        name: "Codex",
+        metadata: { logoKey: "codex" },
+      }),
+      agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+    ]
+    mocks.pending = false
+    mocks.error = false
+    mocks.hasMore = false
+    mocks.fetching = () => false
+    mocks.counts = null
+    mocks.sessions = []
+    mocks.streaming = []
+    mocks.laneOptions = []
+    mocks.laneRows = []
+    mocks.foldThreads = false
+    setSidebarDrill(null)
+    localStorage.removeItem("ditto.v2.agentPane.collapsed")
+    vi.clearAllMocks()
+  })
+
+  it("requests a section and agent placement in one action", () => {
+    mocks.agentsAvailable = true
+    mocks.createForAgent.mockResolvedValue({
+      id: "section-1",
+      name: "New section",
+      position: 0,
+      agentIds: ["ops"],
+      threadIds: [],
+    })
+    render(() => <BotSidebar />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create section for Ops agent" })
+    )
+    expect(mocks.createForAgent).toHaveBeenCalledWith("New section", "ops")
+  })
+
+  it("shows agents and existing chats in their section", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["old-chat"],
+      },
+    ]
+    mocks.sessions = [thread("old-chat", { title: "Existing chat" })]
+    render(() => <BotSidebar />)
+    const section = screen.getByRole("list", { name: "Work" })
+    expect(section.textContent).toContain("Ops agent")
+    expect(section.textContent).toContain("Existing chat")
+    expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Existing chat" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("old-chat")
+  })
+
+  it("keeps saved chats and ungrouped agents when agent sections are unavailable", () => {
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: [],
+        threadIds: ["old-chat"],
+      },
+    ]
+    mocks.sessions = [thread("old-chat", { title: "Existing chat" })]
+    render(() => <BotSidebar />)
+    expect(screen.getByRole("list", { name: "Work" }).textContent).toContain(
+      "Existing chat"
+    )
+    expect(screen.getByRole("list", { name: "Agents" }).textContent).toContain(
+      "Ops agent"
+    )
+    expect(screen.queryByRole("list", { name: "Unassigned" })).toBeNull()
+  })
+
+  it("shows filed recent chats once while keeping pinned chats under their agent", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["filed", "pinned"],
+      },
+    ]
+    const lastActivityAt = new Date().toISOString()
+    mocks.sessions = [
+      thread("filed", { agentId: "ops", lastActivityAt }),
+      thread("pinned", { agentId: "ops", pinned: true, lastActivityAt }),
+    ]
+    render(() => <BotSidebar />)
+    expect(screen.getAllByText("filed")).toHaveLength(1)
+    expect(screen.getAllByText("pinned")).toHaveLength(2)
+  })
+
+  it("fills recent slots after excluding filed chats", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      {
+        id: "s1",
+        name: "Work",
+        position: 0,
+        agentIds: ["ops"],
+        threadIds: ["filed-1", "filed-2", "filed-3"],
+      },
+    ]
+    const now = Date.now()
+    mocks.sessions = [
+      ...["filed-1", "filed-2", "filed-3", "unfiled"].map((id, index) =>
+        thread(id, {
+          agentId: "ops",
+          lastActivityAt: new Date(now - index * 1000).toISOString(),
+        })
+      ),
+    ]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" }).textContent
+    ).toContain("unfiled")
+  })
+
+  it("restores rename focus on Escape and saves only changed names", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: ["ops"], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    const first = screen.getByRole("textbox", { name: "Section name" })
+    fireEvent.input(first, { target: { value: "Discarded" } })
+    fireEvent.keyDown(first, { key: "Escape" })
+    flush()
+    await Promise.resolve()
+    expect(screen.getByRole("button", { name: "Rename Work" })).toHaveFocus()
+    expect(mocks.renameSection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    fireEvent.blur(screen.getByRole("textbox", { name: "Section name" }))
+    flush()
+    expect(mocks.renameSection).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    const changed = screen.getByRole("textbox", { name: "Section name" })
+    fireEvent.input(changed, { target: { value: "Personal" } })
+    flush()
+    fireEvent.blur(changed)
+    expect(mocks.renameSection).toHaveBeenCalledWith("s1", "Personal")
+  })
+  afterEach(cleanup)
+
+  it("animates every working agent at once and leaves idle ones still", () => {
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      ...["a1", "a2", "a3", "a4", "a5", "idle1", "idle2"].map((id) =>
+        agent(id, { name: `Agent ${id}` })
+      ),
+    ]
+    // Five agents busy: three on their main thread, one on a side thread,
+    // one through a socket frame on a thread outside the loaded page.
+    mocks.sessions = [thread("a4-side", { agentId: "a4" })]
+    mocks.streaming = [
+      "main",
+      "a1-main",
+      "a2-main",
+      "a3-main",
+      "a4-side",
+      "a5-main",
+    ]
+    render(() => <BotSidebar />)
+    const working = [
+      ...document.querySelectorAll(".agent-avatar[data-working]"),
+    ]
+    expect(working).toHaveLength(6)
+    const animated = document.querySelectorAll(".paper-avatar--working")
+    expect(animated).toHaveLength(5)
+    const list = screen.getByRole("list", { name: "Agents" })
+    for (const id of ["idle1", "idle2"]) {
+      const row = [...list.querySelectorAll(".bot-row")].find((el) =>
+        el.textContent?.includes(`Agent ${id}`)
+      )!
+      expect(row.querySelector(".agent-avatar[data-working]")).toBeNull()
+      expect(row.querySelector("svg.paper-avatar")).not.toBeNull()
+    }
+  })
+
+  it("lists only Ditto agents, with Ditto as the primary card", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /^Ditto Your main agent/ })
+    ).toBeVisible()
+    const agents = screen.getByRole("list", { name: "Agents" })
+    expect(agents.textContent).toContain("Ops agent")
+    expect(agents.textContent).toContain("Keeps the lights on")
+    // Ditto Code, coding clients and messaging apps are in the launcher.
+    for (const name of ["Ditto Code", "Claude Code", "Codex", "Telegram"])
+      expect(document.body.textContent).not.toContain(name)
+    expect(agents.textContent).not.toContain("Main Ditto")
+  })
+
+  it("loads no thread lane until an agent's history is opened", async () => {
+    render(() => <BotSidebar />)
+    expect(mocks.laneOptions).toHaveLength(0)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    expect(mocks.laneOptions).toHaveLength(1)
+    expect(mocks.laneOptions[0]?.agentId?.()).toBe("ops")
+    expect(mocks.laneOptions[0]?.enabled?.()).toBe(true)
+    expect(
+      screen.getByRole("button", { name: "Ditto actions for Ops agent" })
+    ).toBeVisible()
+  })
+
+  it("opens an agent's main chat, registering it first, and Ditto's", () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ops agent Keeps/ }))
+    expect(mocks.register).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ops-main" }),
+      [expect.objectContaining({ id: "ops" })]
+    )
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-main")
+  })
+
+  it("opens Ditto on its conversation's latest messages", () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
+    // Main's conversation itself: not the empty new-chat screen, not a New
+    // Thread draft.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openMainChat).not.toHaveBeenCalled()
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("shows only pinned threads and threads active today under their agent", () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString()
+    mocks.sessions = [
+      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
+      thread("ops-old", { agentId: "ops", lastActivityAt: hoursAgo(72) }),
+      thread("ops-pinned", {
+        agentId: "ops",
+        pinned: true,
+        lastActivityAt: hoursAgo(300),
+      }),
+      thread("ops-main", { agentId: "ops", lastActivityAt: hoursAgo(1) }),
+      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+      thread("slack-dm", {
+        agentId: "ops",
+        type: "external",
+        lastActivityAt: hoursAgo(1),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const ops = screen.getByRole("list", { name: "Recent Ops agent chats" })
+    expect(ops.textContent).toContain("ops-today")
+    expect(ops.textContent).toContain("ops-pinned")
+    expect(ops.textContent).not.toContain("ops-old")
+    // The agent row opens its main chat; connector chats are apps.
+    expect(ops.textContent).not.toContain("ops-main")
+    expect(ops.textContent).not.toContain("slack-dm")
+    const ditto = screen.getByRole("list", { name: "Recent Ditto chats" })
+    expect(ditto.textContent).toContain("ditto-today")
+    fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
+  })
+
+  it("lists agents only, with no thread rows or new threads, when threads are folded", () => {
+    const hoursAgo = (hours: number) =>
+      new Date(Date.now() - hours * 3_600_000).toISOString()
+    mocks.sessions = [
+      thread("ops-today", { agentId: "ops", lastActivityAt: hoursAgo(2) }),
+      thread("ops-pinned", { agentId: "ops", pinned: true }),
+      thread("ditto-today", { agentId: "main", lastActivityAt: hoursAgo(5) }),
+    ]
+    mocks.foldThreads = true
+    render(() => <BotSidebar />)
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("list", { name: "Recent Ditto chats" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: /^ops-today/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^New thread in/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ops agent chats" })).toBeNull()
+    // The agents themselves are all still there and open their chats.
+    expect(screen.getByRole("button", { name: /^Ops agent/ })).toBeVisible()
+  })
+
+  it("keeps thread rows and New Thread with threads not folded", () => {
+    mocks.sessions = [thread("ops-pinned", { agentId: "ops", pinned: true })]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    expect(
+      screen.getAllByRole("button", { name: /^New thread in/ }).length
+    ).toBeGreaterThan(0)
+  })
+
+  it("marks Ditto current on a Main draft, as when Main does not exist yet", () => {
+    mocks.surface = "new-chat"
+    startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
+    try {
+      render(() => <BotSidebar />)
+      expect(
+        screen.getByRole("button", { name: /^Ditto Your main/ })
+      ).toHaveAttribute("aria-current", "page")
+    } finally {
+      clearPendingAgentThread()
+      mocks.surface = "chat"
+    }
+  })
+
+  it("gives agent names the row: no + beside them, no All Ditto chats link", () => {
+    render(() => <BotSidebar />)
+    // Opening an agent already opens its chat; New Thread and the full
+    // history live in the agent's ··· menu.
+    expect(
+      screen.queryByRole("button", { name: /^New thread with/ })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "All Ditto chats" })).toBeNull()
+  })
+
+  it("opens a thread from an agent's history and returns to the agents", async () => {
+    mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Incident 7/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("incident-7")
+    fireEvent.click(screen.getByRole("button", { name: "Back to agents" }))
+    flush()
+    expect(screen.getByRole("list", { name: "Agents" })).toBeVisible()
+  })
+
+  it("lists a coding client's live remote sessions when the launcher opens it", async () => {
+    render(() => <BotSidebar />)
+    setSidebarDrill({ kind: "agent", agent: mocks.agents()[3]! })
+    flush()
+    expect(screen.getByText("remote sessions for claude-code")).toBeVisible()
+  })
+
+  it("keeps loading the directory itself when a page has nothing to list, with no Load older button", () => {
+    // A real account's first page: only things the pane filters out.
+    mocks.agents = () => [
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+      agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
+    ]
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    flush()
+    expect(mocks.fetchNextPage).toHaveBeenCalled()
+    expect(screen.queryByRole("button", { name: /Load older/ })).toBeNull()
+  })
+
+  it("stops loading the directory by itself once 550 agents are loaded", () => {
+    mocks.agents = () =>
+      Array.from({ length: 550 }, (_, i) => agent(`agent-${i}`))
+    mocks.hasMore = true
+    render(() => <BotSidebar />)
+    flush()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("stops paging by itself after a bounded number of requests that add no agents", () => {
+    const [busy, setBusy] = createSignal(false)
+    mocks.fetching = busy
+    mocks.hasMore = true
+    mocks.agents = () => [
+      agent("code", { name: "Ditto Code", metadata: { system: "ditto-code" } }),
+    ]
+    render(() => <BotSidebar />)
+    for (let i = 0; i < 12; i += 1) {
+      flush()
+      setBusy(true)
+      flush()
+      setBusy(false)
+      flush()
+    }
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(6)
+  })
+
+  it("falls back to the description when the newest message is blank", () => {
+    mocks.agents = () => [
+      agent("ops", {
+        name: "Ops agent",
+        metadata: { description: "Keeps the lights on" },
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "   ",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(screen.getByText("Keeps the lights on")).toBeVisible()
+  })
+
+  it("shows an agent's newest message and unread count from the directory", () => {
+    mocks.agents = () => [
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        mainThreadId: "",
+        unreadMessages: 120,
+      }),
+      agent("ops", {
+        name: "Ops agent",
+        metadata: { description: "Keeps the lights on" },
+        unreadChats: 1,
+        unreadMessages: 3,
+        lastMessage: {
+          at: new Date("2026-10-30T10:00:00Z"),
+          threadId: "ops-main",
+          text: "Deploy finished",
+          senderName: "",
+          fromSelf: false,
+        },
+      }),
+      agent("one", { name: "One", unreadChats: 1, unreadMessages: 1 }),
+      agent("notes", {
+        name: "Notes",
+        unreadChats: 0,
+        unreadMessages: 0,
+        lastMessage: {
+          at: new Date("2026-10-30T09:00:00Z"),
+          threadId: "notes-main",
+          text: "remember the milk",
+          senderName: "",
+          fromSelf: true,
+        },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const ops = screen.getByText("Deploy finished").closest("button")!
+    // The newest message replaces the description, and the count shows.
+    expect(ops.textContent).toContain("Deploy finished")
+    expect(ops.textContent).not.toContain("Keeps the lights on")
+    expect(ops).toHaveAttribute("data-unread")
+    expect(screen.getByLabelText("3 unread messages")).toHaveTextContent("3")
+    const notes = screen.getByText("You: remember the milk").closest("button")!
+    expect(notes.textContent).toContain("You: remember the milk")
+    expect(notes).not.toHaveAttribute("data-unread")
+    expect(notes.querySelector(".bot-row__count")).toBeNull()
+    expect(screen.getByLabelText("1 unread message")).toHaveTextContent("1")
+    expect(screen.getByLabelText("120 unread messages")).toHaveTextContent(
+      "99+"
+    )
+  })
+
+  it("folds an agent's recent threads and remembers it", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeVisible()
+    fireEvent.click(toggle)
+    flush()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+    cleanup()
+    render(() => <BotSidebar />)
+    expect(
+      screen.queryByRole("list", { name: "Recent Ops agent chats" })
+    ).toBeNull()
+  })
+
+  it("archives an agent after confirming, hides it at once and offers undo", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
+    expect(mocks.updateAgent).not.toHaveBeenCalled()
+    const config = mocks.confirm.mock.calls[0]![0] as {
+      onConfirm: () => Promise<void>
+    }
+    await config.onConfirm()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenCalledWith({
+      agentId: "ops",
+      input: { status: "archived" },
+    })
+    expect(
+      screen.queryByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeNull()
+    const undo = mocks.toastSuccess.mock.calls[0]![1] as {
+      action: { onClick: () => void }
+    }
+    undo.action.onClick()
+    await Promise.resolve()
+    flush()
+    expect(mocks.updateAgent).toHaveBeenLastCalledWith({
+      agentId: "ops",
+      input: { status: "active" },
+    })
+    expect(
+      screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    ).toBeVisible()
+    // Ditto, the main agent, cannot be archived.
+    expect(screen.queryByRole("button", { name: "Archive Ditto" })).toBeNull()
+  })
+
+  // Click handlers run with no reactive owner. Building the confirmation's
+  // <T> content there throws NoOwnerError in production Solid; dev Solid only
+  // warns, so the warning is the signal (DITTO-1936).
+  it("asks to archive an agent or delete a section from an ownerless click", () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    fireEvent.click(screen.getByRole("button", { name: "Archive Ops agent" }))
+    fireEvent.click(screen.getByRole("button", { name: "Delete section Work" }))
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    expect(ownerless).toEqual([])
+    expect(mocks.confirm).toHaveBeenCalledTimes(2)
+    for (const [config] of mocks.confirm.mock.calls) {
+      expect(config.content).toBeTypeOf("function")
+    }
+  })
+
+  it("creates an agent from the list heading", async () => {
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+    expect(mocks.openModal).toHaveBeenCalledWith(10, undefined, "agent")
+  })
+
+  it("keeps settled rows through a refresh and offers retry on failure", async () => {
+    const [agents, setAgents] = createSignal(mocks.agents())
+    mocks.agents = agents
+    render(() => <BotSidebar />)
+    const row = screen.getByRole("button", { name: /^Ops agent Keeps/ })
+    row.focus()
+    setAgents(agents().map((value) => ({ ...value })))
+    flush()
+    expect(screen.getByRole("button", { name: /^Ops agent Keeps/ })).toBe(row)
+    expect(row).toHaveFocus()
+    cleanup()
+
+    mocks.agents = () => []
+    mocks.error = true
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(mocks.refetch).toHaveBeenCalled()
+  })
+})

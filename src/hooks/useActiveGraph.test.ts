@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   alias: "main",
   setAlias: vi.fn(),
   query: {
+    isSuccess: true,
+    isRefetchError: false,
     isLoading: false,
     isPending: false,
     data: { knowledgeGraphs: [] as Record<string, unknown>[] },

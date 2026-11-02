@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -35,9 +36,11 @@ describe("RecoveryKit", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch")
     try {
       render(() => <RecoveryKit code="synthetic-code" />)
+      flush()
       const button = screen.getByRole("button", { name: "Save QR image" })
       await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
       const [blob, filename] = mocks.download.mock.calls[0]
       expect(blob.type).toBe("image/png")
@@ -53,11 +56,13 @@ describe("RecoveryKit", () => {
     mocks.qr.mockResolvedValue("data:image/png;base64,test")
     mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     const button = screen.getByRole("button", {
       name: "Download recovery kit (PDF)",
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.download).toHaveBeenCalledTimes(1))
     expect(mocks.pdf).toHaveBeenCalledWith(
       "synthetic-code",
@@ -79,6 +84,7 @@ describe("RecoveryKit", () => {
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     view.unmount()
     resolve(new Uint8Array([1]))
     await Promise.resolve()
@@ -95,7 +101,9 @@ describe("RecoveryKit", () => {
       .mockResolvedValueOnce("data:image/png;base64,new")
     const [code, setCode] = createSignal("old")
     render(() => <RecoveryKit code={code()} />)
+    flush()
     setCode("new")
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("img").getAttribute("src")).toBe(
         "data:image/png;base64,new"
@@ -110,6 +118,7 @@ describe("RecoveryKit", () => {
   it("keeps a retry and readable-code fallback when QR generation fails", async () => {
     mocks.qr.mockRejectedValue(new Error("offline chunk"))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     await screen.findByRole("alert")
     expect(screen.getByRole("button", { name: "Try QR again" })).toBeTruthy()
     expect(mocks.download).not.toHaveBeenCalled()
@@ -125,11 +134,13 @@ describe("RecoveryKit", () => {
     Object.assign(navigator, { canShare: () => true, share })
     try {
       render(() => <RecoveryKit code="synthetic-code" />)
+      flush()
       const button = screen.getByRole("button", {
         name: "Download recovery kit (PDF)",
       })
       await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
       fireEvent.click(button)
+      flush()
       await waitFor(() => expect(share).toHaveBeenCalledTimes(1))
       const file = share.mock.calls[0][0].files[0] as File
       expect(file.name).toBe("ditto-recovery-kit.pdf")
@@ -146,11 +157,13 @@ describe("RecoveryKit", () => {
     mocks.qr.mockResolvedValue("data:image/png;base64,test")
     mocks.pdf.mockResolvedValue(new Uint8Array([1, 2]))
     render(() => <RecoveryKit code="synthetic-code" />)
+    flush()
     const button = screen.getByRole("button", {
       name: "Download recovery kit (PDF)",
     })
     await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false))
     fireEvent.click(button)
+    flush()
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledTimes(1))
     expect(mocks.toastError.mock.calls[0][0]).toMatch(/can't save files/)
     expect(mocks.download).not.toHaveBeenCalled()

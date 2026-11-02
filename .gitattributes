@@ -1,2 +1,6 @@
 # Dependency diffs retain upstream indentation and blank context lines.
 patches/*.patch -whitespace
+
+# Vendored upstream provider sources. GitHub collapses their diffs and Ditto
+# Review skips them (read from the base branch, so a PR cannot add its own).
+desktop/runtime/vendor/** linguist-vendored=true

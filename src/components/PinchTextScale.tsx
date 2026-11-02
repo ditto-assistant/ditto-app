@@ -7,7 +7,7 @@
  * then commits the settled value through `setAppearance` on release, which is
  * what persists it and keeps the Settings slider in step.
  */
-import { onCleanup, onMount } from "solid-js"
+import { onSettled } from "solid-js"
 import { useAppearance } from "@/components/appearance-provider"
 import { msg, useT } from "@/i18n"
 import { attachPinchTextScale, textScalePercent } from "@/lib/pinchTextScale"
@@ -19,7 +19,7 @@ export function PinchTextScale() {
   const appearance = useAppearance()
   const t = useT()
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof document === "undefined") return
     // No touch input, no pinch. Avoids the listeners entirely on desktop.
     if (!window.matchMedia?.("(pointer: coarse)").matches) return
@@ -49,10 +49,10 @@ export function PinchTextScale() {
       },
     })
 
-    onCleanup(() => {
+    return () => {
       dispose()
       if (published) toast.dismiss(TEXT_SIZE_RECEIPT_ID)
-    })
+    }
   })
 
   return null

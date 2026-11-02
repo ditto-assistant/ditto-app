@@ -250,48 +250,48 @@
 
 /* V2 uses one conversation material across providers; sender grouping and
    provider identity remain in the transcript rather than choosing its skin. */
-.v2-product-shell
+.product-shell
   .connector-transcript[data-platform]
   .connector-message:not(.is-unattributed)
   .connector-bubble {
   padding: 10px 14px;
   border: 0;
   border-radius: 24px;
-  background-color: var(--v2-message-received);
-  color: var(--v2-message-received-ink);
+  background-color: var(--app-message-received);
+  color: var(--app-message-received-ink);
 }
 
-.v2-product-shell
+.product-shell
   .connector-transcript[data-platform]
   .connector-message.is-own
   .connector-bubble {
-  background-color: var(--v2-message-sent);
-  color: var(--v2-message-sent-ink);
+  background-color: var(--app-message-sent);
+  color: var(--app-message-sent-ink);
 }
 
-.v2-product-shell
+.product-shell
   .connector-transcript[data-platform]
   .connector-message.is-continuation:not(.is-own)
   .connector-bubble {
   border-start-start-radius: 5px;
 }
 
-.v2-product-shell
+.product-shell
   .connector-transcript[data-platform]
   .connector-message.is-continuation.is-own
   .connector-bubble {
   border-start-end-radius: 5px;
 }
 
-.v2-product-shell
-  .v2-connector-chat-stream[data-platform]
+.product-shell
+  .connector-chat-stream[data-platform]
   .connector-message:not(.is-run-end):not(.is-own)
   .connector-bubble {
   border-end-start-radius: 5px;
 }
 
-.v2-product-shell
-  .v2-connector-chat-stream[data-platform]
+.product-shell
+  .connector-chat-stream[data-platform]
   .connector-message.is-own:not(.is-run-end)
   .connector-bubble {
   border-end-end-radius: 5px;

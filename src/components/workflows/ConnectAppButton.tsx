@@ -1,14 +1,14 @@
-import { Component, createEffect, createSignal, on, onCleanup } from "solid-js"
+import { Component, createEffect, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { TemplateRequirement } from "@/api/workflowTemplates"
 import { nativeAppConnectAccess } from "@/api/nativeApps"
 import { type GoogleSettingsUpdate, updateGoogleSettings } from "@/api/apps"
 import { Button } from "@/components/ui/button"
-import { Loader2, Plug } from "@/components/v2/V2AppIcons"
+import { Loader2, Plug } from "@/components/shell/AppIcons"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useConnectNativeApp, useNativeApps } from "@/hooks/useNativeApps"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
 import { useGitHubOAuth } from "@/hooks/useGitHub"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
@@ -34,9 +34,9 @@ const GOOGLE_SERVICE_FLAG: Record<string, keyof GoogleSettingsUpdate> = {
 
 /**
  * One click to connect the app a workflow template needs, where the person
- * already is: an OAuth popup (or, for a Google account that's already
- * connected, just switching the service on), then the template's readiness
- * refreshes in place. No trip to Settings.
+ * already is: an OAuth popup (for a Google account that's already connected,
+ * switching the service on and asking Google for its permission), then the
+ * template's readiness refreshes in place. No trip to Settings.
  */
 export const ConnectAppButton: Component<{
   requirement: TemplateRequirement
@@ -101,14 +101,14 @@ export const ConnectAppButton: Component<{
   // A Google account that just finished connecting still needs the service
   // the template uses switched on; do it the moment the account appears.
   createEffect(
-    on(googleConnected, (connected) => {
-      const service = pendingGoogleService()
+    () => [googleConnected(), pendingGoogleService()] as const,
+    ([connected, service]) => {
       if (!connected || !service) return
       setPendingGoogleService("")
       enableGoogleService(service)
         .catch((e) => toast.error(getErrorMessage(e)))
         .finally(() => setBusy(false))
-    })
+    }
   )
 
   const connectComposio = (slug: string) => {
@@ -128,25 +128,22 @@ export const ConnectAppButton: Component<{
       setBusy(false)
       return
     }
-    composio.mutate(
-      { slug },
-      {
-        onSuccess: ({ redirectUrl, connectedAccountId }) => {
-          popup.location.href = redirectUrl
-          if (popupWatch !== undefined) window.clearInterval(popupWatch)
-          popupWatch = window.setInterval(() => {
-            if (!popup.closed) return
-            window.clearInterval(popupWatch)
-            popupWatch = undefined
-            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
-            settle()
-          }, 400)
-        },
-        onError: (error) => {
-          popup.close()
-          setBusy(false)
-          toast.error(getErrorMessage(error))
-        },
+    void composio.mutate({ slug }).then(
+      ({ redirectUrl, connectedAccountId }) => {
+        popup.location.href = redirectUrl
+        if (popupWatch !== undefined) window.clearInterval(popupWatch)
+        popupWatch = window.setInterval(() => {
+          if (!popup.closed) return
+          window.clearInterval(popupWatch)
+          popupWatch = undefined
+          releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
+          settle()
+        }, 400)
+      },
+      (error) => {
+        popup.close()
+        setBusy(false)
+        toast.error(getErrorMessage(error))
       }
     )
   }
@@ -158,7 +155,7 @@ export const ConnectAppButton: Component<{
     try {
       switch (c.kind) {
         case "native": {
-          const app = untrackedQueryData(nativeApps)?.apps.find(
+          const app = queryData(nativeApps)?.apps.find(
             (app) => app.id === c.appId && app.enabled
           )
           const provider = app?.providers.find(
@@ -183,8 +180,16 @@ export const ConnectAppButton: Component<{
         case "google": {
           const service = c.service ?? ""
           if (googleConnected()) {
+            // Switching the service on is not enough: the account's grant
+            // may not cover it (connected while it was off). Turn it on
+            // first, so the consent Google shows asks for its permission,
+            // then ask; earlier grants are kept (include_granted_scopes).
             await enableGoogleService(service)
             setBusy(false)
+            await google.connect()
+            // The popup finishes after this returns; keep re-checking
+            // readiness until the new grant is stored.
+            settle()
             return
           }
           setPendingGoogleService(service)
@@ -231,7 +236,7 @@ export const ConnectAppButton: Component<{
     return (
       <TextAction
         data-connect-app-action
-        aria-busy={working()}
+        aria-busy={working() ? "true" : "false"}
         disabled={!props.requirement.connect || working()}
         onClick={() => void onClick()}
       >

@@ -14,21 +14,14 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
  *     silently disappearing
  */
 
-import {
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Show,
-  splitProps,
-} from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import BrandWaveBanner from "@/components/brand/BrandWaveBanner"
 import DittoGlyph from "@/components/brand/DittoGlyph"
 import DittoLoader from "@/components/brand/DittoLoader"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoThinking from "@/components/brand/DittoThinking"
-import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
+import { AppMark, BrandIcon } from "@/components/shell/Brand"
 import { cn } from "@/lib/utils"
 import {
   resolveBoolean,
@@ -54,6 +47,7 @@ import type {
 } from "../runtime/types"
 import MediaPlayer from "./MediaPlayer"
 import "../a2ui.css"
+import type { JSX } from "@solidjs/web"
 
 /** Longest table cell, in characters, that is kept on one line. */
 const SHORT_CELL = 12
@@ -99,10 +93,10 @@ function A2UIIcon(props: { name: IconName; size?: number; class?: string }) {
     <Show
       when={props.name !== "ditto"}
       fallback={
-        <V2AppMark size={props.size ?? 20} label="" class={props.class} />
+        <AppMark size={props.size ?? 20} label="" class={props.class} />
       }
     >
-      <V2Icon
+      <BrandIcon
         name={props.name as Exclude<IconName, "ditto">}
         size={props.size ?? 20}
         class={props.class}
@@ -712,7 +706,7 @@ function ComponentSwitch(props: SwitchProps) {
           fallback={
             <div
               class="item dt-row"
-              data-selected={bool(n().selected)}
+              data-selected={bool(n().selected) ? "true" : "false"}
               data-testid={n().testId}
               style={style()}
             >
@@ -723,7 +717,7 @@ function ComponentSwitch(props: SwitchProps) {
           <button
             type="button"
             class="item dt-row"
-            data-selected={bool(n().selected)}
+            data-selected={bool(n().selected) ? "true" : "false"}
             aria-current={bool(n().selected) ? "true" : undefined}
             data-testid={n().testId}
             style={style()}
@@ -904,9 +898,9 @@ function ComponentSwitch(props: SwitchProps) {
                 <button
                   type="button"
                   role="radio"
-                  aria-checked={selected() === option.id}
+                  aria-checked={selected() === option.id ? "true" : "false"}
                   class="dt-choice-option"
-                  data-selected={selected() === option.id}
+                  data-selected={selected() === option.id ? "true" : "false"}
                   onClick={() => {
                     if (selectedPath()) {
                       props.surface.setData(selectedPath()!, option.id)
@@ -981,19 +975,19 @@ function ComponentSwitch(props: SwitchProps) {
       const total = () => (n().countdownSeconds as number) ?? 0
       const [remaining, setRemaining] = createSignal(total())
       const [paused, setPaused] = createSignal(false)
-      if (total() > 0) {
+      onSettled(() => {
+        if (total() <= 0) return
         const timer = setInterval(() => {
           if (paused()) return
-          setRemaining((r) => {
-            if (r <= 1) {
-              clearInterval(timer)
-              fire(n().openAction)
-              return 0
-            }
-            return r - 1
-          })
+          const next = Math.max(0, remaining() - 1)
+          setRemaining(next)
+          if (next === 0) {
+            clearInterval(timer)
+            fire(n().openAction)
+          }
         }, 1000)
-      }
+        return () => clearInterval(timer)
+      })
       return (
         <article class="dt-whatsnext" data-testid={n().testId} style={style()}>
           <div class="dt-row-flex dt-gap-sm items-center justify-between">
@@ -1140,10 +1134,10 @@ function ComponentSwitch(props: SwitchProps) {
               <button
                 type="button"
                 role="radio"
-                aria-checked={value() === segment.id}
+                aria-checked={value() === segment.id ? "true" : "false"}
                 class="dt-segment"
-                data-selected={value() === segment.id}
-                data-locked={segment.locked}
+                data-selected={value() === segment.id ? "true" : "false"}
+                data-locked={segment.locked ? "true" : "false"}
                 onClick={() => {
                   props.surface.setData(path(), segment.id)
                   props.surface.dispatch(
@@ -1186,9 +1180,9 @@ function ComponentSwitch(props: SwitchProps) {
               <button
                 type="button"
                 role="tab"
-                aria-selected={value() === pill.id}
+                aria-selected={value() === pill.id ? "true" : "false"}
                 class="dt-pill"
-                data-selected={value() === pill.id}
+                data-selected={value() === pill.id ? "true" : "false"}
                 onClick={() => {
                   props.surface.setData(path(), pill.id)
                   props.surface.dispatch(
@@ -1224,9 +1218,9 @@ function ComponentSwitch(props: SwitchProps) {
                 <button
                   type="button"
                   role="tab"
-                  aria-selected={value() === tab.id}
+                  aria-selected={value() === tab.id ? "true" : "false"}
                   class="dt-tab"
-                  data-selected={value() === tab.id}
+                  data-selected={value() === tab.id ? "true" : "false"}
                   onClick={() => {
                     props.surface.setData(path(), tab.id)
                     props.surface.dispatch(
@@ -2024,10 +2018,10 @@ export interface A2UISurfaceProps {
    */
   presentation?: "review" | "choice" | "status" | "receipt"
   /**
-   * The surface renders inside the V2 shell, which already supplies the --v2-*
+   * The surface renders inside the V2 shell, which already supplies the --app-*
    * tokens. The portal scope is then left off: under a brand-kit theme it
-   * makes `--v2-ink` read `--ditto-ink` on the same element where this
-   * surface defines `--ditto-ink` from `--v2-ink`, a cycle that empties every
+   * makes `--app-ink` read `--ditto-ink` on the same element where this
+   * surface defines `--ditto-ink` from `--app-ink`, a cycle that empties every
    * token derived from them (foreground, muted, chip fills).
    */
   inShell?: boolean
@@ -2035,39 +2029,29 @@ export interface A2UISurfaceProps {
 
 /** Root of an A2UI surface. A V2 portal surface that owns its theme scope. */
 export function A2UISurface(props: A2UISurfaceProps) {
-  const [local] = splitProps(props, [
-    "surface",
-    "class",
-    "theme",
-    "conversation",
-    "files",
-    "placement",
-    "presentation",
-    "inShell",
-  ])
   // A function, not a value: Solid resolves context at creation time, so the
   // tree must be built INSIDE the provider below to see the file host.
   const content = () => (
     <div
-      // `v2-portal-scope` resolves the --v2-* tokens when this renders
+      // `portal-scope` resolves the --app-* tokens when this renders
       // outside the shell (portals, docs, exports).
       class={cn(
         "ditto-a2ui",
-        !local.inShell && "v2-portal-scope",
-        local.theme === "dark" && "dark",
-        local.class
+        !props.inShell && "portal-scope",
+        props.theme === "dark" && "dark",
+        props.class
       )}
-      data-chat-inline-card={local.conversation ? "" : undefined}
-      data-placement={local.placement}
-      data-presentation={local.presentation}
+      data-chat-inline-card={props.conversation ? "" : undefined}
+      data-placement={props.placement}
+      data-presentation={props.presentation}
     >
       <Show
-        when={local.surface.state.rootId}
+        when={props.surface.state.rootId}
         fallback={
           <div class="dt-empty dt-caption">No surface content yet.</div>
         }
       >
-        {(rootId) => <A2UINode id={rootId()} surface={local.surface} />}
+        {(rootId) => <A2UINode id={rootId()} surface={props.surface} />}
       </Show>
     </div>
   )
@@ -2075,7 +2059,7 @@ export function A2UISurface(props: A2UISurfaceProps) {
   // Without a host, media/file components resolve to nothing and render inert
   // placeholders — the safe default for tests, docs, and exports.
   return (
-    <Show when={local.files} fallback={content()}>
+    <Show when={props.files} fallback={content()}>
       {(host) => <FileRefProvider value={host()}>{content()}</FileRefProvider>}
     </Show>
   )

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { App } from "@capacitor/app"
 import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
 import {
@@ -5,7 +6,7 @@ import {
   InAppBrowser,
   iOSViewStyle,
 } from "@capacitor/inappbrowser"
-import { createQuery, useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
@@ -37,7 +38,7 @@ type UseGitHubStatusOptions = {
 
 export function useGitHubStatus(options: UseGitHubStatusOptions = {}) {
   const { user } = useAuth()
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["github-status", user()?.uid],
     queryFn: () => getGitHubStatus(user()!.uid),
     enabled: resolveEnabled(options.enabled) && !!user()?.uid,
@@ -63,7 +64,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const status = useGitHubStatus({ enabled: options.enabled })
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
     // Keep lazy mention discovery from suspending the app-wide boundary both
     // before and during its disabled-to-fetching transition.
@@ -92,7 +93,6 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
     enabled:
       resolveEnabled(options.enabled) &&
       !!user()?.uid &&
-      !status.isLoading &&
       !status.isPending &&
       status.status === "success" &&
       // This options computation is owned by whichever Suspense boundary
@@ -123,7 +123,7 @@ export function useDittoCodeInstallation(
   options: { enabled?: boolean | Accessor<boolean> } = {}
 ) {
   const { user } = useAuth()
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["github-installation", user()?.uid],
     queryFn: () => getDittoCodeInstallation(user()!.uid),
     enabled: resolveEnabled(options.enabled) && !!user()?.uid,
@@ -560,6 +560,7 @@ export function useGitHubOAuth() {
     const uid = user()?.uid
     if (!uid) return
     setIsDisconnecting(true)
+    flush()
     try {
       await disconnectGitHub(uid)
       invalidateGitHubQueries(uid)

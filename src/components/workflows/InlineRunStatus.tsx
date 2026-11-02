@@ -8,6 +8,7 @@ import {
   findSavedFiles,
   isFirstCompletedRun,
   outputToMarkdown,
+  reconnectTarget,
   runFailure,
   type SavedFile,
   selectResultStep,
@@ -18,7 +19,7 @@ import {
   Check,
   FileText,
   Loader2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { foundNothing, pendingQuestion } from "@/api/recipes"
 import {
@@ -26,6 +27,7 @@ import {
   useRecipeRunDetail,
   useRecipeRuns,
 } from "@/hooks/useRecipes"
+import { ReconnectAppAction } from "./ReconnectAppAction"
 import { RunQuestionForm } from "./RunQuestionForm"
 import { insetBox, SecondaryAction, textActionLook } from "./WorkflowActions"
 import { openWorkflowTarget } from "./workflowNavigation"
@@ -94,23 +96,34 @@ export const InlineRunStatus: Component<{
   const fix = () => openWorkflowTarget({ fixRecipeId: props.recipeId })
   // A run that didn't finish says why in the backend's plain sentence, else
   // where it stopped. The raw error is on the run page, under its details.
-  const failureLine = () => {
+  const failure = () => {
     const r = data()
-    if (!r || active() || status() === "completed") return ""
-    const failure = runFailure(r, steps())
-    return failure.reason || stoppedAtLine(failure, t)
+    if (!r || active() || status() === "completed") return undefined
+    return runFailure(r, steps())
+  }
+  const failureLine = () => {
+    const f = failure()
+    return f ? f.reason || stoppedAtLine(f, t) : ""
+  }
+  // A connected app that refused for a missing permission is fixed in its
+  // connection, not in the workflow: offer that here too.
+  const reconnect = () => {
+    const f = failure()
+    return f && reconnectTarget(f)
   }
 
   return (
     <div class={cn("mt-3", insetBox)} aria-live="polite">
       <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span
-          class="flex min-w-0 gap-1.5 text-sm"
-          classList={{
-            "items-center": !failureLine(),
-            // A failure's sentence wraps; its icon stays on the first line.
-            "items-start": !!failureLine(),
-          }}
+          class={[
+            "flex min-w-0 gap-1.5 text-sm",
+            {
+              "items-center": !failureLine(),
+              // A failure's sentence wraps; its icon stays on the first line.
+              "items-start": !!failureLine(),
+            },
+          ]}
         >
           <Show
             when={active()}
@@ -121,8 +134,10 @@ export const InlineRunStatus: Component<{
                   <>
                     <AlertTriangle
                       size={14}
-                      class="shrink-0 text-destructive"
-                      classList={{ "mt-[3px]": !!failureLine() }}
+                      class={cn(
+                        "shrink-0 text-destructive",
+                        !!failureLine() && "mt-[3px]"
+                      )}
                     />
                     <span class="min-w-0 break-words" data-run-outcome="failed">
                       {failureLine() || <T>The run didn't finish</T>}
@@ -155,7 +170,7 @@ export const InlineRunStatus: Component<{
                   >
                     <AlertTriangle
                       size={14}
-                      class="shrink-0 text-[var(--v2-warning,var(--muted-foreground))]"
+                      class="shrink-0 text-[var(--app-warning,var(--muted-foreground))]"
                     />
                     <span class="truncate" data-run-outcome="empty">
                       <T>Finished, but found nothing</T>
@@ -188,6 +203,9 @@ export const InlineRunStatus: Component<{
           </Show>
         </span>
         <span class="flex shrink-0 items-center gap-2">
+          <Show when={reconnect()}>
+            {(target) => <ReconnectAppAction target={target()} />}
+          </Show>
           <Show when={empty() && !quietEmpty()}>
             <SecondaryAction onClick={fix}>
               <T>Fix it</T>

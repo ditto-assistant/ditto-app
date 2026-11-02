@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -6,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal, Show } from "solid-js"
-import { createHotkey } from "@tanstack/solid-hotkeys"
+import { createHotkey } from "@/lib/hotkeys"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
@@ -43,6 +44,42 @@ function setup(initial: SettingsSurfaceTab = "general") {
 }
 
 describe("mobile Settings section picker", () => {
+  it.each(["document", "window"] as const)(
+    "delivers %s hotkeys after Solid delegated handlers without bypassing event ownership",
+    (target) => {
+      const shortcut = vi.fn()
+      const delegated = vi.fn()
+      let claimed = false
+      function Host() {
+        createHotkey("Escape", shortcut, {
+          target: target === "document" ? document : window,
+          preventDefault: false,
+          stopPropagation: false,
+        })
+        return (
+          <button
+            onKeyDown={(event) => {
+              delegated()
+              if (claimed) event.stopPropagation()
+            }}
+          >
+            Shortcut target
+          </button>
+        )
+      }
+      render(() => <Host />)
+      const button = screen.getByRole("button", { name: "Shortcut target" })
+      fireEvent.keyDown(button, { key: "Escape" })
+      expect(delegated).toHaveBeenCalledOnce()
+      expect(shortcut).toHaveBeenCalledOnce()
+      fireEvent.keyUp(button, { key: "Escape" })
+      claimed = true
+      fireEvent.keyDown(button, { key: "Escape" })
+      expect(delegated).toHaveBeenCalledTimes(2)
+      expect(shortcut).toHaveBeenCalledOnce()
+    }
+  )
+
   it("shows the navigation space while describing the current section", async () => {
     const change = vi.fn()
     render(() => (
@@ -91,6 +128,7 @@ describe("mobile Settings section picker", () => {
       // visibleNavigationSpaceItems builds new objects when unchanged feature flags
       // refresh. Keep the same live option a pending scroll/click targets.
       setItems(visibleNavigationSpaceItems("settings", () => true))
+      flush()
       await Promise.resolve()
       expect(screen.getByRole("menu", { name: "Settings section" })).toBe(menu)
       expect(
@@ -128,6 +166,7 @@ describe("mobile Settings section picker", () => {
           : item
       )
     )
+    flush()
     expect(
       screen.queryByRole("menuitemradio", { name: "Notifications" })
     ).toBeNull()
@@ -140,6 +179,7 @@ describe("mobile Settings section picker", () => {
     // Selecting the already-checked radio correctly emits no change; first
     // move the external selection, then exercise the refreshed typeahead item.
     setActive("general")
+    flush()
     await fireEvent.keyDown(account, { key: "z" })
     await waitFor(() => expect(preferences).toHaveFocus())
     await fireEvent.keyDown(preferences, { key: "Enter" })
@@ -163,6 +203,7 @@ describe("mobile Settings section picker", () => {
             event.preventDefault()
             closeSettings()
             setVisible(false)
+            flush()
           },
           { ignoreInputs: false, preventDefault: false, stopPropagation: false }
         )
@@ -179,21 +220,27 @@ describe("mobile Settings section picker", () => {
         )
       }
       render(() => <SettingsHost />)
+      flush()
       const trigger = screen.getByRole("button", { name: "Settings section" })
       trigger.focus()
       // Dispatch without awaiting autofocus: the expanded menu is already
       // visible while Kobalte's deferred focus task has not run yet.
       if (input === "pointer") {
         fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
+        flush()
         fireEvent.pointerUp(trigger, { pointerType: "mouse", button: 0 })
+        flush()
         fireEvent.click(trigger)
+        flush()
       } else fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      flush()
       expect(
         screen.getByRole("menu", { name: "Settings section" })
       ).toBeVisible()
       expect(trigger).toHaveAttribute("aria-expanded", "true")
       expect(trigger).toHaveFocus()
       fireEvent.keyDown(trigger, { key: "Escape" })
+      flush()
       expect(closeSettings).not.toHaveBeenCalled()
       await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       await waitFor(() => expect(trigger).toHaveFocus())
@@ -201,8 +248,12 @@ describe("mobile Settings section picker", () => {
         screen.getByRole("region", { name: "Settings surface" })
       ).toBeVisible()
       expect(change).not.toHaveBeenCalled()
+      // Release the first press so the hotkey's repeat guard accepts the next.
+      fireEvent.keyUp(trigger, { key: "Escape" })
+      flush()
       // Once the picker is closed, a subsequent Escape still belongs to Settings.
       fireEvent.keyDown(trigger, { key: "Escape" })
+      flush()
       expect(closeSettings).toHaveBeenCalledOnce()
     }
   )
@@ -214,7 +265,7 @@ describe("mobile Settings section picker", () => {
       trigger.focus()
       await fireEvent.keyDown(trigger, { key })
       const menu = await screen.findByRole("menu", { name: "Settings section" })
-      expect(menu.closest(".v2-studio-settings-disclosure")).not.toBeNull()
+      expect(menu.closest(".settings-mobile-section")).not.toBeNull()
       expect(menu.querySelectorAll('[role="group"]').length).toBeGreaterThan(1)
       expect(menu.closest('[aria-hidden="true"], [inert]')).toBeNull()
       await waitFor(() =>
@@ -232,7 +283,7 @@ describe("mobile Settings section picker", () => {
   it("reveals the last option on ArrowUp and the first on reopening without moving the page", async () => {
     const { trigger, change } = setup()
     const menu = document.querySelector<HTMLElement>(
-      ".v2-studio-settings-section-groups"
+      ".studio-settings-section-groups"
     )!
     const rows = menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')
     const first = rows[0]
@@ -316,6 +367,7 @@ describe("mobile Settings section picker", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
     expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
     setActive("usage")
+    flush()
     expect(trigger).toHaveAccessibleDescription("Plans & usage")
     expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       trigger

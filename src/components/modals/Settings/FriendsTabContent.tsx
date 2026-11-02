@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   Check,
   Loader2,
@@ -5,18 +6,19 @@ import {
   UserPlus,
   Users,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createMemo,
   createSignal,
+  deep,
   For,
   Match,
   onCleanup,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import {
   friendDisplayName,
   type Friendship,
@@ -26,10 +28,10 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
@@ -92,8 +94,8 @@ function AddFriendCombobox() {
 
   const results = createMemo<FriendUser[]>(() => {
     if (debouncedTerm().trim().length < 2) return []
-    if (search.isLoading || search.isPending) return []
-    return search.data ?? []
+    if (search.isPending) return []
+    return queryData(search) ?? []
   })
 
   const options = createMemo<SearchOption[]>(() => {
@@ -170,7 +172,7 @@ function AddFriendCombobox() {
       <Input
         id="friend-search-input"
         role="combobox"
-        aria-expanded={showListbox()}
+        aria-expanded={showListbox() ? "true" : "false"}
         aria-controls={LISTBOX_ID}
         aria-autocomplete="list"
         aria-activedescendant={
@@ -197,7 +199,7 @@ function AddFriendCombobox() {
               <li
                 id={optionId(index())}
                 role="option"
-                aria-selected={activeIndex() === index()}
+                aria-selected={activeIndex() === index() ? "true" : "false"}
                 class="flex min-h-11 cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm aria-selected:bg-accent aria-selected:text-accent-foreground"
                 onMouseDown={(event) => event.preventDefault()}
                 onMouseEnter={() => setActiveIndex(index())}
@@ -252,7 +254,7 @@ function RequestRow(props: { request: Friendship }) {
   const busy = () => accept.isPending || remove.isPending
 
   return (
-    <li class="v2-settings-row">
+    <li class="settings-row">
       <FriendName user={counterpart()} email={props.request.friendEmail} />
       <Show
         when={isIncoming()}
@@ -316,47 +318,64 @@ export default function FriendsTabContent() {
     field: "friends" | "requests",
     next: Friendship[]
   ) => {
-    setRetained(field, reconcile(next, { key: "id" }))
-    next.forEach((friendship, index) =>
-      setRetained(field, index, reconcile(friendship, { key: null }))
-    )
+    setRetained((state) => {
+      reconcile(next, "id")(state[field])
+      next.forEach((friendship, index) =>
+        reconcile(friendship, null)(state[field][index])
+      )
+    })
   }
   let retainedUserID: string | undefined
-  createEffect(() => {
-    const currentUserID = authUser()?.uid
-    if (shouldClearRetainedFriends(retainedUserID, currentUserID)) {
-      retainedUserID = currentUserID
-      setRetained({ friends: [], requests: [] })
+  createEffect(
+    () => authUser()?.uid,
+    (currentUserID) => {
+      if (shouldClearRetainedFriends(retainedUserID, currentUserID)) {
+        retainedUserID = currentUserID
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(friendsQuery.error, 401) ||
-      hasErrorStatus(friendsQuery.error, 403)
-    ) {
-      // Friends and requests share the same private account scope. Once either
-      // endpoint rejects that scope, neither collection is safe to retain.
-      setRetained({ friends: [], requests: [] })
-      return
+  )
+  createEffect(
+    () => ({
+      error: friendsQuery.error,
+      next: deep(queryData(friendsQuery) ?? null) ?? undefined,
+    }),
+    ({ error, next }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        // Friends and requests share the same private account scope. Once either
+        // endpoint rejects that scope, neither collection is safe to retain.
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+        return
+      }
+      if (next !== undefined) {
+        retainByFriendshipID("friends", next)
+      }
     }
-    const next = friendsQuery.data
-    if (next !== undefined) {
-      retainByFriendshipID("friends", next)
+  )
+  createEffect(
+    () => ({
+      error: requestsQuery.error,
+      next: deep(queryData(requestsQuery) ?? null) ?? undefined,
+    }),
+    ({ error, next }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetained((state) => {
+          state.friends = []
+          state.requests = []
+        })
+        return
+      }
+      if (next !== undefined) {
+        retainByFriendshipID("requests", next)
+      }
     }
-  })
-  createEffect(() => {
-    if (
-      hasErrorStatus(requestsQuery.error, 401) ||
-      hasErrorStatus(requestsQuery.error, 403)
-    ) {
-      setRetained({ friends: [], requests: [] })
-      return
-    }
-    const next = requestsQuery.data
-    if (next !== undefined) {
-      retainByFriendshipID("requests", next)
-    }
-  })
+  )
   const friends = () => retained.friends
   const requests = () => retained.requests
   const incomingRequests = createMemo(() =>
@@ -387,15 +406,15 @@ export default function FriendsTabContent() {
   }
 
   return (
-    <V2SettingsPage>
-      <V2SettingsGroup
+    <SettingsPage>
+      <SettingsGroup
         title={<T>Add a friend</T>}
         description={<T>Friends can see memories you share with them.</T>}
         labelledBy="friends-add-heading"
-        bodyClass="v2-settings-form-body"
+        bodyClass="settings-form-body"
       >
         <AddFriendCombobox />
-      </V2SettingsGroup>
+      </SettingsGroup>
 
       <Show when={requestsQuery.isError && requests().length === 0}>
         <p class="text-sm text-destructive">
@@ -404,7 +423,7 @@ export default function FriendsTabContent() {
       </Show>
 
       <Show when={requests().length > 0}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<T>Requests</T>}
           labelledBy="friends-requests-heading"
         >
@@ -422,24 +441,19 @@ export default function FriendsTabContent() {
               </For>
             </ul>
           </Show>
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Show>
 
-      <V2SettingsGroup title={<T>Friends</T>} labelledBy="friends-list-heading">
+      <SettingsGroup title={<T>Friends</T>} labelledBy="friends-list-heading">
         <Switch>
           <Match when={friendsQuery.isError && friends().length === 0}>
-            <p class="v2-settings-state text-sm text-destructive">
+            <p class="settings-state text-sm text-destructive">
               <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
-          <Match
-            when={
-              (friendsQuery.isLoading || friendsQuery.isPending) &&
-              friends().length === 0
-            }
-          >
+          <Match when={friendsQuery.isPending && friends().length === 0}>
             <div
-              class="v2-settings-state flex items-center gap-2 text-sm text-muted-foreground"
+              class="settings-state flex items-center gap-2 text-sm text-muted-foreground"
               role="status"
             >
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -447,7 +461,7 @@ export default function FriendsTabContent() {
             </div>
           </Match>
           <Match when={friends().length === 0}>
-            <V2SettingsEmpty
+            <SettingsEmpty
               icon={<Users class="h-5 w-5" />}
               title={<T>No friends yet</T>}
               description={<T>Search for someone above to send a request.</T>}
@@ -457,7 +471,7 @@ export default function FriendsTabContent() {
             <ul aria-label={t(msg("Friends"))}>
               <For each={friends()}>
                 {(friendship) => (
-                  <li class="v2-settings-row">
+                  <li class="settings-row">
                     <FriendName
                       user={friendshipCounterpart(friendship)}
                       email={friendship.friendEmail}
@@ -476,7 +490,7 @@ export default function FriendsTabContent() {
             </ul>
           </Match>
         </Switch>
-      </V2SettingsGroup>
-    </V2SettingsPage>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

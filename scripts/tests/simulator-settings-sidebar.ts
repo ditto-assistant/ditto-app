@@ -8,7 +8,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
   const original = page.viewportSize()!
   const results: Record<string, unknown>[] = []
   const main = await page.locator("#main-content").elementHandle()
-  const sidebar = page.locator(".v2-desktop-sidebar .v2-studio-sidebar")
+  const sidebar = page.locator(".desktop-sidebar .studio-sidebar")
   try {
     for (const size of [
       { width: 1440, height: 900 },
@@ -33,7 +33,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
           const nav = node.querySelector<HTMLElement>('[role="tablist"]')!
           const tabs = [...nav.querySelectorAll<HTMLElement>('[role="tab"]')]
           const footer = node.querySelector<HTMLElement>(
-            ".v2-studio-sidebar-footer"
+            ".studio-sidebar-footer"
           )!
           const frame = node.getBoundingClientRect()
           const navBox = nav.getBoundingClientRect()
@@ -61,7 +61,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
               document.querySelectorAll(
                 '[role="tablist"][aria-label="Settings sections"]'
               ).length === 1 &&
-              nav.closest(".v2-desktop-sidebar") !== null &&
+              nav.closest(".desktop-sidebar") !== null &&
               !document.querySelector(
                 '#studio-settings-content [role="tablist"]'
               ),
@@ -130,7 +130,7 @@ export async function runDesktopSettingsSidebar(page: Page, viewport: string) {
             tab?.getAttribute("aria-selected") === "true" &&
             !!document.querySelector(
               section === "general"
-                ? ".v2-account-scroll input[name=handle]"
+                ? ".account-scroll input[name=handle]"
                 : `.settings-surface-scroll[data-settings-tab="${section}"]`
             ) &&
             !!document.getElementById(tab.getAttribute("aria-controls")!)

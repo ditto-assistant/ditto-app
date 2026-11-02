@@ -57,7 +57,11 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({}),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphState: () => () => ({ ready: true, canWrite: true }),
+  useActiveGraphState: () => () => ({
+    ready: true,
+    canWrite: true,
+    kgID: "app_team",
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -65,16 +69,15 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => mocks.row?.id ?? "main",
   }),
 }))
-vi.mock("@/hooks/useSessionControl", () => ({
-  useSessionControl: (id: () => string, enabled: () => boolean) => {
-    mocks.lookup(id())
-    mocks.enabled(enabled())
+vi.mock("@/hooks/useRemoteSession", () => ({
+  useRemoteSession: (target: () => unknown) => {
+    mocks.lookup(target())
+    mocks.enabled(!!target())
     return {
       control: () => mocks.control,
       query: { refetch: vi.fn(), isPending: mocks.pending },
     }
   },
-  isRemoteControlled: (control: any) => control?.placement?.kind === "local",
 }))
 vi.mock("@/hooks/useWhatsNew", () => ({
   default: () => ({ openWhatsNew: vi.fn() }),
@@ -82,10 +85,10 @@ vi.mock("@/hooks/useWhatsNew", () => ({
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
-vi.mock("@/components/v2/V2FilesDirectory", () => ({
-  V2FilesDirectoryProvider: (props: any) => props.children,
+vi.mock("@/components/files/FilesDirectory", () => ({
+  FilesDirectoryProvider: (props: any) => props.children,
 }))
-vi.mock("@/components/v2/V2Shell", () => ({
+vi.mock("@/components/shell/Shell", () => ({
   default: (props: any) => props.chatFeed,
 }))
 vi.mock("@/components/PendingOnboardingSetups", () => ({
@@ -102,7 +105,18 @@ vi.mock("@/components/SendMessage", () => ({
 }))
 vi.mock("@/components/RemoteControlComposer", () => ({
   default: (props: any) => (
-    <div data-testid="remote-composer">{props.controlId}</div>
+    <div data-testid="remote-composer">
+      {props.controlId}
+      {!props.remote.control() && (
+        <span
+          data-testid={
+            props.remote.query.isPending
+              ? "remote-control-connecting"
+              : "remote-control-unavailable"
+          }
+        />
+      )}
+    </div>
   ),
 }))
 vi.mock("@/components/modals/CameraModal", () => ({ default: () => null }))
@@ -143,7 +157,11 @@ it("uses the host launch id for lookup and turn delivery", () => {
       <HomeScreen />
     </TranslationProvider>
   ))
-  expect(mocks.lookup).toHaveBeenLastCalledWith("host-launch")
+  expect(mocks.lookup).toHaveBeenLastCalledWith({
+    threadId: row.id,
+    graphKgId: "app_team",
+    controlId: "host-launch",
+  })
   expect(screen.getByTestId("remote-composer").textContent).toBe("host-launch")
   expect(screen.queryByTestId("ditto-composer")).toBeNull()
 })
@@ -208,7 +226,11 @@ it("controls a native MCP session with explicit launch identity", () => {
     </TranslationProvider>
   ))
   expect(mocks.enabled).toHaveBeenLastCalledWith(true)
-  expect(mocks.lookup).toHaveBeenLastCalledWith("native-launch")
+  expect(mocks.lookup).toHaveBeenLastCalledWith({
+    threadId: "native-mcp",
+    graphKgId: "app_team",
+    controlId: "native-launch",
+  })
   expect(screen.getByTestId("remote-composer").textContent).toBe(
     "native-launch"
   )

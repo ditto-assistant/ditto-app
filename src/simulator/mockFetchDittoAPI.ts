@@ -27,6 +27,11 @@ import { simulatorAutomationList } from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
+import {
+  beginSimulatorRequest,
+  discardSimulatorRequest,
+  finishSimulatorRequest,
+} from "./simulatorLatency"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -492,7 +497,7 @@ function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
 }
 
 /**
- * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
+ * The server's `kind` narrowing, mirroring artifactMatchesCategory exactly —
  * "doc" is that function's default branch: not media or a bookmark.
  */
 function simulatorArtifactMatchesKind(
@@ -1294,7 +1299,7 @@ const simulatorOpenRouterModels = [
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     supportedParameters: ["tools", "temperature"],
-    pricing: { prompt: "0.000001", completion: "0.000006", request: "0" },
+    pricing: { prompt: "0.0000001", completion: "0.0000006", request: "0" },
     free: false,
     recommended: true,
     zeroDataRetentionSupported: true,
@@ -1444,8 +1449,8 @@ const simulatorMainModel = {
   isDateTagged: false,
   attachableImageCount: 4,
   attachableAudioFiles: 0,
-  costPerMillionInputTokens: 0,
-  costPerMillionOutputTokens: 0,
+  costPerMillionInputTokens: 0.115,
+  costPerMillionOutputTokens: 0.69,
   maxReasoningLevel: 3,
   zeroDataRetentionSupported: true,
 }
@@ -7360,6 +7365,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
 ): Promise<Result<z.infer<TSchema>>> {
   try {
     const requestPath = requestPathFor(url)
+    const record = beginSimulatorRequest(requestPath, options.method ?? "GET")
     // Legacy dispatcher first: injected overrides and not-yet-ported routes win.
     // Anything it does not handle is offered to the scenario simulator, which
     // owns the resources that have been ported (see src/simulator/scenarioSim.ts).
@@ -7373,6 +7379,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       if (simulatorResponse.delayMs && simulatorResponse.delayMs > 0) {
         await delay(simulatorResponse.delayMs)
       }
+      await finishSimulatorRequest(record)
 
       if (simulatorResponse.status >= 400) {
         // Route error bodies through the same parser as production so a mocked
@@ -7414,6 +7421,8 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
       return { ok: parseResult.data }
     }
 
+    // fetchWithDittoHeaders records (and delays) the request it passes on.
+    discardSimulatorRequest(record)
     // Same FormData handling as the real client: pass a multipart body
     // through untouched so the browser sets its own boundary.
     const isForm =

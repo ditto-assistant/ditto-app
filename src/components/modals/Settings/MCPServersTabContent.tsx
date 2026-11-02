@@ -9,19 +9,18 @@ import {
   Trash2,
   Unlink,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createSignal,
   For,
   Match,
-  onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
@@ -30,10 +29,10 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  V2SettingsDisclosure,
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsDisclosure,
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
@@ -48,6 +47,7 @@ import {
 } from "@/hooks/useMCPServers"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { watchOAuthCompletion } from "@/lib/oauthCompletionWatch"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -88,30 +88,42 @@ const ServerRow: Component<{
 
   // Query resets clear TanStack's data while refetching. Keep this row's
   // resolved tool records until the same account receives a settled result.
-  createEffect(() => {
-    const uid = auth.user()?.uid
-    void toolsQuery.dataUpdatedAt
-    const error = toolsQuery.error
-    if (
-      !uid ||
-      uid !== toolsUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      toolsUID = uid
-      setToolRecords("items", [])
-      setToolsResolved(false)
-      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
-        return
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      props.server.id,
+      toolsQuery.dataUpdatedAt,
+      toolsQuery.error,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void toolsQuery.dataUpdatedAt
+      const error = toolsQuery.error
+      if (
+        !uid ||
+        uid !== toolsUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        toolsUID = uid
+        setToolRecords((state) => {
+          state.items = []
+        })
+        setToolsResolved(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{
+        tools: Array<{ name: string; description?: string }>
+      }>(["mcpServerTools", props.server.id, uid])
+      if (next !== undefined) {
+        setToolRecords((state) => {
+          reconcile(next.tools, (item) => item.name)(state.items)
+        })
+        setToolsResolved(true)
+      }
     }
-    const next = queryClient.getQueryData<{
-      tools: Array<{ name: string; description?: string }>
-    }>(["mcpServerTools", props.server.id, uid])
-    if (next !== undefined) {
-      setToolRecords("items", reconcile(next.tools, { key: "name" }))
-      setToolsResolved(true)
-    }
-  })
+  )
 
   const configSummary = () => {
     return props.server.config.url || t(msg("No URL configured"))
@@ -131,7 +143,7 @@ const ServerRow: Component<{
   }
 
   return (
-    <V2SettingsDisclosure
+    <SettingsDisclosure
       open={props.isExpanded}
       onOpenChange={() => props.onToggleExpand(props.server.id)}
       label={t(
@@ -289,12 +301,7 @@ const ServerRow: Component<{
             <T>Available Tools:</T>
           </div>
           <Switch>
-            <Match
-              when={
-                (toolsQuery.isLoading || toolsQuery.isPending) &&
-                !toolsResolved()
-              }
-            >
+            <Match when={toolsQuery.isPending && !toolsResolved()}>
               <Skeleton class="h-8 w-full" />
             </Match>
             <Match when={toolsQuery.error && !toolsResolved()}>
@@ -330,7 +337,7 @@ const ServerRow: Component<{
           </Switch>
         </div>
       </Show>
-    </V2SettingsDisclosure>
+    </SettingsDisclosure>
   )
 }
 
@@ -657,76 +664,128 @@ const MCPServersTabContent: Component = () => {
   // Keep the mounted rows and their expanded editor stable through warm query
   // resets. Read the exact authenticated cache in an effect, never from a
   // render-time projection that turns pending data into an empty list.
-  createEffect(() => {
-    const uid = auth.user()?.uid
-    void serversQuery.dataUpdatedAt
-    const error = serversQuery.error
-    if (
-      !uid ||
-      uid !== serversUID ||
-      hasErrorStatus(error, 401) ||
-      hasErrorStatus(error, 403)
-    ) {
-      serversUID = uid
-      setServerRecords("items", [])
-      setServersResolved(false)
-      setExpandedServerId(null)
-      setEditingServer(null)
-      setShowCreateForm(false)
-      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
-        return
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      serversQuery.dataUpdatedAt,
+      serversQuery.error,
+      expandedServerId(),
+      editingServer()?.id,
+    ],
+    () => {
+      const uid = auth.user()?.uid
+      void serversQuery.dataUpdatedAt
+      const error = serversQuery.error
+      if (
+        !uid ||
+        uid !== serversUID ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        serversUID = uid
+        setServerRecords((state) => {
+          state.items = []
+        })
+        setServersResolved(false)
+        setExpandedServerId(null)
+        setEditingServer(null)
+        setShowCreateForm(false)
+        if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+          return
+      }
+      const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
+        "mcpServers",
+        uid,
+      ])
+      if (next === undefined) return
+      setServerRecords((state) => {
+        reconcile(next.servers, (item) => item.id)(state.items)
+      })
+      setServersResolved(true)
+      if (
+        expandedServerId() &&
+        !next.servers.some((server) => server.id === expandedServerId())
+      )
+        setExpandedServerId(null)
+      const editingID = editingServer()?.id
+      if (editingID && !next.servers.some((server) => server.id === editingID))
+        setEditingServer(null)
     }
-    const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
-      "mcpServers",
-      uid,
-    ])
-    if (next === undefined) return
-    setServerRecords("items", reconcile(next.servers, { key: "id" }))
-    setServersResolved(true)
-    if (
-      expandedServerId() &&
-      !next.servers.some((server) => server.id === expandedServerId())
-    )
-      setExpandedServerId(null)
-    const editingID = editingServer()?.id
-    if (editingID && !next.servers.some((server) => server.id === editingID))
-      setEditingServer(null)
-  })
-  const oauthPopups = new Map<
-    Window,
-    ReturnType<typeof setInterval> | undefined
-  >()
+  )
+  // Each open sign-in window, by the server it signs in to.
+  const oauthPopups = new Map<Window, string>()
+  // One completion watch per server whose sign-in window is open.
+  const oauthWatches = new Map<string, () => void>()
+  const forgetOAuthServer = (serverId: string) => {
+    oauthWatches.get(serverId)?.()
+    for (const [popup, id] of oauthPopups)
+      if (id === serverId) oauthPopups.delete(popup)
+  }
 
   const refetchServers = () => {
     queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
   }
 
   // The OAuth callback page posts a completion hint from the popup.
-  onMount(() => {
+  onSettled(() => {
     const oauthCallbackOrigin = new URL(getAPIBaseURL(), window.location.href)
       .origin
     const handler = (event: MessageEvent) => {
       if (event.origin !== oauthCallbackOrigin) return
       const popup = event.source as Window | null
-      if (!popup || !oauthPopups.has(popup)) return
+      const serverId = popup ? oauthPopups.get(popup) : undefined
+      if (serverId === undefined) return
       if (event.data?.type !== "ditto-mcp-oauth") return
-      const timer = oauthPopups.get(popup)
-      if (timer) clearInterval(timer)
-      oauthPopups.delete(popup)
+      // This hint already announces the result; the watch would repeat it.
+      forgetOAuthServer(serverId)
       refetchServers()
       if (event.data.success) {
         toast.success("MCP server connected")
       }
     }
     window.addEventListener("message", handler)
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("message", handler)
-      for (const timer of oauthPopups.values()) {
-        if (timer) clearInterval(timer)
-      }
+      for (const stop of [...oauthWatches.values()]) stop()
       oauthPopups.clear()
-    })
+    }
   })
+
+  // The postMessage hint above only arrives while the popup still has its
+  // opener, and most authorization servers sever it (Cross-Origin-Opener-
+  // Policy), which also makes popup.closed read true at once. Ask the server
+  // instead, until it reports this server connected.
+  const watchOAuthServer = (serverId: string) => {
+    oauthWatches.get(serverId)?.()
+    const status = () =>
+      servers().find((server) => server.id === serverId)?.oauth_status
+    if (status() === "connected") {
+      // A reconnect starts connected, so its status cannot say when it
+      // finished. Refresh once, when the person comes back to this tab.
+      const refreshOnReturn = () => {
+        oauthWatches.delete(serverId)
+        refetchServers()
+      }
+      window.addEventListener("focus", refreshOnReturn, { once: true })
+      oauthWatches.set(serverId, () => {
+        window.removeEventListener("focus", refreshOnReturn)
+        oauthWatches.delete(serverId)
+      })
+      return
+    }
+    const stop = watchOAuthCompletion({
+      refresh: refetchServers,
+      isComplete: () => status() === "connected",
+      onComplete: () => {
+        forgetOAuthServer(serverId)
+        toast.success("MCP server connected")
+      },
+    })
+    oauthWatches.set(serverId, () => {
+      stop()
+      oauthWatches.delete(serverId)
+    })
+  }
 
   // Opens the server's OAuth authorization flow in a popup. Pass a pre-opened
   // popup when the triggering user gesture already happened (popup blockers
@@ -735,29 +794,19 @@ const MCPServersTabContent: Component = () => {
     const popup =
       existingPopup ??
       window.open("about:blank", "_blank", "width=600,height=720")
-    if (popup) oauthPopups.set(popup, undefined)
+    if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
-      const result = await startOAuthMutation.mutateAsync(serverId)
+      const result = await startOAuthMutation.mutate(serverId)
       if (popup && !popup.closed) {
         popup.location.href = result.authorization_url
       } else {
         window.location.assign(result.authorization_url)
       }
-      if (popup) {
-        // Fallback for browsers/flows where the postMessage hint never
-        // arrives: refetch once the popup closes.
-        const timer = setInterval(() => {
-          if (popup.closed) {
-            clearInterval(timer)
-            oauthPopups.delete(popup)
-            refetchServers()
-          }
-        }, 1000)
-        oauthPopups.set(popup, timer)
-      }
+      if (popup) watchOAuthServer(serverId)
     } catch {
       // Error handled by mutation hook
+      if (popup) oauthPopups.delete(popup)
       popup?.close()
     }
   }
@@ -776,7 +825,7 @@ const MCPServersTabContent: Component = () => {
       : undefined
     try {
       track("mcp_servers", { action: "create" })
-      const created = await createServerMutation.mutateAsync(request)
+      const created = await createServerMutation.mutate(request)
       setShowCreateForm(false)
       if (isOAuth) {
         await connectOAuth(created.id, popup)
@@ -793,7 +842,7 @@ const MCPServersTabContent: Component = () => {
 
     try {
       track("mcp_servers", { action: "update" })
-      await updateServerMutation.mutateAsync({
+      await updateServerMutation.mutate({
         id: server.id,
         request,
       })
@@ -838,28 +887,28 @@ const MCPServersTabContent: Component = () => {
   return (
     <Switch>
       <Match when={auth.isLoading()}>
-        <V2SettingsGroup
+        <SettingsGroup
           title={<Skeleton class="h-6 w-32" />}
           bodyClass="space-y-4 p-4"
         >
           <Skeleton class="h-12 w-full" />
           <Skeleton class="h-12 w-full" />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={!auth.user()}>
-        <V2SettingsGroup title={<T>Connected servers</T>}>
-          <V2SettingsEmpty
+        <SettingsGroup title={<T>Connected servers</T>}>
+          <SettingsEmpty
             icon={<Server class="h-5 w-5" />}
             title={<T>Sign in required</T>}
             description={<T>Please log in to manage your MCP servers.</T>}
           />
-        </V2SettingsGroup>
+        </SettingsGroup>
       </Match>
       <Match when={auth.user()}>
         <div class="space-y-6">
           {/* Create/Edit Form */}
           <Show when={showCreateForm() || editingServer()}>
-            <V2SettingsGroup
+            <SettingsGroup
               title={
                 <Show when={editingServer()} fallback={<T>Create Server</T>}>
                   <T>Edit Server</T>
@@ -881,11 +930,11 @@ const MCPServersTabContent: Component = () => {
                   updateServerMutation.isPending
                 }
               />
-            </V2SettingsGroup>
+            </SettingsGroup>
           </Show>
 
           {/* Servers List */}
-          <V2SettingsGroup
+          <SettingsGroup
             title={<T>Connected servers</T>}
             description={
               <T>
@@ -929,7 +978,7 @@ const MCPServersTabContent: Component = () => {
                   when={servers().length > 0}
                   fallback={
                     <Show when={!showCreateForm() && !editingServer()}>
-                      <V2SettingsEmpty
+                      <SettingsEmpty
                         icon={<Server class="h-5 w-5" />}
                         title={<T>No MCP servers configured</T>}
                         description={
@@ -957,7 +1006,7 @@ const MCPServersTabContent: Component = () => {
                 </Show>
               </Match>
             </Switch>
-          </V2SettingsGroup>
+          </SettingsGroup>
         </div>
       </Match>
     </Switch>

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -93,11 +94,13 @@ describe("ModelFamilyRow", () => {
           onSelectPill={onSelectPill}
         />
       ))
+      flush()
       const trigger = screen.getByRole(fusion ? "checkbox" : "button", {
         name: fusion ? "Remove GPT-5.6 from fusion" : "Select GPT-5.6",
       })
       expect(trigger).toHaveTextContent("Luna")
       fireEvent.click(trigger)
+      flush()
       expect(onSelectPill).toHaveBeenCalledWith(selected.name)
     }
   )
@@ -117,6 +120,7 @@ describe("ModelFamilyRow", () => {
         onSelectPill={setCurrent}
       />
     ))
+    flush()
     const radios = within(screen.getByRole("radiogroup")).getAllByRole("radio")
     radios[0].focus()
     for (const [key, index] of [
@@ -127,6 +131,7 @@ describe("ModelFamilyRow", () => {
       ["Home", 0],
     ] as const) {
       fireEvent.keyDown(document.activeElement!, { key })
+      flush()
       expect(radios[index]).toHaveFocus()
       expect(radios[index]).toHaveAttribute("aria-checked", "true")
       expect(radios.filter((radio) => radio.tabIndex === 0)).toEqual([
@@ -149,14 +154,17 @@ describe("ModelFamilyRow", () => {
         onReasoningChange={reason}
       />
     ))
+    flush()
     const family = screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
     expect(family).toBeDisabled()
     fireEvent.click(family)
+    flush()
     const effort = within(
       screen.getByRole("group", { name: "Reasoning effort" })
     )
     expect(effort.getByRole("button", { name: "Med" })).toBeDisabled()
     fireEvent.click(effort.getByRole("button", { name: "Med" }))
+    flush()
     expect(select).not.toHaveBeenCalled()
     expect(reason).not.toHaveBeenCalled()
   })
@@ -173,12 +181,15 @@ describe("ModelFamilyRow", () => {
         onReasoningChange={setEffort}
       />
     ))
+    flush()
     const group = within(
       screen.getByRole("group", { name: "Reasoning effort" })
     )
     fireEvent.click(group.getByRole("button", { name: "Med" }))
+    flush()
     expect(effort()).toBe("medium")
     fireEvent.click(group.getByRole("button", { name: "Auto" }))
+    flush()
     expect(effort()).toBe("")
     expect(group.getByRole("button", { name: "Auto" })).toHaveAttribute(
       "aria-pressed",
@@ -225,21 +236,29 @@ describe("ModelFamilyRow", () => {
     const openMenu = () => {
       if (button.getAttribute("aria-expanded") === "true") return
       fireEvent.pointerDown(button, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.pointerUp(button, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.click(button)
+      flush()
     }
     const choose = (name: string) => {
       const item = screen.getByRole("menuitem", { name })
       fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+      flush()
       fireEvent.click(item)
+      flush()
     }
     openMenu()
     expect(
       screen.getByRole("menuitem", { name: "GPT-5.6 Sol" })
     ).toHaveAttribute("data-disabled")
     fireEvent.keyDown(button, { key: "Escape" })
+    flush()
     setFull(false)
+    flush()
     openMenu()
     choose("GPT-5.6 Sol")
     expect(compare).toHaveBeenCalledWith(
@@ -247,6 +266,7 @@ describe("ModelFamilyRow", () => {
     )
     expect(onSelectPill).not.toHaveBeenCalled()
     setFull(true)
+    flush()
     openMenu()
     expect(
       screen.getByRole("menuitem", { name: "GPT-5.6 Luna" })
@@ -254,10 +274,12 @@ describe("ModelFamilyRow", () => {
     choose("GPT-5.6 Sol")
     expect(compared()).toEqual([])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
+    flush()
     const info = screen.getByRole("button", {
       name: "View details for GPT-5.6 Luna",
     })
     fireEvent.click(info)
+    flush()
     expect(details).toHaveBeenCalledWith(selected, info)
     expect(
       container.querySelector(".model-family-provider-icon svg")
@@ -339,6 +361,7 @@ describe("ModelFamilyRow", () => {
         onLongPress={() => undefined}
       />
     ))
+    flush()
 
     expect(
       screen.getAllByRole("radio").map((radio) => radio.textContent)
@@ -352,11 +375,13 @@ describe("ModelFamilyRow", () => {
     expect(document.querySelector("button button")).toBeNull()
 
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Terra Pro" }))
+    flush()
     expect(onSelectPill).toHaveBeenLastCalledWith("gpt-5.6-terra-pro")
 
     fireEvent.click(
       screen.getByRole("switch", { name: "Use GPT-5.6 Pro variants" })
     )
+    flush()
     expect(onSelectPill).toHaveBeenLastCalledWith("gpt-5.6-luna")
   })
 })

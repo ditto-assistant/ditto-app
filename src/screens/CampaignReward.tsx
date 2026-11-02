@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  isPending,
+  Loading,
   Match,
-  on,
+  refresh as refreshMemo,
   Show,
   Switch,
 } from "solid-js"
@@ -34,7 +35,7 @@ export default function CampaignReward() {
   const token = createMemo(() => {
     // Router hash changes re-read the tab's token; the helper also preserves it
     // after scrubbing the fragment or returning from authentication.
-    location.hash
+    void location.hash
     return readCampaignRewardToken()
   })
   const [pending, setPending] = createSignal(false)
@@ -47,37 +48,47 @@ export default function CampaignReward() {
   } | null>(null)
   let claimGeneration = 0
   createEffect(
-    on(
-      () => [user()?.uid, token()] as const,
-      () => {
-        claimGeneration++
-        setPending(false)
-        setError("")
-        setClaimed(null)
-      },
-      { defer: true }
-    )
+    () => [user()?.uid, token()] as const,
+    (_, previous) => {
+      if (!previous) return
+      claimGeneration++
+      setPending(false)
+      setError("")
+      setClaimed(null)
+    }
   )
-  const [preview, { refetch }] = createResource(
-    () => {
-      const account = user()
-      return account && token() ? { account, token: token() } : false
-    },
-    async ({ account, token }) => previewCampaignReward(token, account)
-  )
+  const preview = createMemo(async () => {
+    const account = user()
+    const rewardToken = token()
+    if (!account || !rewardToken) return undefined
+    try {
+      return await previewCampaignReward(rewardToken, account)
+    } catch (cause) {
+      return { err: cause, ok: undefined }
+    }
+  })
+  const [refreshingPreview, setRefreshingPreview] = createSignal("")
+  const previewKey = () => `${user()?.uid ?? ""}|${token()}`
+  const previewLoading = () =>
+    refreshingPreview() === previewKey() || isPending(preview)
+  const refetch = async () => {
+    const key = previewKey()
+    setRefreshingPreview(key)
+    try {
+      return await refreshMemo(preview)
+    } finally {
+      if (refreshingPreview() === key) setRefreshingPreview("")
+    }
+  }
   const offer = () => {
     const done = claimed()
     if (done && done.uid === user()?.uid && done.token === token())
       return done.reward
-    return preview.loading || preview.error ? undefined : preview()?.ok?.reward
+    return previewLoading() ? undefined : preview()?.ok?.reward
   }
   const failure = () =>
     error() ||
-    (preview.error
-      ? getErrorMessage(preview.error)
-      : !preview.loading && preview()?.err
-        ? getErrorMessage(preview()?.err)
-        : "")
+    (!previewLoading() && preview()?.err ? getErrorMessage(preview()?.err) : "")
   async function refreshRejectedClaim(
     accountUID: string,
     claimToken: string,
@@ -180,249 +191,263 @@ export default function CampaignReward() {
             <T>Your Ditto reward</T>
           </CardTitle>
         </CardHeader>
-        <CardContent class="space-y-5">
-          <Show
-            when={!isLoading()}
-            fallback={
-              <p>
-                <T>Loading your account…</T>
-              </p>
-            }
-          >
+        <Loading
+          fallback={
+            <p class="p-6">
+              <T>Checking your reward…</T>
+            </p>
+          }
+        >
+          <CardContent class="space-y-5">
             <Show
-              when={token()}
+              when={!isLoading()}
               fallback={
-                <p role="alert">
-                  <T>Open the reward link you received to continue.</T>
+                <p>
+                  <T>Loading your account…</T>
                 </p>
               }
             >
               <Show
-                when={user()}
+                when={token()}
                 fallback={
-                  <div class="space-y-4">
-                    <p class="text-sm text-muted-foreground">
-                      <T>
-                        Sign in with the approved email to review your reward.
-                        No card is required.
-                      </T>
-                    </p>
-                    <div class="flex gap-3">
-                      <Button
-                        onClick={() => navigate("/login?redirect=%2Frewards")}
-                      >
-                        <T>Sign in</T>
-                      </Button>
-                      <Button
-                        variant="outline"
-                        onClick={() => navigate("/signup?redirect=%2Frewards")}
-                      >
-                        <T>Create an account</T>
-                      </Button>
-                    </div>
-                  </div>
+                  <p role="alert">
+                    <T>Open the reward link you received to continue.</T>
+                  </p>
                 }
               >
-                <ActingAccountChooser
-                  id="campaign-reward"
-                  heading={<T>Claiming as</T>}
-                  disabled={pending()}
-                  onBeforeSwitch={() => {
-                    setError("")
-                    setClaimed(null)
-                  }}
-                  onPendingChange={setSwitching}
-                />
-                <Show when={failure()}>
-                  <p role="alert" class="text-sm text-destructive">
-                    {failure()}
-                  </p>
-                  <Show
-                    when={
-                      !preview.loading &&
-                      (error() || preview.error || preview()?.err)
-                    }
-                  >
-                    <Button
-                      variant="outline"
-                      disabled={pending() || switching()}
-                      onClick={() => void refresh()}
-                    >
-                      <T>Retry preview</T>
-                    </Button>
-                  </Show>
-                </Show>
-                <Show when={preview.loading}>
-                  <p>
-                    <T>Checking your reward…</T>
-                  </p>
-                </Show>
-                <Show when={offer()}>
-                  {(reward) => (
+                <Show
+                  when={user()}
+                  fallback={
                     <div class="space-y-4">
-                      {/* The benefit is whatever the server's benefitKind says:
+                      <p class="text-sm text-muted-foreground">
+                        <T>
+                          Sign in with the approved email to review your reward.
+                          No card is required.
+                        </T>
+                      </p>
+                      <div class="flex gap-3">
+                        <Button
+                          onClick={() => navigate("/login?redirect=%2Frewards")}
+                        >
+                          <T>Sign in</T>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          onClick={() =>
+                            navigate("/signup?redirect=%2Frewards")
+                          }
+                        >
+                          <T>Create an account</T>
+                        </Button>
+                      </div>
+                    </div>
+                  }
+                >
+                  <ActingAccountChooser
+                    id="campaign-reward"
+                    heading={<T>Claiming as</T>}
+                    disabled={pending()}
+                    onBeforeSwitch={() => {
+                      setError("")
+                      setClaimed(null)
+                    }}
+                    onPendingChange={setSwitching}
+                  />
+                  <Show when={failure()}>
+                    <p role="alert" class="text-sm text-destructive">
+                      {failure()}
+                    </p>
+                    <Show
+                      when={!previewLoading() && (error() || preview()?.err)}
+                    >
+                      <Button
+                        variant="outline"
+                        disabled={pending() || switching()}
+                        onClick={() => void refresh()}
+                      >
+                        <T>Retry preview</T>
+                      </Button>
+                    </Show>
+                  </Show>
+                  <Show when={previewLoading()}>
+                    <p>
+                      <T>Checking your reward…</T>
+                    </p>
+                  </Show>
+                  <Show when={offer()}>
+                    {(reward) => (
+                      <div class="space-y-4">
+                        {/* The benefit is whatever the server's benefitKind says:
                           a plan grant for Free/Flex payers, credit for paid
                           ones. An unknown kind makes no plan or subscription
                           claim (DITTO-823 F1). */}
-                      <Switch
-                        fallback={
-                          <p class="text-lg font-semibold">
-                            <T>
-                              <Var>
-                                {formatDollarBalance(reward().creditUnits)}
-                              </Var>{" "}
-                              Ditto reward
-                            </T>
-                          </p>
-                        }
-                      >
-                        <Match when={reward().benefitKind === "plus_month"}>
-                          <div>
-                            <p class="text-lg font-semibold">
-                              <T>One month of Plus, free</T>
-                            </p>
-                            <p class="mt-2 text-sm text-muted-foreground">
-                              <T>
-                                Includes{" "}
-                                <Var>
-                                  {formatDollarBalance(reward().creditUnits)}
-                                </Var>{" "}
-                                of usage credits. The month starts when you
-                                claim it.
-                              </T>
-                            </p>
-                            <p class="mt-2 text-sm text-muted-foreground">
-                              <T>
-                                No card, automatic renewal or charge. Purchased
-                                credits remain after the reward ends.
-                              </T>
-                            </p>
-                          </div>
-                        </Match>
-                        <Match when={reward().benefitKind === "pro_3_months"}>
-                          <div>
-                            <p class="text-lg font-semibold">
-                              <T>Three months of Pro, free</T>
-                            </p>
-                            <p class="mt-2 text-sm text-muted-foreground">
-                              <T>
-                                Includes{" "}
-                                <Var>
-                                  {formatDollarBalance(
-                                    reward().creditUnits / 3
-                                  )}
-                                </Var>{" "}
-                                of usage credits each month. The three months
-                                start when you claim them.
-                              </T>
-                            </p>
-                            <p class="mt-2 text-sm text-muted-foreground">
-                              <T>
-                                No card, automatic renewal or charge. Purchased
-                                credits remain after the reward ends.
-                              </T>
-                            </p>
-                          </div>
-                        </Match>
-                        <Match when={reward().benefitKind === "usage_credit"}>
-                          <div>
+                        <Switch
+                          fallback={
                             <p class="text-lg font-semibold">
                               <T>
                                 <Var>
                                   {formatDollarBalance(reward().creditUnits)}
                                 </Var>{" "}
-                                in usage credits
+                                Ditto reward
                               </T>
                             </p>
-                            <p class="mt-2 text-sm text-muted-foreground">
-                              <T>
-                                Your paid subscription and included monthly
-                                allowance stay unchanged.
-                              </T>
-                            </p>
-                          </div>
-                        </Match>
-                      </Switch>
-                      <p class="text-sm text-muted-foreground">
-                        <T>
-                          Usage is prepaid. Extra usage requires available
-                          credits. Auto-top-up remains a separate opt-in.
-                        </T>
-                      </p>
-                      <Show
-                        when={reward().status === "redeemed"}
-                        fallback={
-                          <Show
-                            when={reward().status === "pending"}
-                            fallback={
-                              <p role="alert" class="text-sm text-destructive">
-                                <T>This reward is no longer available.</T>
+                          }
+                        >
+                          <Match when={reward().benefitKind === "plus_month"}>
+                            <div>
+                              <p class="text-lg font-semibold">
+                                <T>One month of Plus, free</T>
                               </p>
-                            }
-                          >
-                            <Button
-                              class="w-full"
-                              disabled={pending() || switching()}
-                              onClick={() => void claim()}
-                            >
-                              <T>Claim reward</T>
-                            </Button>
-                          </Show>
-                        }
-                      >
-                        <p role="status" class="font-medium">
-                          <T>Reward claimed</T>
+                              <p class="mt-2 text-sm text-muted-foreground">
+                                <T>
+                                  Includes{" "}
+                                  <Var>
+                                    {formatDollarBalance(reward().creditUnits)}
+                                  </Var>{" "}
+                                  of usage credits. The month starts when you
+                                  claim it.
+                                </T>
+                              </p>
+                              <p class="mt-2 text-sm text-muted-foreground">
+                                <T>
+                                  No card, automatic renewal or charge.
+                                  Purchased credits remain after the reward
+                                  ends.
+                                </T>
+                              </p>
+                            </div>
+                          </Match>
+                          <Match when={reward().benefitKind === "pro_3_months"}>
+                            <div>
+                              <p class="text-lg font-semibold">
+                                <T>Three months of Pro, free</T>
+                              </p>
+                              <p class="mt-2 text-sm text-muted-foreground">
+                                <T>
+                                  Includes{" "}
+                                  <Var>
+                                    {formatDollarBalance(
+                                      reward().creditUnits / 3
+                                    )}
+                                  </Var>{" "}
+                                  of usage credits each month. The three months
+                                  start when you claim them.
+                                </T>
+                              </p>
+                              <p class="mt-2 text-sm text-muted-foreground">
+                                <T>
+                                  No card, automatic renewal or charge.
+                                  Purchased credits remain after the reward
+                                  ends.
+                                </T>
+                              </p>
+                            </div>
+                          </Match>
+                          <Match when={reward().benefitKind === "usage_credit"}>
+                            <div>
+                              <p class="text-lg font-semibold">
+                                <T>
+                                  <Var>
+                                    {formatDollarBalance(reward().creditUnits)}
+                                  </Var>{" "}
+                                  in usage credits
+                                </T>
+                              </p>
+                              <p class="mt-2 text-sm text-muted-foreground">
+                                <T>
+                                  Your paid subscription and included monthly
+                                  allowance stay unchanged.
+                                </T>
+                              </p>
+                            </div>
+                          </Match>
+                        </Switch>
+                        <p class="text-sm text-muted-foreground">
+                          <T>
+                            Usage is prepaid. Extra usage requires available
+                            credits. Auto-top-up remains a separate opt-in.
+                          </T>
                         </p>
                         <Show
-                          when={
-                            reward().benefitUntil &&
-                            reward().benefitKind === "plus_month"
+                          when={reward().status === "redeemed"}
+                          fallback={
+                            <Show
+                              when={reward().status === "pending"}
+                              fallback={
+                                <p
+                                  role="alert"
+                                  class="text-sm text-destructive"
+                                >
+                                  <T>This reward is no longer available.</T>
+                                </p>
+                              }
+                            >
+                              <Button
+                                class="w-full"
+                                disabled={pending() || switching()}
+                                onClick={() => void claim()}
+                              >
+                                <T>Claim reward</T>
+                              </Button>
+                            </Show>
                           }
                         >
-                          <p class="text-sm">
-                            <T>
-                              Plus ends{" "}
-                              <Var>
-                                {new Date(
-                                  reward().benefitUntil!
-                                ).toLocaleString()}
-                              </Var>{" "}
-                              without charging. Any paid upgrade stays in place.
-                            </T>
+                          <p role="status" class="font-medium">
+                            <T>Reward claimed</T>
                           </p>
+                          <Show
+                            when={
+                              reward().benefitUntil &&
+                              reward().benefitKind === "plus_month"
+                            }
+                          >
+                            <p class="text-sm">
+                              <T>
+                                Plus ends{" "}
+                                <Var>
+                                  {new Date(
+                                    reward().benefitUntil!
+                                  ).toLocaleString()}
+                                </Var>{" "}
+                                without charging. Any paid upgrade stays in
+                                place.
+                              </T>
+                            </p>
+                          </Show>
+                          <Show
+                            when={
+                              reward().benefitUntil &&
+                              reward().benefitKind === "pro_3_months"
+                            }
+                          >
+                            <p class="text-sm">
+                              <T>
+                                Pro ends{" "}
+                                <Var>
+                                  {new Date(
+                                    reward().benefitUntil!
+                                  ).toLocaleString()}
+                                </Var>{" "}
+                                without charging. Any paid upgrade stays in
+                                place.
+                              </T>
+                            </p>
+                          </Show>
+                          <Button
+                            class="w-full"
+                            onClick={() => navigate("/settings/usage")}
+                          >
+                            <T>View plans and usage</T>
+                          </Button>
                         </Show>
-                        <Show
-                          when={
-                            reward().benefitUntil &&
-                            reward().benefitKind === "pro_3_months"
-                          }
-                        >
-                          <p class="text-sm">
-                            <T>
-                              Pro ends{" "}
-                              <Var>
-                                {new Date(
-                                  reward().benefitUntil!
-                                ).toLocaleString()}
-                              </Var>{" "}
-                              without charging. Any paid upgrade stays in place.
-                            </T>
-                          </p>
-                        </Show>
-                        <Button
-                          class="w-full"
-                          onClick={() => navigate("/settings/usage")}
-                        >
-                          <T>View plans and usage</T>
-                        </Button>
-                      </Show>
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </Show>
                 </Show>
               </Show>
             </Show>
-          </Show>
-        </CardContent>
+          </CardContent>
+        </Loading>
       </Card>
     </main>
   )

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
-import { Route, Router } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
+
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -25,13 +26,14 @@ const CALLBACK_URL = "/connect/oauth/slack?code=code-1&state=state-1"
 
 const renderCallback = () =>
   render(() => (
-    <Router url={CALLBACK_URL}>
-      <Route
-        path="/connect/oauth/:provider"
-        component={ConnectorOAuthCallback}
-      />
-      <Route path="*" component={() => <p>left the callback</p>} />
-    </Router>
+    <TestRouter
+      routes={[
+        { path: "/connect/oauth/:provider", component: ConnectorOAuthCallback },
+
+        { path: "*", component: () => <p>left the callback</p> },
+      ]}
+      url={CALLBACK_URL}
+    />
   ))
 
 describe("ConnectorOAuthCallback", () => {

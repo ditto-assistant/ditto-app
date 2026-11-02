@@ -5,7 +5,7 @@ import {
   Plus,
   ShieldCheck,
   Trash2,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
@@ -16,7 +16,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import type { CrossAppGrant } from "@/api/crossAppGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -62,56 +62,61 @@ const CrossAppInterop: Component = () => {
     (CrossAppGrant & { key: string })[]
   >([])
   let uid = user()?.uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    void storeApps.dataUpdatedAt
-    void grantsQuery.dataUpdatedAt
-    const apps = nextUID
-      ? client.getQueryData<NonNullable<typeof storeApps.data>>([
-          "storeApps",
-          nextUID,
-        ])
-      : undefined
-    const grants = nextUID
-      ? client.getQueryData<NonNullable<typeof grantsQuery.data>>([
-          "crossAppGrants",
-          nextUID,
-        ])
-      : undefined
-    const denied =
-      hasErrorStatus(storeApps.error, 401) ||
-      hasErrorStatus(storeApps.error, 403) ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    if (!nextUID || nextUID !== uid || denied) {
-      setAppsData(undefined)
-      setGrantsData(undefined)
-      setApprovedRows(reconcile([], { key: "appId" }))
-      setActiveRows(reconcile([], { key: "key" }))
-      setGranteeAppID("")
-      setGranterAppID("")
-    }
-    uid = nextUID
-    if (!nextUID || denied) return
-    if (apps) {
-      setAppsData(() => apps)
-      setApprovedRows(reconcile(apps.apps ?? [], { key: "appId" }))
-    }
-    if (grants) {
-      setGrantsData(() => grants)
-      setActiveRows(
-        reconcile(
-          (grants.grants ?? [])
-            .filter((g) => g.status === "active")
-            .map((g) => ({
-              ...g,
-              key: JSON.stringify([g.granteeAppID, g.granterAppID, g.scope]),
-            })),
-          { key: "key" }
+  createEffect(
+    () => {
+      const nextUID = user()?.uid
+      void storeApps.dataUpdatedAt
+      void grantsQuery.dataUpdatedAt
+      const apps = nextUID
+        ? client.getQueryData<NonNullable<typeof storeApps.data>>([
+            "storeApps",
+            nextUID,
+          ])
+        : undefined
+      const grants = nextUID
+        ? client.getQueryData<NonNullable<typeof grantsQuery.data>>([
+            "crossAppGrants",
+            nextUID,
+          ])
+        : undefined
+      const denied =
+        hasErrorStatus(storeApps.error, 401) ||
+        hasErrorStatus(storeApps.error, 403) ||
+        hasErrorStatus(grantsQuery.error, 401) ||
+        hasErrorStatus(grantsQuery.error, 403)
+      return { nextUID, apps, grants, denied }
+    },
+    ({ nextUID, apps, grants, denied }) => {
+      if (!nextUID || nextUID !== uid || denied) {
+        setAppsData(undefined)
+        setGrantsData(undefined)
+        setApprovedRows(reconcile([], "appId"))
+        setActiveRows(reconcile([], "key"))
+        setGranteeAppID("")
+        setGranterAppID("")
+      }
+      uid = nextUID
+      if (!nextUID || denied) return
+      if (apps) {
+        setAppsData(() => apps)
+        setApprovedRows(reconcile(apps.apps ?? [], "appId"))
+      }
+      if (grants) {
+        setGrantsData(() => grants)
+        setActiveRows(
+          reconcile(
+            (grants.grants ?? [])
+              .filter((g) => g.status === "active")
+              .map((g) => ({
+                ...g,
+                key: JSON.stringify([g.granteeAppID, g.granterAppID, g.scope]),
+              })),
+            "key"
+          )
         )
-      )
+      }
     }
-  })
+  )
 
   // Approved, listed apps — the only apps eligible for cross-app interop on
   // either end. Used both as the picker options and to resolve display names.
@@ -128,15 +133,18 @@ const CrossAppInterop: Component = () => {
     approvedApps().filter((a) => a.appId && a.appId !== granteeAppID())
   )
 
-  createEffect(() => {
-    const ids = new Set(approvedApps().map((app) => app.appId))
-    if (!ids.has(granteeAppID())) setGranteeAppID("")
-    if (
-      granterAppID() === granteeAppID() ||
-      (granterAppID() !== ALLOW_ALL && !ids.has(granterAppID()))
-    )
-      setGranterAppID("")
-  })
+  createEffect(
+    () => ({
+      ids: new Set(approvedApps().map((app) => app.appId)),
+      grantee: granteeAppID(),
+      granter: granterAppID(),
+    }),
+    ({ ids, grantee, granter }) => {
+      if (!ids.has(grantee)) setGranteeAppID("")
+      if (granter === grantee || (granter !== ALLOW_ALL && !ids.has(granter)))
+        setGranterAppID("")
+    }
+  )
   const canGrant = createMemo(
     () => !!granteeAppID() && !!granterAppID() && !grant.isPending
   )
@@ -148,25 +156,23 @@ const CrossAppInterop: Component = () => {
     const isAllowAll = granterSel === ALLOW_ALL
 
     const doGrant = () => {
-      grant.mutate(
-        {
+      grant
+        .mutate({
           granteeAppID: grantee,
           granterAppID: isAllowAll ? "" : granterSel,
-        },
-        {
-          onSuccess: () => {
-            setGranteeAppID("")
-            setGranterAppID("")
-          },
-        }
-      )
+        })
+        .then(() => {
+          setGranteeAppID("")
+          setGranterAppID("")
+        })
+        .catch(() => {})
     }
 
     if (isAllowAll) {
       // Allow-all is broad and de-emphasized: confirm deliberately.
       showConfirmationDialog({
         title: t(msg("Allow access to ALL your app workspaces?")),
-        content: (
+        content: () => (
           <span>
             <span class="font-medium">{appName(grantee)}</span>{" "}
             <T>
@@ -189,7 +195,7 @@ const CrossAppInterop: Component = () => {
   const confirmRevoke = (g: CrossAppGrant) => {
     showConfirmationDialog({
       title: t(msg("Revoke cross-app access?")),
-      content: (
+      content: () => (
         <span>
           <span class="font-medium">{appName(g.granteeAppID)}</span>{" "}
           <T>will no longer be able to read</T>{" "}
@@ -247,12 +253,7 @@ const CrossAppInterop: Component = () => {
               onRetry={() => grantsQuery.refetch()}
             />
           </Match>
-          <Match
-            when={
-              grantsData() === undefined &&
-              (grantsQuery.isLoading || grantsQuery.isPending)
-            }
-          >
+          <Match when={grantsData() === undefined && grantsQuery.isPending}>
             <p class="text-sm text-muted-foreground">
               <T>Loading…</T>
             </p>
@@ -325,12 +326,7 @@ const CrossAppInterop: Component = () => {
               onRetry={() => storeApps.refetch()}
             />
           </Match>
-          <Match
-            when={
-              appsData() === undefined &&
-              (storeApps.isLoading || storeApps.isPending)
-            }
-          >
+          <Match when={appsData() === undefined && storeApps.isPending}>
             <p class="text-sm text-muted-foreground">
               <T>Loading apps…</T>
             </p>

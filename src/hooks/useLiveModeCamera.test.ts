@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -133,25 +134,38 @@ afterEach(() => {
 
 describe("live camera lifecycle", () => {
   it("handles loadeddata firing during play and publishes a reactive full-frame preview", async () => {
+    flush()
     expect(media.enumerateDevices).not.toHaveBeenCalled()
     await hook.startCamera(opts())
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(hook.getVideoElement()).toBe(videos[0])
+    flush()
     expect(hook.cameras()).toEqual([
       { deviceId: "front", label: "Front camera" },
       { deviceId: "back", label: "Back camera" },
     ])
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(canvases[0].width).toBe(640)
+    flush()
     expect(canvases[0].height).toBe(360)
+    flush()
     expect(drawImage).toHaveBeenCalledWith(videos[0], 0, 0, 640, 360)
+    flush()
     expect(onFrame).toHaveBeenCalledExactlyOnceWith("aW1hZ2U=", "image/jpeg")
     hook.stopCamera()
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(videos[0].srcObject).toBeNull()
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(2000)
+    flush()
     expect(onFrame).toHaveBeenCalledTimes(1)
   })
 
@@ -165,8 +179,11 @@ describe("live camera lifecycle", () => {
     }
     await hook.startCamera(opts())
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(drawImage).toHaveBeenCalledExactlyOnceWith(videos[0], 0, 0, 270, 480)
+    flush()
     expect(canvases[0].width).toBe(270)
+    flush()
     expect(canvases[0].height).toBe(480)
   })
 
@@ -174,17 +191,23 @@ describe("live camera lifecycle", () => {
     const pending = deferred<MediaStream>()
     media.getUserMedia.mockReturnValueOnce(pending.promise)
     const start = hook.startCamera(opts())
+    flush()
     expect(hook.startCamera(opts())).toBe(start)
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()
     hook.stopCamera()
     await hook.startCamera(opts())
     const stale = cameraStream("front")
     pending.resolve(stale.stream)
     await start
+    flush()
     expect(stale.track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(hook.getVideoElement()).toBe(videos[0])
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -195,10 +218,14 @@ describe("live camera lifecycle", () => {
     await expect(hook.startCamera(opts())).rejects.toMatchObject({
       name: "NotAllowedError",
     })
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(media.enumerateDevices).not.toHaveBeenCalled()
     await hook.startCamera(opts())
+    flush()
     expect(hook.cameraOn()).toBe(true)
   })
 
@@ -207,8 +234,11 @@ describe("live camera lifecycle", () => {
       throw new Error("Playback failed")
     }
     await expect(hook.startCamera(opts())).rejects.toThrow("Playback failed")
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -219,14 +249,22 @@ describe("live camera lifecycle", () => {
     await expect(hook.startCamera(opts())).rejects.toMatchObject({
       name: "NotReadableError",
     })
+    flush()
     expect(onError).not.toHaveBeenCalled()
+    flush()
     expect(ended.track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(vi.getTimerCount()).toBe(0)
     await hook.startCamera(opts())
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(hook.getVideoElement()).not.toBeNull()
   })
 
@@ -236,8 +274,11 @@ describe("live camera lifecycle", () => {
     await settle()
     hook.stopCamera()
     await pending
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -247,7 +288,9 @@ describe("live camera lifecycle", () => {
     const rejected = expect(pending).rejects.toThrow("did not become ready")
     await vi.advanceTimersByTimeAsync(10_000)
     await rejected
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.cameraOn()).toBe(false)
   })
 
@@ -256,16 +299,23 @@ describe("live camera lifecycle", () => {
     const pending = deferred<MediaStream>()
     media.getUserMedia.mockReturnValueOnce(pending.promise)
     const switching = hook.flipCamera()
+    flush()
     expect(hook.flipCamera()).toBe(switching)
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(hook.cameraBusy()).toBe(true)
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).not.toHaveBeenCalled()
     const back = cameraStream("back")
     pending.resolve(back.stream)
     await switching
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -276,8 +326,10 @@ describe("live camera lifecycle", () => {
       },
     })
     await vi.advanceTimersByTimeAsync(2000)
+    flush()
     expect(onFrame).toHaveBeenCalledTimes(2)
     hook.stopCamera()
+    flush()
     expect(back.track.stop).toHaveBeenCalledOnce()
   })
 
@@ -289,11 +341,16 @@ describe("live camera lifecycle", () => {
     await expect(hook.selectCamera("back")).rejects.toMatchObject({
       name: "NotReadableError",
     })
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(hook.selectedCameraId()).toBe("front")
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledTimes(3)
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -305,8 +362,10 @@ describe("live camera lifecycle", () => {
     ])
     await hook.startCamera(opts())
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("front")
   })
 
@@ -324,8 +383,10 @@ describe("live camera lifecycle", () => {
       return source.stream
     })
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("")
     await hook.flipCamera()
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -335,6 +396,7 @@ describe("live camera lifecycle", () => {
       },
     })
     await hook.flipCamera()
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -343,9 +405,12 @@ describe("live camera lifecycle", () => {
         facingMode: { exact: "user" },
       },
     })
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(sources[1].track.stop).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -370,9 +435,12 @@ describe("live camera lifecycle", () => {
       }
     )
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("front")
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -382,7 +450,9 @@ describe("live camera lifecycle", () => {
       },
     })
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -391,14 +461,18 @@ describe("live camera lifecycle", () => {
         facingMode: { exact: "environment" },
       },
     })
+    flush()
     expect(sources.map((source) => source.track.deviceId)).toEqual([
       "back",
       "front",
       "back",
     ])
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(sources[1].track.stop).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -416,13 +490,17 @@ describe("live camera lifecycle", () => {
     })
     media.getUserMedia.mockResolvedValueOnce(back.stream)
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
     await expect(hook.flipCamera()).rejects.toMatchObject({
       info: { title: "Camera Switch Unavailable" },
     })
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()
+    flush()
     expect(back.track.stop).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -431,9 +509,12 @@ describe("live camera lifecycle", () => {
     front.track.label = "Front camera"
     media.getUserMedia.mockResolvedValueOnce(front.stream)
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("front")
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
+    flush()
     expect(front.track.stop).toHaveBeenCalledOnce()
   })
 
@@ -446,8 +527,10 @@ describe("live camera lifecycle", () => {
     front.track.getSettings.mockReturnValue({ groupId: "one" })
     media.getUserMedia.mockResolvedValueOnce(front.stream)
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("front")
     await hook.flipCamera()
+    flush()
     expect(hook.selectedCameraId()).toBe("back")
   })
 
@@ -463,6 +546,7 @@ describe("live camera lifecycle", () => {
     })
     media.getUserMedia.mockResolvedValueOnce(unknown.stream)
     await hook.startCamera(opts())
+    flush()
     expect(hook.selectedCameraId()).toBe("")
     await expect(hook.flipCamera()).rejects.toMatchObject({
       info: {
@@ -470,10 +554,14 @@ describe("live camera lifecycle", () => {
         message: expect.stringContaining("Camera sharing is still on"),
       },
     })
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()
+    flush()
     expect(unknown.track.stop).not.toHaveBeenCalled()
+    flush()
     expect(hook.cameraOn()).toBe(true)
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -492,7 +580,9 @@ describe("live camera lifecycle", () => {
     await expect(hook.flipCamera()).rejects.toMatchObject({
       name: "OverconstrainedError",
     })
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledTimes(3)
+    flush()
     expect(media.getUserMedia).toHaveBeenLastCalledWith({
       audio: false,
       video: {
@@ -501,9 +591,12 @@ describe("live camera lifecycle", () => {
         facingMode: { ideal: "user" },
       },
     })
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -520,8 +613,11 @@ describe("live camera lifecycle", () => {
     await expect(hook.flipCamera()).rejects.toMatchObject({
       info: { title: "Camera Switch Unavailable" },
     })
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()
+    flush()
     expect(front.track.stop).not.toHaveBeenCalled()
+    flush()
     expect(hook.cameraOn()).toBe(true)
   })
 
@@ -529,11 +625,14 @@ describe("live camera lifecycle", () => {
     const devices = deferred<MediaDeviceInfo[]>()
     media.enumerateDevices.mockReturnValueOnce(devices.promise)
     await hook.startCamera(opts())
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(hook.getVideoElement()).toBe(videos[0])
     hook.stopCamera()
     devices.resolve([])
     await settle()
+    flush()
     expect(hook.cameraOn()).toBe(false)
   })
 
@@ -545,9 +644,13 @@ describe("live camera lifecycle", () => {
     await expect(hook.selectCamera("back")).rejects.toMatchObject({
       name: "NotFoundError",
     })
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(hook.cameraBusy()).toBe(false)
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -560,8 +663,11 @@ describe("live camera lifecycle", () => {
     const late = cameraStream("back")
     pending.resolve(late.stream)
     await switching
+    flush()
     expect(late.track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(media.getUserMedia).toHaveBeenCalledTimes(2)
   })
 
@@ -570,15 +676,20 @@ describe("live camera lifecycle", () => {
     media.enumerateDevices.mockResolvedValue([])
     media.dispatchEvent(new Event("devicechange"))
     await settle()
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(sources[0].track.stop).not.toHaveBeenCalled()
+    flush()
     expect(onError).not.toHaveBeenCalled()
   })
 
   it("stops and notifies when a camera track ends or its device disappears", async () => {
     await hook.startCamera(opts())
     sources[0].track.dispatchEvent(new Event("ended"))
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(onError).toHaveBeenCalledOnce()
     await hook.startCamera(opts())
     media.enumerateDevices.mockResolvedValue([
@@ -586,7 +697,9 @@ describe("live camera lifecycle", () => {
     ])
     media.dispatchEvent(new Event("devicechange"))
     await settle()
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(onError).toHaveBeenCalledTimes(2)
   })
 
@@ -594,10 +707,13 @@ describe("live camera lifecycle", () => {
     const canSendFrame = vi.fn(() => false)
     await hook.startCamera({ ...opts(), canSendFrame })
     await vi.advanceTimersByTimeAsync(2000)
+    flush()
     expect(drawImage).not.toHaveBeenCalled()
+    flush()
     expect(onFrame).not.toHaveBeenCalled()
     canSendFrame.mockReturnValue(true)
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledOnce()
   })
 
@@ -607,12 +723,17 @@ describe("live camera lifecycle", () => {
       throw new Error("Encoding failed")
     })
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(hook.cameraOn()).toBe(false)
+    flush()
     expect(hook.getVideoElement()).toBeNull()
+    flush()
     expect(onError).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ message: "Encoding failed" })
     )
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -622,13 +743,19 @@ describe("live camera lifecycle", () => {
       throw new Error("Transient delivery failure")
     })
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(hook.cameraOn()).toBe(true)
+    flush()
     expect(sources[0].track.stop).not.toHaveBeenCalled()
+    flush()
     expect(onError).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1000)
+    flush()
     expect(onFrame).toHaveBeenCalledTimes(2)
     hook.stopCamera()
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -636,8 +763,11 @@ describe("live camera lifecycle", () => {
     const removed = vi.spyOn(media, "removeEventListener")
     await hook.startCamera(opts())
     dispose()
+    flush()
     expect(sources[0].track.stop).toHaveBeenCalledOnce()
+    flush()
     expect(removed).toHaveBeenCalledWith("devicechange", expect.any(Function))
+    flush()
     expect(vi.getTimerCount()).toBe(0)
   })
 })

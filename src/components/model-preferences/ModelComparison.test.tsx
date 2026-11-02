@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -176,18 +177,21 @@ describe("ModelComparison", () => {
               setModels((current) =>
                 current.filter((item) => item.name !== removed.name)
               )
+              flush()
             }}
           />
         )
       },
       { container: document.getElementById("root")! }
     )
+    flush()
     await screen.findByRole("dialog")
     const removePro = screen.getByRole("button", {
       name: "Remove Example Pro from comparison",
     })
     removePro.focus()
     fireEvent.click(removePro)
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("dialog")).toContainElement(
         document.activeElement as HTMLElement
@@ -201,6 +205,7 @@ describe("ModelComparison", () => {
         name: "Remove Example Standard from comparison",
       })
     )
+    flush()
     expect(onRemove).toHaveBeenLastCalledWith(standard)
     expect(screen.queryByRole("table")).not.toBeInTheDocument()
     expect(
@@ -238,6 +243,7 @@ describe("ModelComparison", () => {
                   onOpenChange={(value) => {
                     onOpenChange(value)
                     setOpen(value)
+                    flush()
                   }}
                   onRemove={() => undefined}
                 />
@@ -246,6 +252,7 @@ describe("ModelComparison", () => {
           },
           { container: document.getElementById("root")! }
         )
+        flush()
         const trigger = screen.getByRole("button", { name: "Open comparison" })
         vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
           width: 100,
@@ -260,10 +267,15 @@ describe("ModelComparison", () => {
         })
         trigger.focus()
         fireEvent.click(trigger)
+        flush()
         await screen.findByRole("dialog")
-        if (method === "Escape")
+        if (method === "Escape") {
           fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
-        else fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+          flush()
+        } else {
+          fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+          flush()
+        }
         await waitFor(() =>
           expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
         )

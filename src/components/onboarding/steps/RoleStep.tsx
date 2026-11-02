@@ -14,7 +14,7 @@ import {
   Settings2,
   TrendingUp,
 } from "lucide-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import type { OnboardingRole } from "@/api/onboardingProfile"
 import StepFrame from "@/components/onboarding/StepFrame"
 import {
@@ -23,6 +23,7 @@ import {
 } from "@/components/onboarding/onboardingModel"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 const ROLE_ICONS: Record<
   OnboardingRole,
@@ -101,7 +102,7 @@ export default function RoleStep(props: {
               <button
                 type="button"
                 role="radio"
-                aria-checked={checked()}
+                aria-checked={checked() ? "true" : "false"}
                 data-role={option.id}
                 class={cn(
                   "group relative flex min-h-[5.5rem] flex-col items-start gap-2 rounded-xl border border-border p-4 text-left transition-colors",
@@ -137,7 +138,7 @@ export default function RoleStep(props: {
           </span>
           <input
             type="text"
-            maxLength={80}
+            maxlength={80}
             value={detail()}
             onInput={(event) => setDetail(event.currentTarget.value)}
             placeholder={t(msg("e.g. Real estate agent"))}

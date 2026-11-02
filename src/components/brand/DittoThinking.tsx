@@ -1,7 +1,8 @@
-import { type JSX, mergeProps, Show, splitProps } from "solid-js"
+import { merge, omit, Show } from "solid-js"
 import { cn } from "@/lib/utils"
 import DittoSweepGlyph from "./DittoSweepGlyph"
 import "./brand.css"
+import type { JSX } from "@solidjs/web"
 
 export interface DittoThinkingProps extends JSX.HTMLAttributes<HTMLDivElement> {
   /** Glyph size in px. */
@@ -17,8 +18,9 @@ export interface DittoThinkingProps extends JSX.HTMLAttributes<HTMLDivElement> {
  * purely decorative.
  */
 const DittoThinking = (props: DittoThinkingProps) => {
-  const merged = mergeProps({ size: 28 }, props)
-  const [local, rest] = splitProps(merged, ["size", "label", "class"])
+  const merged = merge({ size: 28 }, props)
+  const local = merged
+  const rest = omit(merged, "size", "label", "class")
 
   return (
     <div

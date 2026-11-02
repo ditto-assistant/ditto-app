@@ -1,10 +1,10 @@
 import { type Component, For, Show } from "solid-js"
 import type { ReferredBy } from "@/api/referrals"
-import { UserPlus } from "@/components/v2/V2AppIcons"
+import { UserPlus } from "@/components/shell/AppIcons"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useReferrals } from "@/hooks/useReferrals"
 import { msg, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
@@ -35,8 +35,8 @@ const ReferralInviteNote: Component = () => {
   return (
     <Show when={invite()}>
       {(referredBy) => (
-        <V2SettingsGroup class="v2-referral-invite-note">
-          <V2SettingsRow
+        <SettingsGroup>
+          <SettingsRow
             tone="positive"
             role="note"
             icon={<UserPlus aria-hidden="true" />}
@@ -71,7 +71,7 @@ const ReferralInviteNote: Component = () => {
               </span>
             }
           />
-        </V2SettingsGroup>
+        </SettingsGroup>
       )}
     </Show>
   )

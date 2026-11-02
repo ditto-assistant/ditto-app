@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { resetActivityIslandPresentationForTests } from "@/lib/activityIslandDevice"
 import type { ChatSocketEvent } from "@/api/chatSocket"
@@ -9,10 +10,10 @@ import { fileNotifications, handleNotificationEvent } from "./useNotifications"
 import { setVisibleNotificationThread } from "@/lib/notificationPresence"
 
 import {
-  getV2Notification,
-  resetV2NotificationsForTest,
-  v2NotificationPeekQueue,
-} from "@/components/v2/v2Notifications"
+  getNotification,
+  notificationPeekQueue,
+  resetNotificationsForTest,
+} from "@/components/notifications/notificationList"
 
 vi.mock("@/lib/platform", () => ({
   getPlatformString: () => "ios",
@@ -38,13 +39,18 @@ beforeEach(() => {
   vi.clearAllMocks()
   notificationsApi.markNotificationRead.mockResolvedValue({})
   resetActivityIslandPresentationForTests(true)
-  resetV2NotificationsForTest()
+  flush()
+  resetNotificationsForTest()
+  flush()
   resetForegroundNotificationsForTest()
+  flush()
   setNativeNotificationAppActive(true)
+  flush()
   setVisibleNotificationThread("", "")
+  flush()
 })
 
-afterEach(() => resetV2NotificationsForTest())
+afterEach(() => resetNotificationsForTest())
 
 describe("PAYG refill lifecycle notifications", () => {
   it("keeps an already-read billing notification in history without a popup", () => {
@@ -59,10 +65,11 @@ describe("PAYG refill lifecycle notifications", () => {
         createdAt: "2026-10-25T21:00:00Z",
       },
     } as ChatSocketEvent)
+    flush()
     expect(
       fileNotifications().find((n) => n.notificationId === "billing-read")?.read
     ).toBe(true)
-    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(notificationPeekQueue()).toEqual([])
   })
   it.each([
     "billing_low_balance",
@@ -84,12 +91,12 @@ describe("PAYG refill lifecycle notifications", () => {
     } as ChatSocketEvent
     handleNotificationEvent(event)
     handleNotificationEvent(event)
-    expect(getV2Notification(`srv:${id}`)).toMatchObject({
+    expect(getNotification(`srv:${id}`)).toMatchObject({
       title: "PAYG refill",
       body: "Your card charge update",
       serverKind: kind,
     })
-    expect(v2NotificationPeekQueue()).toEqual([`srv:${id}`])
+    expect(notificationPeekQueue()).toEqual([`srv:${id}`])
     expect(
       fileNotifications().filter((n) => n.notificationId === id)
     ).toHaveLength(1)
@@ -111,8 +118,9 @@ describe("friend request notifications", () => {
         createdAt: "2026-08-15T20:00:00Z",
       },
     } as ChatSocketEvent)
+    flush()
 
-    expect(getV2Notification("srv:friend-request-42")).toMatchObject({
+    expect(getNotification("srv:friend-request-42")).toMatchObject({
       id: "srv:friend-request-42",
       kind: "friend",
       serverKind: "friend_request",
@@ -120,7 +128,7 @@ describe("friend request notifications", () => {
       body: "@alan wants to be friends.",
       feedback: { status: "info", retention: "history" },
     })
-    expect(v2NotificationPeekQueue()).toEqual(["srv:friend-request-42"])
+    expect(notificationPeekQueue()).toEqual(["srv:friend-request-42"])
   })
 })
 
@@ -137,15 +145,17 @@ describe("workflow notifications", () => {
     } as ChatSocketEvent
 
     handleNotificationEvent(event)
+    flush()
     handleNotificationEvent(event)
+    flush()
 
-    expect(getV2Notification("srv:workflow-alert-warning")).toMatchObject({
+    expect(getNotification("srv:workflow-alert-warning")).toMatchObject({
       title: "OpenRouter balance low",
       body: "$23.50 remains. Top up OpenRouter.",
       severity: "warning",
       feedback: { status: "warning", duration: 15_000, retention: "history" },
     })
-    expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-warning"])
+    expect(notificationPeekQueue()).toEqual(["srv:workflow-alert-warning"])
     expect(stored("workflow-alert-warning")).toBeUndefined()
   })
 
@@ -159,14 +169,15 @@ describe("workflow notifications", () => {
         severity: "critical",
       },
     } as ChatSocketEvent)
+    flush()
 
-    expect(getV2Notification("srv:workflow-alert-critical")).toMatchObject({
+    expect(getNotification("srv:workflow-alert-critical")).toMatchObject({
       title: "OpenRouter credits exhausted",
       body: "Inference is blocked until the account is topped up.",
       severity: "critical",
       feedback: { status: "error", duration: 15_000, retention: "history" },
     })
-    expect(v2NotificationPeekQueue()).toEqual(["srv:workflow-alert-critical"])
+    expect(notificationPeekQueue()).toEqual(["srv:workflow-alert-critical"])
   })
 })
 
@@ -189,10 +200,12 @@ function stored(id: string) {
 describe("turn-completed notifications", () => {
   it("keeps a completion unread when its graph comes from the socket envelope", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent({
       ...turnCompleted("turn-other-envelope-graph", "session-a"),
       graphID: "company-graph",
     })
+    flush()
     expect(stored("turn-other-envelope-graph")?.kgId).toBe("company-graph")
     expect(stored("turn-other-envelope-graph")?.read).toBe(false)
     expect(notificationsApi.markNotificationRead).not.toHaveBeenCalled()
@@ -200,12 +213,14 @@ describe("turn-completed notifications", () => {
 
   it("does not surface a completion for the chat the user is watching", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent(
       turnCompleted("turn-active", "session-a"),
       "session-a"
     )
+    flush()
 
-    expect(v2NotificationPeekQueue()).toEqual([])
+    expect(notificationPeekQueue()).toEqual([])
     // Kept in the inbox for history, but already read.
     expect(stored("turn-active")?.read).toBe(true)
     // The server counted it unread when it wrote the row, so tell it.
@@ -216,10 +231,12 @@ describe("turn-completed notifications", () => {
 
   it("still notifies when the completion belongs to another chat", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     handleNotificationEvent(
       turnCompleted("turn-other", "session-b"),
       "session-a"
     )
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("turn-other")?.read).toBe(false)
@@ -228,6 +245,7 @@ describe("turn-completed notifications", () => {
 
   it("still notifies for the active chat when the tab is hidden", () => {
     setVisibleNotificationThread("", "session-a")
+    flush()
     const visibility = vi
       .spyOn(document, "visibilityState", "get")
       .mockReturnValue("hidden")
@@ -236,6 +254,7 @@ describe("turn-completed notifications", () => {
         turnCompleted("turn-hidden", "session-a"),
         "session-a"
       )
+      flush()
     } finally {
       visibility.mockRestore()
     }
@@ -246,6 +265,7 @@ describe("turn-completed notifications", () => {
 
   it("notifies when no active session is known", () => {
     handleNotificationEvent(turnCompleted("turn-no-session", "session-a"))
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("turn-no-session")?.read).toBe(false)
@@ -265,15 +285,16 @@ describe("turn-completed notifications", () => {
       } as ChatSocketEvent,
       "session-a"
     )
+    flush()
 
     // V2 owns completion badges; the legacy Files badge must stay unchanged.
     expect(stored("file-active")?.read).toBe(false)
-    expect(getV2Notification("srv:file-active")).toMatchObject({
+    expect(getNotification("srv:file-active")).toMatchObject({
       kind: "share",
       title: "Ada shared a file",
       body: "budget.csv",
       feedback: { status: "info", retention: "history" },
     })
-    expect(v2NotificationPeekQueue()).toEqual(["srv:file-active"])
+    expect(notificationPeekQueue()).toEqual(["srv:file-active"])
   })
 })

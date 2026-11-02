@@ -5,13 +5,12 @@ import {
   Search,
   Tag,
   X,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   createEffect,
   createSignal,
   For,
   Match,
-  on,
   onCleanup,
   Show,
   Switch,
@@ -24,7 +23,7 @@ import { isMainThread } from "@/components/threads/agentFolders"
 import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { BrandIcon } from "@/components/shell/Brand"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -91,7 +90,7 @@ export function NewThreadModal() {
   const requestConnectionAccess = async (connectionId: string) => {
     setRequestingConnectionId(connectionId)
     try {
-      await requestMCPAccess.mutateAsync(connectionId)
+      await requestMCPAccess.mutate(connectionId)
       toast.success(
         t(msg("Access request sent to your company owners and admins"))
       )
@@ -144,56 +143,54 @@ export function NewThreadModal() {
   // in-progress rename. We intentionally don't defer: the modal mounts fresh
   // with editingSession already set, so the first run must seed the title.
   createEffect(
-    on(
-      () => editingSession()?.id ?? null,
-      () => {
-        contextGeneration++
-        const session = editingSession()
-        editorScope = { uid: user()?.uid, kgID: activeKgID() }
+    () => editingSession()?.id ?? null,
+    () => {
+      contextGeneration++
+      const session = editingSession()
+      editorScope = { uid: user()?.uid, kgID: activeKgID() }
+      setSubjects([])
+      setMemories([])
+      setNotes([])
+      setThoughtTrainId(null)
+      setOriginalItemIds(new Map())
+      setIsLoadingItems(false)
+      setContextError(false)
+      setDetails(
+        typeof session?.metadata?.description === "string"
+          ? session.metadata.description
+          : ""
+      )
+      if (!session) {
+        // Reset for new agent
+        setTitle("")
         setSubjects([])
         setMemories([])
         setNotes([])
         setThoughtTrainId(null)
         setOriginalItemIds(new Map())
-        setIsLoadingItems(false)
-        setContextError(false)
-        setDetails(
-          typeof session?.metadata?.description === "string"
-            ? session.metadata.description
-            : ""
-        )
-        if (!session) {
-          // Reset for new agent
-          setTitle("")
-          setSubjects([])
-          setMemories([])
-          setNotes([])
-          setThoughtTrainId(null)
-          setOriginalItemIds(new Map())
-          setToolMode("all")
-          setSelectedTools([])
-          setToolPermissionsOpen(false)
-          return
-        }
-
-        // A thread still carrying a writer default ("New Thread") has no name
-        // yet, so the rename field opens EMPTY rather than pre-filled with
-        // internal text the user would have to select and delete first.
-        setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
-        // Child chats share their agent's configuration. Renaming one must
-        // neither load nor rewrite the agent's context or tool allowlist.
-        if (!isMainThread(session)) return
-        const allowedTools = session.metadata?.allowed_tools ?? []
-        setToolMode(allowedTools.length > 0 ? "custom" : "all")
-        setSelectedTools(allowedTools)
-        setToolPermissionsOpen(allowedTools.length > 0)
-        const ttId = session.metadata?.thought_train_id
-        if (ttId) {
-          setThoughtTrainId(ttId)
-          if (!hasSharedContext()) void loadThoughtTrainItems(ttId)
-        }
+        setToolMode("all")
+        setSelectedTools([])
+        setToolPermissionsOpen(false)
+        return
       }
-    )
+
+      // A thread still carrying a writer default ("New Thread") has no name
+      // yet, so the rename field opens EMPTY rather than pre-filled with
+      // internal text the user would have to select and delete first.
+      setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
+      // Child chats share their agent's configuration. Renaming one must
+      // neither load nor rewrite the agent's context or tool allowlist.
+      if (!isMainThread(session)) return
+      const allowedTools = session.metadata?.allowed_tools ?? []
+      setToolMode(allowedTools.length > 0 ? "custom" : "all")
+      setSelectedTools(allowedTools)
+      setToolPermissionsOpen(allowedTools.length > 0)
+      const ttId = session.metadata?.thought_train_id
+      if (ttId) {
+        setThoughtTrainId(ttId)
+        if (!hasSharedContext()) void loadThoughtTrainItems(ttId)
+      }
+    }
   )
 
   const loadThoughtTrainItems = async (trainId: number) => {
@@ -253,14 +250,13 @@ export function NewThreadModal() {
   }
 
   // Debounce search
-  createEffect(() => {
-    const term = searchTerm()
+  createEffect(searchTerm, (term) => {
     if (term.length < 2) {
       search.clear()
       return
     }
     const id = setTimeout(() => search.search(term), 300)
-    onCleanup(() => clearTimeout(id))
+    return () => clearTimeout(id)
   })
 
   const handleClose = () => {
@@ -403,6 +399,7 @@ export function NewThreadModal() {
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
           ...(details() ? { metadata: { description: details() } } : {}),
+          welcome: true,
         })
         setActiveThreadId(newSession.id)
         if (isAgentEditor()) requestMainAgent()
@@ -507,9 +504,9 @@ export function NewThreadModal() {
     >
       <fieldset
         disabled={isSaving()}
-        class="v2-agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
+        class="agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
       >
-        <div class="v2-agent-editor-body flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
+        <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
           {/* Title */}
           <div class="space-y-1.5">
             <label for="thread-editor-name" class="text-sm font-medium">
@@ -1039,7 +1036,7 @@ export function NewThreadModal() {
               }
             >
               <summary class="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-                <V2Icon name="connections-settings" size={22} />
+                <BrandIcon name="connections-settings" size={22} />
                 <span class="min-w-0 flex-1">
                   <span class="block text-sm font-semibold">
                     <T>Tool permissions</T>
@@ -1052,7 +1049,7 @@ export function NewThreadModal() {
                         })}
                   </span>
                 </span>
-                <V2Icon
+                <BrandIcon
                   name="down"
                   size={18}
                   class="transition-transform group-open:rotate-180"
@@ -1086,7 +1083,7 @@ export function NewThreadModal() {
         {/* Footer */}
         <div
           data-slot="dialog-footer"
-          class="v2-agent-editor-footer flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
+          class="flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
         >
           <Button
             variant="outline"

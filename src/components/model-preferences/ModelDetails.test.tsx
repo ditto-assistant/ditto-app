@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -86,6 +87,7 @@ describe("ModelDetails", () => {
       ),
       { container: appRoot }
     )
+    flush()
 
     await Promise.resolve()
 
@@ -168,11 +170,14 @@ describe("ModelDetails", () => {
     render(() => (
       <ModelDetails model={model()} isOpen onClose={() => undefined} />
     ))
+    flush()
     await Promise.resolve()
     expect(screen.getAllByText("$0.000/M tokens")).toHaveLength(2)
     setModel({ ...model(), hasCatalogPricing: false })
+    flush()
     expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
     setModel({ ...model(), hasCatalogPricing: undefined })
+    flush()
     expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
   })
 
@@ -210,6 +215,7 @@ describe("ModelDetails", () => {
                   onClose={() => {
                     onClose()
                     setOpen(false)
+                    flush()
                   }}
                 />
               </>
@@ -217,6 +223,7 @@ describe("ModelDetails", () => {
           },
           { container: appRoot }
         )
+        flush()
         const trigger = screen.getByRole("button", {
           name: "View model details",
         })
@@ -233,11 +240,14 @@ describe("ModelDetails", () => {
         })
         trigger.focus()
         fireEvent.click(trigger)
+        flush()
         await screen.findByRole("dialog")
         if (method === "Escape") {
           fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+          flush()
         } else {
           fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+          flush()
         }
         await waitFor(() =>
           expect(screen.queryByRole("dialog")).not.toBeInTheDocument()

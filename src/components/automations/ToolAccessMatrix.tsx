@@ -79,7 +79,7 @@ export const ToolAccessMatrix: Component<{
 
   // Selected-but-uncatalogued names, kept stable so the list doesn't regenerate
   // while toggling catalog tools.
-  const extraTools = createMemo<AutomationTool[]>((prev) => {
+  const extraTools = createMemo<AutomationTool[]>((prev = []) => {
     const known = new Set(props.catalog.map((t) => t.name))
     const names = [
       ...new Set([...parseCsv(props.allowed), ...parseCsv(props.autoApprove)]),
@@ -97,7 +97,7 @@ export const ToolAccessMatrix: Component<{
       group: "other",
       requiresApproval: true,
     }))
-  }, [] as AutomationTool[])
+  })
 
   const allTools = createMemo<AutomationTool[]>(() => [
     ...props.catalog,
@@ -283,8 +283,10 @@ export const ToolAccessMatrix: Component<{
                         </div>
                         <Show when={needsApproval(tool)}>
                           <label
-                            class="flex shrink-0 cursor-pointer items-center gap-1 text-[11px]"
-                            classList={{ "opacity-40": !effAllowed() }}
+                            class={[
+                              "flex shrink-0 cursor-pointer items-center gap-1 text-[11px]",
+                              { "opacity-40": !effAllowed() },
+                            ]}
                             onClick={stop}
                             title={
                               effAllowed()

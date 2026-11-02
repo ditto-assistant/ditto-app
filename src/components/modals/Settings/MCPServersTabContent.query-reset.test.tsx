@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import MCPServersTabContent from "./MCPServersTabContent"
 
@@ -63,6 +64,7 @@ beforeEach(() => {
   state.pending = undefined
   state.error = undefined
   setUID("mcp-user")
+  flush()
 })
 afterEach(() => cleanup())
 
@@ -76,19 +78,22 @@ describe("MCPServersTabContent query resets", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="parent-fallback">Loading</p>}>
+        <Loading fallback={<p data-testid="parent-fallback">Loading</p>}>
           <MCPServersTabContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
     const rowButton = await screen.findByRole("button", { name: /Stable MCP/ })
     const row = rowButton.closest("div.rounded-lg.border")!
     fireEvent.click(rowButton)
+    flush()
     await screen.findByText("stable_tool")
     fireEvent.click(screen.getByRole("button", { name: "Edit server" }))
+    flush()
     const nameInput = screen.getByLabelText("Name *")
     fireEvent.input(nameInput, { target: { value: "Unsaved editor draft" } })
+    flush()
     nameInput.focus()
 
     const listReset = deferred<unknown>()
@@ -156,8 +161,10 @@ describe("MCPServersTabContent query resets", () => {
     ))
     await screen.findByText("Stable MCP")
     fireEvent.click(screen.getByRole("button", { name: "Edit server" }))
+    flush()
     const nameInput = screen.getByLabelText("Name *")
     fireEvent.input(nameInput, { target: { value: "must clear" } })
+    flush()
     const query = client
       .getQueryCache()
       .find({ queryKey: ["mcpServers", "mcp-user"], exact: true })!
@@ -182,6 +189,7 @@ describe("MCPServersTabContent query resets", () => {
     ))
     const rowButton = await screen.findByRole("button", { name: /Stable MCP/ })
     fireEvent.click(rowButton)
+    flush()
     await screen.findByText("stable_tool")
 
     const pending = deferred<unknown>()
@@ -246,10 +254,13 @@ describe("MCPServersTabContent query resets", () => {
     ))
     await screen.findByText("Stable MCP")
     fireEvent.click(screen.getByRole("button", { name: "Edit server" }))
+    flush()
     fireEvent.input(screen.getByLabelText("Name *"), {
       target: { value: "private draft" },
     })
+    flush()
     setUID("other-mcp-user")
+    flush()
     await screen.findByText("Other account MCP")
     expect(screen.queryByText("Stable MCP")).toBeNull()
     expect(screen.queryByDisplayValue("private draft")).toBeNull()

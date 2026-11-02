@@ -1,5 +1,5 @@
 import { type Component, createMemo, For, Show } from "solid-js"
-import { Dynamic } from "solid-js/web"
+import { Dynamic } from "@solidjs/web"
 import { CalendarRange, History, Loader2, Tags } from "lucide-solid"
 import { type InsightReport, scopeSummary } from "@/api/insights"
 import { useInsightHistory } from "@/hooks/useInsightHistory"

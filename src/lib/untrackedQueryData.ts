@@ -48,8 +48,10 @@ export function untrackedQueryData<T>(query: {
   readonly fetchStatus: string
 }): T | undefined {
   void query.dataUpdatedAt
-  void query.status
+  const status = query.status
   void query.fetchStatus
+  if (status === "pending" || (status === "error" && !query.dataUpdatedAt))
+    return undefined
   return untrack(() => query.data)
 }
 
@@ -65,7 +67,11 @@ export function useQueryCacheRevision(
   queryKey: Accessor<QueryKey>
 ): Accessor<number> {
   const client = useQueryClient()
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, {
+    // Bumped from query-cache events, which query-core can emit while a
+    // query compute builds its cache entry, i.e. inside an owned scope.
+    ownedWrite: true,
+  })
   let pending: ReturnType<typeof setTimeout> | undefined
   const unsubscribe = client.getQueryCache().subscribe((event) => {
     if (

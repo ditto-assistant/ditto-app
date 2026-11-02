@@ -1,3 +1,6 @@
+/// <reference lib="dom" />
+import type { RouteSectionProps } from "@solidjs/router"
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -6,8 +9,8 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Route, Router, useNavigate } from "@solidjs/router"
-import { onMount } from "solid-js"
+import { useNavigate } from "@solidjs/router"
+import { onSettled } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
 import {
@@ -77,7 +80,7 @@ afterEach(() => {
 // Stands in for WebPushLaunchTap: routes the launch tap on mount, after
 // ViewUrlSync, the way a friend-request tap does.
 const LaunchTap = () => {
-  onMount(() => {
+  onSettled(() => {
     if (takeWebPushLaunchTap()) requestFriends()
   })
   return null
@@ -136,16 +139,17 @@ function mount(path: string, launchTap = false) {
   render(() => (
     <QueryClientProvider client={client}>
       <ThreadProvider>
-        <Router>
-          <Route
-            path="/"
-            component={(props) => (
-              <GraphParamProvider>{props.children}</GraphParamProvider>
-            )}
-          >
-            <Route path="*" component={Harness} />
-          </Route>
-        </Router>
+        <TestRouter
+          routes={[
+            {
+              path: "/",
+              component: (props: RouteSectionProps) => (
+                <GraphParamProvider>{props.children}</GraphParamProvider>
+              ),
+              children: [{ path: "*", component: Harness }],
+            },
+          ]}
+        />
       </ThreadProvider>
     </QueryClientProvider>
   ))

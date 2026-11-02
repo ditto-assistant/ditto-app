@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
@@ -30,7 +31,9 @@ describe("workflow Cancel clearance", () => {
         />
       ))
       const metadata = container.querySelector("button > div")!
+      flush()
       expect(metadata.classList.contains("pr-12")).toBe(hasCancel)
+      flush()
       expect(
         Boolean(screen.queryByRole("button", { name: "Cancel workflow" }))
       ).toBe(hasCancel)
@@ -50,9 +53,12 @@ describe("workflow Cancel clearance", () => {
     ))
     const button = screen.getByRole("button", { name: "Cancel workflow" })
     button.focus()
+    flush()
     expect(button).toHaveFocus()
     await fireEvent.click(button)
+    flush()
     expect(cancel).toHaveBeenCalledWith("workflow-short")
+    flush()
     expect(open).not.toHaveBeenCalled()
   })
 })

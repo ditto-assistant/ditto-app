@@ -283,6 +283,13 @@ export function createQueryInvalidationQueue(
 }
 
 /**
+ * A queue entry, not a query key: refresh the sessions lanes and each agent
+ * directory's first page, without re-reading the directory's later pages.
+ * ChatSocketContext runs it as `refreshSessionsKeepingDirectoryPages`.
+ */
+export const SESSIONS_HEAD_REFRESH: QueryKey = ["sessions-head-refresh"]
+
+/**
  * Map connector projection events onto REST recovery queries. A normal message
  * event carries canonical rows and needs no invalidation; old-server events,
  * explicit payload fallbacks, subscription races, and replay gaps rehydrate
@@ -359,9 +366,15 @@ export function connectorEventInvalidations(
           sessionID,
         ])
       : [["connector-messages", selfUid]]
-  const sessionKeys: QueryKey[] =
-    isConnectorThreadUpdate || isConnectorResync || isConnectorSubscriptionReady
-      ? [["sessions"]]
+  // A replay gap can hide anything, removals included, so it re-reads every
+  // sessions page. A new thread shell or the subscribe ack can only add or
+  // reorder at the top of the agent directory, so that refreshes its first
+  // page; re-reading every page there cost a heavy account five requests on
+  // each app open.
+  const sessionKeys: QueryKey[] = isConnectorResync
+    ? [["sessions"]]
+    : isConnectorThreadUpdate || isConnectorSubscriptionReady
+      ? [SESSIONS_HEAD_REFRESH]
       : []
   return [
     ...messageKeys,
@@ -627,14 +640,18 @@ export function chatEventInvalidations(
  */
 export function promptStatusThreadWaiting(
   event: ChatSocketEvent
-): { sessionId: string; waiting: boolean } | null {
+): { sessionId: string; waiting: boolean; agentId?: string } | null {
+  // The backend names the thread's chat agent on every frame ("main" for
+  // Main Ditto), so a busy thread outside the loaded page still finds its
+  // agent in the sidebar.
+  const agentId = event.chatAgentID || undefined
   if (event.type === "stream.start") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: true } : null
+    return sessionId ? { sessionId, waiting: true, agentId } : null
   }
   if (event.type === "stream.done" || event.type === "stream.error") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: false } : null
+    return sessionId ? { sessionId, waiting: false, agentId } : null
   }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
@@ -642,7 +659,7 @@ export function promptStatusThreadWaiting(
   const { sessionID } = promptStatusAttribution(event)
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
-  return { sessionId, waiting: isStreaming }
+  return { sessionId, waiting: isStreaming, agentId }
 }
 
 // ---------------------------------------------------------------------------
@@ -691,6 +708,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
 export interface StreamEventIdentity {
+  messageOrigin?: "mcp"
   streamID?: string
   turnID?: string
   sourceContext?: string
@@ -850,11 +868,14 @@ function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
     event.type === "stream.start" && typeof data?.sourceContext === "string"
       ? data.sourceContext
       : undefined
-  return streamID || turnID || sourceContext
+  return streamID || turnID || sourceContext || event.messageOrigin
     ? {
         identity: {
           streamID,
           turnID,
+          ...(event.messageOrigin
+            ? { messageOrigin: event.messageOrigin }
+            : {}),
           ...(sourceContext ? { sourceContext } : {}),
         },
       }
@@ -1228,6 +1249,7 @@ function queueEventForState(
     role: queueEvent.role || row.role,
     content: queueEvent.content || row.content,
     metadata: queueEvent.metadata ?? row.metadata,
+    messageOrigin: queueEvent.messageOrigin ?? row.messageOrigin,
     createdAt: queueEvent.createdAt || row.createdAt,
     updatedAt: queueEvent.updatedAt || row.updatedAt,
   }

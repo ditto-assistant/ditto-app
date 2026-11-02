@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { modelRoutingSummary } from "@/lib/autoModel"
 import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -31,9 +32,11 @@ export const AutomationRunDetail: Component<{
   // The action currently being resolved, so only its buttons disable (not all).
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
-  const run = () => (detail.isPending ? undefined : detail.data?.run)
-  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
-  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  const run = () => (detail.isPending ? undefined : queryData(detail)?.run)
+  const events = () =>
+    detail.isPending ? [] : (queryData(detail)?.events ?? [])
+  const actions = () =>
+    detail.isPending ? [] : (queryData(detail)?.actions ?? [])
   // A scheduled multi-step workflow's trigger run does no work itself: it
   // dispatches a workflow run and records "Dispatched recipe run <id>". Showing
   // that string was a dead end — the steps, output and cost all live on the
@@ -43,7 +46,7 @@ export const AutomationRunDetail: Component<{
   // before that column existed.
   const dispatchedRunId = createMemo<string | null>(() =>
     resolveDispatchedRunId(
-      detail.isPending ? undefined : detail.data?.run.recipeRunId,
+      detail.isPending ? undefined : queryData(detail)?.run.recipeRunId,
       events()
     )
   )
@@ -57,9 +60,9 @@ export const AutomationRunDetail: Component<{
 
   const act = (a: ProposedAction, apply: boolean) => {
     setResolvingId(a.id)
-    resolve.mutate(
-      { actionId: a.id, apply, runId: props.runId },
-      { onSettled: () => setResolvingId(null) }
+    void resolve.mutate({ actionId: a.id, apply, runId: props.runId }).then(
+      () => setResolvingId(null),
+      () => setResolvingId(null)
     )
   }
 

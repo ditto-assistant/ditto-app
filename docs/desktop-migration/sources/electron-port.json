@@ -1,0 +1,312 @@
+[
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/devConfig.test.ts",
+    "destination": "desktop/devConfig.test.ts",
+    "sha256": "3578129f12a9627af4ee2dabf88e4dd4d7bcabe2101817de6d112dc039ff7aae",
+    "destinationSha256": "3578129f12a9627af4ee2dabf88e4dd4d7bcabe2101817de6d112dc039ff7aae"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/logging.test.ts",
+    "destination": "desktop/logging.test.ts",
+    "sha256": "14901eced3d242012cf23395ad4bdfea082b2db21eca65ecb3c84416a0d36171",
+    "destinationSha256": "14901eced3d242012cf23395ad4bdfea082b2db21eca65ecb3c84416a0d36171"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/logging.ts",
+    "destination": "desktop/logging.ts",
+    "sha256": "f402dedbbf77c4cb6acb3d10fe1d76f490bfb5260c04c16532333419abd52b38",
+    "destinationSha256": "f402dedbbf77c4cb6acb3d10fe1d76f490bfb5260c04c16532333419abd52b38"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/main.ts",
+    "destination": "desktop/main.ts",
+    "sha256": "8ac4a799810e1e0a26e36fe210fe47f11062dc860992d8a9385b2aead1faa123",
+    "destinationSha256": "0f108d33da9f3debb7c9381f47744bc214d3e027b1fa3bd61cfb20ae00b24265",
+    "adaptation": "Integrate trusted native task IPC, owned runtime drain and explicit approval dialogs; resolve packaged/dev runtime paths; canonical Carbon background. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: register the capability IPC module and pass Google Messages sign-in/keychain options to the channel host. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Register the reviewed ditto-desktop data import IPC and run a pending import before any local runtime opens its databases. Registers the desktop identity IPC module (desktop/identity) with one call, adds a smoke-only choose-workspace folder hook and types LocalRuntime.currentWorkspace. Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper. Run desktop Google sign-in in the default browser through a one-time loopback handoff. Extend default-browser sign-in to Apple, GitHub and X with a provider-aware handoff."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/menu.test.ts",
+    "destination": "desktop/menu.test.ts",
+    "sha256": "8555586b4b2e25528bb9695b4bef5d19a1ab654b5524f8badf1f4c3410653c48",
+    "destinationSha256": "8555586b4b2e25528bb9695b4bef5d19a1ab654b5524f8badf1f4c3410653c48"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/menu.ts",
+    "destination": "desktop/menu.ts",
+    "sha256": "3c608d857f1caeb4206be123cc14efee1a4f8d80dc7d754b13cb52881ea0bc0a",
+    "destinationSha256": "3c608d857f1caeb4206be123cc14efee1a4f8d80dc7d754b13cb52881ea0bc0a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/preload.ts",
+    "destination": "desktop/preload.ts",
+    "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
+    "destinationSha256": "c3c9178799ce74b77f635e5841359385da05ad3c17337b677bfe19e7cee7993e",
+    "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Expose the bounded legacy-import inspect/schedule/restart bridge. Exposes the enumerated desktop identity bridge (desktop/identity/preload.ts). Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper. Run desktop Google sign-in in the default browser through a one-time loopback handoff. Extend default-browser sign-in to Apple, GitHub and X with a provider-aware handoff."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/security.test.ts",
+    "destination": "desktop/security.test.ts",
+    "sha256": "e266bbf3f64ea1e4fc6eda9d7fb32d044da9307d2a51505a3af26fa5750ad859",
+    "destinationSha256": "9a869c86b6be524316a6323080a6af2076c91d5b04f640c68c8e6790edbde8e8",
+    "adaptation": "Add current first-party OpenClaw documentation link coverage."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/security.ts",
+    "destination": "desktop/security.ts",
+    "sha256": "e8342a6a347804e558a26d508d0d0140e8109695adc2dedc09667c8a16303e00",
+    "destinationSha256": "e8342a6a347804e558a26d508d0d0140e8109695adc2dedc09667c8a16303e00"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/windowState.test.ts",
+    "destination": "desktop/windowState.test.ts",
+    "sha256": "94819ddb851768eb0ae423cc123150a496c76f2384f063dd36072f690a77059f",
+    "destinationSha256": "94819ddb851768eb0ae423cc123150a496c76f2384f063dd36072f690a77059f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "desktop/windowState.ts",
+    "destination": "desktop/windowState.ts",
+    "sha256": "2aa405ade797168b47e7aec8a0720a2b1456aca56fec2f7baae6105cf304bc1c",
+    "destinationSha256": "2aa405ade797168b47e7aec8a0720a2b1456aca56fec2f7baae6105cf304bc1c"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "electron-builder.yml",
+    "destination": "electron-builder.yml",
+    "sha256": "b3a9ba1a743e682053db314e68197673d98285f8bd14a7e69fe6d72cabff5e99",
+    "destinationSha256": "182fd282ed9f08ff2988bd31f75045bad2745e777fa9b0ce2fb1c9fdb6af621b",
+    "adaptation": "Package bounded native runtime resources; no upstream application. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: package the optional Google Messages bridge, memory harness and Grok binaries plus their notices beside the channel sidecars. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "electron.vite.config.ts",
+    "destination": "electron.vite.config.ts",
+    "sha256": "24d9cfd168dddf4cc339c9688207c3c045a8b747fcfc158da002102c349bc279",
+    "destinationSha256": "a3418e60fd5275e361a42890b9b7fa6a635920de5a5b061ed10515006ba005e7",
+    "adaptation": "Defines __DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP__ for signed builds that enable Touch ID passkeys."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "public/icons/desktop/icon.icns",
+    "destination": "public/icons/desktop/icon.icns",
+    "sha256": "65f0baa285210cf4c138630b2d3deb66b3be17b32050399f16d5714c693f2e16",
+    "destinationSha256": "de21ef23696de15fca724d605ce2cf8b9464e5c590742cd090faae3952fda836",
+    "adaptation": "Regenerate from canonical brand-kit dark icon via desktop/source.png."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "public/icons/desktop/icon.ico",
+    "destination": "public/icons/desktop/icon.ico",
+    "sha256": "d9869e1936427914289083c4a4115edf089ff173ffe725451001a7e386f12854",
+    "destinationSha256": "c85d1aeefb7ab9e897c61559d5331858c4384fcf398d871dc30b4f3cd5b62f9d",
+    "adaptation": "Regenerate from canonical brand-kit dark icon via desktop/source.png."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "public/icons/desktop/icon.png",
+    "destination": "public/icons/desktop/icon.png",
+    "sha256": "6c61cb6bfa0f8eb552a6973ef887b4a2180a68d065c5ae8b73fd9c2bfdeac114",
+    "destinationSha256": "25ac107a705587e68b9cb82ae9f050123f16c7deab23269c780ab0b59c590d7d",
+    "adaptation": "Regenerate from canonical brand-kit dark icon via desktop/source.png."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/desktop-artifact-manifest.mjs",
+    "destination": "scripts/desktop-artifact-manifest.mjs",
+    "sha256": "7dc1913929d7c08f2df26d0e108b777f731e99abbac471621c7c4eff71be9ab8",
+    "destinationSha256": "7dc1913929d7c08f2df26d0e108b777f731e99abbac471621c7c4eff71be9ab8"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/desktop-dev-config.ts",
+    "destination": "scripts/desktop-dev-config.ts",
+    "sha256": "98ca3e8e6f47a20b6b1ab558a2e81ec8acb2e9312bdc284bad6005ec9f78561a",
+    "destinationSha256": "98ca3e8e6f47a20b6b1ab558a2e81ec8acb2e9312bdc284bad6005ec9f78561a"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/desktop-dev.ts",
+    "destination": "scripts/desktop-dev.ts",
+    "sha256": "20994b99d110c77a5109539dcd0f24543bdf047dfd2b29786867de9341138b51",
+    "destinationSha256": "20994b99d110c77a5109539dcd0f24543bdf047dfd2b29786867de9341138b51"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/desktop-metrics-summary.mjs",
+    "destination": "scripts/desktop-metrics-summary.mjs",
+    "sha256": "a155392b72792f4fc38f8841ea659efc2f39a23b961bf8b0f27f5088ce4a3147",
+    "destinationSha256": "a155392b72792f4fc38f8841ea659efc2f39a23b961bf8b0f27f5088ce4a3147"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/desktop-url-config.mjs",
+    "destination": "scripts/desktop-url-config.mjs",
+    "sha256": "4066c6fa96f6e5ffe4d90de87e256095d506d278a346dbdd90ffb6ee084f9971",
+    "destinationSha256": "4066c6fa96f6e5ffe4d90de87e256095d506d278a346dbdd90ffb6ee084f9971"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/generate-desktop-icons.mjs",
+    "destination": "scripts/generate-desktop-icons.mjs",
+    "sha256": "316be8bd9ff283641ce1afbfbe19f961055e2f82ad576f6d6211f80d95ab3cab",
+    "destinationSha256": "e0195c2d509b80db81f2d3f26b9ff8dfe2326c2e6da3d1e43d32a5a2380ae5cb",
+    "adaptation": "Use canonical desktop/source.png icon input."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-dev-smoke.mjs",
+    "destination": "scripts/tests/desktop-dev-smoke.mjs",
+    "sha256": "50f9fafa09e6288367448b03d9101e972fae0c20e5261a13ac62f66e1904275b",
+    "destinationSha256": "50f9fafa09e6288367448b03d9101e972fae0c20e5261a13ac62f66e1904275b"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-install-smoke.mjs",
+    "destination": "scripts/tests/desktop-install-smoke.mjs",
+    "sha256": "5c4aa38a33d053c059e9929df5b21cd82f1bc0b3096a5d531d087a4032f0f85f",
+    "destinationSha256": "5c4aa38a33d053c059e9929df5b21cd82f1bc0b3096a5d531d087a4032f0f85f"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-metrics.mjs",
+    "destination": "scripts/tests/desktop-metrics.mjs",
+    "sha256": "85f4867d4fde6047c03fc98adf758b4cb9f98fe6f0ac1dd1e12ea9b87c5da84d",
+    "destinationSha256": "85f4867d4fde6047c03fc98adf758b4cb9f98fe6f0ac1dd1e12ea9b87c5da84d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-security-audit.mjs",
+    "destination": "scripts/tests/desktop-security-audit.mjs",
+    "sha256": "d2798bd8db64649401179af3474b585657a18583d2f951f46183b7bf560fc8a3",
+    "destinationSha256": "14e9dca423f1679318c64320a3090ceef82f3f3d0fbabd29c04baf3ef7b4b2df",
+    "adaptation": "Align static link assertions with current app OpenClaw destination."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "scripts/tests/desktop-smoke.mjs",
+    "destination": "scripts/tests/desktop-smoke.mjs",
+    "sha256": "b9d438c73c2b870c5341e3af989e97d845d1d1cc001db7a3bd846a419f31d1f4",
+    "destinationSha256": "1d0884dd775ac88f2af630085fc8665d6f731be18f7d3bb40c669dd7391858dd",
+    "adaptation": "Exercise actual current-app settings and durable draft in Electron simulator; retain shell/policy smoke. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. Reach local chats through the launcher after main replaced the recent-chats sidebar (#3595)."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "src/lib/desktop.test.ts",
+    "destination": "src/lib/desktop.test.ts",
+    "sha256": "d8b44e368e154e4068d80ecec0920f444e4b4ff65560ba9e9aa357d36afad929",
+    "destinationSha256": "d8b44e368e154e4068d80ecec0920f444e4b4ff65560ba9e9aa357d36afad929"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "src/lib/desktop.ts",
+    "destination": "src/lib/desktop.ts",
+    "sha256": "61b4b02daa7ef2b05351431faca0db77e09f7f115411e3438455cdf176abc7fa",
+    "destinationSha256": "61b4b02daa7ef2b05351431faca0db77e09f7f115411e3438455cdf176abc7fa"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "src/lib/desktopCommands.test.ts",
+    "destination": "src/lib/desktopCommands.test.ts",
+    "sha256": "b2fd38d31a69e43dc1940dc109cb2f6eb723565a56dba6ae3f484368a1a1d0e4",
+    "destinationSha256": "b2fd38d31a69e43dc1940dc109cb2f6eb723565a56dba6ae3f484368a1a1d0e4"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "src/lib/desktopCommands.ts",
+    "destination": "src/lib/desktopCommands.ts",
+    "sha256": "1ed395e0a747fba0c99fb55f3e913bc62f13c03b93c7c7ebb2874e7dbe83288d",
+    "destinationSha256": "1ed395e0a747fba0c99fb55f3e913bc62f13c03b93c7c7ebb2874e7dbe83288d"
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "src/types/desktop.d.ts",
+    "destination": "src/types/desktop.d.ts",
+    "sha256": "0228b6e4806154a53633f87e471d45ba0294b6a85a606c86a7309cab502c4fc4",
+    "destinationSha256": "ffe085b55e8880aa1e5eb89fff9c1caf5a66bb32ac1c47495d7af545a059f1ab",
+    "adaptation": "Type bounded local task/status/event/continuation and read-only network bridge. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: type the capability bridge. Type the legacy-import status and bridge. Types the desktop identity bridge, its status and events, and DesktopLocalStatus.workspaceReplaced. Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper. Run desktop Google sign-in in the default browser through a one-time loopback handoff. Extend default-browser sign-in to Apple, GitHub and X with a provider-aware handoff."
+  },
+  {
+    "repository": "ditto-assistant/ditto-app",
+    "revision": "004a62c060ad5a53720798557d5b7d79d6fd2ae4",
+    "author": "Nick Allen (nicktallen)",
+    "source": "tsconfig.desktop.json",
+    "destination": "tsconfig.desktop.json",
+    "sha256": "41d7d0ea2f8d1b811b6bd53a96a70010327c7851e5586709eb40eddffd86034e",
+    "destinationSha256": "5e5a5deadccb7aa22e9d7b89954f4717ca4348a6a229f4cbe3577e3ce6f18852",
+    "adaptation": "Typecheck app-owned desktop code; isolated upstream provider ABI checked through bundling/protocol fixtures."
+  }
+]

@@ -100,7 +100,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
     setBusy(true)
     let saved = false
     try {
-      await update.mutateAsync([
+      await update.mutate([
         { provider: key.provider, enabled: source === "key" },
       ])
       saved = true
@@ -162,7 +162,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         role="group"
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
-        aria-busy={busy() || loading()}
+        aria-busy={busy() || loading() ? "true" : "false"}
         class={cn(
           "flex min-w-0 gap-2",
           props.compact && "flex-1 basis-80 flex-wrap"
@@ -171,7 +171,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         <button
           type="button"
           class={buttonClass("ditto")}
-          aria-pressed={selectedSource() === "ditto"}
+          aria-pressed={selectedSource() === "ditto" ? "true" : "false"}
           disabled={disabled()}
           onClick={() => void select("ditto")}
         >
@@ -194,7 +194,11 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
           type="button"
           class={buttonClass("key")}
           aria-pressed={
-            status()?.configured ? selectedSource() === "key" : undefined
+            status()?.configured
+              ? selectedSource() === "key"
+                ? "true"
+                : "false"
+              : undefined
           }
           disabled={disabled()}
           onClick={() => {

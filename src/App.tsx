@@ -1,10 +1,11 @@
 import { SolidQueryDevtools } from "@tanstack/solid-query-devtools"
 import { PersistQueryClientProvider } from "@tanstack/solid-query-persist-client"
-import { Component, JSX, lazy, onCleanup, onMount, Suspense } from "solid-js"
-import { Portal } from "solid-js/web"
+import { Component, lazy, Loading, onSettled } from "solid-js"
+import { Portal } from "@solidjs/web"
 import { AppToaster } from "@/components/ui/AppToaster"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
+import ConnectionWindowNotice from "@/components/ConnectionWindowNotice"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
@@ -16,10 +17,12 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import {
   applyPlatformClasses,
   getPlatformInfo,
+  isDesktopApp,
   isNativePlatform,
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
-import { initUpdateService } from "@/lib/updateService"
+import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
@@ -28,33 +31,16 @@ import {
   MOBILE_KEYBOARD_DISMISSED_EVENT,
 } from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
+import type { JSX } from "@solidjs/web"
 
-// Defer service worker registration to avoid blocking Firebase auth
-// Firebase uses IndexedDB for auth persistence, and competing IndexedDB access
-// from service worker registration can delay auth resolution by 20+ seconds
-if (typeof window !== "undefined") {
-  // Clear any existing service workers that might be causing cache loops in dev
-  if ("serviceWorker" in navigator && import.meta.env.DEV) {
-    navigator.serviceWorker.getRegistrations().then((registrations) => {
-      for (const registration of registrations) {
-        registration.unregister()
-        console.log("Unregistered service worker to break cache loop")
-      }
-    })
-  } else {
-    // Use requestIdleCallback to defer until browser is idle.
-    // Falls back to setTimeout for browsers without requestIdleCallback.
-    const deferInit =
-      window.requestIdleCallback || ((cb) => setTimeout(cb, 1000))
-    deferInit(() => {
-      initUpdateService()
-    })
-  }
-}
+bootstrapUpdateService()
+// A hosted app sign-in that returned to this page finishes before anything
+// renders: the window it ran in should close, not load the whole app.
+finishComposioCallbackEarly()
 
 const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   const { ErrorBoundaryWrapper, isOutdated } = useLazyLoadErrorHandler()
-  if (isOutdated()) {
+  if (isOutdated() && !isDesktopApp()) {
     return <UpdateNotification />
   }
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
@@ -76,6 +62,7 @@ const ToasterWrapper = () => {
 }
 
 const UpdateNotificationWrapper = () => {
+  if (isDesktopApp()) return null
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
       <UpdateNotification />
@@ -84,8 +71,8 @@ const UpdateNotificationWrapper = () => {
 }
 
 // Lazy-loaded app shells — only one of these downloads on first paint, decided
-// by the entry pathname. /mcp* and /connect/* routes get the slim onboarding
-// shell; everything else gets the full provider tree (chat, memories,
+// by the entry pathname. /mcp*, /connect/* and the desktop sign-in handoff get
+// the slim onboarding shell; everything else gets the full provider tree (chat, memories,
 // threads, modals, etc.).
 // Captured at module load: the tree is fixed for the session. Internal
 // navigation from the onboarding shell to the main app uses a hard reload
@@ -99,7 +86,8 @@ const StudioPrototype = import.meta.env.VITE_SIMULATOR
 const isOnboardingEntry =
   typeof window !== "undefined" &&
   (window.location.pathname.startsWith("/mcp") ||
-    window.location.pathname.startsWith("/connect/"))
+    window.location.pathname.startsWith("/connect/") ||
+    window.location.pathname === "/oauth/desktop-sign-in")
 const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&
@@ -116,7 +104,7 @@ function applySnapshotThemeOverride() {
 function App() {
   applySnapshotThemeOverride()
 
-  onMount(() => {
+  onSettled(() => {
     const { isIOS, isAndroid } = getPlatformInfo()
     applyPlatformClasses()
 
@@ -268,7 +256,7 @@ function App() {
       handleKeyboard()
     }
 
-    onCleanup(() => {
+    return () => {
       if (isAndroid) {
         if (timeoutId) clearTimeout(timeoutId)
         window.removeEventListener("resize", updateHeight)
@@ -313,7 +301,7 @@ function App() {
           "--ios-visual-viewport-offset-top"
         )
       }
-    })
+    }
   })
 
   return (
@@ -327,7 +315,7 @@ function App() {
             <FontSizeProvider>
               <ConfirmationDialogProvider>
                 <AppErrorBoundary>
-                  <Suspense fallback={<PageLoader />}>
+                  <Loading fallback={<PageLoader />}>
                     {isStudioPrototypeEntry && StudioPrototype ? (
                       <StudioPrototype />
                     ) : isOnboardingEntry ? (
@@ -335,11 +323,12 @@ function App() {
                     ) : (
                       <FullApp />
                     )}
-                  </Suspense>
+                  </Loading>
                 </AppErrorBoundary>
                 <PinchTextScale />
                 <UpdateNotificationWrapper />
                 <ToasterWrapper />
+                <ConnectionWindowNotice />
               </ConfirmationDialogProvider>
             </FontSizeProvider>
           </ThemeProvider>

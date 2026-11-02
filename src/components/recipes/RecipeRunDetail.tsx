@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { modelRoutingSummary } from "@/lib/autoModel"
 import {
@@ -24,9 +25,7 @@ import {
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Match,
-  onCleanup,
   Show,
   Switch,
   untrack,
@@ -78,6 +77,7 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import {
   fmtCost,
   fmtDateTime,
@@ -102,6 +102,7 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  reconnectTarget,
   runAgainFixes,
   runFailure,
   runInputs,
@@ -113,6 +114,7 @@ import {
   triggerLabel,
   upcomingSteps,
 } from "./runPresentation"
+import type { JSX } from "@solidjs/web"
 
 /**
  * RecipeRunDetail is the result page for one workflow run. It leads with what a
@@ -175,9 +177,9 @@ export const RecipeRunDetail: Component<{
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
   const answer = useAnswerRecipeRun()
 
-  const run = () => (detail.isPending ? undefined : detail.data)
-  const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
-  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  const run = () => queryData(detail)
+  const steps = () => queryData(detail)?.stepRuns ?? []
+  const actions = () => queryData(detail)?.actions ?? []
   // The workflow as an outline, when it kept its plan, and what each block
   // came back with in this run.
   // Only while the workflow is still the one this run ran (see
@@ -191,7 +193,7 @@ export const RecipeRunDetail: Component<{
   // The run timeline. The backend records each model turn, tool call and parked
   // action against the step that produced it; recipe events carry stepRunId,
   // which the automation timeline has no equivalent for.
-  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
+  const events = () => queryData(detail)?.events ?? []
   const eventsByStep = createMemo(() => {
     const m = new Map<string, RecipeRunEvent[]>()
     for (const e of events()) {
@@ -213,11 +215,11 @@ export const RecipeRunDetail: Component<{
   // Polling refreshes the run every few seconds; this local 1s tick only keeps
   // the elapsed clock honest between polls, and stops once the run settles.
   const [now, setNow] = createSignal(Date.now())
-  createEffect(() => {
-    if (!isActive()) return
+  createEffect(isActive, (active) => {
+    if (!active) return
     setNow(Date.now())
     const id = setInterval(() => setNow(Date.now()), 1000)
-    onCleanup(() => clearInterval(id))
+    return () => clearInterval(id)
   })
   const runElapsed = () => {
     const r = run()
@@ -277,14 +279,14 @@ export const RecipeRunDetail: Component<{
   const runAgain = () => {
     const r = run()
     if (!r || rerun.isPending) return
-    rerun.mutate(
-      {
+    rerun
+      .mutate({
         id: r.recipeId,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         inputs: runInputs(r),
-      },
-      { onSuccess: (next) => props.onOpenRun?.(next.id) }
-    )
+      })
+      .then((next) => props.onOpenRun?.(next.id))
+      .catch(() => {})
   }
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
@@ -333,10 +335,12 @@ export const RecipeRunDetail: Component<{
 
   const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
     setResolvingId(a.id)
-    resolve.mutate(
-      { actionId: a.id, apply, always, runId: props.runId },
-      { onSettled: () => setResolvingId(null) }
-    )
+    resolve
+      .mutate({ actionId: a.id, apply, always, runId: props.runId })
+      .catch(() => {})
+      .finally(() => {
+        setResolvingId(null)
+      })
   }
   // How many pending calls share this one's tool: "Always allow" answers them
   // all, which is the difference between one click and twelve.
@@ -357,7 +361,7 @@ export const RecipeRunDetail: Component<{
           <Show
             when={detail.isError}
             fallback={
-              <Show when={detail.isLoading}>
+              <Show when={detail.isPending}>
                 <div class="flex items-center gap-2 text-sm text-muted-foreground">
                   <Spinner /> <T>Loading run…</T>
                 </div>
@@ -383,7 +387,7 @@ export const RecipeRunDetail: Component<{
                   when={recipeData()?.name}
                   fallback={
                     <Show
-                      when={recipe.isLoading}
+                      when={recipe.isPending}
                       fallback={<T>Workflow run</T>}
                     >
                       <span class="inline-block h-6 w-48 max-w-full animate-skeleton-pulse rounded-md bg-muted align-middle" />
@@ -411,7 +415,7 @@ export const RecipeRunDetail: Component<{
                     {(at) => (
                       <>
                         {" · "}
-                        <time dateTime={at()} title={fmtDateTime(at())}>
+                        <time datetime={at()} title={fmtDateTime(at())}>
                           {fmtShortDateTime(at())}
                         </time>
                       </>
@@ -740,12 +744,30 @@ export const RecipeRunDetail: Component<{
                   <Show
                     when={runAgainFixes(f())}
                     fallback={
-                      <Show when={props.onBack}>
-                        <ActionRow class="mt-3">
-                          <PrimaryAction onClick={() => props.onBack?.()}>
-                            <T>Open workflow</T>
-                          </PrimaryAction>
-                        </ActionRow>
+                      <Show
+                        when={reconnectTarget(f())}
+                        fallback={
+                          <Show when={props.onBack}>
+                            <ActionRow class="mt-3">
+                              <PrimaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </PrimaryAction>
+                            </ActionRow>
+                          </Show>
+                        }
+                      >
+                        {(target) => (
+                          // Nothing in the workflow needs fixing: the app's
+                          // connection does.
+                          <ActionRow class="mt-3">
+                            <ReconnectAppAction target={target()} primary />
+                            <Show when={props.onBack}>
+                              <SecondaryAction onClick={() => props.onBack?.()}>
+                                <T>Open workflow</T>
+                              </SecondaryAction>
+                            </Show>
+                          </ActionRow>
+                        )}
                       </Show>
                     }
                   >
@@ -1279,7 +1301,7 @@ const StepRow: Component<{
           "flex min-h-12 w-full items-center gap-3 px-4 py-3 text-left text-sm!",
           expandable() ? "hover:bg-muted/40" : "cursor-default"
         )}
-        aria-expanded={expandable() ? open() : undefined}
+        aria-expanded={expandable() ? (open() ? "true" : "false") : undefined}
         aria-controls={expandable() ? bodyId : undefined}
         onClick={() => expandable() && setOpen((v) => !v)}
       >
@@ -1298,8 +1320,10 @@ const StepRow: Component<{
             </span>
           </Show>
           <span
-            class={cn("mt-1 flex min-w-0 items-center gap-1.5", helperText)}
-            classList={{ hidden: !!line() && !open() }}
+            class={[
+              cn("mt-1 flex min-w-0 items-center gap-1.5", helperText),
+              { hidden: !!line() && !open() },
+            ]}
           >
             {(() => {
               const Icon = KindIcon()
@@ -1423,7 +1447,7 @@ const StepTechnical: Component<{
           <TextAction
             disclosure
             open={showRaw()}
-            aria-expanded={showRaw()}
+            aria-expanded={showRaw() ? "true" : "false"}
             onClick={() => setShowRaw((v) => !v)}
           >
             <Show when={showRaw()} fallback={<T>Show raw data</T>}>
@@ -1442,7 +1466,7 @@ const StepTechnical: Component<{
           <TextAction
             disclosure
             open={showEvents()}
-            aria-expanded={showEvents()}
+            aria-expanded={showEvents() ? "true" : "false"}
             onClick={() => setShowEvents((v) => !v)}
           >
             {showEvents() ? (
@@ -1525,7 +1549,7 @@ const Disclosure: Component<{
         <TextAction
           disclosure
           open={open()}
-          aria-expanded={open()}
+          aria-expanded={open() ? "true" : "false"}
           aria-controls={panelId}
           onClick={() => setOpen((v) => !v)}
         >

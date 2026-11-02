@@ -29,7 +29,7 @@ const SKIP_SOURCE =
 const TOAST_RENDERER_MODULE =
   /^(?:sonner(?:-solid)?|solid-toast|react-hot-toast|react-toastify|notistack|toastr)(?:\/|$)/
 const RETIRED_OVERLAY_MODULE =
-  /(?:^|\/)(?:V2LiquidNotificationOverlay|V2CardReceipts|activityIslandNotifications)(?:\.[cm]?[jt]sx?)?$/
+  /(?:^|\/)(?:LiquidNotificationOverlay|CardReceipts|activityIslandNotifications)(?:\.[cm]?[jt]sx?)?$/
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true })
@@ -94,7 +94,7 @@ const intentionalDialogs: Record<string, string> = {
     "Sustained document and workbook editing conversation beside its source, with proposal review and draft input; contextual workspace rather than event feedback.",
   "src/components/modals/CameraModal.tsx":
     "Primary camera capture workspace; live camera controls stay with the image.",
-  "src/components/v2/V2Shell.tsx":
+  "src/components/shell/Shell.tsx":
     "Mobile app navigation drawer; part of navigation, rather than an event notification.",
   "src/components/recipes/RecipeCanvas.tsx":
     "Anchored branch/loop editor; retains the selected canvas position.",
@@ -447,7 +447,7 @@ export function inspectSource(
           first,
           "Shared adapter; retention decides receipt-only or history."
         )
-      } else if (name === "upsertV2Notification") {
+      } else if (name === "upsertNotification") {
         record(
           node,
           "notification-producer",
@@ -494,7 +494,7 @@ export function inspectSource(
           "A third-party toast renderer bypasses the shared top drawer host."
         )
       if (
-        /^(?:V2LiquidNotificationOverlay|V2CardReceipts)$/.test(name) ||
+        /^(?:LiquidNotificationOverlay|CardReceipts)$/.test(name) ||
         RETIRED_OVERLAY_MODULE.test(module)
       )
         violation(node, "Retired notification renderers must not be mounted.")
@@ -549,11 +549,11 @@ export function inspectSource(
       } else if (
         name === "dialog" ||
         dialogRole ||
-        classText.includes("v2-top-drawer-dialog")
+        classText.includes("top-drawer-dialog")
       ) {
         const disposition = intentionalDialogs[file]
         const isDrawer =
-          classText.includes("v2-top-drawer") ||
+          classText.includes("top-drawer") ||
           file === "src/components/ui/dialog.tsx"
         const category = disposition
           ? "intentional-contextual-surface"
@@ -779,52 +779,52 @@ function verifyGuardFixtures(): void {
     },
     {
       name: "retired overlay static import",
-      code: 'import Old from "@/components/v2/V2LiquidNotificationOverlay"; <Old />',
+      code: 'import Old from "@/components/shell/LiquidNotificationOverlay"; <Old />',
       blocked: true,
     },
     {
       name: "retired overlay dynamic import",
-      code: 'void import("@/components/v2/V2LiquidNotificationOverlay")',
+      code: 'void import("@/components/shell/LiquidNotificationOverlay")',
       blocked: true,
     },
     {
       name: "retired overlay require",
-      code: 'const old = require("./V2LiquidNotificationOverlay")',
+      code: 'const old = require("./LiquidNotificationOverlay")',
       blocked: true,
     },
     {
       name: "retired overlay re-export",
-      code: 'export { default as Old } from "./V2LiquidNotificationOverlay"',
+      code: 'export { default as Old } from "./LiquidNotificationOverlay"',
       blocked: true,
     },
     {
       name: "retired overlay mount",
-      code: "<V2LiquidNotificationOverlay />",
+      code: "<LiquidNotificationOverlay />",
       blocked: true,
     },
     {
       name: "retired receipt aliased mount",
-      code: 'import { V2CardReceipts as Results } from "@/components/v2/V2CardReceipts"; <Results />',
+      code: 'import { CardReceipts as Results } from "@/components/notifications/CardReceipts"; <Results />',
       blocked: true,
     },
     {
       name: "retired receipt dynamic import",
-      code: 'void import("@/components/v2/V2CardReceipts")',
+      code: 'void import("@/components/notifications/CardReceipts")',
       blocked: true,
     },
     {
       name: "retired receipt require",
-      code: 'const receipts = require("./V2CardReceipts")',
+      code: 'const receipts = require("./CardReceipts")',
       blocked: true,
     },
     {
       name: "retired receipt re-export",
-      code: 'export { V2CardReceipts as Results } from "./V2CardReceipts"',
+      code: 'export { CardReceipts as Results } from "./CardReceipts"',
       blocked: true,
     },
     {
       name: "retired receipt mount",
-      code: "<V2CardReceipts />",
+      code: "<CardReceipts />",
       blocked: true,
     },
     {

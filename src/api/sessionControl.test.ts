@@ -14,6 +14,7 @@ import {
   SessionControlSchema,
   sessionPath,
   submitSessionTurn,
+  SubmitTurnResponseSchema,
 } from "./sessionControl"
 
 const mocks = vi.hoisted(() => ({
@@ -28,12 +29,30 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 describe("sessionControl API", () => {
+  it("preserves exact-session readiness separately from device presence and queued receipts", () => {
+    const parsed = SessionControlSchema.parse({
+      placement: { kind: "local", hostId: "device" },
+      host: { id: "device", name: "Mac mini", kind: "cli", online: true },
+      online: false,
+      lastTurn: { turnId: "t", status: "host_offline", queued: true },
+    })
+    expect(parsed.host?.online).toBe(true)
+    expect(parsed.online).toBe(false)
+    expect(parsed.lastTurn?.queued).toBe(true)
+    expect(
+      SubmitTurnResponseSchema.parse({
+        turnId: "t",
+        status: "host_offline",
+        queued: false,
+      }).queued
+    ).toBe(false)
+  })
   beforeEach(() => {
     mocks.fetchDittoAPI.mockReset()
     mocks.fetchDittoAPIOrThrow.mockReset()
   })
 
-  it("parses a local placement with its host and tolerates unknown statuses", () => {
+  it("parses a local placement with its host and explicit turn status", () => {
     const parsed = SessionControlSchema.parse({
       placement: { kind: "local", hostId: "h1" },
       host: {
@@ -44,28 +63,31 @@ describe("sessionControl API", () => {
         lastSeenAt: null,
       },
       mode: "tui",
-      lastTurn: { turnId: "t1", status: "something_new" },
+      lastTurn: { turnId: "t1", status: "running" },
     })
     expect(parsed.placement.kind).toBe("local")
     expect(parsed.host?.name).toBe("MacBook")
-    expect(parsed.lastTurn?.status).toBe("finished")
+    expect(parsed.lastTurn?.status).toBe("running")
     expect(placementLabel(parsed)).toBe("MacBook")
     expect(placementLabel({ placement: { kind: "cloud" } } as never)).toBe(
       "Ditto Code"
     )
   })
 
-  it("keeps session presence separate from device presence and accepts queued receipts", () => {
-    const parsed = SessionControlSchema.parse({
-      placement: { kind: "local", hostId: "h1" },
-      host: { id: "h1", name: "Mac mini", online: true },
-      online: false,
-      lastTurn: { turnId: "t1", status: "host_offline", queued: true },
-    })
-    expect(parsed.host?.online).toBe(true)
-    expect(parsed.online).toBe(false)
-    expect(parsed.lastTurn?.queued).toBe(true)
-  })
+  it.each(["something_new", undefined])(
+    "never treats an unrecognized turn status (%s) as successful completion",
+    (status) => {
+      const parsed = SessionControlSchema.parse({
+        placement: { kind: "local", hostId: "h1" },
+        lastTurn: { turnId: "t1", status },
+        pendingPrompt: { promptId: "p1", kind: "permission", text: "Allow?" },
+      })
+      expect(parsed.lastTurn?.status).toBe("unknown")
+      expect(parsed.lastTurn?.turnId).toBe("t1")
+      expect(parsed.placement).toEqual({ kind: "local", hostId: "h1" })
+      expect(parsed.pendingPrompt?.promptId).toBe("p1")
+    }
+  )
 
   it("encodes the thread id in the session path", () => {
     expect(sessionPath("external:inference-abc")).toBe(
@@ -253,3 +275,19 @@ describe("sessionControl API", () => {
     expect(commandUnavailable(catalog[1], "headless")).toBe(false)
   })
 })
+
+it.each(["running", "finished"])(
+  "accepts an admitted %s response through the real submit schema",
+  async (status) => {
+    mocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (_route: string, schema: { parse: (value: unknown) => unknown }) =>
+        schema.parse({ turnId: "already-admitted", status })
+    )
+    const result = await submitSessionTurn("thread", {
+      text: "one prompt",
+      attachmentIds: [],
+      kind: "prompt",
+    })
+    expect(result).toEqual({ turnId: "already-admitted", status })
+  }
+)

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { setShowTechnicalDetails } from "./technicalDetails"
 import { describe, expect, it } from "vitest"
 import {
@@ -449,6 +450,7 @@ describe("what a fix changes", () => {
     ).toEqual(["Step 1 is rewritten: Find and read"])
     // How it is run is only said to someone who asked for the details.
     setShowTechnicalDetails(true)
+    flush()
     try {
       expect(
         repairChanges(
@@ -462,6 +464,7 @@ describe("what a fix changes", () => {
       ).toEqual(["Step 1 becomes an AI step: Find and read"])
     } finally {
       setShowTechnicalDetails(false)
+      flush()
     }
     expect(
       repairChanges(

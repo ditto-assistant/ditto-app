@@ -1,9 +1,9 @@
 import { For, Show } from "solid-js"
 import { Badge } from "@/components/ui/badge"
 import {
-  V2SettingsEmpty,
-  V2SettingsGroup,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsEmpty,
+  SettingsGroup,
+} from "@/components/shell/SettingsPrimitives"
 import { useSecretsAccessLog } from "@/hooks/useSecrets"
 import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -34,7 +34,7 @@ export default function AccessLogSection() {
   }
 
   return (
-    <V2SettingsGroup
+    <SettingsGroup
       title={<T>Recent activity</T>}
       description={
         <T>
@@ -45,23 +45,23 @@ export default function AccessLogSection() {
       <Show
         when={entries().length > 0}
         fallback={
-          <V2SettingsEmpty
+          <SettingsEmpty
             title={<T>Nothing yet</T>}
             description={<T>Activity shows up here once a secret gets used.</T>}
           />
         }
       >
-        <ul class="v2-settings-composed-body">
+        <ul class="settings-composed-body">
           <For each={entries()}>
             {(entry) => (
               <li
                 class={cn(
-                  "v2-settings-row",
+                  "settings-row",
                   isNotableOutcome(entry) && "bg-destructive/5"
                 )}
               >
-                <span class="v2-settings-row-copy min-w-0">
-                  <span class="v2-settings-row-title flex flex-wrap items-center gap-2">
+                <span class="settings-row-copy min-w-0">
+                  <span class="settings-row-title flex flex-wrap items-center gap-2">
                     <span class="font-mono">
                       {secretNameLabel(entry.secretName)}
                     </span>
@@ -69,7 +69,7 @@ export default function AccessLogSection() {
                       {outcomeLabel(entry.outcome)}
                     </Badge>
                   </span>
-                  <span class="v2-settings-row-description">
+                  <span class="settings-row-description">
                     {surfaceLabelOrVault(entry.surface)}
                     <Show when={entry.targetHost}>
                       {(host) => (
@@ -96,6 +96,6 @@ export default function AccessLogSection() {
           </T>
         </p>
       </Show>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

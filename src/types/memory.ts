@@ -80,6 +80,10 @@ export interface A2UIPairProvenance {
 export interface Memory {
   id: string
   timestamp: Date
+  // Client-only: the reply failed after part of it streamed. The partial
+  // answer stays where the reader saw it, with a Retry, until the server's
+  // copy of the conversation replaces it.
+  interrupted?: boolean
   // UID of the member who authored this turn. Populated by the v2 conversations
   // feed on kg-scoped SHARED (company) feeds so group chats can attribute each
   // message; absent ("" / undefined) means the feed owner authored it (legacy
@@ -94,6 +98,11 @@ export interface Memory {
   // rather than typed chat. Always present on new backends (false is
   // authoritative); absent only on pre-flag backends.
   agentSaved?: boolean
+  // Server-owned delivery provenance: "mcp" for a turn sent through Ditto MCP,
+  // "app_connected" for the turn Ditto runs right after an app is connected
+  // (drawn as a marker, not a user bubble), "agent_welcome" for a new agent's
+  // greeting (likewise a marker). Absent for an ordinary typed turn.
+  messageOrigin?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]

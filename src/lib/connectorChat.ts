@@ -3,7 +3,7 @@
  *
  * The v5 connector-threads API returns per-message rows (newest-first pages).
  * This module turns those pages into the flat, decorated list the
- * V2ConnectorChatSurface renders: oldest→newest order, same-sender
+ * ConnectorChatSurface renders: oldest→newest order, same-sender
  * continuation grouping, day separators, run-boundary timestamps, plus the
  * composer gating matrix and the native-vs-legacy surface decision. Pure so
  * every branch is unit-testable without mounting the surface.
@@ -444,7 +444,9 @@ export function connectorMessageActions(
 } {
   // A message with no provider id has not landed yet (an optimistic bubble
   // mid-send): nothing can act on it until it exists remotely.
-  const exists = (message.messageId ?? "").trim().length > 0
+  const exists =
+    (message.messageId ?? "").trim().length > 0 &&
+    !(message.messageId ?? "").startsWith("desktop-local:")
   const groupMe = provider?.trim().toLowerCase() === "groupme"
   const age = now - Date.parse(message.sentAt ?? "")
   const mine = message.isFromSelf === true

@@ -27,18 +27,20 @@ export const NotificationRunQuestion: Component<{
           notification
           form={untrack(() => question()!.form)}
           pending={answer.isPending}
-          onAnswer={(answers) =>
-            answer.mutate(
-              {
+          onAnswer={(answers) => {
+            // Not on send: a refused answer leaves the question open, and
+            // its row must not read as settled.
+            void answer
+              .mutate({
                 runId: props.runId,
                 recipeId: props.recipeId,
                 answers,
-              },
-              // Not on send: a refused answer leaves the question open, and
-              // its row must not read as settled.
-              { onSuccess: () => props.onAnswered?.() }
-            )
-          }
+              })
+              .then(
+                () => props.onAnswered?.(),
+                () => {}
+              )
+          }}
         />
       )}
     </Show>

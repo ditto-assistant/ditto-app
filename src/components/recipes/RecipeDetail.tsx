@@ -2,7 +2,14 @@ import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { stepDescription } from "@/components/recipes/stepDescription"
 import { ChevronRight } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  snapshot,
+} from "solid-js"
 import { emptyRunTone, isFirstCompletedRun } from "./runPresentation"
 import {
   foundNothing,
@@ -166,7 +173,7 @@ export const RecipeDetail: Component<{
   const startEdit = () => {
     // Only reachable when detail.isSuccess (the button is disabled otherwise),
     // so detail.data is the fully-loaded recipe.
-    setEditSnapshot(detail.isSuccess ? detail.data : props.recipe)
+    setEditSnapshot(snapshot(detail.isSuccess ? detail.data : props.recipe))
     setEditing(true)
   }
   const stopEdit = () => {
@@ -175,15 +182,17 @@ export const RecipeDetail: Component<{
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
-    runNow.mutate(
-      {
+    runNow
+      .mutate({
         id: props.recipe.id,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         inputs,
-      },
-      // Land on the live run: watching it work is why Run now was pressed.
-      { onSuccess: (run) => props.onSelectRun(run.id) }
-    )
+      })
+      .then((run) => {
+        // Land on the live run: watching it work is why Run now was pressed.
+        props.onSelectRun(run.id)
+      })
+      .catch(() => undefined)
     setShowInputs(false)
   }
 
@@ -305,7 +314,7 @@ export const RecipeDetail: Component<{
                   confirmLabel: t(msg("Delete")),
                   variant: "destructive",
                   onConfirm: async () => {
-                    await del.mutateAsync(id)
+                    await del.mutate(id)
                     props.onDeleted()
                   },
                 })
@@ -544,7 +553,7 @@ export const RecipeDetail: Component<{
                         <span class="truncate text-xs text-muted-foreground">
                           {t(triggerLabel(r.trigger))} ·{" "}
                           <time
-                            dateTime={r.startedAt || r.createdAt}
+                            datetime={r.startedAt || r.createdAt}
                             title={fmtDateTime(r.startedAt || r.createdAt)}
                           >
                             {fmtShortDateTime(r.startedAt || r.createdAt)}
@@ -653,8 +662,16 @@ export const RunInputsForm: Component<{
   const [drafts, setDrafts] = createSignal<Record<string, TypedDraft>>({})
   const draftFor = (p: InputParam): TypedDraft =>
     liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
+  // Merge from the updater's draft: Solid 2 defers writes, so two patches in
+  // one tick (choice + other text) would otherwise both start from the old read.
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? typedDraftFrom(p, p.default)),
+        ...patch,
+      },
+    }))
   const needed = (p: InputParam) => p.required && !hasUsualValue(p)
   const typedError = (p: InputParam): string | undefined => {
     switch (typedProblem(p, draftFor(p), needed(p))) {

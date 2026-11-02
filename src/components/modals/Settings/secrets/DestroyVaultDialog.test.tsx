@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import type { User } from "firebase/auth"
 import {
   fireEvent,
@@ -33,6 +34,7 @@ function mount(blockedBy?: "memories" | "retained_traffic") {
       onChangePassphrase={change}
     />
   ))
+  flush()
   return { next, change }
 }
 
@@ -49,6 +51,7 @@ describe("destroy vault dependency dialog", () => {
     fireEvent.click(
       within(dialog).getByRole("button", { name: "Change passphrase" })
     )
+    flush()
     expect(change).toHaveBeenCalledOnce()
     expect(next).not.toHaveBeenCalled()
   })
@@ -74,6 +77,7 @@ describe("destroy vault dependency dialog", () => {
   it("requires confirmation after a successful check", async () => {
     const { next } = mount()
     fireEvent.click(await screen.findByRole("button", { name: "Destroy" }))
+    flush()
     expect(next).toHaveBeenCalledOnce()
   })
 
@@ -97,6 +101,7 @@ describe("destroy vault dependency dialog", () => {
       .mockResolvedValue({ ok: true })
     mount()
     setAccount({ uid: "second" } as User)
+    flush()
     await screen.findByText("You can't destroy this vault")
     resolveFirst({ ok: false })
     await waitFor(() => expect(mocks.check).toHaveBeenCalledTimes(2))

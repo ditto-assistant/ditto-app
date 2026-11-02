@@ -18,12 +18,12 @@ import {
   createSignal,
   createUniqueId,
   For,
-  JSX,
-  on,
+  onSettled,
   Show,
+  snapshot,
 } from "solid-js"
-import { createStore, produce, reconcile } from "solid-js/store"
-import { Dynamic } from "solid-js/web"
+import { createStore, reconcile } from "solid-js"
+import { Dynamic } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   CONDITION_OPS,
@@ -98,6 +98,7 @@ import {
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
+import type { JSX } from "@solidjs/web"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
 // tokens in, a focused result out — used only to PROJECT cost. Actual usage
@@ -1263,18 +1264,19 @@ export const RecipeForm: Component<{
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
-  if (resuming()) draft.setDraftId(props.recipe!.id)
+  onSettled(() => {
+    if (resuming()) draft.setDraftId(props.recipe!.id)
+  })
 
   // Autosave whenever the form changes — for a new recipe OR a resumed draft
   // (anything that isn't editing an already-live recipe). defer skips the initial
   // run so an untouched blank form never creates an empty draft.
   if (!editingActive() && autosaveEnabled() && !props.embedded) {
     createEffect(
-      on(
-        () => toSpec(f),
-        () => draft.autosave(currentSpec()),
-        { defer: true }
-      )
+      () => toSpec(f),
+      (_, previous) => {
+        if (previous !== undefined) draft.autosave(currentSpec())
+      }
     )
   }
 
@@ -1289,32 +1291,36 @@ export const RecipeForm: Component<{
   >([])
   const toolCatalog = () => retainedToolCatalog
   let toolsUID = user()?.uid
-  let lastToolsData: typeof toolsQuery.data | undefined
+  let lastToolsData: string | undefined
   let toolsDataUID = toolsUID
-  createEffect(() => {
-    const nextUID = user()?.uid
-    const error = toolsQuery.error
-    const data = toolsQuery.isSuccess && nextUID ? toolsQuery.data : undefined
-    if (!nextUID || nextUID !== toolsUID) {
-      toolsUID = nextUID
-      setRetainedToolCatalog(reconcile([], { key: "name" }))
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      error: toolsQuery.error,
+      data: toolsQuery.isSuccess ? snapshot(toolsQuery.data) : undefined,
+    }),
+    ({ nextUID, error, data }) => {
+      if (!nextUID || nextUID !== toolsUID) {
+        toolsUID = nextUID
+        setRetainedToolCatalog(reconcile([], (tool) => tool.name))
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setRetainedToolCatalog(reconcile([], (tool) => tool.name))
+        return
+      }
+      // Compare content: query data is a stable, reconciled store proxy.
+      const version = data && JSON.stringify(data)
+      if (
+        data === undefined ||
+        (version === lastToolsData && nextUID !== toolsDataUID)
+      )
+        return
+      lastToolsData = version
+      toolsDataUID = nextUID
+      setRetainedToolCatalog(reconcile(data.tools, (tool) => tool.name))
     }
-    if (!nextUID) return
-    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
-      setRetainedToolCatalog(reconcile([], { key: "name" }))
-      return
-    }
-    // A prior account's query observer can briefly report its cached success
-    // after the auth signal changes. Do not adopt it under the new account.
-    if (
-      data === undefined ||
-      (data === lastToolsData && nextUID !== toolsDataUID)
-    )
-      return
-    lastToolsData = data
-    toolsDataUID = nextUID
-    setRetainedToolCatalog(reconcile(data.tools, { key: "name" }))
-  })
+  )
   const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true when a step has no price to project: it is on Auto (the default for
@@ -1367,13 +1373,23 @@ export const RecipeForm: Component<{
       return
     }
     const draft = draftToForm(data)
-    set("name", draft.name)
-    set("description", draft.description)
-    set("steps", draft.steps)
+    set((state) => {
+      state.name = draft.name
+    })
+    set((state) => {
+      state.description = draft.description
+    })
+    set((state) => {
+      state.steps = draft.steps
+    })
     // A synthesized workflow can be a graph — carry its edges + declared inputs
     // so branches/loops/parallel/fan-out render on the canvas as designed.
-    set("edges", draft.edges)
-    set("inputSchema", draft.inputSchema)
+    set((state) => {
+      state.edges = draft.edges
+    })
+    set((state) => {
+      state.inputSchema = draft.inputSchema
+    })
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -1387,9 +1403,13 @@ export const RecipeForm: Component<{
     // step's edges. Without this the edges would reference a step that no longer
     // exists (dangling endpoints → save fails), and the tail would orphan.
     const removed = f.steps[i]
-    set("steps", (steps) => steps.filter((_, idx) => idx !== i))
+    set((state) => {
+      state.steps = state.steps.filter((_, idx) => idx !== i)
+    })
     if (removed && f.edges.length > 0)
-      set("edges", (edges) => restitchEdgesAfterRemoval(edges, removed.key))
+      set((state) => {
+        state.edges = restitchEdgesAfterRemoval(state.edges, removed.key)
+      })
   }
 
   // Edit one field of the selected step. When a step's kind first becomes
@@ -1399,27 +1419,28 @@ export const RecipeForm: Component<{
   function setStepField<K extends keyof StepForm>(k: K, v: StepForm[K]) {
     const idx = selectedIndex()
     if (idx < 0) return
-    set("steps", idx, k, v as never)
-    if (k === "kind" && v === "fanout") {
-      const cur = f.steps[idx].control ?? {}
-      set("steps", idx, "control", {
-        ...cur,
-        maxItems: cur.maxItems ?? 20,
-        concurrency: cur.concurrency ?? 4,
-      })
-    }
+    set((state) => {
+      state.steps[idx][k] = v
+      if (k === "kind" && v === "fanout") {
+        const cur = state.steps[idx].control ?? {}
+        state.steps[idx].control = {
+          ...cur,
+          maxItems: cur.maxItems ?? 20,
+          concurrency: cur.concurrency ?? 4,
+        }
+      }
+    })
   }
 
   const moveStep = (i: number, dir: -1 | 1) => {
     const j = i + dir
     if (j < 0 || j >= f.steps.length) return
-    set(
-      "steps",
-      produce((steps) => {
-        const [s] = steps.splice(i, 1)
-        steps.splice(j, 0, s)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const [s] = steps.splice(i, 1)
+      steps.splice(j, 0, s)
+    })
   }
 
   const validationError = createMemo<string | null>(() => {
@@ -1472,7 +1493,7 @@ export const RecipeForm: Component<{
       if (props.onSubmit) {
         await props.onSubmit(currentSpec())
       } else if (editingActive()) {
-        await update.mutateAsync({ id: props.recipe!.id, spec: currentSpec() })
+        await update.mutate({ id: props.recipe!.id, spec: currentSpec() })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
@@ -1480,9 +1501,9 @@ export const RecipeForm: Component<{
         const id = await draft.stop()
         const spec: RecipeWriteSpec = { ...currentSpec(), status: "active" }
         if (id) {
-          await update.mutateAsync({ id, spec })
+          await update.mutate({ id, spec })
         } else {
-          await create.mutateAsync(spec)
+          await create.mutate(spec)
         }
         props.onCreated?.()
       }
@@ -1495,14 +1516,24 @@ export const RecipeForm: Component<{
 
   const applyTemplate = (t: WorkflowTemplate) => {
     const form = specToForm(t.spec as RecipeWriteSpec)
-    set("name", form.name)
-    set("description", form.description)
-    set("steps", form.steps)
+    set((state) => {
+      state.name = form.name
+    })
+    set((state) => {
+      state.description = form.description
+    })
+    set((state) => {
+      state.steps = form.steps
+    })
     // Carry the template's graph shape — edges (branch/loop/parallel) and
     // declared inputs — onto the canvas; without these a workflow template would
     // load as a flat linear list.
-    set("edges", form.edges)
-    set("inputSchema", form.inputSchema)
+    set((state) => {
+      state.edges = form.edges
+    })
+    set((state) => {
+      state.inputSchema = form.inputSchema
+    })
     setShowTemplates(false)
     setGenNote(`Loaded the "${t.label}" template — customize the steps below.`)
   }
@@ -1600,13 +1631,11 @@ export const RecipeForm: Component<{
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
-    set(
-      "edges",
-      (arr) =>
-        arr.map((e) =>
-          e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
-        ) as EdgeForm[]
-    )
+    set((state) => {
+      state.edges = state.edges.map((e) =>
+        e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
+      ) as EdgeForm[]
+    })
   }
   const removeSelectedEdge = () => {
     const cur = selectedEdge()
@@ -1621,20 +1650,21 @@ export const RecipeForm: Component<{
   // made the mobile bottom sheet + scrim undismissable. Track an explicit flag
   // so we never auto-reselect after the user has interacted.
   let hasAutoSelected = selectedKey() != null
-  createEffect(() => {
-    const keys = f.steps.map((s) => s.key)
-    const cur = selectedKey()
-    if (cur && !keys.includes(cur)) {
-      // The selected step was deleted/replaced — clear the selection (don't jump
-      // to keys[0], which would reopen the inspector the user just dismissed).
-      setSelectedKey(null)
-    } else if (cur) {
-      hasAutoSelected = true
-    } else if (!hasAutoSelected && keys.length) {
-      hasAutoSelected = true
-      setSelectedKey(keys[0])
+  createEffect(
+    () => ({ keys: f.steps.map((s) => s.key), cur: selectedKey() }),
+    ({ keys, cur }) => {
+      if (cur && !keys.includes(cur)) {
+        // The selected step was deleted/replaced — clear the selection (don't jump
+        // to keys[0], which would reopen the inspector the user just dismissed).
+        setSelectedKey(null)
+      } else if (cur) {
+        hasAutoSelected = true
+      } else if (!hasAutoSelected && keys.length) {
+        hasAutoSelected = true
+        setSelectedKey(keys[0])
+      }
     }
-  })
+  )
 
   // Node/edge display models the canvas renders (presentation-only).
   const nodeVMs = createMemo<CanvasNodeVM[]>(() =>
@@ -1700,21 +1730,22 @@ export const RecipeForm: Component<{
     const created = blankStep(f.steps.length)
     const graph = f.edges.length > 0
     const lastKey = f.steps[f.steps.length - 1]?.key
-    set(
-      "steps",
-      produce((steps) => {
-        const at = afterKey
-          ? steps.findIndex((s) => s.key === afterKey)
-          : steps.length - 1
-        steps.splice((at < 0 ? steps.length - 1 : at) + 1, 0, created)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const at = afterKey
+        ? steps.findIndex((s) => s.key === afterKey)
+        : steps.length - 1
+      steps.splice((at < 0 ? steps.length - 1 : at) + 1, 0, created)
+    })
     // In an explicit graph a fresh node would be unreachable — chain it from the
     // node it followed (or the last node) with a seq edge.
     if (graph) {
       const src = afterKey ?? lastKey
       if (src)
-        set("edges", (arr) => [...arr, blankEdge(src, created.key, "seq")])
+        set((state) => {
+          state.edges = [...state.edges, blankEdge(src, created.key, "seq")]
+        })
     }
     selectNode(created.key)
   }
@@ -1729,30 +1760,31 @@ export const RecipeForm: Component<{
     guard: StepCondition | null,
     maxIterations: number
   ) => {
-    set(
-      "edges",
-      produce((edges) => {
-        if (edges.length === 0) {
-          for (let i = 0; i < f.steps.length - 1; i++) {
-            edges.push(blankEdge(f.steps[i].key, f.steps[i + 1].key, "seq"))
-          }
+    set((state) => {
+      const edges = state.edges
+
+      if (edges.length === 0) {
+        for (let i = 0; i < f.steps.length - 1; i++) {
+          edges.push(blankEdge(f.steps[i].key, f.steps[i + 1].key, "seq"))
         }
-        const next: EdgeForm = {
-          from,
-          to,
-          kind,
-          guard: conditionToForm(guard),
-          maxIterations: kind === "loop_back" ? maxIterations || 1 : 0,
-        }
-        const idx = edges.findIndex((e) => e.from === from && e.to === to)
-        if (idx >= 0) edges[idx] = next
-        else edges.push(next)
-      })
-    )
+      }
+      const next: EdgeForm = {
+        from,
+        to,
+        kind,
+        guard: conditionToForm(guard),
+        maxIterations: kind === "loop_back" ? maxIterations || 1 : 0,
+      }
+      const idx = edges.findIndex((e) => e.from === from && e.to === to)
+      if (idx >= 0) edges[idx] = next
+      else edges.push(next)
+    })
   }
 
   const removeEdge = (from: string, to: string) =>
-    set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
+    set((state) => {
+      state.edges = state.edges.filter((e) => !(e.from === from && e.to === to))
+    })
 
   // Make the dragged node a PARALLEL step of the target's row: it forks from the
   // target's forward predecessor(s) and rejoins at its forward successor(s), so
@@ -1761,71 +1793,71 @@ export const RecipeForm: Component<{
   // and its previous neighbors re-stitched so nothing is orphaned. Same-key
   // output conflicts are caught by the existing graph validation on save.
   const makeParallel = (draggedKey: string, targetKey: string) => {
-    set("edges", (prev) => {
-      const rewired = computeParallelRewire(
-        prev.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
-        f.steps.map((s) => s.key),
-        draggedKey,
-        targetKey
-      )
-      if (!rewired) return prev // no-op (self, or target is the entry node)
-      // Rebuild EdgeForm[], preserving guard/maxIterations on surviving edges and
-      // materializing the rest as blank seq/parallel edges.
-      const byPair = new Map(prev.map((e) => [`${e.from}>${e.to}`, e]))
-      return rewired.map((r) => {
-        const existing = byPair.get(`${r.from}>${r.to}`)
-        return existing
-          ? { ...existing, kind: r.kind }
-          : blankEdge(r.from, r.to, r.kind)
-      })
+    set((state) => {
+      state.edges = ((prev) => {
+        const rewired = computeParallelRewire(
+          prev.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
+          f.steps.map((s) => s.key),
+          draggedKey,
+          targetKey
+        )
+        if (!rewired) return prev // no-op (self, or target is the entry node)
+        // Rebuild EdgeForm[], preserving guard/maxIterations on surviving edges and
+        // materializing the rest as blank seq/parallel edges.
+        const byPair = new Map(prev.map((e) => [`${e.from}>${e.to}`, e]))
+        return rewired.map((r) => {
+          const existing = byPair.get(`${r.from}>${r.to}`)
+          return existing
+            ? { ...existing, kind: r.kind }
+            : blankEdge(r.from, r.to, r.kind)
+        })
+      })(state.edges)
     })
   }
 
   // Patch one edge in place (identified by its from→to pair). Used by the router
   // panel to retype a branch or edit its guard/loop cap without leaving the step.
   const updateEdge = (from: string, to: string, patch: Partial<EdgeForm>) =>
-    set(
-      "edges",
-      produce((edges) => {
-        const idx = edges.findIndex((e) => e.from === from && e.to === to)
-        if (idx >= 0) edges[idx] = { ...edges[idx], ...patch }
-      })
-    )
+    set((state) => {
+      const edges = state.edges
+
+      const idx = edges.findIndex((e) => e.from === from && e.to === to)
+      if (idx >= 0) edges[idx] = { ...edges[idx], ...patch }
+    })
 
   // Re-point an edge to a new target, deduping if an edge to newTo already
   // exists (so retargeting a branch onto an existing one collapses, not clones).
   const retargetEdge = (from: string, oldTo: string, newTo: string) => {
     if (oldTo === newTo) return
-    set(
-      "edges",
-      produce((edges) => {
-        const idx = edges.findIndex((e) => e.from === from && e.to === oldTo)
-        if (idx < 0) return
-        const dup = edges.some(
-          (e, i) => i !== idx && e.from === from && e.to === newTo
-        )
-        if (dup) edges.splice(idx, 1)
-        else edges[idx] = { ...edges[idx], to: newTo }
-      })
-    )
+    set((state) => {
+      const edges = state.edges
+
+      const idx = edges.findIndex((e) => e.from === from && e.to === oldTo)
+      if (idx < 0) return
+      const dup = edges.some(
+        (e, i) => i !== idx && e.from === from && e.to === newTo
+      )
+      if (dup) edges.splice(idx, 1)
+      else edges[idx] = { ...edges[idx], to: newTo }
+    })
   }
 
   // Drag-reorder a step to a new position index (linear recipes).
   const reorderStep = (key: string, toIndex: number) =>
-    set(
-      "steps",
-      produce((steps) => {
-        const from = steps.findIndex((s) => s.key === key)
-        if (from < 0) return
-        const [moved] = steps.splice(from, 1)
-        steps.splice(toIndex, 0, moved)
-      })
-    )
+    set((state) => {
+      const steps = state.steps
+
+      const from = steps.findIndex((s) => s.key === key)
+      if (from < 0) return
+      const [moved] = steps.splice(from, 1)
+      steps.splice(toIndex, 0, moved)
+    })
 
   // Embedded: hand the parent (WorkflowEditor) the live spec + validity + an
   // in-place loader so it can own name, schedule, save, autosave, and regenerate
   // the graph from a description for the single-page editor.
-  if (props.embedded) {
+  onSettled(() => {
+    if (!props.embedded) return
     props.onReady?.({
       spec: () => currentSpec(),
       validationError: () => validationError(),
@@ -1833,16 +1865,26 @@ export const RecipeForm: Component<{
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
       load: (spec) => {
         const form = specToForm(spec)
-        set("name", form.name)
-        set("description", form.description)
-        set("steps", form.steps)
-        set("edges", form.edges)
-        set("inputSchema", form.inputSchema)
+        set((state) => {
+          state.name = form.name
+        })
+        set((state) => {
+          state.description = form.description
+        })
+        set((state) => {
+          state.steps = form.steps
+        })
+        set((state) => {
+          state.edges = form.edges
+        })
+        set((state) => {
+          state.inputSchema = form.inputSchema
+        })
         setSelectedKey(form.steps[0]?.key ?? null)
         setSelectedEdgeKey(null)
       },
     })
-  }
+  })
 
   return (
     <Dynamic
@@ -2053,7 +2095,11 @@ export const RecipeForm: Component<{
                 <Input
                   id={id}
                   value={f.name}
-                  onInput={(e) => set("name", e.currentTarget.value)}
+                  onInput={(e) =>
+                    set((state) => {
+                      state.name = e.currentTarget.value
+                    })
+                  }
                   placeholder="e.g. Morning weather digest"
                 />
               )}
@@ -2064,7 +2110,11 @@ export const RecipeForm: Component<{
               <Input
                 id={id}
                 value={f.description}
-                onInput={(e) => set("description", e.currentTarget.value)}
+                onInput={(e) =>
+                  set((state) => {
+                    state.description = e.currentTarget.value
+                  })
+                }
                 placeholder="What this workflow does, in one line"
               />
             )}
@@ -2087,7 +2137,9 @@ export const RecipeForm: Component<{
                   class={selectClass + " w-32"}
                   value={p.name}
                   onInput={(e) =>
-                    set("inputSchema", i(), "name", e.currentTarget.value)
+                    set((state) => {
+                      state.inputSchema[i()].name = e.currentTarget.value
+                    })
                   }
                 />
               </label>
@@ -2097,12 +2149,10 @@ export const RecipeForm: Component<{
                   class={selectClass}
                   value={p.type}
                   onChange={(e) =>
-                    set(
-                      "inputSchema",
-                      i(),
-                      "type",
-                      e.currentTarget.value as InputType
-                    )
+                    set((state) => {
+                      state.inputSchema[i()].type = e.currentTarget
+                        .value as InputType
+                    })
                   }
                 >
                   <For each={INPUT_TYPES}>
@@ -2121,12 +2171,9 @@ export const RecipeForm: Component<{
                   value={p.defaultText}
                   placeholder="optional"
                   onInput={(e) =>
-                    set(
-                      "inputSchema",
-                      i(),
-                      "defaultText",
-                      e.currentTarget.value
-                    )
+                    set((state) => {
+                      state.inputSchema[i()].defaultText = e.currentTarget.value
+                    })
                   }
                 />
               </label>
@@ -2135,7 +2182,9 @@ export const RecipeForm: Component<{
                   type="checkbox"
                   checked={p.required}
                   onChange={(e) =>
-                    set("inputSchema", i(), "required", e.currentTarget.checked)
+                    set((state) => {
+                      state.inputSchema[i()].required = e.currentTarget.checked
+                    })
                   }
                 />
                 required
@@ -2146,7 +2195,11 @@ export const RecipeForm: Component<{
                 variant="ghost"
                 aria-label="Remove input"
                 onClick={() =>
-                  set("inputSchema", (arr) => arr.filter((_, j) => j !== i()))
+                  set((state) => {
+                    state.inputSchema = state.inputSchema.filter(
+                      (_, j) => j !== i()
+                    )
+                  })
                 }
               >
                 <Trash2 size={14} class="text-destructive" />
@@ -2160,17 +2213,19 @@ export const RecipeForm: Component<{
           size="sm"
           class="w-fit"
           onClick={() =>
-            set("inputSchema", (arr) => [
-              ...arr,
-              {
-                name: "",
-                label: "",
-                type: "string" as InputType,
-                required: false,
-                defaultText: "",
-                description: "",
-              },
-            ])
+            set((state) => {
+              state.inputSchema = [
+                ...state.inputSchema,
+                {
+                  name: "",
+                  label: "",
+                  type: "string" as InputType,
+                  required: false,
+                  defaultText: "",
+                  description: "",
+                },
+              ]
+            })
           }
         >
           <Plus size={15} /> Add input
@@ -2209,7 +2264,7 @@ export const RecipeForm: Component<{
             <button
               type="button"
               aria-label="Toggle context flow"
-              aria-pressed={showContext()}
+              aria-pressed={showContext() ? "true" : "false"}
               title="Show how context flows through the workflow"
               class={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
                 showContext()
@@ -2224,7 +2279,7 @@ export const RecipeForm: Component<{
               <button
                 type="button"
                 aria-label="Canvas view"
-                aria-pressed={density() === "canvas"}
+                aria-pressed={density() === "canvas" ? "true" : "false"}
                 class={`rounded p-1 ${density() === "canvas" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("canvas")}
               >
@@ -2233,7 +2288,7 @@ export const RecipeForm: Component<{
               <button
                 type="button"
                 aria-label="Compact list view"
-                aria-pressed={density() === "compact"}
+                aria-pressed={density() === "compact" ? "true" : "false"}
                 class={`rounded p-1 ${density() === "compact" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
                 onClick={() => setDensity("compact")}
               >
@@ -2308,7 +2363,7 @@ export const RecipeForm: Component<{
                 index={selectedIndex()}
                 total={f.steps.length}
                 catalog={toolCatalog()}
-                toolsLoading={toolsQuery.isLoading}
+                toolsLoading={toolsQuery.isPending}
                 toolsError={toolsQuery.isError}
                 priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                 models={models.allModels()}
@@ -2589,7 +2644,7 @@ const StepInspector: Component<{
                 variant="outline"
                 size="sm"
                 class="self-start"
-                aria-expanded={docsOpen()}
+                aria-expanded={docsOpen() ? "true" : "false"}
                 onClick={() => setDocsOpen((o) => !o)}
               >
                 <BookOpen size={13} />{" "}
@@ -3063,7 +3118,7 @@ const Collapsible: Component<{
       type="button"
       class="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-foreground"
       onClick={props.onToggle}
-      aria-expanded={props.open}
+      aria-expanded={props.open ? "true" : "false"}
     >
       {props.title}
       <ChevronDown

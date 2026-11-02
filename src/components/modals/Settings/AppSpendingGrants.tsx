@@ -1,5 +1,6 @@
+import { deep } from "solid-js"
 import { createEffect, createSignal, For, Show } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createStore, reconcile } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -20,37 +21,35 @@ export default function AppSpendingGrants() {
     NonNullable<typeof grantsQuery.data>["grants"]
   >([])
   let uid = user()?.uid
-  let lastData: typeof grantsQuery.data
-  let dataUID = uid
-  createEffect(() => {
-    const nextUID = user()?.uid
-    const settled =
-      grantsQuery.isSuccess && nextUID ? grantsQuery.data : undefined
-    if (
-      !nextUID ||
-      nextUID !== uid ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    ) {
-      setData(undefined)
-      setRows(reconcile([], { key: "id" }))
+  createEffect(
+    () => ({
+      nextUID: user()?.uid,
+      settled:
+        grantsQuery.isSuccess && user()?.uid
+          ? deep(grantsQuery.data)
+          : undefined,
+      error: grantsQuery.error,
+    }),
+    ({ nextUID, settled, error }) => {
+      if (
+        !nextUID ||
+        nextUID !== uid ||
+        hasErrorStatus(error, 401) ||
+        hasErrorStatus(error, 403)
+      ) {
+        setData(undefined)
+        setRows(reconcile([], (item) => item.id))
+      }
+      uid = nextUID
+      if (!nextUID || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+      if (settled === undefined) return
+      if (settled !== undefined) {
+        setData(() => settled)
+        setRows(reconcile(settled.grants ?? [], (item) => item.id))
+      }
     }
-    uid = nextUID
-    if (
-      !nextUID ||
-      hasErrorStatus(grantsQuery.error, 401) ||
-      hasErrorStatus(grantsQuery.error, 403)
-    )
-      return
-    if (settled === undefined || (settled === lastData && nextUID !== dataUID))
-      return
-    lastData = settled
-    dataUID = nextUID
-    if (settled !== undefined) {
-      setData(() => settled)
-      setRows(reconcile(settled.grants ?? [], { key: "id" }))
-    }
-  })
+  )
   const grants = () =>
     data()
       ? rows.filter(

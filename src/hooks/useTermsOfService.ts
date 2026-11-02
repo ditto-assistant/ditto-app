@@ -1,9 +1,10 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
-import { createQueryProjection } from "@/lib/createQueryProjection"
+import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
 
@@ -183,7 +184,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     onSuccess: (success, variables) => {
       if (!success) return
       const userId = variables.uid
-      const tosVersion = tosQuery.data?.version
+      const tosVersion = queryData(tosQuery)?.version
       if (tosVersion) {
         rememberAcceptedTOS(userId, tosVersion)
       }
@@ -194,6 +195,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
         ["tosStatus", userId],
         (oldData) => ({
           has_accepted: true,
+          ever_accepted: true,
           tos_version: tosVersion ?? oldData?.tos_version,
           accepted_at: new Date().toISOString(),
         })
@@ -214,7 +216,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     if (!userId || !ageAcknowledged) return false
 
     try {
-      return await acceptMutation.mutateAsync({
+      return await acceptMutation.mutate({
         uid: userId,
         tosId,
         ageAcknowledged,
@@ -231,18 +233,34 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // the startup refresh settles, it detaches the focused composer and closes
   // the native keyboard. Project both resources outside render tracking while
   // keeping pending (including an account change) distinct from acceptance.
-  const tos = createQueryProjection(() =>
-    tosQuery.isPending ? null : tosQuery.data || null
-  )
-  const status = createQueryProjection(() => {
-    if (statusQuery.isPending) return null
-    const currentStatus = statusQuery.data ?? null
+  const [cacheVersion, setCacheVersion] = createSignal(0, { ownedWrite: true })
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" || event.type === "removed") {
+      const key = event.query.queryKey
+      if (key[0] === "termsOfService" || key[0] === "tosStatus")
+        setCacheVersion((value) => value + 1)
+    }
+  })
+  onCleanup(unsubscribe)
+  const tos = () => {
+    cacheVersion()
+    return (
+      queryClient.getQueryData<TermsOfService>(["termsOfService", version]) ??
+      null
+    )
+  }
+  const status = () => {
+    cacheVersion()
+    const uid = user()?.uid
+    const currentStatus = uid
+      ? (queryClient.getQueryData<TOSAcceptanceStatus>(["tosStatus", uid]) ??
+        null)
+      : null
+    if (!currentStatus) return null
     // A persisted rejection (or old Terms document) is not evidence that the
     // account still needs consent. Revalidate both halves before opening a
     // prompt; a matching acceptance can keep the shell usable during refresh.
-    if (hasAcceptedCurrentTOS(currentStatus, tos(), user()?.uid)) {
-      return currentStatus
-    }
+    if (hasAcceptedCurrentTOS(currentStatus, tos(), uid)) return currentStatus
     if (
       !statusQuery.isFetchedAfterMount ||
       (!version && !tosQuery.isFetchedAfterMount) ||
@@ -253,7 +271,7 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     )
       return null
     return currentStatus
-  })
+  }
 
   return {
     get tos() {

@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -35,12 +36,17 @@ import {
 } from "./foregroundNotifications"
 import { setVisibleNotificationThread } from "./notificationPresence"
 import {
-  getV2Notification,
-  resetV2NotificationsForTest,
-  v2NotificationPeek,
-  v2Notifications,
-} from "@/components/v2/v2Notifications"
-afterEach(() => resetV2NotificationsForTest())
+  getNotification,
+  resetNotificationsForTest,
+  notificationPeek as notificationPeekSignal,
+  notificationList as notificationListSignal,
+} from "@/components/notifications/notificationList"
+
+// The store commits on Solid's schedule (it cannot flush from inside a
+// mutation's action), so synchronous assertions flush first.
+const notificationList = () => (flush(), notificationListSignal())
+const notificationPeek = () => (flush(), notificationPeekSignal())
+afterEach(() => resetNotificationsForTest())
 
 describe("foreground native notification policy", () => {
   beforeEach(() => {
@@ -67,7 +73,7 @@ describe("foreground native notification policy", () => {
         sessionId: "main",
       }
       expect(presentForegroundNotification(completion)).toBe(false)
-      expect(v2Notifications()).toHaveLength(0)
+      expect(notificationList()).toHaveLength(0)
       setVisibleNotificationThread("", "")
       expect(presentForegroundNotification(completion)).toBe(false)
     }
@@ -81,7 +87,7 @@ describe("foreground native notification policy", () => {
       body:
         "### Dinners\n- **Mon:** Sheet-pan chicken\n" + "- more\n".repeat(80),
     })
-    const shown = getV2Notification("srv:n-markdown")!.body
+    const shown = getNotification("srv:n-markdown")!.body
     expect(shown.startsWith("Dinners Mon: Sheet-pan chicken")).toBe(true)
     expect(shown.length).toBeLessThanOrEqual(181)
     presentForegroundNotification({
@@ -90,7 +96,7 @@ describe("foreground native notification policy", () => {
       title: "Result",
       body: "```json\n{}\n```",
     })
-    expect(getV2Notification("srv:n-fence")!.body).not.toBe("")
+    expect(getNotification("srv:n-fence")!.body).not.toBe("")
   })
 
   it("renders during foreground startup before lifecycle state resolves", () => {
@@ -102,7 +108,7 @@ describe("foreground native notification policy", () => {
         body: "Review the pending task.",
       })
     ).toBe(true)
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
   })
 
   it("keeps a hidden web tab's completion eligible instead of treating it as witnessed", () => {
@@ -122,7 +128,7 @@ describe("foreground native notification policy", () => {
           sessionId: "main",
         })
       ).toBe(true)
-      expect(v2Notifications()).toHaveLength(1)
+      expect(notificationList()).toHaveLength(1)
     } finally {
       visibility.mockRestore()
     }
@@ -138,7 +144,7 @@ describe("foreground native notification policy", () => {
         body: "Ready when you are.",
       })
     ).toBe(false)
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
 
     setNativeNotificationAppActive(true)
     expect(
@@ -149,7 +155,7 @@ describe("foreground native notification policy", () => {
         body: "Ready when you are.",
       })
     ).toBe(true)
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
   })
 
   it("deduplicates a background alert when native delivery already showed it", () => {
@@ -165,7 +171,7 @@ describe("foreground native notification policy", () => {
         body: "Open Ditto for details.",
       })
     ).toBe(false)
-    expect(v2Notifications()).toHaveLength(0)
+    expect(notificationList()).toHaveLength(0)
   })
 
   it("renders once in-app while active and deduplicates FCM against WebSocket", () => {
@@ -179,7 +185,7 @@ describe("foreground native notification policy", () => {
 
     expect(presentForegroundNotification(notification)).toBe(true)
     expect(presentForegroundNotification(notification)).toBe(false)
-    expect(v2Notifications()).toHaveLength(1)
+    expect(notificationList()).toHaveLength(1)
   })
 })
 
@@ -196,7 +202,7 @@ it.each([true, false])(
       title: "Ready",
       body: "Done",
     })
-    expect(v2NotificationPeek()?.title).toBe("Ready")
+    expect(notificationPeek()?.title).toBe("Ready")
   }
 )
 

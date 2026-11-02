@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowRight,
@@ -55,8 +56,7 @@ export const FolderMergeSuggestionsBanner: Component = () => {
     retry: 1,
   }))
 
-  const suggestions = () =>
-    suggestionsQuery.isPending ? [] : (suggestionsQuery.data ?? [])
+  const suggestions = () => queryData(suggestionsQuery) ?? []
 
   // Let the card's exit transition play before the refetch removes it.
   const settle = async (id: string) => {
@@ -124,7 +124,7 @@ export const FolderMergeSuggestionsBanner: Component = () => {
         <button
           type="button"
           class="flex w-full select-none items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-primary/5"
-          aria-expanded={!collapsed()}
+          aria-expanded={collapsed() ? "false" : "true"}
           onClick={() => setCollapsed((value) => !value)}
         >
           <Sparkles class="h-3.5 w-3.5 shrink-0 text-[var(--construction-highlight,#b58635)]" />

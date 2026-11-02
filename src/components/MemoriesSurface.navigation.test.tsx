@@ -2,7 +2,7 @@ import {
   registerSurfaceLeaveGuard,
   runAfterSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
-import { createResource, Show, Suspense } from "solid-js"
+import { createMemo, Loading, Show } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
@@ -60,11 +60,11 @@ vi.mock("@/components/SidebarErrorBoundary", () => ({
 vi.mock("@/components/SubjectSurface", () => {
   const SubjectList = () => {
     if (!mocks.subjectsRequest) return <div>Subjects loaded</div>
-    const [subjects] = createResource(() => mocks.subjectsRequest!)
+    const subjects = createMemo(() => mocks.subjectsRequest!)
     return <div>{subjects()}</div>
   }
   return {
-    SubjectBrowser: (props: { onBack?: () => void; v2?: boolean }) => (
+    SubjectBrowser: (props: { onBack?: () => void }) => (
       <div>
         <div>Subject browser</div>
         <Show when={activeSubjectData()} fallback={<SubjectList />}>
@@ -77,7 +77,7 @@ vi.mock("@/components/SubjectSurface", () => {
   }
 })
 
-vi.mock("@/components/v2/V2ProfileMenu", () => ({
+vi.mock("@/components/shell/ProfileMenu", () => ({
   default: () => <button type="button">Profile</button>,
 }))
 
@@ -243,9 +243,9 @@ describe("MemoriesSurface V2 navigation", () => {
     })
     requestSubjectView({ id: "library-subject", name: "Project notes" })
     render(() => (
-      <Suspense fallback={<div>Entire surface loading</div>}>
+      <Loading fallback={<div>Entire surface loading</div>}>
         <MemoriesSurface />
-      </Suspense>
+      </Loading>
     ))
     const heading = screen.getByRole("heading", { name: "Memories" })
     const back = screen.getByRole("button", { name: "All memories" })

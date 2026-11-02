@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createMemo, onCleanup, onMount, untrack } from "solid-js"
+import { createEffect, createMemo, onSettled, untrack } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
@@ -162,13 +162,14 @@ export default function LiveActionBridge() {
   // (another site, or a full load) would end the voice session.
   const loadDepth = historyDepth()
   let maxDepth = loadDepth
-  createEffect(() => {
-    void location.key
-    void location.pathname
-    const depth = historyDepth()
-    if (depth !== null && (maxDepth === null || depth > maxDepth))
-      maxDepth = depth
-  })
+  createEffect(
+    () => [location.key, location.pathname],
+    () => {
+      const depth = historyDepth()
+      if (depth !== null && (maxDepth === null || depth > maxDepth))
+        maxDepth = depth
+    }
+  )
 
   const canStep = (direction: "back" | "forward"): boolean =>
     canStepWithinDocument(direction, {
@@ -370,6 +371,8 @@ export default function LiveActionBridge() {
     submit,
   }
 
-  onMount(() => onCleanup(registerLiveActionDriver(driver)))
+  onSettled(() => {
+    return registerLiveActionDriver(driver)
+  })
   return null
 }

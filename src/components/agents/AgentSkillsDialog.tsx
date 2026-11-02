@@ -7,7 +7,7 @@ import {
   Show,
   untrack,
 } from "solid-js"
-import { createStore, unwrap } from "solid-js/store"
+import { createStore, snapshot } from "solid-js"
 import {
   type AgentSkill,
   AgentSkillsSchema,
@@ -42,10 +42,10 @@ export function AgentSkillsDialog(props: {
   const { requestConfirmation } = useConfirmationDialog()
   const kg = useActiveGraphKgID()
   const queryClient = useQueryClient()
-  const principal = auth.user()
-  const initialGraph = kg() ?? ""
-  const initialAgent = props.agentId
-  const accountVersion = auth.accountScopedStateVersion()
+  const principal = untrack(auth.user)
+  const initialGraph = untrack(kg) ?? ""
+  const initialAgent = untrack(() => props.agentId)
+  const accountVersion = untrack(auth.accountScopedStateVersion)
   const [draft, setDraft] = createStore<{ view: AgentSkillsView | null }>({
     view: null,
   })
@@ -65,8 +65,8 @@ export function AgentSkillsDialog(props: {
     auth.accountScopedStateVersion() === accountVersion &&
     (kg() ?? "") === initialGraph &&
     props.agentId === initialAgent
-  createEffect(() => {
-    if (!sameScope()) props.onClose()
+  createEffect(sameScope, (same) => {
+    if (!same) props.onClose()
   })
   const query = useDittoQuery({
     queryKey: () => ["agentSkills", initialAgent, initialGraph],
@@ -77,14 +77,16 @@ export function AgentSkillsDialog(props: {
     refetchOnWindowFocus: false,
     staleTime: 0,
   })
-  createEffect(() => {
-    if (!query.isSuccess || !sameScope() || untrack(() => draft.view !== null))
-      return
-    const view = query.data
-    if (!view) return
-    setDraft("view", structuredClone(unwrap(view)))
-    setSelected(view.skills.length ? 0 : -1)
-  })
+  createEffect(
+    () => (sameScope() && query.isSuccess ? query.data : undefined),
+    (view) => {
+      if (!view || draft.view !== null) return
+      setDraft((draft) => {
+        draft.view = structuredClone(snapshot(view))
+      })
+      setSelected(view.skills.length ? 0 : -1)
+    }
+  )
   const requirePrincipal = () => {
     if (!sameScope() || !principal)
       throw new Error("Account or workspace changed. Reopen Skills.")
@@ -106,7 +108,9 @@ export function AgentSkillsDialog(props: {
     },
     onSuccess: (view) => {
       if (!sameScope()) return
-      setDraft("view", view)
+      setDraft((draft) => {
+        draft.view = view
+      })
       setDirty(false)
       setMessage("Saved. Available to this Ditto in all its chats.")
       void queryClient.invalidateQueries({
@@ -133,8 +137,11 @@ export function AgentSkillsDialog(props: {
         )
         return
       }
-      setDraft("view", "skills", draft.view.skills.length, skill)
-      setSelected(draft.view.skills.length - 1)
+      const index = draft.view.skills.length
+      setDraft((draft) => {
+        draft.view!.skills.push(skill)
+      })
+      setSelected(index)
       setDirty(true)
       setSource("")
       setMessage(
@@ -147,13 +154,15 @@ export function AgentSkillsDialog(props: {
   }))
   const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
-  createEffect(() => {
-    void selected()
-    setRequiredAppsText(untrack(() => current()?.requiredApps.join(", ") ?? ""))
+  createEffect(selected, () => {
+    setRequiredAppsText(current()?.requiredApps.join(", ") ?? "")
   })
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
     if (!current()) return
-    setDraft("view", "skills", selected(), key, value as never)
+    const index = selected()
+    setDraft((draft) => {
+      draft.view!.skills[index][key] = value
+    })
     setDirty(true)
     setMessage("")
   }
@@ -163,14 +172,17 @@ export function AgentSkillsDialog(props: {
     let n = 2
     while (draft.view.skills.some((s) => s.name === name))
       name = `new-skill-${n++}`
-    setDraft("view", "skills", draft.view.skills.length, {
-      name,
-      description: "",
-      markdown: "",
-      requiredApps: [],
-      enabled: true,
+    const index = draft.view.skills.length
+    setDraft((draft) => {
+      draft.view!.skills.push({
+        name,
+        description: "",
+        markdown: "",
+        requiredApps: [],
+        enabled: true,
+      })
     })
-    setSelected(draft.view.skills.length - 1)
+    setSelected(index)
     setDirty(true)
   }
   const loadFile = async (file?: File) => {
@@ -217,7 +229,9 @@ export function AgentSkillsDialog(props: {
         setMessage("Couldn't load the saved skills. Try again.")
         return
       }
-      setDraft("view", structuredClone(unwrap(result.data)))
+      setDraft((draft) => {
+        draft.view = structuredClone(snapshot(result.data!))
+      })
       setDirty(false)
       setSelected(result.data.skills.length ? 0 : -1)
       setRequiredAppsText(result.data.skills[0]?.requiredApps.join(", ") ?? "")
@@ -286,7 +300,7 @@ export function AgentSkillsDialog(props: {
                   <input
                     class="rounded-md border bg-background p-2"
                     value={current()?.name ?? ""}
-                    maxLength={64}
+                    maxlength={64}
                     onInput={(e) => change("name", e.currentTarget.value)}
                   />
                 </label>
@@ -295,7 +309,7 @@ export function AgentSkillsDialog(props: {
                   <input
                     class="rounded-md border bg-background p-2"
                     value={current()?.description ?? ""}
-                    maxLength={400}
+                    maxlength={400}
                     onInput={(e) =>
                       change("description", e.currentTarget.value)
                     }
@@ -338,9 +352,10 @@ export function AgentSkillsDialog(props: {
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setDraft("view", "skills", (skills) =>
-                      skills.filter((_, i) => i !== selected())
-                    )
+                    const index = selected()
+                    setDraft((draft) => {
+                      draft.view!.skills.splice(index, 1)
+                    })
                     setSelected(-1)
                     setDirty(true)
                   }}
@@ -353,7 +368,7 @@ export function AgentSkillsDialog(props: {
                     const skill = current()
                     if (!skill || !sameScope()) return
                     try {
-                      downloadSkill(unwrap(skill))
+                      downloadSkill(snapshot(skill))
                       setMessage(
                         "Downloaded SKILL.md with the current editor contents."
                       )
@@ -435,7 +450,7 @@ export function AgentSkillsDialog(props: {
           </Button>
           <Button
             disabled={!draft.view || !dirty() || busy()}
-            aria-busy={save.isPending}
+            aria-busy={save.isPending ? "true" : "false"}
             onClick={() => save.mutate()}
           >
             <T>Save skills</T>

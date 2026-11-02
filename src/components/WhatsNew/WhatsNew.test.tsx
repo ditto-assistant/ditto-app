@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import {
@@ -39,12 +39,17 @@ vi.mock("@/hooks/useWhatsNewPreferences", () => ({
       throw new Error("Pending data must not be read")
     },
   }),
-  useSaveWhatsNewDismissedVersions: () => ({ mutateAsync: mocks.save }),
+  useSaveWhatsNewDismissedVersions: () => ({ mutate: mocks.save }),
 }))
-vi.mock("@/components/v2/v2Notifications", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/components/v2/v2Notifications")>()),
-  markV2NotificationSeen: mocks.markSeen,
-}))
+vi.mock(
+  "@/components/notifications/notificationList",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/notifications/notificationList")
+    >()),
+    markNotificationSeen: mocks.markSeen,
+  })
+)
 vi.mock("@/lib/analytics", () => ({ track: mocks.track }))
 vi.mock("./versionsList", () => ({
   VERSION_COMPONENTS_BY_VERSION: {
@@ -55,6 +60,7 @@ vi.mock("./versionsList", () => ({
 
 beforeEach(() => {
   closeWhatsNew()
+  flush()
   localStorage.clear()
   vi.clearAllMocks()
   mocks.refetch.mockResolvedValue({ data: [] })
@@ -63,6 +69,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   closeWhatsNew()
+  flush()
   vi.restoreAllMocks()
 })
 
@@ -70,26 +77,35 @@ describe("release notes drawer", () => {
   it("does not automatically open or acknowledge notes after an update", () => {
     localStorage.setItem("show-whats-new-version", "2.0.0")
     render(() => <WhatsNew />)
+    flush()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    flush()
     expect(mocks.save).not.toHaveBeenCalled()
+    flush()
     expect(mocks.markSeen).not.toHaveBeenCalled()
   })
 
   it("opens the selected historical version and acknowledges only that version", async () => {
     render(() => <WhatsNew />)
     openWhatsNewVersion("2.0.0")
+    flush()
     expect(
       await screen.findByText("Historic release content")
     ).toBeInTheDocument()
+    flush()
     expect(
       screen.queryByText("Installed release content")
     ).not.toBeInTheDocument()
+    flush()
     expect(screen.getByRole("dialog")).toHaveTextContent("v2.0.0")
     await waitFor(() => expect(mocks.save).toHaveBeenCalledWith(["2.0.0"]))
+    flush()
     expect(mocks.markSeen).toHaveBeenCalledWith("app-updated:2.0.0")
     fireEvent.click(screen.getByRole("button", { name: /Close|Dismiss/ }))
+    flush()
     expect(selectedWhatsNewVersion()).toBeNull()
     openWhatsNewVersion("2.0.0")
+    flush()
     expect(mocks.save).toHaveBeenCalledTimes(1)
   })
 
@@ -106,15 +122,21 @@ describe("release notes drawer", () => {
       </>
     ))
     openWhatsNewVersion("2.0.0")
+    flush()
     expect(screen.getByRole("dialog")).toHaveTextContent("Existing prompt")
+    flush()
     expect(mocks.markSeen).not.toHaveBeenCalled()
+    flush()
     expect(mocks.save).not.toHaveBeenCalled()
+    flush()
     expect(mocks.track).not.toHaveBeenCalled()
     setOtherOpen(false)
+    flush()
     expect(await screen.findByText("Historic release content")).toBeVisible()
     await waitFor(() =>
       expect(mocks.markSeen).toHaveBeenCalledWith("app-updated:2.0.0")
     )
+    flush()
     expect(mocks.save).toHaveBeenCalledWith(["2.0.0"])
   })
 
@@ -122,6 +144,7 @@ describe("release notes drawer", () => {
     localStorage.setItem("whats-new-dismissed-versions", "broken-json")
     render(() => <WhatsNew />)
     openWhatsNewVersion("2.1.0")
+    flush()
     expect(
       await screen.findByText("Installed release content")
     ).toBeInTheDocument()
@@ -132,6 +155,7 @@ describe("release notes drawer", () => {
     mocks.refetch.mockResolvedValue({ data: ["1.8.0", "1.9.0"] })
     render(() => <WhatsNew />)
     openWhatsNewVersion("2.1.0")
+    flush()
     await waitFor(() =>
       expect(mocks.save).toHaveBeenCalledWith(["1.8.0", "1.9.0", "2.1.0"])
     )
@@ -152,9 +176,13 @@ describe("release notes drawer", () => {
         ]}
       />
     ))
+    flush()
     expect(screen.getByText("New")).toBeInTheDocument()
+    flush()
     expect(screen.getByText("Improved")).toBeInTheDocument()
+    flush()
     expect(screen.getByText("Fixed")).toBeInTheDocument()
+    flush()
     expect(container.textContent).not.toMatch(/\p{Extended_Pictographic}/u)
   })
 
@@ -194,11 +222,14 @@ describe("release notes drawer", () => {
   it("keeps every release on the shared renderer without decorative emoji", () => {
     const directory = "src/components/WhatsNew/versions"
     const files = readdirSync(directory)
+    flush()
     expect(files.filter((file) => /^V\d.*\.tsx$/.test(file))).toEqual([])
     const releases = files.filter((file) => /^\d+\.\d+\.\d+\.json$/.test(file))
+    flush()
     expect(releases.length).toBeGreaterThan(0)
     for (const release of releases) {
       const source = readFileSync(`${directory}/${release}`, "utf8")
+      flush()
       expect(source, release).not.toMatch(/\p{Extended_Pictographic}/u)
     }
   })

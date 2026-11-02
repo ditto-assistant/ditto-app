@@ -1,4 +1,4 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import {
   disconnectGoogleAccount,
@@ -41,7 +41,7 @@ export function useUpdateGoogleSettings() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (settings: GoogleSettingsUpdate) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -65,7 +65,7 @@ export function useDisconnectGoogleAccount() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (accountId: string) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -95,7 +95,7 @@ export function useDisconnectAllGoogleAccounts() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: async (accountIds: string[]) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
@@ -151,7 +151,7 @@ export function useUpdateGoogleAccount() {
   const queryClient = useQueryClient()
   const t = useT()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: ({
       accountId,
       update,

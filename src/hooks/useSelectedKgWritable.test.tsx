@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Suspense } from "solid-js"
+import { Loading } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { useSelectedKgWritable } from "./useAccessibleKnowledgeGraphs"
@@ -73,9 +74,9 @@ describe("useSelectedKgWritable", () => {
     }
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<Fallback />}>
+        <Loading fallback={<Fallback />}>
           <Row />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     const row = screen.getByText("writable")
@@ -83,7 +84,9 @@ describe("useSelectedKgWritable", () => {
 
     fetches.resolvers[0]({ knowledgeGraphs: [main(false)] })
 
+    flush()
     expect(await screen.findByText("read-only")).toBe(row)
+    flush()
     expect(fallbacks).toBe(0)
   })
 })

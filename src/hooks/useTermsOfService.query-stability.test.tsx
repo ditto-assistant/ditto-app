@@ -1,7 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import { useTOSCheck } from "./useTOSCheck"
@@ -23,6 +24,12 @@ vi.mock("@/hooks/useFriends", () => ({
   friendRequestsQueryKey: ["friend-requests"],
 }))
 
+// The gate also reads chat_onboarding; this suite counts only the terms and
+// status fetches, so flags come from the test double (all off).
+vi.mock(
+  "@/hooks/useFeatures",
+  async () => (await import("@/test/featureFlags")).featuresMock
+)
 vi.mock("@solidjs/router", () => ({
   useLocation: () => ({ pathname: "/", search: "" }),
   useNavigate: () => mocks.navigate,
@@ -93,9 +100,9 @@ function renderShell(version?: string) {
   }
   const view = render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={fallback()}>
+      <Loading fallback={fallback()}>
         <Shell />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
   return { ...view, fallback }
@@ -108,6 +115,7 @@ describe("terms startup query stability", () => {
       const view = renderShell()
       await waitFor(() => expect(replies.size).toBe(2))
       const textarea = view.getByRole("textbox")
+      flush()
       expect(view.getByTestId("accepted").textContent).toBe("true")
       textarea.focus()
       view.fallback.mockClear()
@@ -128,9 +136,13 @@ describe("terms startup query stability", () => {
             ?.fetchStatus
         ).toBe("idle")
       )
+      flush()
       expect(view.fallback).not.toHaveBeenCalled()
+      flush()
       expect(view.getByRole("textbox")).toBe(textarea)
+      flush()
       expect(document.activeElement).toBe(textarea)
+      flush()
       expect(view.getByTestId("accepted").textContent).toBe("true")
     }
   )
@@ -230,12 +242,14 @@ describe("terms startup query stability", () => {
     await waitFor(() =>
       expect(view.getByTestId("accepted").textContent).toBe("false")
     )
+    flush()
     expect(view.getByTestId("status").textContent).toBe("false")
   })
 
   it("requires acceptance again when the current terms version changes", async () => {
     const view = renderShell()
     await waitFor(() => expect(replies.size).toBe(2))
+    flush()
     expect(view.getByTestId("accepted").textContent).toBe("true")
 
     replies.get("/api/v2/terms-of-service")!({ ...terms, version: "3.0" })
@@ -248,6 +262,7 @@ describe("terms startup query stability", () => {
       expect(view.getByTestId("prompt").textContent).toBe("true")
     )
     // The old acceptance still exists, but no longer covers current terms.
+    flush()
     await waitFor(() =>
       expect(view.getByTestId("status").textContent).toBe("true")
     )
@@ -261,10 +276,13 @@ describe("terms startup query stability", () => {
       expect(view.getByTestId("accepted").textContent).toBe("true")
     )
     setUser({ uid: "user-2" })
+    flush()
     await waitFor(() =>
       expect(view.getByTestId("pending").textContent).toBe("true")
     )
+    flush()
     expect(view.getByTestId("accepted").textContent).toBe("false")
+    flush()
     expect(view.getByTestId("status").textContent).toBe("false")
   })
 })

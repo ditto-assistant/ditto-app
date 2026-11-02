@@ -3,13 +3,16 @@ import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
 import { toast } from "@/lib/toast"
 import {
+  declareDesktopAccount,
+  forgetDesktopAccount,
+} from "@/lib/desktopIdentity"
+import {
   Accessor,
-  batch,
   createContext,
   createEffect,
   createSignal,
-  JSX,
   onCleanup,
+  onSettled,
   useContext,
 } from "solid-js"
 import {
@@ -56,6 +59,7 @@ import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 import { getDeviceID } from "@/lib/deviceId"
 import { isWebPushSupported } from "@/lib/webPush"
+import type { JSX } from "@solidjs/web"
 
 type AuthContextType = {
   user: Accessor<User | null>
@@ -71,7 +75,7 @@ type AuthContextType = {
   getToken: () => Promise<string | undefined>
 }
 
-const AuthContext = createContext<AuthContextType | undefined>(undefined)
+const AuthContext = createContext<AuthContextType | null>(null)
 const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
   DEV_API_BASE_LOCAL_STORAGE_KEY,
@@ -165,20 +169,20 @@ export const AuthProvider = (props: AuthProviderProps) => {
     const subscriptionVersion = authSubscriptionVersion + 1
     authSubscriptionVersion = subscriptionVersion
     unsubscribeAuth?.()
-    batch(() => {
+    {
       setActiveAccountID(subscribedAccountID)
       setUser(nextAuth.currentUser)
       setIsLoading(!nextAuth.currentUser)
       setError(null)
-    })
+    }
 
     unsubscribeAuth = nextAuth.onAuthStateChanged(
       (firebaseUser) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
-        batch(() => {
+        {
           setUser(firebaseUser)
           setIsLoading(false)
-        })
+        }
         if (firebaseUser) {
           // Read the stored address before syncActiveAccountSession
           // overwrites it, so a change is still detectable here.
@@ -202,22 +206,24 @@ export const AuthProvider = (props: AuthProviderProps) => {
       },
       (err) => {
         if (subscriptionVersion !== authSubscriptionVersion) return
-        batch(() => {
+        {
           setError(err as Error)
           setIsLoading(false)
-        })
+        }
       }
     )
   }
 
-  subscribeToAuth(initialAuth)
-
-  const unsubscribeActiveAuth = onActiveAuthChanged((nextAuth) => {
-    subscribeToAuth(nextAuth)
-  })
-
-  const unsubscribeAccountSessions = onAccountSessionsChanged((accounts) => {
-    setAccountSessions(accounts)
+  onSettled(() => {
+    subscribeToAuth(initialAuth)
+    const unsubscribeActiveAuth = onActiveAuthChanged(subscribeToAuth)
+    const unsubscribeAccountSessions =
+      onAccountSessionsChanged(setAccountSessions)
+    return () => {
+      unsubscribeAuth?.()
+      unsubscribeActiveAuth()
+      unsubscribeAccountSessions()
+    }
   })
 
   // Accounts signed in on other HeyDitto sites (via the shared cookie roster)
@@ -277,24 +283,25 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
   }
 
-  createEffect(() => {
-    if (isLoading()) return
+  createEffect(isLoading, (loading) => {
+    if (loading) return
     void hydrateSharedAccounts()
   })
 
-  createEffect(() => {
-    const currentUser = user()
+  // The desktop shell scopes its device key and pairings to this account.
+  createEffect(
+    () => (isLoading() ? undefined : (user()?.uid ?? null)),
+    (uid) => {
+      if (uid !== undefined) declareDesktopAccount(uid)
+    }
+  )
+
+  createEffect(user, (currentUser) => {
     if (!currentUser) return
 
     initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
       console.warn("[RevenueCat] Unable to initialize purchases", err)
     })
-  })
-
-  onCleanup(() => {
-    unsubscribeAuth?.()
-    unsubscribeActiveAuth()
-    unsubscribeAccountSessions()
   })
 
   const resetAccountScopedState = () => {
@@ -403,6 +410,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
       resetAccountScopedState()
     }
     await removeAccountSession(accountID)
+    await forgetDesktopAccount(removedUID)
     void mirrorRemove(removedUID)
     if (!removingActiveAccount) {
       resetAccountScopedState()
@@ -421,6 +429,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
 
     await removeAccountSession(accountID)
+    await forgetDesktopAccount(signedOutUID)
+    if (window.dittoDesktop) await window.dittoDesktop.clearAuthSession()
     void mirrorRemove(signedOutUID)
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
@@ -473,7 +483,5 @@ export const AuthProvider = (props: AuthProviderProps) => {
     getToken,
   }
 
-  return (
-    <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
-  )
+  return <AuthContext value={value}>{props.children}</AuthContext>
 }

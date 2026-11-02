@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
 import type { OpenRouterModelsResponse } from "@/api/openRouterModels"
 import { useAuth } from "@/hooks/useAuth"
@@ -77,12 +78,11 @@ export function useOpenRouterModelsInfinite(
       },
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
-      placeholderData: (previousData) => previousData,
       enabled: !!userId,
       staleTime: 5 * 60 * 1000,
       // Plans without manual models are served only what their own keys run,
       // so a list cached before a key changed elsewhere is stale while fresh.
-      // Ask again whenever a picker mounts; placeholderData keeps rows visible.
+      // Ask again whenever a picker mounts; Solid keeps stale rows visible.
       refetchOnMount: "always",
       retry: 2,
     }
@@ -95,11 +95,11 @@ export function useOpenRouterModels() {
   return {
     get data() {
       if (query.isPending) return undefined
-      const firstPage = query.data?.pages[0]
+      const firstPage = queryData(query)?.pages[0]
       if (!firstPage) return undefined
       return {
         ...firstPage,
-        models: query.data?.pages.flatMap((page) => page.models) ?? [],
+        models: queryData(query)?.pages.flatMap((page) => page.models) ?? [],
       }
     },
     get isLoading() {

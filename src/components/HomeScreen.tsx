@@ -6,7 +6,7 @@ import {
   createMemo,
   createSignal,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -19,17 +19,14 @@ import NativeNotificationPermissionPrompt from "@/components/NativeNotificationP
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
-import { Eye } from "@/components/v2/V2AppIcons"
-import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
-import V2Shell from "@/components/v2/V2Shell"
+import { Eye } from "@/components/shell/AppIcons"
+import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
+import Shell from "@/components/shell/Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
-import {
-  isRemoteControlled,
-  useSessionControl,
-} from "@/hooks/useSessionControl"
+import { useRemoteSession } from "@/hooks/useRemoteSession"
 import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import {
@@ -39,7 +36,6 @@ import {
 } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { CameraCaptureError } from "@/lib/cameraErrors"
-import { codeThreadJobId, isCodeThreadMetadata } from "@/lib/codeThreads"
 import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
@@ -68,30 +64,19 @@ export default function HomeScreen() {
   const activeSession = createMemo(() =>
     sessions().find((s) => s.id === activeThreadId())
   )
-  const isRouterSession = createMemo(() => {
-    const session = activeSession()
-    if (session?.threadKind === "mcp_session") return false
-    const meta = session?.metadata
-    // A Ditto Code task's thread is recorded by the Router but has no
-    // Remote Control placement: its run is a job, stopped from the task bar.
-    if (isCodeThreadMetadata(meta) || codeThreadJobId(activeThreadId()))
-      return false
-    return Boolean(
-      meta?.inference?.session || meta?.kind === "inference_endpoint"
-    )
-  })
   // `control()` is a query-cache projection: this component sits under the
   // app-root Suspense, so it must never read the placement resource directly.
   const controlId = createMemo(() => remoteSessionId(activeSession()))
-  const sessionControl = useSessionControl(
-    () => controlId() ?? activeThreadId(),
-    () => !!controlId() || isRouterSession()
-  )
-  const remoteControlled = createMemo(
-    () =>
-      (!!controlId() || isRouterSession()) &&
-      isRemoteControlled(sessionControl.control())
-  )
+  const remoteTarget = createMemo(() => {
+    const graph = activeGraph()
+    const threadId = activeThreadId()
+    const alias = controlId()
+    return graph.ready && threadId && alias
+      ? { threadId, graphKgId: graph.kgID, controlId: alias }
+      : null
+  })
+  const remote = useRemoteSession(remoteTarget)
+  const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
   const [scrollToBottomControl, setScrollToBottomControl] =
@@ -101,14 +86,14 @@ export default function HomeScreen() {
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
-  onMount(() => {
+  onSettled(() => {
     if (import.meta.env.VITE_SIMULATOR) return
     prefetchModals()
   })
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
-  onMount(() => {
+  onSettled(() => {
     // Read directly from browser URL to avoid router timing issues in dev mode
     const urlParams = new URLSearchParams(window.location.search)
     const openModalParam = urlParams.get("openModal")
@@ -155,7 +140,7 @@ export default function HomeScreen() {
 
   // Refresh the mobile viewport after an update. Update announcements and
   // release notes are owned by the shared notification drawer.
-  createEffect(() => {
+  onSettled(() => {
     const forceReloadLazy = localStorage.getItem("force-reload-lazy") === "true"
     if (forceReloadLazy) {
       localStorage.removeItem("force-reload-lazy")
@@ -182,20 +167,19 @@ export default function HomeScreen() {
     }
   })
 
-  createEffect(() => {
-    if (
-      showTOS() ||
-      tosCheck.loading ||
-      !tosCheck.hasAccepted ||
-      aiDataConsent.isPromptOpen() ||
-      aiDataConsent.isLoading() ||
-      aiDataConsent.hasAccepted()
-    ) {
-      return
+  createEffect(
+    () =>
+      !showTOS() &&
+      !tosCheck.loading &&
+      tosCheck.hasAccepted &&
+      !aiDataConsent.isPromptOpen() &&
+      !aiDataConsent.isLoading() &&
+      !aiDataConsent.hasAccepted(),
+    (needsConsent) => {
+      if (needsConsent)
+        void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
     }
-
-    void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
-  })
+  )
 
   const consentPending = () =>
     showTOS() ||
@@ -262,8 +246,8 @@ export default function HomeScreen() {
 
   return (
     <>
-      <V2FilesDirectoryProvider>
-        <V2Shell
+      <FilesDirectoryProvider>
+        <Shell
           loadOlderMessagesControl={loadOlderMessagesControl()}
           chatFeed={
             <div class="flex h-full min-h-0 flex-col">
@@ -279,7 +263,7 @@ export default function HomeScreen() {
                       activeGraph().ready &&
                       activeGraph().canWrite &&
                       !isCameraOpen() &&
-                      !(remoteControlled() && sessionControl.control())
+                      !remoteControlled()
                     }
                     onScrollToBottomControlChange={setScrollToBottomControl}
                     onLoadOlderMessagesControlChange={
@@ -305,6 +289,14 @@ export default function HomeScreen() {
                             </span>
                           </div>
                         </Match>
+                        <Match when={remoteControlled()}>
+                          <RemoteControlComposer
+                            threadId={activeThreadId() ?? ""}
+                            controlId={controlId() ?? ""}
+                            session={activeSession()}
+                            remote={remote}
+                          />
+                        </Match>
                         <Match when={!activeGraph().canWrite}>
                           <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                             <Eye class="h-4 w-4 shrink-0" />
@@ -315,60 +307,6 @@ export default function HomeScreen() {
                                 your own Workspaces to chat.
                               </T>
                             </span>
-                          </div>
-                        </Match>
-                        <Match
-                          when={
-                            activeGraph().canWrite &&
-                            remoteControlled() &&
-                            sessionControl.control()
-                          }
-                        >
-                          {(control) => (
-                            <RemoteControlComposer
-                              threadId={activeThreadId() ?? ""}
-                              controlId={controlId() ?? activeThreadId() ?? ""}
-                              session={activeSession()}
-                              control={control()}
-                            />
-                          )}
-                        </Match>
-                        <Match when={activeGraph().canWrite && controlId()}>
-                          <div
-                            class="flex flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground"
-                            role="status"
-                            data-testid={
-                              sessionControl.query.isPending
-                                ? "remote-control-connecting"
-                                : "remote-control-unavailable"
-                            }
-                          >
-                            <Show
-                              when={sessionControl.query.isPending}
-                              fallback={
-                                <>
-                                  <span>
-                                    <T>
-                                      Remote control is unavailable. Keep the
-                                      CLI session open and reconnect.
-                                    </T>
-                                  </span>
-                                  <button
-                                    type="button"
-                                    class="min-h-11 underline"
-                                    onClick={() =>
-                                      void sessionControl.query.refetch()
-                                    }
-                                  >
-                                    <T>Retry connection</T>
-                                  </button>
-                                </>
-                              }
-                            >
-                              <span>
-                                <T>Connecting to the remote session…</T>
-                              </span>
-                            </Show>
                           </div>
                         </Match>
                         <Match when={activeGraph().canWrite}>
@@ -394,7 +332,7 @@ export default function HomeScreen() {
             </div>
           }
         />
-      </V2FilesDirectoryProvider>
+      </FilesDirectoryProvider>
 
       <CameraModal
         isOpen={isCameraOpen()}

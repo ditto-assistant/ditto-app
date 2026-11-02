@@ -1,5 +1,5 @@
 import { AtSign, Check } from "lucide-solid"
-import { createMemo, createSignal, type JSX, Show } from "solid-js"
+import { createMemo, createSignal, Show } from "solid-js"
 import { validateDittoHandle } from "@/api/handle"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { suggestHandle } from "@/components/onboarding/onboardingModel"
@@ -7,7 +7,8 @@ import { useAuth } from "@/hooks/useAuth"
 import { useHandleAvailability, useSetDittoHandle } from "@/hooks/useUser"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { getErrorMessage } from "@/types/errors"
+import { handleRefusalMessage, notifyError } from "@/lib/errors"
+import type { JSX } from "@solidjs/web"
 
 /**
  * Claim your @. This replaces the standalone "Claim your free Ditto handle"
@@ -50,15 +51,23 @@ export default function HandleStep(props: {
     }
     setError("")
     try {
-      const result = await availability.mutateAsync(handle)
+      const result = await availability.mutate(handle)
       if (!result.available) {
         setError(t(msg("@{{handle}} is already taken"), { handle }))
         return
       }
-      await setHandle.mutateAsync(handle)
+      await setHandle.mutate(handle)
       props.onClaimed()
     } catch (claimError) {
-      setError(getErrorMessage(claimError))
+      // A refused handle is the person's to fix, so say why inline. Anything
+      // else is a fault: toast it with a reference and the feedback path.
+      const refusal = handleRefusalMessage(claimError, t)
+      if (refusal) setError(refusal)
+      else
+        notifyError(claimError, t, {
+          operation: t(msg("Couldn't claim your handle")),
+          where: "Onboarding › Handle",
+        })
     }
   }
 
@@ -112,9 +121,9 @@ export default function HandleStep(props: {
             autocapitalize="none"
             spellcheck={false}
             inputmode="text"
-            maxLength={21}
+            maxlength={21}
             placeholder={t(msg("yourname"))}
-            aria-invalid={Boolean(error() || validation())}
+            aria-invalid={error() || validation() ? "true" : "false"}
             aria-describedby="onboarding-handle-hint"
             class="ml-2 h-full min-w-0 flex-1 appearance-none border-0 bg-transparent p-0 text-lg shadow-none outline-none ring-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
           />
@@ -164,7 +173,7 @@ export default function HandleStep(props: {
             </span>
           </div>
         </div>
-        <button type="submit" class="sr-only" tabIndex={-1}>
+        <button type="submit" class="sr-only" tabindex={-1}>
           <T>Claim handle</T>
         </button>
       </form>

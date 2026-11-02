@@ -1,3 +1,4 @@
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
@@ -21,6 +22,12 @@ const mocks = vi.hoisted(() => ({
   disconnectOAuth: vi.fn(),
   showConfirmationDialog: vi.fn(),
   refetch: vi.fn(),
+  dataUpdatedAt: undefined as (() => number) | undefined,
+  toastSuccess: vi.fn(),
+}))
+
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.toastSuccess, error: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -45,6 +52,9 @@ vi.mock("@/hooks/useMCPServers", () => ({
     get data() {
       return { servers: mocks.servers }
     },
+    get dataUpdatedAt() {
+      return mocks.dataUpdatedAt?.()
+    },
     refetch: mocks.refetch,
   }),
   useMCPServerTools: () => ({
@@ -65,6 +75,7 @@ vi.mock("@/hooks/useMCPServers", () => ({
   useDeleteMCPServer: () => ({ mutate: mocks.deleteServer }),
   useStartMCPServerOAuth: () => ({
     isPending: false,
+    mutate: mocks.startOAuth,
     mutateAsync: mocks.startOAuth,
   }),
   useDisconnectMCPServerOAuth: () => ({
@@ -95,8 +106,7 @@ const makeServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
   ...overrides,
 })
 
-const renderTab = () => {
-  const queryClient = new QueryClient()
+const renderTab = (queryClient = new QueryClient()) => {
   // The tab keeps its rows in an effect-owned store fed from the authenticated
   // cache entry, so a background refresh cannot blank them (#2628). Seed the
   // same key the component reads.
@@ -143,6 +153,7 @@ describe("MCPServersTabContent", () => {
     expect(disclosure.contains(edit)).toBe(false)
 
     fireEvent.click(disclosure)
+    flush()
 
     expect(disclosure).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Created:")).toBeInTheDocument()
@@ -152,5 +163,76 @@ describe("MCPServersTabContent", () => {
     expect(
       screen.getByRole("button", { name: "Delete server" })
     ).toBeInTheDocument()
+  })
+})
+
+// DITTO-1818: a HighLevel MCP sign-in finished but Ditto never noticed. The
+// authorization server's Cross-Origin-Opener-Policy severs the popup, so its
+// postMessage never arrives and popup.closed reads true straight away.
+describe("MCP OAuth completion without the popup's help", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.servers = []
+  })
+  afterEach(() => {
+    cleanup()
+    mocks.dataUpdatedAt = undefined
+    vi.unstubAllGlobals()
+  })
+
+  it("announces the connection once the server reports it, when the tab regains focus", async () => {
+    const [updatedAt, setUpdatedAt] = createSignal(1)
+    mocks.dataUpdatedAt = updatedAt
+    const oauthServer = makeServer({
+      config: { url: "https://mcp.example.com", auth_type: "oauth" },
+      oauth_status: "not_connected",
+    })
+    mocks.servers = [oauthServer]
+    mocks.startOAuth.mockResolvedValue({
+      authorization_url: "https://auth.example.com/authorize",
+    })
+    // Once it leaves about:blank for the authorization server, COOP severs
+    // it and the opener can only ever see it as closed.
+    const popup = {
+      location: { href: "" },
+      get closed() {
+        return popup.location.href !== ""
+      },
+      close: vi.fn(),
+    }
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => popup)
+    )
+    const queryClient = new QueryClient()
+    renderTab(queryClient)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect via OAuth" }))
+    await vi.waitFor(() =>
+      expect(popup.location.href).toBe("https://auth.example.com/authorize")
+    )
+
+    // The authorization server redirected to the backend callback, which
+    // stored the token. The popup closed itself; nothing was posted here.
+    mocks.servers = [{ ...oauthServer, oauth_status: "connected" }]
+    queryClient.setQueryData(["mcpServers", "test-user"], {
+      servers: mocks.servers,
+    })
+    setUpdatedAt(2)
+    flush()
+    window.dispatchEvent(new Event("focus"))
+
+    expect(mocks.toastSuccess).toHaveBeenCalledWith("MCP server connected")
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+
+    // A popup that kept its opener may still post its hint afterwards; the
+    // connection was already announced.
+    const hint = new MessageEvent("message", {
+      origin: "https://api.example.com",
+      data: { type: "ditto-mcp-oauth", success: true },
+    })
+    Object.defineProperty(hint, "source", { value: popup })
+    window.dispatchEvent(hint)
+    expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
   })
 })

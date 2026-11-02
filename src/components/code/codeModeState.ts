@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { agentTasksView, mainSurface, requestCode } from "@/hooks/useHomeScreen"
 import { rememberCodeThread } from "@/lib/codeThreads"
 import {
@@ -89,6 +89,7 @@ export function openCodeTask(
   if (job.threadId) {
     rememberCodeThread(job.threadId, job.id, job.createdAt)
     clearCodeTask(scope.uid, scope.kgID)
+    flush()
     surfaces.openThread(job.threadId)
     return
   }

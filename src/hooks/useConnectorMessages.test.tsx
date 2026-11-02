@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 /**
  * Cross-thread send race (the reason sessionID rides the mutation variables):
  * onMutate awaits cancelQueries, and the user can switch threads during that
@@ -9,7 +10,7 @@
 import { renderHook, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { InfiniteData } from "@tanstack/solid-query"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import {
@@ -88,6 +89,7 @@ import {
   resetConnectorReactionReconciliationForTests,
 } from "@/lib/connectorReactionReconciliation"
 import { toast } from "@/lib/toast"
+import type { JSX } from "@solidjs/web"
 
 const emptyPage: ConnectorMessagesPage = {
   messages: [],
@@ -95,7 +97,7 @@ const emptyPage: ConnectorMessagesPage = {
   nextCursor: "",
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe("useConnectorAutoSync", () => {
   it("waits for a visible GroupMe view and refreshes once without a polling loop", async () => {
@@ -134,7 +136,7 @@ describe("useConnectorAutoSync", () => {
         ),
       { wrapper }
     )
-    await flush()
+    await tick()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
     visible = true
     document.dispatchEvent(new Event("visibilitychange"))
@@ -144,7 +146,7 @@ describe("useConnectorAutoSync", () => {
       )
     )
     document.dispatchEvent(new Event("visibilitychange"))
-    await flush()
+    await tick()
     expect(mocks.loadGroupMePage).toHaveBeenCalledOnce()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
     hook.cleanup()
@@ -185,7 +187,7 @@ describe("useConnectorAutoSync", () => {
         ),
       { wrapper }
     )
-    await flush()
+    await tick()
     expect(mocks.syncConnection).not.toHaveBeenCalled()
     expect(mocks.loadGroupMePage).not.toHaveBeenCalled()
     hook.cleanup()
@@ -293,7 +295,8 @@ describe("useConnectorMessages send", () => {
     // The race: switch threads while onMutate's awaited cancelQueries is
     // still in flight — BEFORE mutationFn has read anything.
     setSessionID("thread-B")
-    await flush()
+    flush()
+    await tick()
 
     expect(mocks.sendConnectorMessage).toHaveBeenCalledTimes(1)
     expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
@@ -317,7 +320,7 @@ describe("useConnectorMessages send", () => {
     ).toBeFalsy()
 
     resolveSend({ err: new Error("cleanup") })
-    await flush()
+    await tick()
   })
 
   it("reports a failed send with the text and the thread it targeted", async () => {
@@ -334,7 +337,8 @@ describe("useConnectorMessages send", () => {
 
     result.send("doomed")
     setSessionID("thread-B")
-    await flush()
+    flush()
+    await tick()
 
     expect(onSendError).toHaveBeenCalledWith(
       "doomed",
@@ -364,6 +368,7 @@ describe("useConnectorMessages send", () => {
       pages: [emptyPage],
       pageParams: [""],
     })
+    flush()
 
     const [sessionID] = createSignal<string | null>("thread-A")
     const { result } = renderHook(
@@ -415,9 +420,10 @@ describe("useConnectorMessages send", () => {
           }
         : old
     )
+    flush()
 
     resolveSend({ err: new Error("network response lost") })
-    await flush()
+    await tick()
 
     expect(
       queryClient
@@ -438,7 +444,7 @@ describe("useConnectorMessages send", () => {
     })
 
     result.send("retry me", { retryActionId: "same-logical-send" })
-    await flush()
+    await tick()
 
     expect(mocks.sendConnectorMessage).toHaveBeenCalledWith(
       "thread-A",
@@ -988,6 +994,7 @@ describe("connector message list is derived once per change", () => {
       ["connector-messages", "u1", "thread-A"],
       { pages: [page(["m1", "m2", "m3"])], pageParams: [""] }
     )
+    flush()
     await waitFor(() => expect(result.messages()).toHaveLength(3))
     expect(result.messages()).not.toBe(first)
   })
@@ -1012,7 +1019,7 @@ describe("connector message list is derived once per change", () => {
 
   it("shares one cache entry with the full hook — no second fetch", async () => {
     // The pairing the real app mounts: ChatFeed takes the branch decision while
-    // V2ConnectorChatSurface renders the rows. They must resolve from the same
+    // ConnectorChatSurface renders the rows. They must resolve from the same
     // cache entry, which is the whole reason `select` is used here rather than
     // a separate query — a second fetch would be a regression, not a saving.
     mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1", "m2"]) })
@@ -1042,7 +1049,7 @@ describe("connector message list is derived once per change", () => {
         wrapper,
       }
     )
-    await flush()
+    await tick()
     expect(result()).toBe("pending")
     expect(mocks.listConnectorMessages).not.toHaveBeenCalled()
   })

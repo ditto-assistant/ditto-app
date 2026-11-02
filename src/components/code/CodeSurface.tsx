@@ -1,0 +1,332 @@
+import "./Code.css"
+import { createEffect, onCleanup, onSettled, Show } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { toast } from "@/lib/toast"
+import {
+  AGENT_JOB_START_TIMEOUT_MS,
+  type AgentJob,
+  createAgentJob,
+  isAgentJobStartTimeout,
+} from "@/api/agentJobs"
+import { FLAG_CODE_TASK_REPO_URLS } from "@/api/features"
+import { AgentJobDetail } from "@/components/agent-tasks/AgentJobDetail"
+import {
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
+import {
+  invalidateAgentJobScope,
+  useAgentJobActions,
+} from "@/hooks/useAgentJobs"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useFeature } from "@/hooks/useFeatures"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { msg, T, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { addRecentRepo } from "@/lib/recentRepos"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { codeGateAllowsStart } from "./codeGate"
+import {
+  type CodeTaskStartInput,
+  type CodeTaskStartResult,
+  registerCodeTaskStarter,
+  setCodeGithubReady,
+} from "./codeComposer"
+import {
+  clearCodeTask,
+  codeComposerFocusRequest,
+  codeWorkspace,
+  openCodeTask,
+  selectedCodeTask,
+} from "./codeModeState"
+import { buildCodeTaskPayload, codeTaskRepos } from "./codeTaskPayload"
+import { repoRefFromUrl } from "./codeTasks"
+import { CodeGateCard, useCodeGate } from "./CodeGateCard"
+import { CodeSidebarPanel } from "./CodeSidebarPanel"
+import { createStartTimeoutGuard } from "./startTimeoutGuard"
+import { useCodeTask, useCodeTaskList } from "./useCodeTasks"
+import type { JSX } from "@solidjs/web"
+
+/** The chat composer's textarea, which Code mode borrows for new tasks. */
+const focusComposer = () =>
+  document
+    .querySelector<HTMLTextAreaElement>(
+      "[data-testid='chat-composer-textarea']"
+    )
+    ?.focus({ preventScroll: true })
+
+/**
+ * Ditto Code mode — the `/code` page.
+ *
+ * Start view: the GitHub gate (when something is missing), then the
+ * start-a-task composer with its repository picker. Task view: the selected
+ * task's run (the existing job transcript until Phase 2 moves it onto
+ * ChatFeed, see docs/design/v2-code-mode.md).
+ *
+ * The task list is `CodeSidebarPanel`, which the icon rail's context pane
+ * hosts on desktop. On narrow screens the page lists tasks under the composer.
+ */
+export function CodeSurface(props: {
+  /**
+   * Render the task panel as a desktop pane inside the page. Off by default:
+   * the icon rail's context pane hosts it. Narrow screens always list tasks
+   * under the composer, since the rail is a drawer there.
+   */
+  showInlinePanel?: boolean
+}): JSX.Element {
+  const t = useT()
+  const { user, accountScopedStateVersion } = useAuth()
+  const queryClient = useQueryClient()
+  const surfaces = useSurfaceCoordinator()
+  const repoUrlsSupported = useFeature(FLAG_CODE_TASK_REPO_URLS)
+  const graph = useActiveGraphState()
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
+  const gate = useCodeGate()
+  const list = useCodeTaskList()
+  const uid = () => user()?.uid ?? ""
+  const selectedId = () =>
+    graph().ready ? selectedCodeTask(uid(), graph().kgID) : undefined
+  const job = useCodeTask(selectedId, list.jobs)
+  const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const inlinePanel = () => props.showInlinePanel ?? false
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let mainScroller: HTMLDivElement | undefined
+
+  // A Router task selected here (a notification, an approval card's "Open
+  // task") is a chat thread: open it there.
+  createEffect(
+    () => ({
+      current: job(),
+      id: selectedId(),
+      uid: uid(),
+      kgID: graph().kgID,
+    }),
+    ({ current, id, uid, kgID }) => {
+      if (current?.threadId && id === current.id) {
+        clearCodeTask(uid, kgID)
+        openCodeTask(current, { uid, kgID }, surfaces)
+      }
+    }
+  )
+
+  // Opening a task starts at its top.
+  let firstSelection = true
+  createEffect(selectedId, () => {
+    if (firstSelection) {
+      firstSelection = false
+      return
+    }
+    mainScroller?.scrollTo({ top: 0 })
+  })
+
+  const canMutate = (target: AgentJob | undefined) => {
+    const current = graph()
+    return (
+      !!target &&
+      current.ready &&
+      current.canWrite &&
+      target.kgId === current.kgID
+    )
+  }
+  const back = () => clearCodeTask(uid(), graph().kgID)
+  const onApprove = async (jobId: string) => {
+    if (canMutate(job())) await approveJob(jobId)
+  }
+  const onCancel = async (jobId: string) => {
+    if (canMutate(job())) await cancelJob(jobId)
+  }
+  const onDelete = async (jobId: string): Promise<void> => {
+    const target = job()
+    if (!canMutate(target)) return
+    showConfirmationDialog({
+      title: t(msg("Delete task?")),
+      content: () => (
+        <T>
+          This permanently removes the task and its run history. You can't undo
+          this.
+        </T>
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: () => {
+        void (async () => {
+          if (!canMutate(job())) return
+          try {
+            await deleteJob(jobId)
+            back()
+          } catch (err) {
+            notifyError(err, t, {
+              operation: t(msg("Couldn't delete the task")),
+              where: "Code › delete task",
+            })
+          }
+        })()
+      },
+    })
+  }
+
+  // The picker in the composer lists repositories only once GitHub can.
+  createEffect(gate.state, (state) => {
+    setCodeGithubReady(state === "ready" || state === "unverified")
+  })
+  onCleanup(() => setCodeGithubReady(false))
+
+  // "New task" from the panel (or the rail) focuses the composer.
+  createEffect(codeComposerFocusRequest, (request) => {
+    if (request) queueMicrotask(focusComposer)
+  })
+  onSettled(() => {
+    if (codeComposerFocusRequest() && isDesktop()) focusComposer()
+  })
+
+  const startTimeout = createStartTimeoutGuard()
+  const slowStartNotice = () =>
+    toast.info(
+      t(
+        msg(
+          "Ditto Code is taking longer than usual to start this task. If it started, it will appear in your tasks, so check there before trying again."
+        )
+      )
+    )
+
+  /**
+   * Start a task from the composer: in the picked workspace, with the
+   * prompt's mentions. The composer keeps its draft unless this resolves
+   * "started".
+   */
+  const startTask = async (
+    input: CodeTaskStartInput
+  ): Promise<CodeTaskStartResult> => {
+    const account = user()
+    const target = writableActiveGraphTarget(graph())
+    if (!account?.uid) {
+      return { status: "blocked", reason: t(msg("Sign in to start a task.")) }
+    }
+    if (!target) {
+      return {
+        status: "blocked",
+        reason: t(msg("Choose a writable workspace to start a task.")),
+      }
+    }
+    // The same request timed out a moment ago and may have started; sending it
+    // again could run the task twice. An edited prompt is a new request.
+    if (startTimeout.holds(account.uid, target.kgID, input.prompt)) {
+      slowStartNotice()
+      return { status: "blocked", reason: "The task may already be starting." }
+    }
+    const picked = codeWorkspace(account.uid)
+    const workspace = picked.repos
+    const repos = codeTaskRepos(workspace, input.contextMentions)
+    // Only repositories need GitHub; a scratch task can always start.
+    if (repos.length > 0 && !codeGateAllowsStart(gate.state())) {
+      toast.info(t(msg("Connect GitHub to work in a repository.")))
+      return {
+        status: "blocked",
+        reason: "Connect GitHub to work in a repository.",
+      }
+    }
+    try {
+      const created = await createAgentJob(
+        account.uid,
+        buildCodeTaskPayload({
+          prompt: input.prompt,
+          contextMentions: input.contextMentions,
+          workspace,
+          projectId: picked.projectId,
+          kgID: target.kgID,
+          repoUrlsSupported: repoUrlsSupported(),
+        }),
+        { timeoutMs: AGENT_JOB_START_TIMEOUT_MS }
+      )
+      for (const url of repos) {
+        addRecentRepo(
+          { uid: account.uid, accountVersion: accountScopedStateVersion() },
+          { fullName: repoRefFromUrl(url).fullName, url }
+        )
+      }
+      invalidateAgentJobScope(account.uid, target.kgID, created.id)
+      openCodeTask(created, { uid: account.uid, kgID: target.kgID }, surfaces)
+      // A task with repositories may have created its project just now.
+      if (repos.length > 0) {
+        void queryClient.invalidateQueries({ queryKey: ["projects"] })
+      }
+      return { status: "started", jobId: created.id }
+    } catch (err) {
+      if (isAgentJobStartTimeout(err)) {
+        // The task may exist already: starting it again could run it twice.
+        // Refresh the scope it was created in, which may no longer be active.
+        startTimeout.hold(account.uid, target.kgID, input.prompt)
+        invalidateAgentJobScope(account.uid, target.kgID)
+        slowStartNotice()
+        return { status: "failed", reason: "The task is taking long to start." }
+      }
+      notifyError(err, t, { operation: t(msg("Couldn't start the task")) })
+      return { status: "failed", reason: "The task could not start." }
+    }
+  }
+  onCleanup(registerCodeTaskStarter(startTask))
+
+  return (
+    <section
+      class={[
+        "code-surface",
+        {
+          "has-inline-panel": inlinePanel() && isDesktop(),
+        },
+      ]}
+      aria-label={t(msg("Code"))}
+      data-main-surface="code"
+    >
+      <Show when={inlinePanel() && isDesktop()}>
+        <aside class="code-surface-panel" aria-label={t(msg("Code tasks"))}>
+          <CodeSidebarPanel />
+        </aside>
+      </Show>
+      <div
+        ref={mainScroller}
+        class="code-surface-main native-bottom-reachability-scroll"
+      >
+        <Show
+          when={selectedId() && job()}
+          fallback={
+            <div class="code-start">
+              <header class="code-start-header">
+                <h1>
+                  <T>What should Ditto Code do?</T>
+                </h1>
+                <p>
+                  <T>
+                    Pick where to work — one repository, several, or none — and
+                    describe the change. Mention apps and files with @. Ditto
+                    Code works in its own sandbox and opens a pull request when
+                    it's done.
+                  </T>
+                </p>
+              </header>
+              <CodeGateCard gate={gate} />
+              <Show when={!isDesktop()}>
+                <div class="code-start-list">
+                  <CodeSidebarPanel title={t(msg("Your tasks"))} />
+                </div>
+              </Show>
+            </div>
+          }
+        >
+          <div class="code-task-view">
+            <AgentJobDetail
+              job={job()!}
+              canMutate={canMutate(job())}
+              onBack={back}
+              onApprove={onApprove}
+              onDelete={onDelete}
+              onCancel={onCancel}
+            />
+          </div>
+        </Show>
+      </div>
+    </section>
+  )
+}

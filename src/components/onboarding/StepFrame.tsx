@@ -1,7 +1,8 @@
 import { Loader2 } from "lucide-solid"
-import { type JSX, Show } from "solid-js"
+import { Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export type StepAction = {
   label: JSX.Element
@@ -43,7 +44,7 @@ export default function StepFrame(props: {
         </Show>
         <h1
           id="onboarding-step-title"
-          tabIndex={-1}
+          tabindex={-1}
           class="text-balance text-3xl font-semibold tracking-tight outline-none sm:text-4xl"
         >
           {props.title}
@@ -100,7 +101,7 @@ export default function StepFrame(props: {
                     class="min-h-11 w-full sm:w-auto sm:min-w-40"
                     onClick={() => action().onClick()}
                     disabled={action().disabled || action().busy}
-                    aria-busy={action().busy}
+                    aria-busy={action().busy ? "true" : "false"}
                     data-testid={action().testId}
                   >
                     <Show when={action().busy}>

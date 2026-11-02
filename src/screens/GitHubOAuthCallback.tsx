@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onMount } from "solid-js"
+import { createSignal, onSettled } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
   createGitHubCallbackMessage,
@@ -18,7 +18,7 @@ export default function GitHubOAuthCallback() {
   const t = useT()
   const [message, setMessage] = createSignal(t(msg("Connecting GitHub...")))
 
-  onMount(() => {
+  onSettled(() => {
     const callback = createGitHubCallbackMessage(window.location.search)
 
     if (typeof BroadcastChannel !== "undefined") {
@@ -48,23 +48,23 @@ export default function GitHubOAuthCallback() {
       }
 
       window.addEventListener("message", handleTargetMessage)
-      onCleanup(() => {
-        window.removeEventListener("message", handleTargetMessage)
-      })
       // Preserve the existing same-origin return path for already-open clients.
       // Cross-origin openers cannot receive this message and use the handshake.
       opener.postMessage(callback, window.location.origin)
       opener.postMessage(createGitHubCallbackReadyMessage(), "*")
       setMessage(t(msg("Returning to Ditto...")))
-      return
+      return () => {
+        window.removeEventListener("message", handleTargetMessage)
+      }
     }
 
     setMessage(t(msg("Returning to Ditto...")))
     window.location.href = createGitHubNativeCallbackURL(window.location.search)
 
-    window.setTimeout(() => {
+    const timer = window.setTimeout(() => {
       setMessage(t(msg("Return to Ditto to finish connecting GitHub.")))
     }, 1000)
+    return () => window.clearTimeout(timer)
   })
 
   return (

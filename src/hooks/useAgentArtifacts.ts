@@ -1,8 +1,9 @@
+import { optimisticMutate } from "@/lib/optimisticMutate"
 import {
-  createMutation,
   type InfiniteData,
   type QueryClient,
   useInfiniteQuery,
+  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
@@ -46,6 +47,7 @@ import {
   type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
+  AgentArtifactReadResultSchema,
   listAgentArtifactMentions,
   listRecentArtifactsPage,
   listRecentProjectsPage,
@@ -620,7 +622,7 @@ export type AgentProjectWithAgent = AgentProject & { agentId: string }
  * back in.
  *
  * CRITICAL: only fields the server actually sent may be set. Filling a
- * "neutral" value for an absent field is not neutral — `v2ArtifactMatchesSource`
+ * "neutral" value for an absent field is not neutral — `artifactMatchesSource`
  * classifies a row as shared-with-Ditto on
  * `typeof artifact.sourceUserContentID === "number"`, so an invented `0` made
  * EVERY row match, emptying the Generated filter and flooding Shared. The
@@ -678,7 +680,7 @@ export function useRecentArtifactsInfinite(
     query?: Accessor<string>
     /**
      * "image" | "audio" | "doc" — applied in SQL, never after the page is
-     * cut. "doc" mirrors v2ArtifactMatchesCategory's default branch.
+     * cut. "doc" mirrors artifactMatchesCategory's default branch.
      */
     kind?: Accessor<"image" | "audio" | "doc" | undefined>
     /** true = project files only, false = loose files only, undefined = both. */
@@ -1018,7 +1020,13 @@ export function useAgentArtifactRead(
         (!isAllAgents || candidateAgentIds.length > 0),
       staleTime: 0,
       refetchOnMount: "always" as const,
-      structuralSharing: newestArtifactReadResult,
+      structuralSharing: (previous: unknown, next: unknown) =>
+        newestArtifactReadResult(
+          previous === undefined
+            ? undefined
+            : AgentArtifactReadResultSchema.parse(previous),
+          AgentArtifactReadResultSchema.parse(next)
+        ),
     }
   })
 }
@@ -1036,7 +1044,7 @@ export function useCreateAgentArtifact() {
     }
   >()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (
       input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
     ) => {
@@ -1059,7 +1067,8 @@ export function useCreateAgentArtifact() {
       principals.set(input, context)
       return context
     },
-    onSuccess: (artifact, input, context) => {
+    onSuccess: (artifact, input) => {
+      const context = principals.get(input)
       if (!context || authUser()?.uid !== context.user.uid) return
       const kg = context.kg
       queryClient.setQueryData(
@@ -1082,9 +1091,9 @@ export function useCreateAgentArtifact() {
     },
     onError: (
       error,
-      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean },
-      context
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
     ) => {
+      const context = principals.get(input)
       console.error("Failed to create artifact:", error)
       if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
@@ -1106,7 +1115,7 @@ export function useUpdateAgentArtifactContent() {
     }
   >()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     // Scope writes to the active graph like reads, so saves in a
     // shared/subscribed graph resolve to the owner's artifact rows.
     mutationFn: (input: UpdateAgentArtifactContentInput) => {
@@ -1128,7 +1137,8 @@ export function useUpdateAgentArtifactContent() {
       principals.set(input, context)
       return context
     },
-    onSuccess: (artifact, input, context) => {
+    onSuccess: (artifact, input) => {
+      const context = principals.get(input)
       if (!context || authUser()?.uid !== context.user.uid) return
       const kg = context.kg
       const artifactForContent = acknowledgeAgentArtifactSave(
@@ -1164,7 +1174,8 @@ export function useUpdateAgentArtifactContent() {
         toast.success(t(msg("Artifact saved")))
       }
     },
-    onError: (error, input, context) => {
+    onError: (error, input) => {
+      const context = principals.get(input)
       console.error("Failed to save artifact:", error)
       if (
         context &&
@@ -1198,19 +1209,30 @@ export function useRenameAgentArtifact() {
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  return createMutation(() => ({
+  const principals = new WeakMap<
+    object,
+    { kg: string; userId: string | undefined }
+  >()
+  return useMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) =>
       renameAgentArtifact({
         ...input,
-        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        kg:
+          principals.get(input)?.kg ??
+          resolvedArtifactMutationKG(input.kg, activeKgID()),
       }),
-    onMutate: (input) => ({
-      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-    }),
-    onSuccess: (artifact, input, context) => {
+    onMutate: (input) => {
+      principals.set(input, {
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        userId: authUser()?.uid,
+      })
+    },
+    onSuccess: (artifact, input) => {
+      const context = principals.get(input)
+      if (!context || authUser()?.uid !== context.userId) return
       const kg =
         context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
-      acknowledgeAgentArtifactSave(queryClient, artifact, authUser()?.uid, kg)
+      acknowledgeAgentArtifactSave(queryClient, artifact, context.userId, kg)
       if (input.silent) {
         return
       }
@@ -1239,17 +1261,27 @@ export function useSmartNameAgentArtifact() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
-  return createMutation(() => ({
+  const principals = new WeakMap<
+    object,
+    { kg: string; userId: string | undefined }
+  >()
+  return useMutation(() => ({
     mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
       smartNameAgentArtifact({
         ...input,
-        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        kg:
+          principals.get(input)?.kg ??
+          resolvedArtifactMutationKG(input.kg, activeKgID()),
       }),
-    onMutate: (input) => ({
-      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-      userId: authUser()?.uid,
-    }),
-    onSuccess: (artifact, _input, context) => {
+    onMutate: (input) => {
+      principals.set(input, {
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        userId: authUser()?.uid,
+      })
+    },
+    onSuccess: (artifact, input) => {
+      const context = principals.get(input)
+      if (!context || authUser()?.uid !== context.userId) return
       acknowledgeAgentArtifactSave(
         queryClient,
         artifact,
@@ -1279,43 +1311,15 @@ export function useDeleteAgentArtifact() {
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
-  return createMutation(() => ({
+  const mutation = useMutation(() => ({
     mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
       deleteAgentArtifact(
         input.agentId,
         input.artifactId,
         resolvedArtifactMutationKG(input.kg, activeKgID())
       ),
-    onMutate: async (input) => {
+    onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
-      await queryClient.cancelQueries({
-        queryKey: ["agent-artifacts"],
-      })
-      await queryClient.cancelQueries({
-        queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
-      })
-      const previousLists = queryClient.getQueriesData<
-        AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-      >({
-        queryKey: ["agent-artifacts"],
-        exact: false,
-      })
-      const previousDetails =
-        queryClient.getQueriesData<AgentArtifactReadResult>({
-          queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
-          exact: false,
-        })
-
-      removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
-      queryClient.removeQueries({
-        queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
-        exact: false,
-      })
-
-      return { agentId, previousLists, previousDetails }
-    },
-    onSuccess: (_, input, context) => {
-      const agentId = context?.agentId ?? normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
@@ -1325,17 +1329,63 @@ export function useDeleteAgentArtifact() {
       })
       toast.success(t(msg("Artifact deleted")))
     },
-    onError: (error, _input, context) => {
-      for (const [queryKey, data] of context?.previousLists ?? []) {
-        queryClient.setQueryData(queryKey, data)
-      }
-      for (const [queryKey, data] of context?.previousDetails ?? []) {
-        queryClient.setQueryData(queryKey, data)
-      }
+    onError: (error) => {
       console.error("Failed to delete artifact:", error)
       toast.error(t(msg("Failed to delete artifact")))
     },
   }))
+  return new Proxy(mutation, {
+    get(target, property, receiver) {
+      if (property !== "mutate") return Reflect.get(target, property, receiver)
+      return async (input: {
+        agentId: string
+        artifactId: string
+        kg?: string
+      }) => {
+        const scopedInput = {
+          ...input,
+          kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        }
+        const agentId = normalizedAgentId(input.agentId)
+        await queryClient.cancelQueries({
+          queryKey: ["agent-artifacts"],
+        })
+        await queryClient.cancelQueries({
+          queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+        })
+        return optimisticMutate(
+          () => {
+            const agentId = normalizedAgentId(input.agentId)
+            const previousLists = queryClient.getQueriesData<
+              AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
+            >({
+              queryKey: ["agent-artifacts"],
+              exact: false,
+            })
+            const previousDetails =
+              queryClient.getQueriesData<AgentArtifactReadResult>({
+                queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+                exact: false,
+              })
+
+            removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
+            queryClient.removeQueries({
+              queryKey: agentArtifactKeys.detail(agentId, input.artifactId),
+              exact: false,
+            })
+
+            return () => {
+              for (const [key, data] of previousLists)
+                queryClient.setQueryData(key, data)
+              for (const [key, data] of previousDetails)
+                queryClient.setQueryData(key, data)
+            }
+          },
+          () => mutation.mutate(scopedInput)
+        )
+      }
+    },
+  })
 }
 
 export function useAgentArtifactShare(
@@ -1377,7 +1427,7 @@ export function usePublishAgentArtifactShare() {
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (
       input: AgentArtifactShareInput & {
         visibility?: ShareVisibility
@@ -1411,7 +1461,7 @@ export function useUnpublishAgentArtifactShare() {
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: AgentArtifactShareInput) =>
       unpublishAgentArtifactShare({
         ...input,
@@ -1477,7 +1527,7 @@ export function useGrantShareAccess() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: {
       shareId: string
       username?: string
@@ -1504,7 +1554,7 @@ export function useRevokeShareAccess() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
 
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (input: { shareId: string; accessId: string }) =>
       revokeShareAccess(input.shareId, input.accessId),
     onSuccess: (_, input) => {

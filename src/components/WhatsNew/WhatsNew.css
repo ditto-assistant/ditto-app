@@ -1,22 +1,20 @@
-#v2-top-drawer-root .v2-feedback-dialog.whats-new-drawer {
+#v2-top-drawer-root .feedback-dialog.whats-new-drawer {
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
   padding: 0;
 }
 
-#v2-top-drawer-root
-  .v2-feedback-dialog.whats-new-drawer
-  .v2-feedback-dialog-header {
-  padding: 6px var(--v2-feedback-inset, 20px) 14px;
+#v2-top-drawer-root .feedback-dialog.whats-new-drawer .feedback-dialog-header {
+  padding: 6px var(--app-feedback-inset, 20px) 14px;
 }
 
 .whats-new-content {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 0 var(--v2-feedback-inset, 20px) 14px;
+  padding: 0 var(--app-feedback-inset, 20px) 14px;
   padding-inline: calc(
-    var(--v2-feedback-inset, 20px) + var(--v2-feedback-text-inset, 36px)
+    var(--app-feedback-inset, 20px) + var(--app-feedback-text-inset, 36px)
   );
   font-size: 14px;
   line-height: 1.5;
@@ -25,7 +23,7 @@
 .whats-new-generic,
 .whats-new-loading {
   padding: 0;
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   font-size: 14px;
   line-height: 1.5;
 }
@@ -38,7 +36,7 @@
   margin-bottom: 0;
 }
 
-.whats-new-generic > .v2-notification-action {
+.whats-new-generic > .notification-action {
   display: block;
   margin-inline: auto;
 }
@@ -46,12 +44,12 @@
 .whats-new-section + .whats-new-section {
   margin-top: 24px;
   padding-top: 20px;
-  border-top: 1px solid var(--v2-line, var(--border));
+  border-top: 1px solid var(--app-line, var(--border));
 }
 
 #v2-top-drawer-root .whats-new-drawer .whats-new-section h3 {
   margin: 0 0 12px;
-  color: var(--v2-ink, var(--foreground));
+  color: var(--app-ink, var(--foreground));
   font-size: 15px;
   font-weight: 600;
   line-height: 1.5;
@@ -73,7 +71,7 @@
 
 .whats-new-feature-type {
   margin: 0 0 8px;
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   font-size: 12px;
   font-weight: 500;
   line-height: 1.5;
@@ -85,7 +83,7 @@
 
 .whats-new-feature-text h5 {
   margin: 0 0 4px;
-  color: var(--v2-ink, var(--foreground));
+  color: var(--app-ink, var(--foreground));
   font-size: 14px;
   font-weight: 600;
   line-height: 1.5;
@@ -93,7 +91,7 @@
 
 .whats-new-feature-text p {
   margin: 0;
-  color: var(--v2-muted, var(--muted-foreground));
+  color: var(--app-muted, var(--muted-foreground));
   font-size: 14px;
   line-height: 1.5;
   overflow-wrap: anywhere;

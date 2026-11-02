@@ -7,6 +7,7 @@ import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { userQueryKey, useUser } from "@/hooks/useUser"
+import { optimisticMutate } from "@/lib/optimisticMutate"
 import { msg, useT } from "@/i18n"
 import { toast } from "@/lib/toast"
 
@@ -23,7 +24,7 @@ export function usePromptAutocompletePreference() {
   const profile = useUser()
   const client = useQueryClient()
   const t = useT()
-  const [revision, setRevision] = createSignal(0)
+  const [revision, setRevision] = createSignal(0, { ownedWrite: true })
 
   onCleanup(
     client.getQueryCache().subscribe((event) => {
@@ -51,66 +52,10 @@ export function usePromptAutocompletePreference() {
   const enabled = () =>
     ready() && currentProfile()?.preferences.promptAutocomplete !== false
 
-  const mutation = useMutation<
-    User,
-    Error,
-    PreferenceChange,
-    { previous: boolean | undefined }
-  >(() => ({
+  const mutation = useMutation<User, Error, PreferenceChange>(() => ({
     scope: { id: "prompt-autocomplete-preference" },
     mutationFn: ({ enabled, actor }) =>
       updateUserPreferences({ promptAutocomplete: enabled }, undefined, actor),
-    onMutate: ({ enabled, actor }) => {
-      const key = userQueryKey(actor.uid)
-      void client.cancelQueries({ queryKey: key })
-      const previous =
-        client.getQueryData<User>(key)?.preferences.promptAutocomplete
-      // Synchronous optimistic write reaches every mounted composer before the
-      // network request starts, so turning this off stops paid suggestions.
-      client.setQueryData<User>(key, (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                promptAutocomplete: enabled,
-              },
-            }
-          : current
-      )
-      return { previous }
-    },
-    onSuccess: (updated, { actor }) => {
-      if (authUser()?.uid !== actor.uid) return
-      client.setQueryData<User>(userQueryKey(actor.uid), (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                promptAutocomplete: updated.preferences.promptAutocomplete,
-              },
-            }
-          : current
-      )
-    },
-    onError: (_error, { actor }, context) => {
-      if (authUser()?.uid !== actor.uid) return
-      client.setQueryData<User>(userQueryKey(actor.uid), (current) =>
-        current
-          ? {
-              ...current,
-              preferences: {
-                ...current.preferences,
-                promptAutocomplete: context?.previous,
-              },
-            }
-          : current
-      )
-      toast.error(
-        t(msg("Couldn't save prompt autocomplete setting. Try again."))
-      )
-    },
   }))
 
   return {
@@ -120,7 +65,41 @@ export function usePromptAutocompletePreference() {
     setEnabled: async (next: boolean): Promise<void> => {
       const actor = authUser()
       if (!actor || !ready() || mutation.isPending) return
-      await mutation.mutateAsync({ enabled: next, actor })
+      const key = userQueryKey(actor.uid)
+      const write = (value: boolean | undefined) => {
+        if (authUser()?.uid !== actor.uid) return
+        client.setQueryData<User>(key, (current) =>
+          current
+            ? {
+                ...current,
+                preferences: {
+                  ...current.preferences,
+                  promptAutocomplete: value,
+                },
+              }
+            : current
+        )
+      }
+      try {
+        const updated = await optimisticMutate(
+          () => {
+            void client.cancelQueries({ queryKey: key })
+            const previous =
+              client.getQueryData<User>(key)?.preferences.promptAutocomplete
+            // Paint the opt-out for every composer before starting the request.
+            write(next)
+            return () => write(previous)
+          },
+          () => mutation.mutate({ enabled: next, actor })
+        )
+        write(updated.preferences.promptAutocomplete)
+      } catch (error) {
+        if (authUser()?.uid === actor.uid)
+          toast.error(
+            t(msg("Couldn't save prompt autocomplete setting. Try again."))
+          )
+        throw error
+      }
     },
   }
 }

@@ -1,6 +1,7 @@
+import { queryData } from "@/lib/queryData"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useLocation } from "@solidjs/router"
-import { createEffect, createSignal, Show, untrack } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { claimNewsletterOffer, getNewsletterOffer } from "@/api/newsletterOffer"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { useAuth } from "@/hooks/useAuth"
@@ -13,7 +14,7 @@ import {
   requiresEmailVerificationForAccess,
 } from "@/lib/authAccess"
 import { isNativePlatform } from "@/lib/platform"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 
 function WebNewsletterOfferCard() {
   const location = useLocation()
@@ -21,10 +22,12 @@ function WebNewsletterOfferCard() {
   const t = useT()
   const client = useQueryClient()
   const [applied, setApplied] = createSignal(false)
-  createEffect(() => {
-    void user()?.uid
-    setApplied(false)
-  })
+  createEffect(
+    () => user()?.uid,
+    () => {
+      setApplied(false)
+    }
+  )
   const requested = () =>
     new URLSearchParams(location.search).get("offer") === "newsletter-20"
   const offer = useQuery(() => ({
@@ -42,13 +45,11 @@ function WebNewsletterOfferCard() {
   }))
   const subscription = () => {
     if (!plan.isSuccess) return undefined
-    void plan.dataUpdatedAt
-    return untrack(() => plan.data)
+    return queryData(plan)
   }
   const offerStatus = () => {
     if (!offer.isSuccess) return undefined
-    void offer.dataUpdatedAt
-    return untrack(() => offer.data)
+    return queryData(offer)
   }
   const active = () =>
     ["active", "trialing"].includes(subscription()?.status ?? "")
@@ -72,9 +73,9 @@ function WebNewsletterOfferCard() {
     !mutation.isPending &&
     !applied()
   const mutation = useMutation(() => ({
-    mutationFn: claimNewsletterOffer,
-    onMutate: () => user()?.uid,
-    onSuccess: async (result, _plan, uid) => {
+    mutationFn: ({ plan }: { plan: "solo" | "pro"; uid: string | undefined }) =>
+      claimNewsletterOffer(plan),
+    onSuccess: async (result, { uid }) => {
       if (uid !== user()?.uid) return
       if (result.url) {
         const redirect = new URL(result.url)
@@ -103,7 +104,7 @@ function WebNewsletterOfferCard() {
       })
       if (result.applied && uid) await invalidateBillingQueries(client, uid)
     },
-    onError: (error, _plan, uid) => {
+    onError: (error, { uid }) => {
       if (uid !== user()?.uid) return
       notifyError(error, t, {
         operation: t(msg("Couldn't apply the newsletter offer")),
@@ -113,7 +114,7 @@ function WebNewsletterOfferCard() {
   }))
   return (
     <Show when={requested()}>
-      <V2SettingsGroup title={<T>Your newsletter offer</T>}>
+      <SettingsGroup title={<T>Your newsletter offer</T>}>
         <div class="space-y-3 p-4" data-testid="newsletter-offer">
           <p class="text-sm">
             <T>
@@ -166,13 +167,17 @@ function WebNewsletterOfferCard() {
                 <div class="flex flex-wrap gap-2">
                   <Button
                     disabled={!ready()}
-                    onClick={() => mutation.mutate("solo")}
+                    onClick={() =>
+                      mutation.mutate({ plan: "solo", uid: user()?.uid })
+                    }
                   >
                     <T>Continue with monthly Plus</T>
                   </Button>
                   <Button
                     disabled={!ready()}
-                    onClick={() => mutation.mutate("pro")}
+                    onClick={() =>
+                      mutation.mutate({ plan: "pro", uid: user()?.uid })
+                    }
                   >
                     <T>Continue with monthly Pro</T>
                   </Button>
@@ -188,9 +193,10 @@ function WebNewsletterOfferCard() {
               <Button
                 disabled={!ready()}
                 onClick={() =>
-                  mutation.mutate(
-                    subscription()?.planKey === "pro" ? "pro" : "solo"
-                  )
+                  mutation.mutate({
+                    plan: subscription()?.planKey === "pro" ? "pro" : "solo",
+                    uid: user()?.uid,
+                  })
                 }
               >
                 <T>Apply my 20% discount</T>
@@ -198,7 +204,7 @@ function WebNewsletterOfferCard() {
             </Show>
           </Show>
         </div>
-      </V2SettingsGroup>
+      </SettingsGroup>
     </Show>
   )
 }

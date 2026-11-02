@@ -1,8 +1,10 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import StorageTabContent from "./StorageTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   status: null as unknown,
@@ -114,6 +116,7 @@ vi.mock("@/hooks/useTeleport", () => ({
 vi.mock("@/hooks/useHippiusStorage", () => ({
   hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
+    isSuccess: true,
     isLoading: false,
     isPending: false,
     isError: false,
@@ -124,19 +127,19 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
   }),
   useSaveHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.saveMutateAsync,
+    mutate: mocks.saveMutateAsync,
   }),
   useToggleHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.toggleMutateAsync,
+    mutate: mocks.toggleMutateAsync,
   }),
   useDeleteHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.deleteMutateAsync,
+    mutate: mocks.deleteMutateAsync,
   }),
   useTestHippiusStorage: () => ({
     isPending: false,
-    mutateAsync: mocks.testMutateAsync,
+    mutate: mocks.testMutateAsync,
   }),
 }))
 
@@ -161,6 +164,7 @@ describe("StorageTabContent", () => {
       screen.queryByLabelText("Teleport mirror for first-test-bucket")
     ).toBeNull()
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -176,6 +180,7 @@ describe("StorageTabContent", () => {
     fireEvent.click(
       screen.getByLabelText("Default for new files for first-test-bucket")
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
@@ -189,6 +194,7 @@ describe("StorageTabContent", () => {
     render(() => <StorageTabContent />)
 
     fireEvent.click(screen.getByRole("button", { name: "Remove all" }))
+    flush()
 
     expect(mocks.showConfirmationDialog).toHaveBeenCalledTimes(1)
     await waitFor(() =>
@@ -208,6 +214,7 @@ describe("StorageTabContent", () => {
     ).toBeDisabled()
 
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
+    flush()
     await waitFor(() =>
       expect(mocks.toggleMutateAsync).toHaveBeenCalledWith({
         id: "bucket-1",
@@ -216,6 +223,7 @@ describe("StorageTabContent", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Reconnect" }))
+    flush()
     expect(
       screen.getByText(
         "Re-enter both keys to reconnect this bucket in the current environment."

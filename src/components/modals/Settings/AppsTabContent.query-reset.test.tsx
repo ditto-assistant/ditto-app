@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { For, Suspense } from "solid-js"
+import { For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -265,7 +265,7 @@ describe("Linked connector retries", () => {
           <AppsTabContent />
         </QueryClientProvider>
       ))
-      fireEvent.click(
+      await fireEvent.click(
         screen.getByRole("button", { name: "Retry linked connector" })
       )
       expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
@@ -284,12 +284,16 @@ describe("GitHub access recovery", () => {
         <AppsTabContent />
       </QueryClientProvider>
     ))
-    fireEvent.click(await screen.findByRole("button", { name: "Open GitHub" }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Open GitHub" })
+    )
     expect(
       await screen.findByText("GitHub connection expired")
     ).toBeInTheDocument()
     expect(screen.queryByText("Connected")).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect GitHub" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reconnect GitHub" })
+    )
     expect(state.reconnectGitHub).toHaveBeenCalledOnce()
   })
 })
@@ -343,7 +347,7 @@ describe("Apps native Google manager query reset", () => {
     // An initial failure has never supplied accounts to the retained store.
     expect(openGoogle).toHaveAttribute("data-connected", "false")
     expect(openGoogle).toHaveAttribute("data-recommendation-slugs", "")
-    fireEvent.click(openGoogle)
+    await fireEvent.click(openGoogle)
     expect(
       await screen.findByRole("dialog", {
         name: /^Google Workspace \(legacy\)/,
@@ -360,9 +364,9 @@ describe("Apps native Google manager query reset", () => {
     })
     render(() => (
       <QueryClientProvider client={client}>
-        <Suspense fallback={<p data-testid="apps-suspended">Loading</p>}>
+        <Loading fallback={<p data-testid="apps-suspended">Loading</p>}>
           <AppsTabContent />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
     // The V2 Apps tab lists the legacy Google connection as its own row and
@@ -370,11 +374,11 @@ describe("Apps native Google manager query reset", () => {
     const openGoogle = await screen.findByRole("button", {
       name: "Open Google Workspace (legacy)",
     })
-    fireEvent.click(openGoogle)
+    await fireEvent.click(openGoogle)
     const nickname = await screen.findByRole("textbox", {
       name: "Nickname for work@example.com",
     })
-    fireEvent.input(nickname, { target: { value: "Focused draft" } })
+    await fireEvent.input(nickname, { target: { value: "Focused draft" } })
     nickname.focus()
 
     const pending = deferred<unknown>()

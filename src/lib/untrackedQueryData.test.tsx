@@ -4,9 +4,10 @@ import {
   QueryClientProvider,
   useQuery,
 } from "@tanstack/solid-query"
-import { createMemo, createRoot, createSignal, type JSX } from "solid-js"
+import { createMemo, createRoot, createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { untrackedQueryData, useQueryCacheRevision } from "./untrackedQueryData"
+import type { JSX } from "@solidjs/web"
 
 /**
  * Behavioural oracle rather than a source assertion: make reading `data`
@@ -16,8 +17,10 @@ import { untrackedQueryData, useQueryCacheRevision } from "./untrackedQueryData"
 describe("untrackedQueryData", () => {
   it("does not subscribe to the data getter, but follows dataUpdatedAt", () => {
     createRoot((dispose) => {
-      const [dataReads, setDataReads] = createSignal(0)
-      const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1)
+      const [dataReads, setDataReads] = createSignal(0, { ownedWrite: true })
+      const [dataUpdatedAt, setDataUpdatedAt] = createSignal(1, {
+        ownedWrite: true,
+      })
       let value = "first"
       const query = {
         get data() {
@@ -41,11 +44,13 @@ describe("untrackedQueryData", () => {
 
       // Touching the signal the getter reads must not re-enter the memo.
       setDataReads(1)
+      flush()
       expect(runs).toBe(1)
 
       // New data arriving updates dataUpdatedAt — that is the trigger.
       value = "second"
       setDataUpdatedAt(2)
+      flush()
       expect(seen()).toBe("second")
       expect(runs).toBe(2)
       dispose()

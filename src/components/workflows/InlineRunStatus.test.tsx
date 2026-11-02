@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ vi.mock("@/i18n", () => ({
 }))
 
 import { InlineRunStatus } from "./InlineRunStatus"
+import type { JSX } from "@solidjs/web"
 
 const step = (output: unknown, status = "completed") => ({
   id: "s1",
@@ -113,9 +115,11 @@ describe("InlineRunStatus", () => {
     expect(screen.getByText("Finished, but found nothing")).toBeVisible()
     expect(screen.queryByText("Done")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Fix it" }))
+    flush()
     expect(mocks.open).toHaveBeenCalledWith({ fixRecipeId: "r1" })
     // The run is still one click away.
     fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+    flush()
     expect(mocks.open).toHaveBeenLastCalledWith({
       recipeId: "r1",
       runId: "run-1",
@@ -179,6 +183,7 @@ describe("InlineRunStatus", () => {
       )
       // The run page is still one click away.
       fireEvent.click(screen.getByRole("button", { name: /Open run/ }))
+      flush()
       expect(mocks.open).toHaveBeenLastCalledWith({
         recipeId: "r1",
         runId: "run-1",
@@ -228,6 +233,34 @@ describe("InlineRunStatus", () => {
       expect(container.textContent).not.toContain("not JSON")
     })
 
+    it("offers to reconnect the app that refused for a missing permission", () => {
+      const reason =
+        "Gmail didn't allow this: your Gmail connection doesn't include permission to send email. Reconnect it in Apps & services and allow sending email, then try again. Reference: req_abc."
+      mocks.run = failed({
+        errorMessage:
+          "step 0 (Find news) failed: app_reconnect_required[composio:gmail:send]: x (reference req_abc)",
+        failureCode: "app_reconnect_required",
+        failureReason: reason,
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(line()).toBe(reason)
+      const reconnect = screen.getByRole("link", { name: "Reconnect Gmail" })
+      expect(reconnect).toHaveAttribute(
+        "href",
+        "/connections/apps?connect=gmail&connectSource=composio"
+      )
+      expect(screen.getByRole("button", { name: /Open run/ })).toBeVisible()
+    })
+
+    it("offers no reconnect for any other failure", () => {
+      mocks.run = failed({
+        failureCode: "output_format",
+        failureReason: REASON,
+      })
+      render(() => <InlineRunStatus recipeId="r1" runId="run-1" />)
+      expect(screen.queryByRole("link", { name: /Reconnect/ })).toBeNull()
+    })
+
     it("says only that it didn't finish when nothing else is known", () => {
       mocks.run = failed({
         errorMessage: "context deadline exceeded",
@@ -272,7 +305,9 @@ describe("InlineRunStatus", () => {
     // The form is the way to answer; the button still opens the run.
     expect(screen.queryByRole("button", { name: "Answer" })).toBeNull()
     fireEvent.click(screen.getByRole("radio", { name: "Yes" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }))
+    flush()
     expect(mocks.answer).toHaveBeenCalledWith({
       runId: "run-1",
       recipeId: "r1",

@@ -29,6 +29,10 @@ export const FLAG_MULTI_HARNESS = "multi_harness"
 // these events raise stay toasts, and the existing file-share path is
 // untouched — it predates this flag and is deliberately not gated by it).
 export const FLAG_NOTIFICATIONS = "notifications"
+// Chat-first onboarding (DITTO-1924): no role question, the welcome modal only
+// carries consent, Ditto's own empty chat asks what to connect with connect
+// tiles, and the backend has Ditto reply in Main as soon as an app connects.
+export const FLAG_CHAT_ONBOARDING = "chat_onboarding"
 // Gates the generated in-chat UI tool and the V2 Cards attention surface.
 // Backroom owns rollout; the frontend fails closed while flags are unresolved.
 export const FLAG_GEN_UI = "gen_ui"
@@ -49,6 +53,11 @@ export const FLAG_CODE_TASK_FOLLOWUPS = "code_task_followups"
 // the frontend fails closed while flags are unresolved.
 export const FLAG_CHAT_PLACEMENT = "chat_placement"
 
+// One main chat per agent (DITTO-2110): an agent's other chats appear as pills
+// in its main chat at the time they happened, and new chats inside an agent
+// cannot be started. Fails closed to the thread UI while flags are unresolved.
+export const FLAG_FOLD_THREADS = "fold_threads"
+
 // Streamed prompt continuations and suggested follow-ups. Ships off; the
 // account preference is a second gate, not a substitute for rollout access.
 export const FLAG_PROMPT_AUTOCOMPLETE = "prompt_autocomplete"
@@ -68,9 +77,6 @@ export const FLAG_WORKFLOW_RECOMMENDATIONS = "workflow_recommendations"
 // Gates "About you" in Memories: the facts Ditto keeps about the person and
 // carries into every chat (backend memory_facts). Ships off.
 export const FLAG_MEMORY_FACTS = "memory_facts"
-
-// Gates MCP client branding alongside backend automatic memory routing.
-export const FLAG_MCP_AUTO_ROUTING = "mcp_auto_routing"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

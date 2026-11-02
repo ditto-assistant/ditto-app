@@ -1,11 +1,13 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { ErrorBoundary, Show } from "solid-js"
+import { Errored, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { useChatApps } from "./useChatApps"
 import type { BillingResources } from "@/api/billingResources"
 import { resourcesFixture } from "./resourceBilling.test.fixtures"
 import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({
   billing: undefined as BillingResources | undefined,
@@ -19,6 +21,11 @@ const mocks = vi.hoisted(() => ({
   listConnections: vi.fn(),
   requestSettings: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  notifyError: vi.fn(),
+}))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -104,6 +111,7 @@ describe("useChatApps error handling", () => {
       chatApps = useChatApps()
       return <p>ready</p>
     })
+    flush()
     expect(chatApps!.billingReady()).toBe(false)
     expect(chatApps!.billingError()).toBe(true)
     await chatApps!.retryBilling()
@@ -133,6 +141,7 @@ describe("useChatApps error handling", () => {
       chatApps = useChatApps()
       return <p>ready</p>
     })
+    flush()
     expect(chatApps!.requiresPaidPlan()).toBe(true)
     await chatApps!.handleConnect("telegram", {})
     expect(mocks.refetchBilling).toHaveBeenCalledOnce()
@@ -158,6 +167,7 @@ describe("useChatApps error handling", () => {
         return <p>ready</p>
       }
       render(() => <Probe />)
+      flush()
       await chatApps!.handleConnect("telegram", {})
       expect(mocks.connectProvider).not.toHaveBeenCalled()
       expect(chatApps!.requiresPaidPlan()).toBe(true)
@@ -187,15 +197,16 @@ describe("useChatApps error handling", () => {
     }
 
     render(() => (
-      <ErrorBoundary
+      <Errored
         fallback={(error) => {
           boundaryError = error
           return <p>boundary caught</p>
         }}
       >
         <Probe />
-      </ErrorBoundary>
+      </Errored>
     ))
+    flush()
 
     // The failed load is surfaced as hook state, never as a render throw.
     await waitFor(() => expect(screen.getByText("retry lists")).toBeTruthy())
@@ -205,6 +216,7 @@ describe("useChatApps error handling", () => {
 
     // Retry re-runs both failed list fetches.
     fireEvent.click(screen.getByText("retry lists"))
+    flush()
     await waitFor(() => expect(mocks.listConnectors).toHaveBeenCalledTimes(2))
     expect(mocks.listConnections).toHaveBeenCalledTimes(2)
   })
@@ -218,10 +230,11 @@ describe("useChatApps error handling", () => {
     }
 
     render(() => (
-      <ErrorBoundary fallback={() => <p>boundary caught</p>}>
+      <Errored fallback={() => <p>boundary caught</p>}>
         <Probe />
-      </ErrorBoundary>
+      </Errored>
     ))
+    flush()
 
     await waitFor(() => expect(chatApps?.loading()).toBe(false))
     expect(screen.getByText("apps: 0")).toBeTruthy()
@@ -275,6 +288,7 @@ describe("useChatApps diagnostics refresh", () => {
       )
     }
     render(() => <Probe />)
+    flush()
 
     await waitFor(() => expect(screen.getByText("status: active")).toBeTruthy())
     expect(screen.getByText("messages: 12")).toBeTruthy()
@@ -326,6 +340,7 @@ describe("useChatApps connector thread refresh", () => {
       return null
     }
     render(() => <Probe />)
+    flush()
     chatApps?.handleDisconnect({
       ...connection,
       status: "error",
@@ -361,6 +376,7 @@ describe("useChatApps connector thread refresh", () => {
     }
 
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
 
     await chatApps?.handleConnect("googlemessages", {})
@@ -382,6 +398,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
     const catalogLoads = mocks.listConnectors.mock.calls.length
 
@@ -425,6 +442,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() =>
       expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
     )
@@ -482,6 +500,7 @@ describe("useChatApps connector thread refresh", () => {
       return <p>{chatApps.loading() ? "loading" : "ready"}</p>
     }
     render(() => <Probe />)
+    flush()
     await waitFor(() =>
       expect(chatApps?.apps().some((a) => a.id === "telegram")).toBe(true)
     )
@@ -506,11 +525,73 @@ describe("useChatApps connector thread refresh", () => {
     }
 
     render(() => <Probe />)
+    flush()
     await waitFor(() => expect(screen.getByText("ready")).toBeTruthy())
     await waitFor(() =>
       expect(mocks.invalidateQueries).toHaveBeenCalledWith({
         queryKey: ["sessions"],
       })
     )
+  })
+})
+
+// DITTO-1965: a refused Telegram connect toasted the raw error text, so the
+// person read "Couldn't connect telegram: HTTP 422: ..." with no reference
+// and nothing to do. It now goes through notifyError, which picks the copy
+// from the code and carries the ref.
+describe("useChatApps connect failures", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.billing = resourcesFixture({ status: "legacy" })
+    mocks.listConnectors.mockResolvedValue({ ok: [] })
+    mocks.listConnections.mockResolvedValue({ ok: [] })
+  })
+  it("reports a refused connect through notifyError, never the raw HTTP text", async () => {
+    const refused = new DittoBackendError({
+      status: 422,
+      code: "telegram_phone_invalid",
+      action: "fix_input",
+      ref: "req-ditto-1965",
+      message: "PHONE_NUMBER_INVALID",
+    })
+    expect(refused.message).toContain("HTTP 422")
+    mocks.connectProvider.mockResolvedValue({ err: refused })
+    const toastError = vi.spyOn(toast, "error")
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps()
+      return <p>ready</p>
+    })
+    flush()
+    const step = await chatApps!.handleConnect("telegram", {
+      phone: "+15145550147",
+    })
+    expect(step).toEqual({ kind: "error", error: refused })
+    expect(mocks.notifyError).toHaveBeenCalledOnce()
+    const [error, , options] = mocks.notifyError.mock.calls[0]
+    expect(error).toBe(refused)
+    expect(options.operation).toBe("Couldn't connect telegram")
+    expect(options.operation).not.toMatch(/HTTP|PHONE_NUMBER/)
+    for (const call of toastError.mock.calls) {
+      expect(String(call[0])).not.toMatch(/HTTP 422/)
+    }
+  })
+
+  it("files the failure under the entry point that started the connect", async () => {
+    mocks.connectProvider.mockResolvedValue({
+      err: new DittoBackendError({
+        status: 422,
+        code: "connector_failed",
+        message: "x",
+      }),
+    })
+    let chatApps: ReturnType<typeof useChatApps> | undefined
+    render(() => {
+      chatApps = useChatApps({ where: "Onboarding › Apps" })
+      return <p>ready</p>
+    })
+    flush()
+    await chatApps!.handleConnect("telegram", { phone: "+15145550147" })
+    expect(mocks.notifyError.mock.calls[0][2].where).toBe("Onboarding › Apps")
   })
 })

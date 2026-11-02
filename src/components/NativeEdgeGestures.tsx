@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js"
+import { onSettled } from "solid-js"
 import {
   mainSurface,
   requestFiles,
@@ -253,7 +253,7 @@ export default function NativeEdgeGestures() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     if (!isNativePlatform()) return
 
     document.addEventListener("touchstart", handleTouchStart, {
@@ -265,12 +265,12 @@ export default function NativeEdgeGestures() {
     document.addEventListener("touchend", resetGesture, { passive: true })
     document.addEventListener("touchcancel", resetGesture, { passive: true })
 
-    onCleanup(() => {
+    return () => {
       document.removeEventListener("touchstart", handleTouchStart)
       document.removeEventListener("touchmove", handleTouchMove)
       document.removeEventListener("touchend", resetGesture)
       document.removeEventListener("touchcancel", resetGesture)
-    })
+    }
   })
 
   return null

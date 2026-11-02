@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { AlertDialog } from "@kobalte/core"
+import { AlertDialog } from "@kobalte/core/alert-dialog"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -142,8 +142,8 @@ describe("DialogContent", () => {
   })
 
   it("keeps an ordinary dialog after the root AlertDialog namespace loads", async () => {
-    // Kobalte 0.13 mutates a shared compound namespace while building
-    // AlertDialog. Importing from the root barrel above reproduces that order.
+    // Kobalte 0.13 mutated a shared compound namespace while building
+    // AlertDialog; keep loading it first so a regression would surface here.
     expect(AlertDialog.Content).toBeDefined()
 
     const appRoot = document.createElement("div")

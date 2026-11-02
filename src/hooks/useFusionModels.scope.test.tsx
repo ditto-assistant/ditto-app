@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
@@ -17,6 +18,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     isLoading: false,
     isPending: false,
+    isSuccess: true,
     data: { models: ["provider/model"], enabled: false },
   }),
 }))
@@ -40,6 +42,7 @@ it("captures the authorizing space before async mutation work and keeps the acto
   ))
   fireEvent.click(screen.getByRole("button", { name: "Enable Fusion" }))
   setScope("org-two-space")
+  flush()
   const originalActor = mocks.actor
   mocks.actor = { uid: "incoming" }
   await waitFor(() =>

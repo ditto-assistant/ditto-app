@@ -1,10 +1,12 @@
 import { Check, Copy, Terminal } from "lucide-solid"
-import { createSignal, For, type JSX, Show } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import StepFrame from "@/components/onboarding/StepFrame"
 import { useAgentAccountsList } from "@/hooks/useAgentAccounts"
 import { msg, T, useT } from "@/i18n"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 type AgentChoice = "claude" | "codex"
 
@@ -38,8 +40,9 @@ export default function AgentStep(props: {
   const [copied, setCopied] = createSignal(false)
 
   const connected = () =>
-    !agents.isPending &&
-    Boolean(agents.data?.agents.some((agent) => agent.status !== "revoked"))
+    Boolean(
+      queryData(agents)?.agents.some((agent) => agent.status !== "revoked")
+    )
 
   const copy = async () => {
     try {
@@ -90,7 +93,7 @@ export default function AgentStep(props: {
           : {
               label: <T>Check connection</T>,
               onClick: () => void check(),
-              busy: agents.isFetching,
+              busy: !agents.isPending && agents.isFetching,
               testId: "onboarding-agent-check",
             }
       }
@@ -119,7 +122,7 @@ export default function AgentStep(props: {
               <button
                 type="button"
                 role="radio"
-                aria-checked={choice() === agent.id}
+                aria-checked={choice() === agent.id ? "true" : "false"}
                 class={cn(
                   "min-h-10 rounded-lg px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   choice() === agent.id

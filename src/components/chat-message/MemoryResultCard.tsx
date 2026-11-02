@@ -147,7 +147,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
               aria-label={
                 isExpanded() ? t(msg("Hide content")) : t(msg("View content"))
               }
-              aria-expanded={isExpanded()}
+              aria-expanded={isExpanded() ? "true" : "false"}
             >
               <FileText size={12} />
               {isExpanded() ? <T>Hide Content</T> : <T>View Content</T>}

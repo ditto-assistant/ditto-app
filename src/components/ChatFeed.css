@@ -4,10 +4,10 @@
 /* Both destinations reserve the same dock, so switching composers never
    moves the shared destination control or swaps its buttons under a pointer.
    Keep unused dock height outside the visible native composer. */
-.v2-product-shell .has-inline-connector .v2-connector-composer-dock,
-.v2-product-shell
+.product-shell .has-inline-connector .connector-composer-dock,
+.product-shell
   .has-inline-connector
-  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  > .mobile-command-region:not(.is-composer-hidden) {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -18,32 +18,32 @@
   box-sizing: border-box;
 }
 
-.v2-product-shell .has-inline-connector .v2-connector-composer-dock {
+.product-shell .has-inline-connector .connector-composer-dock {
   padding-bottom: 0;
 }
 
-.v2-product-shell .has-inline-connector .v2-connector-composer {
+.product-shell .has-inline-connector .connector-composer {
   padding-bottom: calc(
     var(--connector-destination-space, 60px) + env(safe-area-inset-bottom)
   );
 }
 
-.v2-product-shell .has-inline-connector {
+.product-shell .has-inline-connector {
   --connector-dock-overlap: 0px;
 }
 
-.v2-product-shell .has-inline-connector .v2-connector-composer-dock,
-.v2-product-shell
+.product-shell .has-inline-connector .connector-composer-dock,
+.product-shell
   .has-inline-connector
-  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  > .mobile-command-region:not(.is-composer-hidden) {
   margin-top: calc(-1 * var(--connector-dock-overlap));
 }
 
 /* Private controls occupy the transparent overlap. Keep the final message
    scrollable above those controls. */
-.v2-product-shell
+.product-shell
   .has-inline-connector.is-private-connector
-  .v2-connector-chat-scroll {
+  .connector-chat-scroll {
   padding-bottom: calc(16px + var(--connector-dock-overlap));
 }
 
@@ -74,11 +74,11 @@
 }
 
 .chat-feed-container:has(
-    .v2-connector-composer:focus-within,
-    .v2-primary-compose-shell:focus-within,
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
-    .v2-connector-composer[data-composer-disabled="true"],
-    .v2-connector-composer-help.is-action-needed
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
   )
   .connector-destination-shelf {
   opacity: 1;
@@ -89,24 +89,24 @@
 
 .chat-feed-container.has-inline-connector:not(
     :has(
-      .v2-connector-composer:focus-within,
-      .v2-primary-compose-shell:focus-within,
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
-      .v2-connector-composer[data-composer-disabled="true"],
-      .v2-connector-composer-help.is-action-needed
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
     )
   )
-  .v2-connector-composer-dock,
+  .connector-composer-dock,
 .chat-feed-container.has-inline-connector:not(
     :has(
-      .v2-connector-composer:focus-within,
-      .v2-primary-compose-shell:focus-within,
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
-      .v2-connector-composer[data-composer-disabled="true"],
-      .v2-connector-composer-help.is-action-needed
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
     )
   )
-  > .v2-mobile-command-region:not(.is-composer-hidden) {
+  > .mobile-command-region:not(.is-composer-hidden) {
   min-height: 0;
   padding-bottom: env(safe-area-inset-bottom);
   /* min-height: 0 lets a flex item shrink below its content; keep the idle
@@ -118,54 +118,54 @@
    below restores the destination shelf reserve. */
 .chat-feed-container.has-inline-connector:not(
     :has(
-      .v2-connector-composer:focus-within,
-      .v2-primary-compose-shell:focus-within,
+      .connector-composer:focus-within,
+      .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
-      .v2-connector-composer[data-composer-disabled="true"],
-      .v2-connector-composer-help.is-action-needed
+      .connector-composer[data-composer-disabled="true"],
+      .connector-composer-help.is-action-needed
     )
   )
-  .v2-connector-composer {
+  .connector-composer {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* Both focused destinations need the private context row's full dock. A
    focused/open Memory control retains that dock while the reader inspects it. */
-.v2-product-shell
+.product-shell
   .chat-feed-container.has-inline-connector:has(
-    .v2-connector-composer:focus-within,
-    .v2-primary-compose-shell:focus-within,
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
-    .v2-connector-composer[data-composer-disabled="true"],
-    .v2-connector-composer-help.is-action-needed
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
   )
   :is(
-    .v2-connector-composer-dock,
-    .v2-mobile-command-region:not(.is-composer-hidden)
+    .connector-composer-dock,
+    .mobile-command-region:not(.is-composer-hidden)
   ),
-.v2-product-shell:has(
-    .v2-workspace-trigger:focus,
-    .v2-header-memory-drawer[data-active="true"]
+.product-shell:has(
+    .workspace-trigger:focus,
+    .header-memory-drawer[data-active="true"]
   )
   .has-inline-connector
   :is(
-    .v2-connector-composer-dock,
-    .v2-mobile-command-region:not(.is-composer-hidden)
+    .connector-composer-dock,
+    .mobile-command-region:not(.is-composer-hidden)
   ) {
   min-height: max(var(--connector-composer-space, 86px), 188px);
 }
 
-.v2-product-shell
+.product-shell
   .chat-feed-container.has-inline-connector:has(
-    .v2-connector-composer:focus-within,
-    .v2-primary-compose-shell:focus-within,
+    .connector-composer:focus-within,
+    .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
-    .v2-connector-composer[data-composer-disabled="true"],
-    .v2-connector-composer-help.is-action-needed
+    .connector-composer[data-composer-disabled="true"],
+    .connector-composer-help.is-action-needed
   ),
-.v2-product-shell:has(
-    .v2-workspace-trigger:focus,
-    .v2-header-memory-drawer[data-active="true"]
+.product-shell:has(
+    .workspace-trigger:focus,
+    .header-memory-drawer[data-active="true"]
   )
   .has-inline-connector {
   --connector-dock-overlap: max(
@@ -187,7 +187,7 @@
   pointer-events: none;
   min-width: 0;
   overflow: hidden;
-  color: var(--v2-muted);
+  color: var(--app-muted);
   font-size: 12px;
   text-align: center;
   text-overflow: ellipsis;
@@ -196,20 +196,20 @@
 
 /* The context chips take this same row once the private composer is active.
    Keep the shelf's width stable while removing the label from hit testing. */
-.has-inline-connector:has(.v2-composer-context-panel[data-active="true"])
+.has-inline-connector:has(.composer-context-panel[data-active="true"])
   .connector-private-context-label {
   display: none;
 }
 
-.connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
+.connector-destination-shelf .connector-mode-option[aria-pressed] {
   order: 0;
   pointer-events: auto;
 }
 
 @media (max-width: 1023px) {
-  .v2-product-shell
+  .product-shell
     .has-inline-connector
-    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    > .mobile-command-region:not(.is-composer-hidden) {
     padding-inline: 13px;
   }
 
@@ -221,50 +221,50 @@
   /* Match the native composer card's vertical footprint and command rail.
      The private composer otherwise gives the transcript a different viewport
      and grows 80px wider when the destination changes. */
-  .v2-product-shell .has-inline-connector .v2-connector-composer-dock,
-  .v2-product-shell
+  .product-shell .has-inline-connector .connector-composer-dock,
+  .product-shell
     .has-inline-connector
-    > .v2-mobile-command-region:not(.is-composer-hidden) {
+    > .mobile-command-region:not(.is-composer-hidden) {
     margin-top: calc(
-      8px + var(--v2-command-inset) - var(--connector-dock-overlap)
+      8px + var(--app-command-inset) - var(--connector-dock-overlap)
     );
   }
 
-  .v2-product-shell .has-inline-connector .composer-form-body,
-  html:not(.dark) .v2-product-shell .has-inline-connector .composer-form-body {
-    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+  .product-shell .has-inline-connector .composer-form-body,
+  html:not(.dark) .product-shell .has-inline-connector .composer-form-body {
+    width: min(calc(100% - 24px), var(--app-command-rail-max)) !important;
   }
 
   .has-inline-connector .connector-destination-shelf {
-    left: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
-    right: max(20px, calc((100% - var(--v2-command-rail-max)) / 2 + 8px));
+    left: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
+    right: max(20px, calc((100% - var(--app-command-rail-max)) / 2 + 8px));
   }
 
-  .v2-product-shell .has-inline-connector .v2-connector-composer {
+  .product-shell .has-inline-connector .connector-composer {
     border: 0;
     border-radius: 0;
     background: transparent;
     padding-inline: 0;
   }
 
-  .v2-product-shell .has-inline-connector .v2-composer-frame {
-    border: 1px solid var(--v2-line) !important;
+  .product-shell .has-inline-connector .composer-frame {
+    border: 1px solid var(--app-line) !important;
     border-radius: 28px;
     padding: 5px 7px !important;
-    background: var(--v2-surface) !important;
+    background: var(--app-surface) !important;
     box-shadow: none !important;
   }
 
-  .v2-product-shell .has-inline-connector .v2-composer-frame:focus-within {
-    border-color: var(--v2-line) !important;
+  .product-shell .has-inline-connector .composer-frame:focus-within {
+    border-color: var(--app-line) !important;
   }
 
   /* Private Ditto controls share the card's upper edge with the context or
      history shelf. The connector frame's border shorthand and rounded corners
      must not redraw a second top edge through that shelf, including on focus. */
-  .v2-product-shell
+  .product-shell
     .has-inline-connector
-    .v2-composer-frame.composer-form-body:is(
+    .composer-frame.composer-form-body:is(
       [data-v2-composer-layout="context"],
       [data-v2-composer-layout="model"],
       [data-v2-composer-layout="scroll"]
@@ -274,9 +274,9 @@
     border-top-right-radius: 0;
   }
 
-  .v2-product-shell
+  .product-shell
     .has-inline-connector
-    .v2-composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
+    .composer-frame.composer-form-body[data-v2-composer-layout="idle"] {
     row-gap: 0;
   }
 }
@@ -513,6 +513,29 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
 .custom-scroll-view::-webkit-scrollbar-thumb {
   background-color: var(--scrollbar-thumb-color);
   border-radius: 6px;
+}
+
+/* Ditto's reply to a newly connected app opens with this marker in place of
+   a user bubble: the prompt was an app event, not something they typed. */
+.app-connected-marker {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  margin: 4px 0 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.app-connected-marker svg {
+  flex-shrink: 0;
+  color: var(--status-positive);
 }
 
 .message-pair {

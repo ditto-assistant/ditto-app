@@ -1,6 +1,7 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, within } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCloseHandler = vi.fn()
@@ -42,8 +43,17 @@ vi.mock("@/lib/toast", () => ({
   },
 }))
 
+const mockNotifyError = vi.hoisted(() =>
+  vi.fn(() => ({ message: "Ditto couldn't reach the server. Try again." }))
+)
+
+vi.mock("@/lib/errors", () => ({ notifyError: mockNotifyError }))
+
 vi.mock("@/api/agentJobs", () => ({
+  AGENT_JOB_START_TIMEOUT_MS: 45_000,
   createAgentJob: vi.fn(),
+  isAgentJobStartTimeout: (error: unknown) =>
+    error instanceof DOMException && error.name === "TimeoutError",
 }))
 
 vi.mock("@/api/agentWorkflows", () => ({
@@ -151,6 +161,7 @@ import {
   SingleAgentTab,
   WorkflowTab,
 } from "@/components/agent-tasks/NewAgentModal"
+import type { JSX } from "@solidjs/web"
 
 describe("NewAgentModal", () => {
   beforeEach(() => {
@@ -160,6 +171,7 @@ describe("NewAgentModal", () => {
     mockAgentTaskScope.invalidate.mockReset()
     mockAgentTaskScope.request.mockReset()
     vi.mocked(createAgentJob).mockReset()
+    mockNotifyError.mockClear()
     Object.assign(mockActiveGraph.state, {
       alias: "main",
       kgID: "",
@@ -182,12 +194,17 @@ describe("NewAgentModal", () => {
     const goal = screen.getByRole("textbox", {
       name: "Goal",
     }) as HTMLTextAreaElement
+    flush()
     expect(tasks).toHaveLength(2)
+    flush()
     expect(new Set([...tasks, goal].map((field) => field.id)).size).toBe(3)
     for (const field of [...tasks, goal] as HTMLTextAreaElement[]) {
+      flush()
       expect(field.labels).toHaveLength(1)
+      flush()
       expect(field.labels?.[0]).toBeVisible()
       fireEvent.input(field, { target: { value: "A detailed task" } })
+      flush()
       expect(field).toHaveAccessibleName(field === goal ? "Goal" : "Task")
     }
   })
@@ -196,11 +213,14 @@ describe("NewAgentModal", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
 
+    flush()
     expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
       mockCloseHandler,
       { durationMs: 1800 }
     )
+    flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
 
@@ -208,11 +228,14 @@ describe("NewAgentModal", () => {
     render(() => <NewAgentModal />)
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    flush()
 
+    flush()
     expect(mockWithScrollPreservationSync).toHaveBeenCalledWith(
       mockCloseHandler,
       { durationMs: 1800 }
     )
+    flush()
     expect(mockCloseHandler).toHaveBeenCalledOnce()
   })
 
@@ -229,11 +252,15 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Run tests" },
     })
+    flush()
 
+    flush()
     expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Loading workspace details"
     )
+    flush()
     expect(createAgentJob).not.toHaveBeenCalled()
   })
 
@@ -255,11 +282,15 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Run tests" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "app_a_owner" })
+      expect.objectContaining({ kgID: "app_a_owner" }),
+      { timeoutMs: 45_000 }
     )
     Object.assign(mockActiveGraph.state, {
       alias: "space-b",
@@ -271,12 +302,15 @@ describe("NewAgentModal", () => {
     await vi.waitFor(() =>
       expect(screen.getByText(/task belongs to Space A/i)).toBeInTheDocument()
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "app_a_owner",
       "job-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).not.toHaveBeenCalled()
+    flush()
     expect(close).not.toHaveBeenCalled()
   })
 
@@ -287,23 +321,85 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Build my personal dashboard" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "" })
+      expect.objectContaining({ kgID: "" }),
+      { timeoutMs: 45_000 }
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "",
       "job-main-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
       jobId: "job-main-1",
       userId: "user-123",
       kgID: "",
     })
+  })
+
+  // backend#2929: a slow start must end in copy the user can act on, without
+  // offering a second Run that could start the task twice.
+  it("explains a start that timed out instead of failing it", async () => {
+    vi.mocked(createAgentJob).mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    )
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+
+    expect(
+      await screen.findByText(/taking longer than usual to start this task/i)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/signal timed out/)).not.toBeInTheDocument()
+    expect(mockNotifyError).not.toHaveBeenCalled()
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith("user-123", "")
+    expect(close).not.toHaveBeenCalled()
+
+    // Run stays off for the prompt that may have started; an edit is a new request.
+    await vi.waitFor(() =>
+      expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+    expect(createAgentJob).toHaveBeenCalledTimes(1)
+    // (Workspace keying: startTimeoutGuard.test.ts; this mock is not reactive.)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests again" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: "Run task" })).toBeEnabled()
+  })
+
+  it("never renders a start error's raw text", async () => {
+    vi.mocked(createAgentJob).mockRejectedValue(
+      new TypeError("Failed to fetch")
+    )
+    render(() => <SingleAgentTab close={vi.fn()} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
+
+    expect(
+      await screen.findByText("Ditto couldn't reach the server. Try again.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument()
   })
 
   it("keeps the captured company scope through dispatch", async () => {
@@ -323,18 +419,24 @@ describe("NewAgentModal", () => {
     fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
       target: { value: "Build the company dashboard" },
     })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+    flush()
 
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    flush()
     expect(createAgentJob).toHaveBeenCalledWith(
       "user-123",
-      expect.objectContaining({ kgID: "app_acme_company-owner" })
+      expect.objectContaining({ kgID: "app_acme_company-owner" }),
+      { timeoutMs: 45_000 }
     )
+    flush()
     expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
       "user-123",
       "app_acme_company-owner",
       "job-company-1"
     )
+    flush()
     expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
       jobId: "job-company-1",
       userId: "user-123",
@@ -350,12 +452,17 @@ describe("NewAgentModal", () => {
       name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(byok)
+    flush()
 
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "true")
   })
 
@@ -367,12 +474,17 @@ describe("NewAgentModal", () => {
       name: "Ditto credits",
     })
     const byok = billing.getByRole("button", { name: "BYOK OpenRouter" })
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "true")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.click(byok)
+    flush()
 
+    flush()
     expect(dittoTokens).toHaveAttribute("aria-pressed", "false")
+    flush()
     expect(byok).toHaveAttribute("aria-pressed", "true")
   })
 
@@ -382,16 +494,21 @@ describe("NewAgentModal", () => {
     const slider = screen.getByRole("slider", {
       name: "Max parallel sub-agents: 4",
     })
+    flush()
     expect(slider).toHaveAttribute("type", "range")
+    flush()
     expect(slider).toHaveValue("4")
 
     fireEvent.input(slider, { target: { value: "6" } })
+    flush()
 
+    flush()
     expect(
       screen.getByRole("slider", {
         name: "Max parallel sub-agents: 6",
       })
     ).toBe(slider)
+    flush()
     expect(slider).toHaveValue("6")
   })
 
@@ -409,9 +526,13 @@ describe("NewAgentModal", () => {
       screen.getByPlaceholderText(/Describe the multi-part work/),
       { target: { value: "Audit everything" } }
     )
+    flush()
 
+    flush()
     expect(screen.getByRole("button", { name: "Plan workflow" })).toBeDisabled()
+    flush()
     expect(screen.getByRole("status")).toHaveTextContent("Shared is read-only")
+    flush()
     expect(createAgentWorkflow).not.toHaveBeenCalled()
   })
 
@@ -436,7 +557,9 @@ describe("NewAgentModal", () => {
       screen.getByPlaceholderText(/Describe the multi-part work/),
       { target: { value: "Audit everything" } }
     )
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Plan workflow" }))
+    flush()
     expect(createAgentWorkflow).toHaveBeenCalledWith(
       "user-123",
       expect.objectContaining({ kgID: "app_a_owner" })
@@ -455,7 +578,9 @@ describe("NewAgentModal", () => {
       },
     })
 
+    flush()
     expect(await screen.findByText("Planned for Space A")).toBeInTheDocument()
+    flush()
     expect(screen.getByRole("button", { name: "Approve & run" })).toBeDisabled()
   })
 })

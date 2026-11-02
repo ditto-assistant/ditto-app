@@ -6,7 +6,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, Suspense } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { setTestFlags } from "@/test/featureFlags"
 import {
@@ -123,11 +123,11 @@ afterEach(async () => {
 function mount(two = false) {
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<div>Unexpected composer suspension</div>}>
+      <Loading fallback={<div>Unexpected composer suspension</div>}>
         <ChatAppConnectionsCard apps={[snapshot]} />
         {two && <ChatAppConnectionsCard apps={[snapshot]} />}
         <textarea aria-label="Draft" />
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }

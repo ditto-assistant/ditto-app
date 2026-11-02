@@ -9,6 +9,7 @@ import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import { buildErrorFeedbackPrompt } from "./errorFeedback"
 import {
   formatErrorDetails,
+  handleRefusalMessage,
   toUserFacingError,
   workflowInvalidReason,
 } from "./userFacingError"
@@ -28,6 +29,65 @@ function response(
 }
 
 describe("toUserFacingError", () => {
+  it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
+    const ue = toUserFacingError({
+      code: "live_connection_failed",
+      message: RAW,
+    })
+    expect(ue.message).toContain("Automatic retries have stopped")
+    expect(ue.message).not.toMatch(/out of credits|exhausted|billing_ledger/)
+    expect(ue.action).toBe("retry")
+    expect(ue.technical).toContain("billing_ledger")
+    expect(
+      toUserFacingError({ code: "live_connection_failed", status: 402 }).action
+    ).toBe("add_credits")
+  })
+  // DITTO-1912: the Live Mode websocket frame names which wallet state
+  // refused the call; the copy must not send a held wallet to billing.
+  it("tells a held wallet to wait and an empty one to add credits", () => {
+    const reserved = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_reserved",
+      status: 409,
+      action: "wait",
+      retryable: true,
+      retryAfterMs: 30000,
+      ref: "ref-held",
+      message: RAW,
+    })
+    expect(reserved.action).toBe("wait")
+    expect(reserved.message).toContain("Try again in a moment")
+    expect(reserved.message).not.toMatch(/out of credits|add credits/i)
+    expect(reserved.reportable).toBe(false)
+    expect(reserved.referenceId).toBe("ref-held")
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "add_credits",
+      }).action
+    ).toBe("wait")
+    // "Try again in a moment" must not ride on a non-retryable error.
+    expect(
+      toUserFacingError({
+        code: "wallet_funds_reserved",
+        action: "wait",
+        retryable: false,
+      }).retryable
+    ).toBe(true)
+
+    const exhausted = toUserFacingError({
+      type: "error",
+      code: "wallet_funds_exhausted",
+      status: 402,
+      action: "add_credits",
+      ref: "ref-empty",
+      message: RAW,
+    })
+    expect(exhausted.action).toBe("add_credits")
+    expect(exhausted.title).toBe("You're out of credits")
+    expect(exhausted.message).not.toContain("billing_ledger")
+  })
+
   it("offers retry when the provider URL lookup is temporarily unavailable", () => {
     const ue = toUserFacingError(
       new DittoBackendError({
@@ -264,5 +324,147 @@ describe("error references", () => {
     expect(prompt).toContain("file_feedback_for_team")
     expect(prompt).toContain("Reference: d3k1q8a0p8m2hs2k3l0g")
     expect(prompt).not.toContain("billing_ledger")
+  })
+})
+
+describe("handle refusals (DITTO-1774)", () => {
+  const refusal = (status: number, code: string, message: string) =>
+    new DittoBackendError({ status, code, action: "fix_input", message })
+
+  it.each([
+    [400, "username_reserved", "That handle is reserved. Try another one."],
+    [409, "username_taken", "That handle is already taken. Try another one."],
+    [400, "username_invalid", "Use 3-20 letters, numbers, or underscores."],
+    [
+      409,
+      "username_cooldown",
+      "You can change your handle once every 30 days.",
+    ],
+  ])("maps %i %s to the app's own copy", (status, code, copy) => {
+    const error = refusal(status, code, `${RAW} username is reserved`)
+    const ue = toUserFacingError(error)
+    expect(ue.message).toBe(copy)
+    expect(ue.reportable).toBe(false)
+    expect(`${ue.title} ${ue.message}`).not.toContain("HTTP")
+    expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
+    expect(handleRefusalMessage(error)).toBe(copy)
+  })
+
+  it("a taken handle is not read as an edit conflict", () => {
+    const ue = toUserFacingError(refusal(409, "username_taken", "taken"))
+    expect(ue.title).toBe("Choose a different handle")
+    expect(ue.action).toBe("fix_input")
+  })
+
+  it("leaves faults and uncoded refusals to notifyError", () => {
+    expect(
+      handleRefusalMessage(
+        new DittoBackendError({
+          status: 400,
+          code: "bad_request",
+          message: "username is reserved",
+        })
+      )
+    ).toBeUndefined()
+    expect(
+      handleRefusalMessage(new DittoBackendError({ status: 500, message: RAW }))
+    ).toBeUndefined()
+    expect(handleRefusalMessage(new Error("Failed to fetch"))).toBeUndefined()
+  })
+})
+
+// DITTO-1965: a Telegram connect refusal used to toast "Couldn't connect
+// telegram: HTTP 422: ...". Each one now says what to do, picked from the code.
+describe("chat app connect refusals", () => {
+  const refusal = (
+    status: number,
+    body: Record<string, unknown>,
+    ref = "req-ditto-1965"
+  ) =>
+    parseDittoErrorResponse(
+      ...response(status, { status, ref, ...body }, { "request-id": ref })
+    )
+
+  it("asks for the country code when Telegram rejects the number", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "telegram_phone_invalid",
+        action: "fix_input",
+        message: "PHONE_NUMBER_INVALID private-provider-sentinel",
+      }),
+      undefined,
+      { operation: "Couldn't connect Telegram" }
+    )
+    expect(ue.title).toBe("Couldn't connect Telegram")
+    expect(ue.message).toContain("including the country code")
+    expect(ue.action).toBe("fix_input")
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(`${ue.title} ${ue.message}`).not.toMatch(
+      /HTTP 422|PHONE_NUMBER_INVALID|sentinel/
+    )
+  })
+
+  it("says how many minutes Telegram wants the person to wait", () => {
+    const ue = toUserFacingError(
+      refusal(429, {
+        code: "telegram_rate_limited",
+        action: "wait",
+        retryAfterMs: 12 * 60_000 - 500,
+        message: "x",
+      })
+    )
+    expect(ue.title).toBe("Telegram is limiting login attempts")
+    expect(ue.message).toBe("Try again in 12 minutes.")
+    expect(ue.action).toBe("wait")
+    expect(ue.message).not.toMatch(/HTTP 429|a few seconds/)
+  })
+
+  it("falls back to a plain wait when Telegram gave no duration", () => {
+    const ue = toUserFacingError(
+      refusal(429, { code: "telegram_rate_limited", message: "x" })
+    )
+    expect(ue.message).toBe("Wait a while, then try again.")
+  })
+
+  it.each([
+    ["telegram_phone_banned", /Telegram support/],
+    ["telegram_code_invalid", /Check the code Telegram sent/],
+    ["telegram_code_expired", /get a new code/],
+    ["telegram_password_invalid", /two-step verification password/],
+    ["telegram_no_account", /Create an account in the Telegram app/],
+    ["connect_session_expired", /Start connecting again/],
+  ])("explains %s", (code, copy) => {
+    const ue = toUserFacingError(refusal(422, { code, message: "raw" }))
+    expect(ue.message).toMatch(copy)
+    expect(ue.reportable).toBe(false)
+    expect(ue.message).not.toMatch(/HTTP 422|raw/)
+  })
+
+  it("shows the backend's own copy for a sanctioned connector action", () => {
+    const copy =
+      "Telegram wants this account to add a login email before it sends a code. Add one in Telegram's settings (Privacy and Security), then start over."
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_action_required",
+        action: "fix_input",
+        message: copy,
+      })
+    )
+    expect(ue.message).toBe(copy)
+    expect(ue.title).not.toMatch(/HTTP/)
+  })
+
+  it("keeps an unclassified connector failure reportable with its reference", () => {
+    const ue = toUserFacingError(
+      refusal(422, {
+        code: "connector_failed",
+        message:
+          "The connection couldn't complete that request. Try again, or send feedback if it keeps happening.",
+      })
+    )
+    expect(ue.reportable).toBe(true)
+    expect(ue.referenceId).toBe("req-ditto-1965")
+    expect(ue.message).not.toMatch(/HTTP 422/)
   })
 })

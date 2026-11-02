@@ -1,6 +1,6 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js"
 import { toast } from "@/lib/toast"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
@@ -86,20 +86,20 @@ export const ModelList = (props: ModelListProps) => {
     Record<string, ModelFamily>
   >({})
   const [familyKeys, setFamilyKeys] = createSignal<string[]>([])
-  createEffect(() => {
-    const families = isLLMGroup()
-      ? groupIntoFamilies(props.models as LLMModel[])
-      : []
-    setFamilyKeys(families.map(modelFamilyKey))
-    setFamilyRecords(
-      reconcile(
-        Object.fromEntries(
-          families.map((family) => [modelFamilyKey(family), family] as const)
-        ),
-        { key: "name" }
-      )
-    )
-  })
+  createEffect(
+    () => (isLLMGroup() ? groupIntoFamilies(props.models as LLMModel[]) : []),
+    (families) => {
+      setFamilyKeys(families.map(modelFamilyKey))
+      setFamilyRecords((records) => {
+        reconcile(
+          Object.fromEntries(
+            families.map((family) => [modelFamilyKey(family), family] as const)
+          ),
+          "name"
+        )(records)
+      })
+    }
+  )
   const sortedFamilies = createMemo(() =>
     familyKeys()
       .map((key) => familyRecords[key])
@@ -120,16 +120,22 @@ export const ModelList = (props: ModelListProps) => {
   // id still selects fresh metadata as soon as the catalog recovers.
   const [selectedModelDetailsSnapshot, setSelectedModelDetailsSnapshot] =
     createSignal<LLMModel | ImageModel | null>(null)
-  createEffect(() => {
-    const selectedId = selectedModelDetailsId()
-    if (!selectedId) {
-      setSelectedModelDetailsSnapshot(null)
-      return
+  createEffect(
+    () => ({
+      selectedId: selectedModelDetailsId(),
+      models: modelById(),
+      loading: props.isCatalogLoading,
+    }),
+    ({ selectedId, models, loading }) => {
+      if (!selectedId) {
+        setSelectedModelDetailsSnapshot(null)
+        return
+      }
+      const current = models.get(selectedId)
+      if (current) setSelectedModelDetailsSnapshot(current)
+      else if (!loading) setSelectedModelDetailsSnapshot(null)
     }
-    const current = modelById().get(selectedId)
-    if (current) setSelectedModelDetailsSnapshot(current)
-    else if (!props.isCatalogLoading) setSelectedModelDetailsSnapshot(null)
-  })
+  )
   const selectedModelDetails = selectedModelDetailsSnapshot
 
   const recommendedModelName = createMemo(() => {
@@ -158,7 +164,7 @@ export const ModelList = (props: ModelListProps) => {
   const starredModelIdSet = createMemo(
     () =>
       new Set(
-        modelCuration.isLoading || modelCuration.isPending
+        modelCuration.isPending
           ? []
           : (modelCuration.data?.starredModelIds ?? [])
       )
@@ -203,17 +209,17 @@ export const ModelList = (props: ModelListProps) => {
   const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
     showConfirmationDialog({
       title: t(msg("Expensive Model")),
-      content: (
+      content: () => (
         <div class="space-y-3">
-          <div class="flex items-center gap-2 text-[var(--v2-ink)]">
-            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--v2-muted)]" />
+          <div class="flex items-center gap-2 text-[var(--app-ink)]">
+            <CircleAlert class="h-5 w-5 shrink-0 text-[var(--app-muted)]" />
             <span class="font-semibold">
               <T>
                 <Var>{model.displayName}</Var> is extremely expensive
               </T>
             </span>
           </div>
-          <div class="space-y-1 text-sm text-[var(--v2-muted)]">
+          <div class="space-y-1 text-sm text-[var(--app-muted)]">
             <div>
               <T>
                 Input: $<Var>{model.costPerMillionInputTokens.toFixed(2)}</Var>{" "}
@@ -266,12 +272,10 @@ export const ModelList = (props: ModelListProps) => {
   // remaining pages.
   let lastTriggeredHeight = 0
   createEffect(
-    on(
-      () => props.paginationKey,
-      () => {
-        lastTriggeredHeight = 0
-      }
-    )
+    () => props.paginationKey,
+    () => {
+      lastTriggeredHeight = 0
+    }
   )
   const handleScroll = (event?: Event) => {
     const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef

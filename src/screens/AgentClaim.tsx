@@ -12,7 +12,7 @@ import {
   createSignal,
   For,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
@@ -146,7 +146,7 @@ export default function AgentClaim() {
     setClaimState("claiming")
     setErrorMessage("")
     try {
-      const result = await claimMutation.mutateAsync(token)
+      const result = await claimMutation.mutate(token)
       setClaimedAgentUserID(result.userID)
       setClaimResult(result)
       setClaimState("success")
@@ -165,7 +165,7 @@ export default function AgentClaim() {
   // which Ditto account receives the agent, then press Claim agent. Claiming
   // also waits for auth to resolve, since Firebase restores the session
   // asynchronously after a fresh page load.
-  onMount(() => {
+  onSettled(() => {
     const token = urlToken()
     if (token) setClaimInput(token)
   })

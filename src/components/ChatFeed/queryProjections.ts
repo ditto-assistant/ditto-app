@@ -1,4 +1,4 @@
-import type { Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import type { ChatQueueState } from "@/lib/chatSocketBridge"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
@@ -19,18 +19,24 @@ export function createChatFeedFailedPrompts(
   // This reads the same persisted queue as the composer. Reading its resource
   // in a memo subscribes the whole feed to Suspense before the startup refetch
   // settles, detaching the already-focused composer when that response lands.
-  return createQueryProjection<ChatSocketEvent[]>(() => {
-    if (
-      chatQueueQuery.isLoading ||
-      chatQueueQuery.isPending ||
-      chatQueueQuery.status !== "success"
-    ) {
-      return []
-    }
+  const queueState = createQueryProjection(() => {
+    if (chatQueueQuery.isPending || chatQueueQuery.status !== "success")
+      return undefined
     const state = chatQueueQuery.data
-    if (!state || (state.agentID && state.agentID !== activeAgentID()))
-      return []
+    return (
+      state && {
+        agentID: state.agentID,
+        items: state.items.map((item) => ({ ...item })),
+      }
+    )
+  })
+  // Scope guards must not join the query's async graph: a pending key change
+  // holds its old projection until the response arrives.
+  return createMemo<ChatSocketEvent[]>(() => {
+    const agentID = activeAgentID()
     const uid = userID()
+    const state = queueState()
+    if (!state || (state.agentID && state.agentID !== agentID)) return []
     return state.items
       .filter(
         (row) =>
@@ -60,10 +66,8 @@ export function createChatFeedModeration(
   // the existing sender-attribution reads rather than additional requests.
   return createQueryProjection(() => {
     if (
-      accessibleGraphs.isLoading ||
       accessibleGraphs.isPending ||
       accessibleGraphs.status !== "success" ||
-      companies.isLoading ||
       companies.isPending ||
       companies.status !== "success"
     ) {

@@ -1,5 +1,12 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { flush } from "solid-js"
 import { ContentV2Schema } from "@/api/memories"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render as renderWithoutClient,
+  screen,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
@@ -13,6 +20,20 @@ vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: () => ({ isPending: true }),
   useConnectComposioApp: () => ({ mutate: vi.fn() }),
 }))
+const render: typeof renderWithoutClient = (ui, options) =>
+  renderWithoutClient(ui, {
+    ...options,
+    wrapper: (props) => (
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        {props.children}
+      </QueryClientProvider>
+    ),
+  })
+
 const mockViewArtifact = vi.fn()
 vi.mock("./GenUIBillingControl", () => ({
   GenUIBillingControl: () => <button>Local billing consent controls</button>,
@@ -76,29 +97,29 @@ vi.mock("@/api/composio", async (importOriginal) => {
 
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
-  useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutate: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useSetAutomationEnabled: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
   }),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
-  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
-  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useCreateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
-  useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
   useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/hooks/useFeedbackReports", () => ({
   useCreateFeedbackReport: () => ({
     isPending: false,
-    mutateAsync: vi.fn(),
+    mutate: vi.fn(),
   }),
-  useSubmitFeedbackDraft: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSubmitFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
   useDeleteFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
   useFeedbackReport: () => ({
     data: undefined,
@@ -107,7 +128,7 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     isPending: true,
   }),
   useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
-  useSendFeedbackFollowUp: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSendFeedbackFollowUp: () => ({ isPending: false, mutate: vi.fn() }),
   useAddFeedbackAttachment: () => ({ isPending: false, mutate: vi.fn() }),
   useSetFeedbackAttachmentIncluded: () => ({
     isPending: false,
@@ -230,6 +251,7 @@ const openActivity = () => {
   })
   if (activityToggle.getAttribute("aria-expanded") === "false") {
     fireEvent.click(activityToggle)
+    flush()
   }
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
@@ -325,18 +347,22 @@ describe("MessagePartsRenderer activity grouping", () => {
         "Plan reference details remain inspectable"
       )
       fireEvent.click(details)
+      flush()
       const result = screen.getByRole("button", {
         name: /^Looked up Ditto features/i,
       })
       fireEvent.click(result)
+      flush()
       expect(container).toHaveTextContent(
         "Plan reference details remain inspectable"
       )
       const ranCode = screen.getByRole("button", { name: /^Ran code/i })
       fireEvent.click(ranCode)
+      flush()
       const output = screen.getByRole("button", { name: "Output" })
       expect(output).toHaveAttribute("aria-expanded", "false")
       fireEvent.click(output)
+      flush()
       expect(container.querySelectorAll("pre").length).toBeGreaterThan(1)
       expect(
         container.querySelector(
@@ -391,11 +417,14 @@ describe("MessagePartsRenderer activity grouping", () => {
         name: /Working context compacted/,
       })
       fireEvent.click(buttons[0])
+      flush()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       fireEvent.click(buttons[1])
+      flush()
       expect(screen.getByText("Second immutable summary")).toBeVisible()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       setLiveParts([...parts, { type: "text", content: "New streamed text" }])
+      flush()
       expect(screen.getByText("First immutable summary")).toBeVisible()
       expect(screen.getByText("Second immutable summary")).toBeVisible()
       view.unmount()
@@ -503,6 +532,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       screen.queryByText("Create an event on the connected calendar.")
     ).not.toBeInTheDocument()
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(
@@ -548,6 +578,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     )
     expect(screen.queryByText("No matching tools")).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /0 tools found/ }))
+    flush()
     expect(screen.getByText("No matching tools")).toBeInTheDocument()
     expect(screen.getByText("“teleport”")).toBeInTheDocument()
   })
@@ -656,7 +687,7 @@ describe("MessagePartsRenderer activity grouping", () => {
           '[data-generative-card-kind="billing_control"]'
         )
       ).toBe(trusted)
-      expect(container.querySelector(".v2-gen-ui-minimized")).toBeNull()
+      expect(container.querySelector(".gen-ui-minimized")).toBeNull()
     }
   )
 
@@ -826,7 +857,7 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     // Compact cards render fully interactive inside the bubble — the user
     // answers right in the transcript, no detour through a receipt.
-    expect(document.querySelector(".v2-gen-ui-inline")).toBeInTheDocument()
+    expect(document.querySelector(".gen-ui-inline")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Approve" })).toBeInTheDocument()
     expect(screen.queryByText('"kind":"gen_ui"')).not.toBeInTheDocument()
   })
@@ -935,6 +966,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Answer stays visible.")).toBeInTheDocument()
 
     fireEvent.click(activityToggle)
+    flush()
 
     expect(activityToggle).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Recalled Memories (2)")).toBeInTheDocument()
@@ -942,6 +974,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getAllByText("Searched the web").length).toBeGreaterThan(0)
 
     fireEvent.click(activityToggle)
+    flush()
 
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("Thought process")).toBeInTheDocument()
@@ -1030,6 +1063,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText(`{"query":"dit`)).toBeInTheDocument()
 
     setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
+    flush()
     expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
   })
 
@@ -1059,6 +1093,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     for (let i = 0; i < 3; i++) {
       setParts((previous) => [...previous, result(`search-${i}`)])
+      flush()
       expect(screen.getByRole("button", { name: /Working|Details/ })).toBe(
         toggle
       )
@@ -1068,17 +1103,41 @@ describe("MessagePartsRenderer activity grouping", () => {
         content.querySelector('[aria-label="Tool search results"]')
       ).not.toBeNull()
       setParts((previous) => [...previous, call(`search-${i + 1}`)])
+      flush()
       expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
     }
     fireEvent.click(toggle)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     setParts((previous) => [...previous, result("search-3"), call("search-4")])
+    flush()
     expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(document.getElementById(contentId)).toBe(content)
     setStreaming(false)
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
+  })
+
+  // Reasoning is model-written like the reply, so its TeX keeps its
+  // delimiters instead of losing the backslashes (DITTO-1496).
+  it("renders math in reasoning", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "reasoning",
+            content: "The area is \\(\\pi r^2\\).",
+            isStreaming: true,
+          },
+        ]}
+        keyPrefix="reasoning-math"
+        isMessageStreaming
+      />
+    ))
+    const math = document.querySelector<HTMLElement>(".math-tex")
+    expect(math?.dataset.tex).toBe("\\(\\pi r^2\\)")
   })
 
   it("collapses automatic activity only when the response finishes", () => {
@@ -1105,8 +1164,10 @@ describe("MessagePartsRenderer activity grouping", () => {
         isStreaming: false,
       },
     ])
+    flush()
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     setStreaming(false)
+    flush()
     expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
@@ -1487,6 +1548,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
 
     fireEvent.click(activityToggle)
+    flush()
 
     // The unified row's accessible name includes its status label
     // (e.g. "Create Automation Completed"), so match on the prefix.
@@ -1497,6 +1559,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
     ).toBe(true)
     fireEvent.click(proposalButtons[proposalButtons.length - 1])
+    flush()
 
     expect(
       screen.getByText("automation proposal unavailable")
@@ -1830,6 +1893,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
 
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     fireEvent.click(screen.getByText("Open"))
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-1")
   })
 
@@ -1870,6 +1934,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Toggle artifact result details" })
     )
+    flush()
 
     const itemButton = screen
       .getByText("docs/uri-artifact.md")
@@ -1877,6 +1942,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(itemButton).not.toBeNull()
     expect(itemButton).not.toBeDisabled()
     fireEvent.click(itemButton!)
+    flush()
 
     expect(mockViewArtifact).toHaveBeenCalledWith("artifact-uri", "agent-1")
   })
@@ -2041,6 +2107,7 @@ describe("MessagePartsRenderer attachments", () => {
         />
       ))
       fireEvent.click(screen.getByLabelText("Open " + kind + ": " + filename))
+      flush()
       expect(mockHandleImageClick).toHaveBeenCalledWith(
         "https://storage.example/download?id=123",
         { contentType: type, filename }
@@ -2084,6 +2151,7 @@ describe("MessagePartsRenderer attachments", () => {
     ))
 
     fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
   })
 
@@ -2262,9 +2330,11 @@ it.each(["unchanged", "before-load", "between-frames", "detached"])(
     if (intent === "before-load") {
       scroll.scrollTop = 700
       fireEvent.scroll(scroll)
+      flush()
     }
     if (intent === "detached") host.remove()
     fireEvent.load(image)
+    flush()
     if (intent === "between-frames") scroll.scrollTop = 700
     while (callbacks.length) callbacks.shift()!(0)
     expect(scroll.scrollTop).toBe(
@@ -2328,13 +2398,16 @@ it("keeps the reading anchor when a collapsed generated image loads after reopen
   )
 
   fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
+  flush()
   runFrames()
   scroll.scrollTop = 650
   fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
+  flush()
   runFrames()
   const image = screen.getByAltText("Collapsed image")
   layoutShift = 300
   fireEvent.load(image)
+  flush()
   runFrames()
 
   expect(scroll.scrollTop).toBe(950)
@@ -2398,6 +2471,7 @@ it("uses the latest reader anchor when a generated image loads after scrolling",
   scroll.dispatchEvent(new Event("scroll"))
   layoutShift = 300
   fireEvent.load(image)
+  flush()
 
   expect(scroll.scrollTop).toBe(1100)
   rendered.unmount()
@@ -2440,6 +2514,7 @@ it("places generated-image artifact actions in the message utility row", () => {
   expect(container.querySelector("[data-chat-image-frame]")).toBeNull()
 
   fireEvent.click(openArtifact)
+  flush()
   expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
 })
 
@@ -2468,8 +2543,10 @@ it("uses metadata agent scope for generated-image navigation", () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Open artifact Scoped image" })
   )
+  flush()
   expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
   fireEvent.click(screen.getByAltText("Scoped image"))
+  flush()
   expect(mockViewArtifact).toHaveBeenLastCalledWith(artifactId, "agent-42")
 })
 
@@ -2519,6 +2596,7 @@ it("keeps the generated-image footer mounted as artifact metadata arrives and di
   expect(container.querySelector(".chat-response-utility-row")).toBeNull()
 
   setParts([imagePart(artifactId)])
+  flush()
   const utilityRow = container.querySelector(".chat-response-utility-row")
   expect(utilityRow).toContainElement(footer)
   expect(utilityRow).toContainElement(
@@ -2527,6 +2605,7 @@ it("keeps the generated-image footer mounted as artifact metadata arrives and di
   expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
 
   setParts([imagePart()])
+  flush()
   expect(container.querySelector(".chat-response-utility-row")).toBeNull()
   expect(screen.getByRole("button", { name: "Copy answer" })).toBe(footer)
   expect(
@@ -2576,6 +2655,7 @@ it("keeps the keyboard-accessible artifact card outside compact assistant mode",
   ))
   openActivity()
   fireEvent.click(screen.getByText("Open"))
+  flush()
   expect(mockViewArtifact).toHaveBeenCalledWith(artifactId)
 })
 
@@ -2612,6 +2692,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     const ranCodeButtons = screen.getAllByRole("button", { name: /Ran code/i })
     // Click the inner run_code call toggle (not the outer activity row).
     fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
+    flush()
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
     expect(await screen.findByText("Code")).toBeInTheDocument()
@@ -2622,6 +2703,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(outputToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("hello from console")).not.toBeInTheDocument()
     fireEvent.click(outputToggle)
+    flush()
     expect(outputToggle).toHaveAttribute("aria-expanded", "true")
     // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
@@ -2722,6 +2804,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ).toBeInTheDocument()
     expect(screen.getAllByText("DittoBench")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
     // Twice: the card names the page, and the envelope below still shows what
     // the script actually returned.
     expect(screen.getAllByText("DittoBench")).toHaveLength(2)
@@ -2761,6 +2844,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
       screen.queryByText(/partial log before timeout/)
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Output" }))
+    flush()
     // run_code owns its error rendering, so the console output of a failed run
     // is preserved (the generic error box would have dropped it).
     expect(
@@ -2840,6 +2924,7 @@ describe("MessagePartsRenderer AskUserQuestion", () => {
     openActivity()
     expect(screen.queryByTestId("ask-user-question")).toBeNull()
     fireEvent.click(screen.getAllByText("Read").at(-1)!)
+    flush()
     expect(
       screen.getByText('{"file_path":"src/auth/callback.ts"}')
     ).toBeInTheDocument()
@@ -2932,6 +3017,7 @@ describe("compact assistant transcript", () => {
       expect(details).toHaveAttribute("aria-expanded", "false")
       expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
       fireEvent.click(details)
+      flush()
       const outputs = screen.getAllByRole("button", { name: "Output" })
       expect(outputs).toHaveLength(2)
       for (const output of outputs) {
@@ -2985,6 +3071,100 @@ describe("compact assistant transcript", () => {
       screen.getAllByRole("button", { name: /^Details(?:\s|$)/ })
     ).toHaveLength(1)
   })
+
+  // DITTO-1510. The persisted shape of a Claude agent loop (backend
+  // stream_claude.go appends each turn's text, then its tool_use blocks, then
+  // the executor's results) and the simulator's `tools` stream: prose between
+  // tool calls. Sonnet 5.5 narrates every step this way.
+  const narratedTurn = (finalAnswer: boolean): ContentV2[] => [
+    { type: "text", content: "I'll start with memory." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_memory",
+        name: "search_memories",
+        args: '{"query":"hub planning"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_memory", output: '{"results":[]}' },
+    },
+    { type: "text", content: "The skill text was cut off." },
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "toolu_code",
+        name: "run_code",
+        args: '{"code":"return 1"}',
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "toolu_code", output: '{"result":1}' },
+    },
+    ...(finalAnswer
+      ? [{ type: "text" as const, content: "Here is the plan." }]
+      : []),
+  ]
+  const follows = (a: Node, b: Node) =>
+    !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+  it.each([false, true])(
+    "keeps inter-tool prose in stream order inside Details (streaming=%s)",
+    async (isMessageStreaming) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={narratedTurn(true)}
+          keyPrefix={`narrated-${isMessageStreaming}`}
+          compactAssistant
+          isMessageStreaming={isMessageStreaming}
+        />
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^(Details|Working)(?:\s|$)/ })
+      )
+      flush()
+      const details = screen.getByTestId("details-scroll")
+      const first = screen.getByText("I'll start with memory.")
+      const memory = screen.getByText(/Searched memories|Searching memories/)
+      const second = screen.getByText("The skill text was cut off.")
+      const code = screen.getByText(/Ran code|Running code/)
+      const answer = screen.getByText("Here is the plan.")
+      for (const narration of [first, second, memory, code]) {
+        expect(details.contains(narration)).toBe(true)
+      }
+      expect(follows(first, memory)).toBe(true)
+      expect(follows(memory, second)).toBe(true)
+      expect(follows(second, code)).toBe(true)
+      // Only the prose after the last step is the answer, below Details.
+      expect(details.contains(answer)).toBe(false)
+      expect(follows(details, answer)).toBe(true)
+    }
+  )
+
+  it.each([
+    ["ended on a step", [] as ContentV2[]],
+    ["ended on blank text", [{ type: "text", content: "  " }] as ContentV2[]],
+  ])(
+    "keeps a finished turn's last prose as the answer when it %s",
+    (_, tail) => {
+      render(() => (
+        <MessagePartsRenderer
+          parts={[...narratedTurn(false), ...tail]}
+          keyPrefix="narrated-no-answer"
+          compactAssistant
+        />
+      ))
+      const kept = screen.getByText("The skill text was cut off.")
+      expect(kept.closest(".chat-response-details")).toBeNull()
+      expect(screen.queryByText("I'll start with memory.")).toBeNull()
+    }
+  )
 
   it("opens Details into a bounded box of its own", async () => {
     render(() => (
@@ -3326,6 +3506,7 @@ describe("compact assistant transcript", () => {
     })
     expect(open.closest(".chat-response-details")).toBeNull()
     fireEvent.click(open)
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith("report-1")
   })
 
@@ -3351,6 +3532,7 @@ describe("compact assistant transcript", () => {
     const result = screen.getByText("Tool result")
     expect(result.closest(".chat-response-details")).toBeNull()
     fireEvent.click(result)
+    flush()
     expect(screen.getByText("Found three useful records.")).toBeVisible()
   })
 
@@ -3426,6 +3608,7 @@ describe("compact assistant transcript", () => {
       ...current,
       { type: "text", content: "Please review the proposed action." },
     ])
+    flush()
     expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
     expect(document.activeElement).toBe(approve)
     expect(approve.closest(".chat-response-details")).toBeNull()
@@ -3458,6 +3641,7 @@ describe("Save as workflow", () => {
 
   it("is not offered with workflow_from_chat off", () => {
     setTestFlags({ ...WORKFLOW_FLAGS_ON, workflow_from_chat: false })
+    flush()
     render(() => (
       <MessagePartsRenderer
         parts={twoCalls}
@@ -3546,6 +3730,7 @@ describe("Save as workflow", () => {
       />
     ))
     fireEvent.click(saveButton()!)
+    flush()
     expect(
       await screen.findByRole("button", { name: /Drafting/i })
     ).toHaveAttribute("aria-busy", "true")
@@ -3583,6 +3768,7 @@ describe("Save as workflow", () => {
       />
     ))
     fireEvent.click(saveButton()!)
+    flush()
     await vi.waitFor(() =>
       expect(saveAsWorkflowMock.notifyError).toHaveBeenCalledOnce()
     )
@@ -3693,6 +3879,7 @@ it.each(["Enter", " "])(
     image.focus()
     expect(image).toHaveFocus()
     fireEvent.keyDown(image, { key })
+    flush()
     expect(mockViewArtifact).toHaveBeenCalledWith(artifactId, undefined)
   }
 )
@@ -3747,6 +3934,7 @@ it.each([false, true])(
     })
     if (activity.getAttribute("aria-expanded") === "false")
       fireEvent.click(activity)
+    flush()
     expect(activity).toHaveAttribute("aria-expanded", "true")
     const expand = screen.queryByRole("button", {
       name: "Toggle artifact result details",
@@ -3759,7 +3947,9 @@ it.each([false, true])(
     } else {
       expect(expand).not.toBeNull()
       fireEvent.click(expand!)
+      flush()
       fireEvent.click(screen.getByRole("button", { name: /Other document/ }))
+      flush()
       expect(mockViewArtifact).toHaveBeenCalledWith(otherId)
     }
   }
@@ -3850,7 +4040,9 @@ describe("chat app connection actions", () => {
         />
       ))
       fireEvent.click(screen.getByRole("button", { name: /Details/i }))
+      flush()
       fireEvent.click(screen.getByRole("button", { expanded: false }))
+      flush()
       expect(screen.getByText(/showConnectActions/)).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: "Connect Outlook" })
@@ -3866,6 +4058,7 @@ describe("chat app connection actions", () => {
       screen.getByRole("button", { name: "Connect Outlook" })
     ).toBeVisible()
     setTestFlags({})
+    flush()
     expect(screen.queryByRole("button", { name: "Connect Outlook" })).toBeNull()
   })
 
@@ -4173,6 +4366,7 @@ describe("chat app connection actions", () => {
       ...lookup("second", [offer, notion]),
       { type: "text", content: "Ready." },
     ])
+    flush()
     expect(screen.getAllByTestId("chat-app-connections")).toHaveLength(1)
     expect(screen.getByRole("button", { name: "Connect Outlook" })).toBe(button)
     expect(document.activeElement).toBe(button)

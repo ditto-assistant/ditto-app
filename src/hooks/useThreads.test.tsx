@@ -1,7 +1,9 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type Setter, Suspense } from "solid-js"
+import { createSignal, Loading, type Setter } from "solid-js"
+import type { JSX } from "@solidjs/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
@@ -9,6 +11,8 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import RemoteSessions from "@/components/shell/RemoteSessions"
+import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
@@ -24,23 +28,35 @@ const authMocks = vi.hoisted(() => ({
 
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
+  resetGraphState: () => {},
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn<(urlFactory: unknown) => Promise<unknown>>(
-    async () => ({
+  fetchDittoAPIOrThrow: vi.fn<
+    (
+      urlFactory: unknown,
+      schema?: unknown,
+      options?: { signal?: AbortSignal }
+    ) => Promise<unknown>
+  >(async () => ({
+    items: [],
+    nextCursor: "",
+    agents: [],
+    agentNextCursor: "",
+    pinned: {
       items: [],
       nextCursor: "",
-      agents: [],
-      agentNextCursor: "",
-      pinned: {
-        items: [],
-        nextCursor: "",
-        total: 0,
-        returned: 0,
-        hasMore: false,
-      },
-      warnings: [],
-    })
-  ),
+      total: 0,
+      returned: 0,
+      hasMore: false,
+    },
+    warnings: [],
+  })),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
+}))
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => null,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -48,6 +64,14 @@ vi.mock("@/hooks/useAuth", () => ({
     user: authMocks.user,
     accountScopedStateVersion: authMocks.accountScopedStateVersion,
   }),
+}))
+
+vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
+  registerGraphScopedStateReset: (reset: () => void) => {
+    threadMocks.resetGraphState = reset
+    return () => {}
+  },
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -147,12 +171,15 @@ const recentKey = (kgID = "", uid = "user-1") =>
 const unreadKey = (kgID = "", uid = "user-1") =>
   ["sessions", kgID, uid, "unread", ""] as const
 
-function renderThreadProvider(directoryOnly: () => boolean = () => false) {
+function renderThreadProvider(
+  directoryOnly: () => boolean = () => false,
+  children?: (threads: ThreadsContext) => JSX.Element
+) {
   let threads!: ThreadsContext
 
   const Harness = () => {
     threads = useThreads()
-    return null
+    return children?.(threads) ?? null
   }
 
   render(() => (
@@ -227,6 +254,487 @@ function deferSelectedItems(sessionId: string) {
 }
 
 describe("ThreadProvider", () => {
+  it("publishes directory refresh titles into the open header without replacing focused draft or reading nodes", async () => {
+    const row = { ...makeSession("remote"), pinned: true }
+    let directoryTitle = "Work"
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (url) => {
+      if (String(url).includes("/sessions/active"))
+        return {
+          sessions: [
+            {
+              threadId: row.id,
+              sessionId: "launch",
+              title: directoryTitle,
+              kgID: "",
+              harness: "claude-code",
+              host: "Mac",
+              online: true,
+              metadata: { inference: { session: "launch" } },
+            },
+          ],
+        }
+      return { item: row, agents: [] }
+    })
+    const threads = renderThreadProvider(
+      () => true,
+      (context) => (
+        <>
+          <h1>
+            {chatHeaderTitle(
+              context.activeThreadId(),
+              context.sessions(),
+              context.sidebarAgents(),
+              ""
+            )}
+          </h1>
+          <textarea aria-label="Draft" />
+          <div data-testid="reading-position" />
+          <RemoteSessions />
+        </>
+      )
+    )
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await screen.findByRole("button", { name: /Work.*Router/ })
+    const draft = screen.getByRole("textbox") as HTMLTextAreaElement
+    const reading = screen.getByTestId("reading-position")
+    draft.value = "Unsent remote prompt"
+    draft.focus()
+    reading.scrollTop = 137
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) removed.push(...record.removedNodes)
+    })
+    observer.observe(draft.parentNode!, { childList: true, subtree: true })
+    directoryTitle = "Investigate native title updates"
+    await queryClient.invalidateQueries({
+      queryKey: ["remoteSessionDirectory"],
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("heading").textContent).toBe(directoryTitle)
+    )
+    expect(
+      screen.getByRole("button", { name: /Investigate native title updates/ })
+    ).toBeTruthy()
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === row.id)
+    ).toMatchObject({
+      ...row,
+      title: directoryTitle,
+    })
+    expect(screen.getByRole("textbox")).toBe(draft)
+    expect(draft.value).toBe("Unsent remote prompt")
+    expect(document.activeElement).toBe(draft)
+    expect(screen.getByTestId("reading-position")).toBe(reading)
+    expect(reading.scrollTop).toBe(137)
+    expect(removed.some((node) => node === draft || node.contains(draft))).toBe(
+      false
+    )
+    observer.disconnect()
+  })
+
+  it("rejects a late directory title after manual rename, including a poll begun during the rename", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    const beforeRename = threads().captureDirectoryTitleUpdate()
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", { title: "My manual name" })
+    const duringRename = threads().captureDirectoryTitleUpdate()
+    finish({ ok: true })
+    await rename
+    for (const publish of [beforeRename, duringRename])
+      publish([{ threadId: "remote", title: "Stale native name", kgID: "" }])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("My manual name")
+    // A later authoritative read remains usable; the manual write does not lock polling forever.
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "My manual name", kgID: "" },
+    ])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("My manual name")
+  })
+
+  it("allows a new directory title after a failed manual rename settles", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(
+      threads().updateThread("remote", { title: "Failed manual name" })
+    ).rejects.toThrow()
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Authoritative native title", kgID: "" },
+    ])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Authoritative native title")
+  })
+
+  it("retains a directory title when an older selected metadata request finishes later", async () => {
+    const selected = deferSelectedItems("remote")
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    threads().setActiveThreadId("remote")
+    await waitFor(() => expect(selected.length).toBeGreaterThan(0))
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Fresh native title", kgID: "" },
+    ])
+    for (const resolve of selected)
+      resolve({ item: makeSession("remote"), agents: [] })
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData([
+          "sessions",
+          "",
+          "user-1",
+          "selected",
+          "remote",
+        ])
+      ).toMatchObject({ item: { title: "Fresh native title" } })
+    )
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Fresh native title")
+  })
+
+  it("preserves a directory title against a late terminal metadata refresh while applying other fresh fields", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("remote")
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .some((item) => item.id === "remote")
+      ).toBe(true)
+    )
+    const selected = deferSelectedItems("remote")
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "remote",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(selected).toHaveLength(1))
+    threads().captureDirectoryTitleUpdate()([
+      { threadId: "remote", title: "Fresh native title", kgID: "" },
+    ])
+    selected[0]!({ item: { ...row, pinned: true }, agents: [] })
+    await refresh
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "remote")
+    ).toMatchObject({ title: "Fresh native title", pinned: true })
+  })
+
+  it.each(["selected", "terminal"])(
+    "preserves a newer %s metadata title against a previously started directory request",
+    async (source) => {
+      const row = makeSession("remote")
+      if (source === "terminal")
+        queryClient.setQueryData(recentKey(), {
+          pages: [sidebarListResponse([row])],
+          pageParams: [""],
+        })
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => source === "selected")
+      threads().registerThreadMetadata(row)
+      threads().setActiveThreadId("remote")
+      flush()
+      const staleDirectory = threads().captureDirectoryTitleUpdate()
+      const refresh =
+        source === "terminal"
+          ? threads().refreshSelectedThreadMetadata("remote", "", "user-1")
+          : undefined
+      await waitFor(() => expect(selected).toHaveLength(1))
+      selected[0]!({
+        item: { ...row, title: "Newer manual title from server" },
+        agents: [],
+      })
+      await refresh
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((item) => item.id === "remote")?.title
+        ).toBe("Newer manual title from server")
+      )
+      staleDirectory([
+        { threadId: "remote", title: "Older native title", kgID: "" },
+      ])
+      flush()
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === "remote")?.title
+      ).toBe("Newer manual title from server")
+    }
+  )
+
+  it("does not publish a held manual rename into a graph returned to after an A to B to A switch", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    finish({ ok: true })
+    await rename
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("New title after return")
+  })
+
+  it("does not cancel a newer selected GET when an old graph rename finishes", async () => {
+    const threads = renderThreadProvider(
+      () => true,
+      () => (
+        <>
+          <textarea aria-label="Returned graph draft" />
+          <div data-testid="returned-reading-position" />
+        </>
+      )
+    )
+    threads().registerThreadMetadata(makeSession("remote"))
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Old graph rename",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "New title after return",
+    })
+    const selected = deferSelectedItems("remote")
+    threads().setActiveThreadId("remote")
+    await waitFor(() => expect(selected).toHaveLength(1))
+    const selectedSignal = threadMocks.fetchDittoAPIOrThrow.mock.calls.find(
+      ([url]) =>
+        typeof url === "function" && String(url()).includes("/items/remote")
+    )?.[2]?.signal
+    expect(selectedSignal).toBeDefined()
+    const draft = screen.getByRole("textbox", {
+      name: "Returned graph draft",
+    }) as HTMLTextAreaElement
+    const reading = screen.getByTestId("returned-reading-position")
+    draft.value = "Keep this new graph draft"
+    draft.focus()
+    reading.scrollTop = 91
+    finish({ ok: true })
+    await rename
+    expect(selectedSignal!.aborted).toBe(false)
+    expect(screen.getByRole("textbox", { name: "Returned graph draft" })).toBe(
+      draft
+    )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(screen.getByTestId("returned-reading-position")).toBe(reading)
+    expect(reading.scrollTop).toBe(91)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.isInvalidated
+    ).toBe(true)
+    expect(
+      queryClient.getQueryState([
+        "sessions",
+        "",
+        "user-1",
+        "selected",
+        "remote",
+      ])?.fetchStatus
+    ).toBe("fetching")
+    selected[0]!({
+      item: { ...makeSession("remote"), title: "New live metadata title" },
+      agents: [],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((row) => row.id === "remote")?.title
+      ).toBe("New live metadata title")
+    )
+    expect(draft.value).toBe("Keep this new graph draft")
+    expect(document.activeElement).toBe(draft)
+    expect(reading.scrollTop).toBe(91)
+  })
+
+  it("invalidates the captured sessions cache after an out-of-scope successful PATCH without refetching", async () => {
+    const row = makeSession("remote")
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    let finish!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    const rename = threads().updateThread("remote", {
+      title: "Saved in old graph",
+    })
+    threadMocks.activeKgID.mockReturnValue("other")
+    threadMocks.resetGraphState()
+    threads().registerThreadMetadata({ ...row, title: "Current graph title" })
+    const requestsBefore = threadMocks.fetchDittoAPIOrThrow.mock.calls.length
+    finish({ ok: true })
+    await rename
+    expect(queryClient.getQueryState(recentKey())?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryData(recentKey())).toMatchObject({
+      pages: [{ items: [{ title: "Work" }] }],
+    })
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "remote")?.title
+    ).toBe("Current graph title")
+    expect(threadMocks.fetchDittoAPIOrThrow.mock.calls.length).toBe(
+      requestsBefore
+    )
+    threadMocks.activeKgID.mockReturnValue("")
+  })
+
+  it.each(["before", "during"])(
+    "accepts fresh metadata when a failed rename overlaps a GET started %s the PATCH",
+    async (timing) => {
+      const selected = deferSelectedItems("remote")
+      const threads = renderThreadProvider(() => true)
+      threads().registerThreadMetadata(makeSession("remote"))
+      if (timing === "before") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      let finish!: (value: unknown) => void
+      threadMocks.fetchWithDittoHeaders.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      const rename = threads().updateThread("remote", {
+        title: "Failed local rename",
+      })
+      const rejected = expect(rename).rejects.toThrow("Failed to update thread")
+      if (timing === "during") {
+        threads().setActiveThreadId("remote")
+        await waitFor(() => expect(selected).toHaveLength(1))
+      }
+      finish({ ok: false })
+      await rejected
+      selected[0]!({
+        item: { ...makeSession("remote"), title: "Fresh server title" },
+        agents: [],
+      })
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .find((row) => row.id === "remote")?.title
+        ).toBe("Fresh server title")
+      )
+    }
+  )
+
+  it("isolates directory title updates by graph and account generation", () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("remote"))
+    const publish = threads().captureDirectoryTitleUpdate()
+    publish([{ threadId: "remote", title: "Other graph", kgID: "other" }])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Work")
+    threadMocks.activeKgID.mockReturnValue("other")
+    publish([{ threadId: "remote", title: "Wrong graph", kgID: "" }])
+    threadMocks.resetGraphState()
+    threadMocks.activeKgID.mockReturnValue("")
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "Returned graph",
+    })
+    publish([{ threadId: "remote", title: "Old graph generation", kgID: "" }])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Returned graph")
+    setAccountScopedStateVersion(1)
+    flush()
+    threads().registerThreadMetadata({
+      ...makeSession("remote"),
+      title: "Replacement account",
+    })
+    publish([{ threadId: "remote", title: "Old account", kgID: "" }])
+    flush()
+    expect(
+      threads()
+        .sessions()
+        .find((row) => row.id === "remote")?.title
+    ).toBe("Replacement account")
+  })
+
   it("loads only selected metadata until Recents is explicitly enabled, then disables the global lanes again", async () => {
     const [directoryOnly, setDirectoryOnly] = createSignal(true)
     const threads = renderThreadProvider(directoryOnly)
@@ -237,24 +745,31 @@ describe("ThreadProvider", () => {
     await waitFor(() =>
       expect(requested().some((url) => url.includes("/items/main"))).toBe(true)
     )
+    flush()
     expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    flush()
     expect(threads().isPending()).toBe(false)
 
     threads().setActiveThreadId("deep-linked-chat")
+    flush()
     await waitFor(() =>
       expect(
         requested().some((url) => url.includes("/items/deep-linked-chat"))
       ).toBe(true)
     )
     setDirectoryOnly(false)
+    flush()
     await waitFor(() =>
       expect(requested().some((url) => url.includes("limit=50"))).toBe(true)
     )
     await waitFor(() => expect(threads().isFetching()).toBe(false))
     setDirectoryOnly(true)
+    flush()
     threadMocks.fetchDittoAPIOrThrow.mockClear()
     await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    flush()
     expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    flush()
     expect(threads().activeThreadId()).toBe("deep-linked-chat")
   })
 
@@ -284,10 +799,12 @@ describe("ThreadProvider", () => {
     threads().touchSession("new-child")
 
     for (const key of keys) {
+      flush()
       expect(queryClient.getQueryState(key)).toMatchObject({
         dataUpdatedAt: 1,
         isInvalidated: true,
       })
+      flush()
       expect(queryClient.getQueryData(key)).toEqual(data)
     }
   })
@@ -299,14 +816,19 @@ describe("ThreadProvider", () => {
       lastActivityAt: "2026-07-03T00:00:00.000Z",
     })
 
+    flush()
     const before = Date.now()
     threads().touchSession("active-chat")
+    flush()
     const touched = threads()
       .sessions()
       .find((row) => row.id === "active-chat")
 
+    flush()
     expect(touched).toBeDefined()
+    flush()
     expect(touched?.lastActivityAt).toBe(touched?.updatedAt)
+    flush()
     expect(Date.parse(touched?.lastActivityAt ?? "")).toBeGreaterThanOrEqual(
       before
     )
@@ -347,6 +869,7 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(row)
     threads().setActiveThreadId(row.id)
+    flush()
     await waitFor(() =>
       expect(
         threads()
@@ -358,12 +881,14 @@ describe("ThreadProvider", () => {
 
     await threads().updateThread(row.id, { title: "Launch readiness" })
 
+    flush()
     expect(
       threads()
         .sessions()
         .find((item) => item.id === row.id)
     ).toMatchObject({ ...row, title: "Launch readiness" })
     for (const key of [scopedKey, searchKey, recentKey()]) {
+      flush()
       expect(queryClient.getQueryData(key)).toMatchObject({
         pages: [
           {
@@ -375,12 +900,15 @@ describe("ThreadProvider", () => {
         pageParams: [""],
       })
     }
+    flush()
     expect(queryClient.getQueryData(selectedKey)).toMatchObject({
       item: { ...row, title: "Launch readiness" },
     })
+    flush()
     expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
     queryClient.removeQueries({ queryKey: selectedKey, exact: true })
     queryClient.removeQueries({ queryKey: recentKey(), exact: true })
+    flush()
     expect(
       threads()
         .sessions()
@@ -389,6 +917,7 @@ describe("ThreadProvider", () => {
     const urls = threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
       typeof url === "function" ? String(url()) : String(url)
     )
+    flush()
     expect(urls.every((url) => url.includes("/items/"))).toBe(true)
   })
 
@@ -396,10 +925,12 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(makeSession("child"))
     threads().setActiveThreadId("child")
+    flush()
     threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
     await expect(
       threads().updateThread("child", { title: "Not saved" })
     ).rejects.toThrow("Failed to update thread")
+    flush()
     expect(
       threads()
         .sessions()
@@ -436,6 +967,7 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider(() => true)
     threads().registerThreadMetadata(row)
     threads().setActiveThreadId(row.id)
+    flush()
     await waitFor(() =>
       expect(
         threads()
@@ -459,12 +991,15 @@ describe("ThreadProvider", () => {
           .find((item) => item.id === row.id)?.title
       ).toBe(title)
     )
+    flush()
     expect(threads().selectedReadState()).toMatchObject({
       sessionId: row.id,
       readToken: title,
       unread: true,
     })
+    flush()
     expect(urls.every((url) => url.includes("/items/"))).toBe(true)
+    flush()
     expect(urls.some((url) => url.includes("/items/child"))).toBe(true)
   })
 
@@ -482,12 +1017,14 @@ describe("ThreadProvider", () => {
       title: "Old account title",
     })
     setAccountScopedStateVersion(1)
+    flush()
     threads().registerThreadMetadata({
       ...makeSession("child"),
       title: "Current scope title",
     })
     resolve({ ok: true })
     await saving
+    flush()
     expect(
       threads()
         .sessions()
@@ -508,6 +1045,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.readToken).toBe("old")
     )
@@ -527,16 +1065,19 @@ describe("ThreadProvider", () => {
 
     // The stale response is not applied, and not silently dropped either.
     await waitFor(() => expect(resolvers).toHaveLength(2))
+    flush()
     expect(threads().selectedReadState()?.readToken).toBe("new")
     resolvers[1]?.({ item: newer, agents: [] })
     await refresh
 
+    flush()
     expect(threads().selectedReadState()).toEqual({
       sessionId: "thread-1",
       readToken: "new",
       unread: false,
       unreadMessages: 0,
     })
+    flush()
     expect(resolvers).toHaveLength(2)
   })
 
@@ -557,6 +1098,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.unread).toBe(true)
     )
@@ -577,6 +1119,7 @@ describe("ThreadProvider", () => {
     resolvers[0]?.({ item: { ...row, title: "Renamed" }, agents: [] })
     await refresh
 
+    flush()
     expect(threads().selectedReadState()).toEqual({
       sessionId: "thread-1",
       readToken: "t1",
@@ -584,11 +1127,13 @@ describe("ThreadProvider", () => {
       unreadMessages: 0,
     })
     // Other fields of the response still apply.
+    flush()
     expect(
       threads()
         .sessions()
         .find((session) => session.id === "thread-1")?.title
     ).toBe("Renamed")
+    flush()
     expect(resolvers).toHaveLength(1)
   })
 
@@ -605,6 +1150,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.readToken).toBe("stale")
     )
@@ -631,6 +1177,7 @@ describe("ThreadProvider", () => {
     resolvers[1]?.({ item: serverItem, agents: [] })
     await refresh
 
+    flush()
     expect(threads().selectedReadState()).toEqual({
       sessionId: "thread-1",
       readToken: "server-new",
@@ -647,6 +1194,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.readToken).toBe("local-0")
     )
@@ -671,7 +1219,9 @@ describe("ThreadProvider", () => {
 
     await threads().refreshSelectedThreadMetadata("thread-1", "", "user-1")
 
+    flush()
     expect(itemCalls).toBe(3)
+    flush()
     expect(threads().selectedReadState()?.readToken).toBe("local-3")
   })
 
@@ -685,6 +1235,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.readToken).toBe("before")
     )
@@ -702,11 +1253,14 @@ describe("ThreadProvider", () => {
     )
     await waitFor(() => expect(resolvers).toHaveLength(1))
     threads().setActiveThreadId("other")
+    flush()
     resolvers[0]?.({ item: { ...row, readToken: "after" }, agents: [] })
     await moved
+    flush()
     expect(tokenOf()).toBe("after")
 
     threads().setActiveThreadId("thread-1")
+    flush()
     const switched = threads().refreshSelectedThreadMetadata(
       "thread-1",
       "",
@@ -714,9 +1268,12 @@ describe("ThreadProvider", () => {
     )
     await waitFor(() => expect(resolvers).toHaveLength(2))
     setGraph("org-b")
+    flush()
     resolvers[1]?.({ item: { ...row, readToken: "leaked" }, agents: [] })
     await switched
+    flush()
     expect(tokenOf()).toBe("after")
+    flush()
     expect(
       queryClient.getQueryData(["sessions", "org-b", "user-1", "recent", ""])
     ).toBeUndefined()
@@ -750,6 +1307,7 @@ describe("ThreadProvider", () => {
         unreadMessages: 1,
       })
     )
+    flush()
     expect(
       queryClient.getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
         ?.pages[0].items
@@ -757,16 +1315,20 @@ describe("ThreadProvider", () => {
   })
 
   it("polls bounded sessions metadata unless a connected socket negotiated connector events", async () => {
+    flush()
     expect(connectorSessionsRecoveryInterval(false, false)).toBe(
       CONNECTOR_SESSIONS_RECOVERY_POLL_MS
     )
+    flush()
     expect(connectorSessionsRecoveryInterval(true, false)).toBe(
       CONNECTOR_SESSIONS_RECOVERY_POLL_MS
     )
+    flush()
     expect(connectorSessionsRecoveryInterval(true, true)).toBe(false)
 
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     const refetchInterval = (lane: string, id = "") =>
       (
         queryClient.getQueryCache().find({
@@ -777,11 +1339,14 @@ describe("ThreadProvider", () => {
     const polledLanes = ["recent", "unread", "counts"]
     const expectPolling = (interval: number | false) => {
       for (const lane of polledLanes) {
+        flush()
         expect(refetchInterval(lane)).toBe(interval)
       }
       // Recovery never re-polls pinned pages or the selected item's read
       // token.
+      flush()
       expect(refetchInterval("pinned")).toBeFalsy()
+      flush()
       expect(refetchInterval("selected", "thread-1")).toBeFalsy()
     }
 
@@ -792,6 +1357,7 @@ describe("ThreadProvider", () => {
     await waitFor(() => expectPolling(false))
     publishChatSocketConnected(false)
     await waitFor(() => expectPolling(CONNECTOR_SESSIONS_RECOVERY_POLL_MS))
+    flush()
     expect(
       threadMocks.fetchDittoAPIOrThrow.mock.calls.some(([urlFactory]) => {
         const url =
@@ -841,19 +1407,22 @@ describe("ThreadProvider", () => {
     }
     render(() => (
       <QueryClientProvider client={queryClient}>
-        <Suspense fallback={<p>Suspended</p>}>
+        <Loading fallback={<p>Suspended</p>}>
           <ThreadProvider>
             <Harness />
           </ThreadProvider>
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
 
+    flush()
     expect(screen.getByText("Work")).toBeInTheDocument()
     void queryClient.resetQueries({ queryKey: recentKey() })
 
     await waitFor(() => {
+      flush()
       expect(screen.queryByText("Suspended")).toBeNull()
+      flush()
       expect(screen.getByText("Work")).toBeInTheDocument()
     })
     queryClient.setQueryData(recentKey(), {
@@ -881,6 +1450,7 @@ describe("ThreadProvider", () => {
       pageParams: [""],
     })
     const threads = renderThreadProvider()
+    flush()
     expect(threads().sessions()).toHaveLength(2)
     void queryClient.resetQueries({ queryKey: recentKey() })
     void queryClient.resetQueries({
@@ -889,8 +1459,10 @@ describe("ThreadProvider", () => {
     await waitFor(() =>
       expect(queryClient.getQueryData(recentKey())).toBeUndefined()
     )
+    flush()
     expect(threads().sessions()).toHaveLength(2)
     setAccountScopedStateVersion(1)
+    flush()
     await waitFor(() => expect(threads().sessions()).toHaveLength(0))
     queryClient.setQueryData(recentKey(), {
       pages: [sidebarListResponse([makeSession("thread-1")])],
@@ -898,7 +1470,9 @@ describe("ThreadProvider", () => {
     })
     await waitFor(() => expect(threads().sessions()).toHaveLength(1))
     setGraph("another-graph")
+    flush()
     await waitFor(() => expect(threads().sessions()).toHaveLength(0))
+    flush()
     expect(queryClient.getQueryState(recentKey("another-graph"))?.status).toBe(
       "pending"
     )
@@ -930,6 +1504,7 @@ describe("ThreadProvider", () => {
       string,
       RequestInit,
     ]
+    flush()
     expect(JSON.parse(String(init.body))).toEqual({
       title: "Search",
       thoughtTrainItems: [],
@@ -943,15 +1518,21 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider()
 
     threads().setActiveThreadId("thread-1")
+    flush()
     threads().setEditingSession(makeSession("thread-1"))
 
+    flush()
     expect(threads().activeThreadId()).toBe("thread-1")
+    flush()
     expect(threads().editingSession()?.id).toBe("thread-1")
 
     setAccountScopedStateVersion(1)
+    flush()
 
     await waitFor(() => {
+      flush()
       expect(threads().activeThreadId()).toBeNull()
+      flush()
       expect(threads().editingSession()).toBeNull()
     })
   })
@@ -980,11 +1561,13 @@ describe("ThreadProvider", () => {
     )
     await Promise.resolve()
 
+    flush()
     expect(seenUrls.some((url) => url.includes("cursor=next"))).toBe(false)
 
     await waitFor(() => expect(threads().hasNextPage()).toBe(true))
     await threads().fetchNextPage()
 
+    flush()
     expect(seenUrls.some((url) => url.includes("cursor=next"))).toBe(true)
   })
 
@@ -1010,8 +1593,11 @@ describe("ThreadProvider", () => {
     await waitFor(() => expect(threads().isFetching()).toBe(false))
     const listUrls = seenUrls.filter((url) => url.includes("/chat-sidebar?"))
     // Recent and pinned only; the backend pages agents for search alone.
+    flush()
     expect(listUrls).toHaveLength(2)
+    flush()
     expect(listUrls.some((url) => /agent(Cursor|Limit)/.test(url))).toBe(false)
+    flush()
     expect(
       queryClient.getQueryCache().find({
         queryKey: ["sessions", "", "user-1", "agents", ""],
@@ -1047,12 +1633,14 @@ describe("ThreadProvider", () => {
 
     threads().forgetThread(retired.id)
 
+    flush()
     expect(queryClient.getQueryData(searchKey)).toMatchObject({
       pages: [
         { items: [{ id: kept.id }], pinned: { items: [] }, nextCursor: "next" },
       ],
     })
     // Another workspace's lanes are not this one's to edit.
+    flush()
     expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
   })
 
@@ -1083,9 +1671,12 @@ describe("ThreadProvider", () => {
     await threads().updateThread("old-renamed", { title: "Renamed" })
 
     await waitFor(() => {
+      flush()
       expect(ids()).not.toContain("old-deleted")
+      flush()
       expect(ids()).not.toContain("old-archived")
     })
+    flush()
     expect(ids()).toContain("old-renamed")
   })
 
@@ -1126,16 +1717,20 @@ describe("ThreadProvider", () => {
 
       await expect(run(threads())).rejects.toThrow(error)
 
+      flush()
       expect(threads().activeThreadId()).toBe("old-row")
+      flush()
       expect(
         threads()
           .sessions()
           .map((session) => session.id)
       ).toContain("old-row")
+      flush()
       expect(queryClient.getQueryData(selectedKey)).toEqual({
         item: row,
         agents: [],
       })
+      flush()
       expect(invalidate).not.toHaveBeenCalled()
     }
   )
@@ -1188,6 +1783,7 @@ describe("ThreadProvider", () => {
         await waitFor(() =>
           expect(threads().selectedReadState()?.readToken).toBe(`${id}-old`)
         )
+        flush()
         expect(itemRequests(id)).toBe(1)
 
         // Leaving and returning inside staleTime reuses the cached item.
@@ -1199,6 +1795,7 @@ describe("ThreadProvider", () => {
         await waitFor(() =>
           expect(threads().selectedReadState()?.sessionId).toBe(id)
         )
+        flush()
         expect(itemRequests(id)).toBe(1)
 
         // A reply lands while away: nothing observes the key, so no GET yet.
@@ -1213,6 +1810,7 @@ describe("ThreadProvider", () => {
           unreadMessages: 1,
         })
         await threads().refreshSelectedThreadMetadata(id, "", "user-1")
+        flush()
         expect(itemRequests(id)).toBe(1)
 
         threads().setActiveThreadId(select)
@@ -1224,8 +1822,10 @@ describe("ThreadProvider", () => {
             unreadMessages: 1,
           })
         )
+        flush()
         expect(itemRequests(id)).toBe(2)
         // A row in a loaded lane never runs its own selected-item query.
+        flush()
         expect(itemRequests("other")).toBe(0)
       }
     )
@@ -1273,6 +1873,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     await waitFor(() =>
       expect(threads().selectedReadState()?.readToken).toBe("before-reply")
     )
@@ -1285,6 +1886,7 @@ describe("ThreadProvider", () => {
       threads().refreshSelectedThreadMetadata("thread-1", "", "user-1"),
     ])
 
+    flush()
     expect(seenUrls).toEqual([
       "/api/v3/users/user-1/chat-sidebar/items/thread-1",
     ])
@@ -1296,6 +1898,7 @@ describe("ThreadProvider", () => {
         unreadMessages: 1,
       })
     )
+    flush()
     expect(
       threads()
         .sessions()
@@ -1304,6 +1907,7 @@ describe("ThreadProvider", () => {
 
     // The fresh frontier is what gets acknowledged.
     await threads().acknowledgeSelectedThreadRead("thread-1")
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
       "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
       expect.objectContaining({
@@ -1313,8 +1917,10 @@ describe("ThreadProvider", () => {
 
     // Once the user moved on, a late terminal fetches nothing.
     threads().setActiveThreadId("other")
+    flush()
     seenUrls.length = 0
     await threads().refreshSelectedThreadMetadata("thread-1", "", "user-1")
+    flush()
     expect(seenUrls.some((url) => url.includes("/items/"))).toBe(false)
   })
 
@@ -1322,6 +1928,7 @@ describe("ThreadProvider", () => {
     const old = makeSession("old-thread")
     const threads = renderThreadProvider()
 
+    flush()
     expect(
       threads()
         .sessions()
@@ -1353,9 +1960,12 @@ describe("ThreadProvider", () => {
 
     threads().registerThreadMetadata(old)
     threads().setActiveThreadId(old.id)
+    flush()
 
     await waitFor(() => {
+      flush()
       expect(threads().activeThreadId()).toBe(old.id)
+      flush()
       expect(
         threads()
           .sessions()
@@ -1387,9 +1997,11 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
 
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
       "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
       expect.objectContaining({
@@ -1400,12 +2012,15 @@ describe("ThreadProvider", () => {
     )
     const firstReadCall = threadMocks.fetchWithDittoHeaders.mock.calls[0]
     if (!firstReadCall) throw new Error("Missing mark-read request")
+    flush()
     expect((firstReadCall[1] as RequestInit).body).not.toContain("readAt")
     await waitFor(() => {
       const session = threads()
         .sessions()
         .find((candidate) => candidate.id === "thread-1")
+      flush()
       expect(session?.unread).toBe(false)
+      flush()
       expect(session?.unreadMessages).toBe(0)
     })
   })
@@ -1423,9 +2038,11 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
 
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 
@@ -1454,6 +2071,7 @@ describe("ThreadProvider", () => {
 
     await threads().acknowledgeSelectedThreadRead("main")
 
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
       "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/main/read",
       expect.objectContaining({
@@ -1469,7 +2087,9 @@ describe("ThreadProvider", () => {
   it("updates selected read state when metadata arrives after the body", async () => {
     const threads = renderThreadProvider()
     threads().setActiveThreadId("late-thread")
+    flush()
 
+    flush()
     expect(threads().selectedReadState()).toBeNull()
 
     threads().registerThreadMetadata({
@@ -1508,6 +2128,7 @@ describe("ThreadProvider", () => {
     )
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     const mark = threads().acknowledgeSelectedThreadRead("thread-1")
 
     queryClient.setQueryData(recentKey(), {
@@ -1526,6 +2147,7 @@ describe("ThreadProvider", () => {
       ).toBe("new-token")
     )
     threads().setActiveThreadId("other")
+    flush()
     resolveResponse({
       ok: true,
       json: async () => ({
@@ -1540,8 +2162,11 @@ describe("ThreadProvider", () => {
     const session = threads()
       .sessions()
       .find((candidate) => candidate.id === "thread-1")
+    flush()
     expect(session?.unread).toBe(true)
+    flush()
     expect(session?.unreadMessages).toBe(2)
+    flush()
     expect(session?.readToken).toBe("new-token")
   })
 
@@ -1566,8 +2191,10 @@ describe("ThreadProvider", () => {
     )
     const threads = renderThreadProvider()
     threads().setActiveThreadId("slack-dm")
+    flush()
     const mark = threads().acknowledgeSelectedThreadRead("slack-dm")
     threads().setActiveThreadId("other")
+    flush()
     resolveResponse({
       ok: true,
       json: async () => ({
@@ -1579,12 +2206,14 @@ describe("ThreadProvider", () => {
       }),
     })
     await mark
+    flush()
     expect(
       threads()
         .sessions()
         .find((session) => session.id === "slack-dm")?.unread
     ).toBe(false)
     threads().setActiveThreadId("slack-dm")
+    flush()
     expect(threads().selectedReadState()?.unread).toBe(false)
 
     // A metadata GET launched before the POST may still report the old unread
@@ -1594,6 +2223,7 @@ describe("ThreadProvider", () => {
       agents: [],
     })
     await threads().refreshSelectedThreadMetadata("slack-dm", "", "user-1")
+    flush()
     expect(threads().selectedReadState()?.unread).toBe(false)
   })
 
@@ -1634,14 +2264,18 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
 
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
     const session = threads()
       .sessions()
       .find((candidate) => candidate.id === "thread-1")
+    flush()
     expect(session?.unread).toBe(true)
+    flush()
     expect(session?.unreadMessages).toBe(4)
+    flush()
     expect(session?.readToken).toBe("new-server-token")
   })
 
@@ -1664,6 +2298,7 @@ describe("ThreadProvider", () => {
     )
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     const mark = threads().acknowledgeSelectedThreadRead(
       "thread-1",
       "old-token"
@@ -1712,9 +2347,13 @@ describe("ThreadProvider", () => {
     const session = threads()
       .sessions()
       .find((candidate) => candidate.id === "thread-1")
+    flush()
     expect(session?.title).toBe("Work")
+    flush()
     expect(session?.unread).toBe(true)
+    flush()
     expect(session?.unreadMessages).toBe(3)
+    flush()
     expect(session?.readToken).toBe("new-token")
   })
 
@@ -1735,6 +2374,7 @@ describe("ThreadProvider", () => {
     })
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
 
     await expect(
       threads().acknowledgeSelectedThreadRead("thread-1")
@@ -1743,7 +2383,9 @@ describe("ThreadProvider", () => {
     const session = threads()
       .sessions()
       .find((candidate) => candidate.id === "thread-1")
+    flush()
     expect(session?.unread).toBe(true)
+    flush()
     expect(session?.unreadMessages).toBe(1)
   })
 
@@ -1767,6 +2409,7 @@ describe("ThreadProvider", () => {
     )
     const threads = renderThreadProvider()
     threads().setActiveThreadId("thread-1")
+    flush()
     const mark = threads().acknowledgeSelectedThreadRead("thread-1")
 
     threadMocks.activeKgID.mockReturnValue("org-b")
@@ -1788,7 +2431,9 @@ describe("ThreadProvider", () => {
     const current = queryClient.getQueryData<{
       pages: ReturnType<typeof sidebarListResponse>[]
     }>(recentKey("org-b"))
+    flush()
     expect(current?.pages[0]?.items[0]?.unread).toBe(true)
+    flush()
     expect(current?.pages[0]?.items[0]?.readToken).toBe("org-b-token")
   })
 
@@ -1811,11 +2456,13 @@ describe("ThreadProvider", () => {
     }
     queryClient.setQueryData(directoryKey, cached)
     const threads = renderThreadProvider(() => true)
+    flush()
     expect(
       threads()
         .sidebarAgents()
         .map((agent) => agent.name)
     ).toEqual(["Research agent"])
+    flush()
     expect(threads().sessions()).toEqual([])
     queryClient.setQueryData(directoryKey, {
       ...cached,
@@ -1823,9 +2470,11 @@ describe("ThreadProvider", () => {
     })
     await waitFor(() => expect(threads().sidebarAgents()).toEqual([]))
     // The selected main chat metadata remains enabled; no list is fetched.
+    flush()
     expect(threadMocks.fetchDittoAPIOrThrow).toHaveBeenCalledOnce()
     const request = threadMocks.fetchDittoAPIOrThrow.mock
       .calls[0][0] as () => string
+    flush()
     expect(request()).toContain("/chat-sidebar/items/main")
   })
 
@@ -1869,6 +2518,8 @@ describe("ThreadProvider", () => {
     ))
 
     setQuery("Aaliyah")
+    flush()
+    flush()
     expect(seenUrls).toHaveLength(0)
     await new Promise((resolve) => setTimeout(resolve, 280))
 
@@ -1877,6 +2528,7 @@ describe("ThreadProvider", () => {
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
     await search.fetchNextPage()
 
+    flush()
     expect(
       seenUrls.some(
         (url) =>
@@ -1888,13 +2540,18 @@ describe("ThreadProvider", () => {
     const finalPage = seenUrls.find((url) =>
       url.includes("pinnedCursor=pinned-final")
     )
+    flush()
     expect(finalPage).toBeDefined()
     const finalParams = new URL(finalPage!, "https://x.test").searchParams
     // Finished recent and agent lanes are neither restarted at full size nor
     // re-cursored: recent shrinks to one row, and the agent cursor is gone.
+    flush()
     expect(finalParams.get("cursor")).toBeNull()
+    flush()
     expect(finalParams.get("agentCursor")).toBeNull()
+    flush()
     expect(finalParams.get("limit")).toBe("1")
+    flush()
     expect(finalParams.get("pinnedLimit")).toBe("10")
   })
 
@@ -1922,18 +2579,23 @@ describe("ThreadProvider", () => {
     }
     render(() => (
       <QueryClientProvider client={queryClient}>
-        <Suspense fallback="Suspended">
+        <Loading fallback="Suspended">
           <Harness />
-        </Suspense>
+        </Loading>
       </QueryClientProvider>
     ))
+    flush()
     expect(urls).toHaveLength(0)
     setOpen(true)
+    flush()
     await screen.findByText("FounderOps")
     const params = new URL(urls[0], "https://example.test").searchParams
+    flush()
     expect(params.get("limit")).toBe("50")
+    flush()
     expect(params.get("pinnedLimit")).toBe("10")
     setQuery("Founder")
+    flush()
     await waitFor(() =>
       expect(urls.some((url) => url.includes("q=founder"))).toBe(true)
     )
@@ -1949,7 +2611,9 @@ describe("ThreadProvider", () => {
       queryKey: ["sessions", "", "user-1", "search", "founder"],
     })
     await waitFor(() => expect(resolve).toBeTypeOf("function"))
+    flush()
     expect(screen.getByText("FounderOps")).toBeInTheDocument()
+    flush()
     expect(screen.queryByText("Suspended")).not.toBeInTheDocument()
     resolve(sidebarListResponse())
     await resetting
@@ -1957,9 +2621,12 @@ describe("ThreadProvider", () => {
       expect(screen.queryByText("FounderOps")).not.toBeInTheDocument()
     )
     setOpen(false)
+    flush()
     const count = urls.length
     setQuery("another")
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
+    flush()
     expect(urls).toHaveLength(count)
   })
 
@@ -1992,6 +2659,7 @@ describe("ThreadProvider", () => {
     ))
 
     setQuery("agent")
+    flush()
     await new Promise((resolve) => setTimeout(resolve, 280))
 
     await waitFor(() => expect(search.hasNextPage()).toBe(true))
@@ -2001,12 +2669,18 @@ describe("ThreadProvider", () => {
     const agentPage = seenUrls.find((url) =>
       url.includes("agentCursor=agent-next")
     )
+    flush()
     expect(agentPage).toBeDefined()
     const params = new URL(agentPage!, "https://x.test").searchParams
+    flush()
     expect(params.get("cursor")).toBeNull()
+    flush()
     expect(params.get("pinnedCursor")).toBeNull()
+    flush()
     expect(params.get("limit")).toBe("1")
+    flush()
     expect(params.get("pinnedLimit")).toBe("1")
+    flush()
     expect(params.get("agentLimit")).toBeNull()
   })
 
@@ -2024,16 +2698,19 @@ describe("ThreadProvider", () => {
     await threads().deleteThread("thread-1")
 
     const expectedBase = "/api/v3/users/user-1/sessions"
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
       1,
       expect.stringContaining(`${expectedBase}?kg=${graphKgID}`),
       expect.objectContaining({ method: "POST" })
     )
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
       expect.objectContaining({ method: "PATCH" })
     )
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
       3,
       expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
@@ -2046,10 +2723,12 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider()
 
     await Promise.resolve()
+    flush()
     expect(threadMocks.fetchDittoAPIOrThrow).not.toHaveBeenCalled()
     await expect(
       threads().createThread({ title: "Must not leak" })
     ).rejects.toThrow("Workspace scope is not resolved")
+    flush()
     expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 })

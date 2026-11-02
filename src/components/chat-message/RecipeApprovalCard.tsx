@@ -5,15 +5,16 @@ import {
   Loader2,
   Repeat,
   Workflow,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  onMount,
+  onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
@@ -45,6 +46,7 @@ import {
   PrimaryAction,
   SecondaryAction,
   sectionHeading,
+  TextAction,
 } from "@/components/workflows/WorkflowActions"
 import { WorkflowCard, type WorkflowCardData } from "./WorkflowCard"
 import { inputToText, parseInput } from "./workflowInputs"
@@ -94,7 +96,7 @@ import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -316,10 +318,12 @@ export const RecipeApprovalCard: Component<{
   const isUpdate = () => targetRecipeId() !== ""
   // Register this card's supersede claim as soon as it renders, so the earlier
   // card it replaces drops its Apply button.
-  createEffect(() => {
-    const prior = props.proposal.supersedes?.trim()
-    if (prior) markSuperseded(prior)
-  })
+  createEffect(
+    () => props.proposal.supersedes?.trim(),
+    (prior) => {
+      if (prior) markSuperseded(prior)
+    }
+  )
   const isSuperseded = () => {
     const own = props.idempotencyKey
     return !!own && supersededIds().has(own)
@@ -376,8 +380,8 @@ export const RecipeApprovalCard: Component<{
       props.idempotencyKey ? `${props.idempotencyKey}:schedule` : undefined,
     () => healEnabled() && !!props.proposal.schedule
   )
-  const savedRecipe = () => untrackedQueryData(healed)
-  const savedSchedule = () => untrackedQueryData(healedSchedule)
+  const savedRecipe = () => queryData(healed)
+  const savedSchedule = () => queryData(healedSchedule)
 
   const state = createMemo<
     "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
@@ -456,14 +460,16 @@ export const RecipeApprovalCard: Component<{
   // above, so there is nothing to fill in elsewhere first.
   const runSaved = (recipeId = savedWorkflow()?.recipeId) => {
     if (!recipeId) return
-    runNow.mutate(
-      {
+    runNow
+      .mutate({
         id: recipeId,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
-      },
-      { onSuccess: (run) => setStartedRunId(run.id) }
-    )
+      })
+      .then((run) => {
+        setStartedRunId(run.id)
+      })
+      .catch(() => {})
   }
 
   // A template card re-resolves its template once the person connects what
@@ -474,8 +480,8 @@ export const RecipeApprovalCard: Component<{
   // a fixed choice per card, not a conditional hook.)
   const templatesQ = props.proposal.templateId ? useWorkflowTemplates() : null
   const liveOffer = () =>
-    templateId() && templatesQ?.isSuccess
-      ? templatesQ.data.templates.find((o) => o.id === templateId())
+    templateId() && templatesQ
+      ? queryData(templatesQ)?.templates.find((o) => o.id === templateId())
       : undefined
   const missing = () => liveOffer()?.missing ?? props.proposal.missing ?? []
   const enhancements = () =>
@@ -511,7 +517,13 @@ export const RecipeApprovalCard: Component<{
   const draftFor = (p: InputParam): TypedDraft =>
     liveTypedDraft(p, drafts()[p.name] ?? typedDraftFrom(p, p.default))
   const setDraft = (p: InputParam, patch: Partial<TypedDraft>) =>
-    setDrafts((d) => ({ ...d, [p.name]: { ...draftFor(p), ...patch } }))
+    setDrafts((d) => ({
+      ...d,
+      [p.name]: {
+        ...liveTypedDraft(p, d[p.name] ?? typedDraftFrom(p, p.default)),
+        ...patch,
+      },
+    }))
   const typedError = (p: InputParam): string | undefined => {
     switch (typedProblem(p, draftFor(p), p.required)) {
       case "otherEmpty":
@@ -550,6 +562,65 @@ export const RecipeApprovalCard: Component<{
     )
   const blocked = () =>
     missing().length > 0 || missingInputs().length > 0 || invalidInputs()
+
+  // Why Save is unavailable, said beside it (DITTO-1470): a greyed button
+  // alone left people asking the assistant what was wrong. Each thing still
+  // needed is named and is a button that takes the person to it.
+  const saveHelpId = createUniqueId()
+  const inputFields = new Map<string, HTMLElement>()
+  let connectBox: HTMLDivElement | undefined
+  const isMissingInput = (p: InputParam) =>
+    missingInputs().some((m) => m.name === p.name)
+  type SetupNeed = { key: string; label: string; go: () => void }
+  const focusWithin = (el: HTMLElement | undefined) => {
+    if (!el) return
+    const target = el.querySelector<HTMLElement>(
+      "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
+    )
+    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    target?.focus({ preventScroll: true })
+  }
+  const setupNeeds = createMemo<SetupNeed[]>(() => {
+    const needs: SetupNeed[] = missing().map((r) => ({
+      key: `app:${r.app}`,
+      label: t(msg("Connect {{app}}"), { app: r.app }),
+      go: () => focusWithin(connectBox),
+    }))
+    const missingNames = new Set<string>()
+    for (const p of missingInputs()) {
+      missingNames.add(p.name)
+      needs.push({
+        key: `input:${p.name}`,
+        label: isTypedInput(p)
+          ? t(msg("Choose {{field}}"), { field: inputLabel(p) })
+          : t(msg("Add {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    for (const p of baseSpec().inputSchema ?? []) {
+      if (missingNames.has(p.name)) continue
+      if (!isTypedInput(p) || typedError(p) === undefined) continue
+      needs.push({
+        key: `fix:${p.name}`,
+        label: t(msg("Fix {{field}}"), { field: inputLabel(p) }),
+        go: () => focusWithin(inputFields.get(p.name)),
+      })
+    }
+    return needs
+  })
+  // Shown while the person can still act on it; Save points at it only then,
+  // so its aria-describedby never names a node that is not there.
+  const showSetupGuidance = () =>
+    setupNeeds().length > 0 && (state() === "pending" || state() === "error")
+  // Once something was missing, say plainly when it no longer is, so the
+  // now-enabled Save does not have to be noticed by its colour alone.
+  const [wasBlocked, setWasBlocked] = createSignal(false)
+  createEffect(
+    () => setupNeeds().length > 0,
+    (needsSetup) => {
+      if (needsSetup) setWasBlocked(true)
+    }
+  )
 
   const spec = () => {
     const base = baseSpec()
@@ -709,6 +780,7 @@ export const RecipeApprovalCard: Component<{
     // and the chat refetches: keep it where the person clicked it.
     if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
     setState("applying")
+    flush()
     try {
       const key = props.idempotencyKey
       const body = specToApply(edited)
@@ -716,10 +788,8 @@ export const RecipeApprovalCard: Component<{
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
       const created = isUpdate()
-        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
-        : await mutation.mutateAsync(
-            key ? { ...body, idempotencyKey: key } : body
-          )
+        ? await updateMutation.mutate({ id: targetRecipeId(), spec: body })
+        : await mutation.mutate(key ? { ...body, idempotencyKey: key } : body)
       // The schedule is one property of the workflow, but it is stored as a
       // separate row, so Apply reconciles it here. The steps are already saved,
       // so a failure now would leave the workflow running on the wrong
@@ -834,7 +904,7 @@ export const RecipeApprovalCard: Component<{
     switch (plan.automation) {
       case "create":
         if (s) {
-          const created = await createAutomation.mutateAsync(
+          const created = await createAutomation.mutate(
             scheduleSpec(recipeId, s)
           )
           return created.id
@@ -842,14 +912,14 @@ export const RecipeApprovalCard: Component<{
         return ""
       case "update":
         if (s) {
-          await updateAutomation.mutateAsync({
+          await updateAutomation.mutate({
             id: automationId,
             spec: scheduleSpec(recipeId, s),
           })
         }
         return automationId
       case "delete":
-        await deleteAutomation.mutateAsync(automationId)
+        await deleteAutomation.mutate(automationId)
         return ""
     }
     return automationId
@@ -870,7 +940,7 @@ export const RecipeApprovalCard: Component<{
   // An edit the backend already saved (see `previous`). The lists this card
   // reads were fetched before it, so they are read again.
   const previous = () => props.proposal.previous ?? null
-  onMount(() => {
+  onSettled(() => {
     if (!previous()) return
     void queryClient.invalidateQueries({ queryKey: ["recipes"] })
     void queryClient.invalidateQueries({
@@ -911,15 +981,14 @@ export const RecipeApprovalCard: Component<{
             props.idempotencyKey ??
             `${recipeId}:${props.proposal.appliedAt ?? outlineHeadingId}`
           restored.idempotencyKey = `${undoOf}:undo`
-          if (row)
-            await updateAutomation.mutateAsync({ id: row, spec: restored })
-          else await createAutomation.mutateAsync(restored)
+          if (row) await updateAutomation.mutate({ id: row, spec: restored })
+          else await createAutomation.mutate(restored)
         } else if (row) {
-          await deleteAutomation.mutateAsync(row)
+          await deleteAutomation.mutate(row)
         }
         scheduleRestored = true
       }
-      await updateMutation.mutateAsync({
+      await updateMutation.mutate({
         id: recipeId,
         spec: prev.plan
           ? { ...earlier, plan: prev.plan as WorkflowPlan }
@@ -1013,8 +1082,16 @@ export const RecipeApprovalCard: Component<{
 
             {/* What the template still needs, connected right here — no trip
                 to Settings. Create waits until it's in. */}
-            <Show when={missing().length > 0 && state() === "pending"}>
-              <div class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+            <Show
+              when={
+                missing().length > 0 &&
+                (state() === "pending" || state() === "error")
+              }
+            >
+              <div
+                ref={(el) => (connectBox = el)}
+                class="mt-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+              >
                 <p class="text-sm font-medium text-amber-700 dark:text-amber-300">
                   <T>Connect to use this workflow</T>
                 </p>
@@ -1052,12 +1129,16 @@ export const RecipeApprovalCard: Component<{
                     <Show
                       when={!isTypedInput(p)}
                       fallback={
-                        <div class="sm:col-span-2">
+                        <div
+                          class="sm:col-span-2"
+                          ref={(el) => inputFields.set(p.name, el)}
+                        >
                           <GenUIField
                             input={toGenUIInput(p)}
                             values={draftFor(p).values}
                             otherText={draftFor(p).otherText}
                             error={typedError(p)}
+                            invalid={isMissingInput(p)}
                             disabled={state() === "applying"}
                             onChange={(values) => setDraft(p, { values })}
                             onOtherChange={(otherText) =>
@@ -1067,7 +1148,10 @@ export const RecipeApprovalCard: Component<{
                         </div>
                       }
                     >
-                      <label class={fieldStack}>
+                      <label
+                        class={fieldStack}
+                        ref={(el) => inputFields.set(p.name, el)}
+                      >
                         <span class={cn(fieldLabel, "text-foreground")}>
                           {inputLabel(p)}
                           <Show when={p.required}>
@@ -1085,6 +1169,8 @@ export const RecipeApprovalCard: Component<{
                           value={textFor(p)}
                           placeholder={p.description || undefined}
                           disabled={state() === "applying"}
+                          aria-required={p.required ? "true" : undefined}
+                          aria-invalid={isMissingInput(p) ? "true" : undefined}
                           onInput={(e) =>
                             setInputText((prev) => ({
                               ...prev,
@@ -1197,11 +1283,13 @@ export const RecipeApprovalCard: Component<{
                 <label class="flex cursor-pointer items-start gap-2">
                   <input
                     type="checkbox"
-                    class="mt-0.5 size-4 shrink-0"
-                    classList={{
-                      "accent-amber-600": autoApproveReachesOut(),
-                      "accent-primary": !autoApproveReachesOut(),
-                    }}
+                    class={[
+                      "mt-0.5 size-4 shrink-0",
+                      {
+                        "accent-amber-600": autoApproveReachesOut(),
+                        "accent-primary": !autoApproveReachesOut(),
+                      },
+                    ]}
                     checked={preauthorize()}
                     disabled={state() !== "pending"}
                     onChange={(e) => setPreauthorize(e.currentTarget.checked)}
@@ -1314,6 +1402,48 @@ export const RecipeApprovalCard: Component<{
               </p>
             </Show>
 
+            {/* Why Save is unavailable, beside it, and the way to each thing
+                still needed. Kept in one live region so a field becoming
+                needed or filled is announced. */}
+            <div aria-live="polite" data-save-guidance>
+              <Show
+                when={showSetupGuidance()}
+                fallback={
+                  <Show when={wasBlocked() && state() === "pending"}>
+                    <p
+                      class="mt-3 flex items-center gap-1 text-sm text-muted-foreground"
+                      data-save-ready
+                    >
+                      <Check size={14} aria-hidden="true" />
+                      <T>Setup complete. You can save this workflow.</T>
+                    </p>
+                  </Show>
+                }
+              >
+                <div
+                  id={saveHelpId}
+                  data-save-blocked
+                  class={cn(insetBox, "mt-3")}
+                >
+                  <p class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <T>Setup incomplete. To save this workflow:</T>
+                  </p>
+                  <ul class="mt-2 flex flex-wrap gap-2">
+                    <For each={setupNeeds()} keyed={(n) => n.key}>
+                      {(need) => (
+                        <li>
+                          <TextAction onClick={() => need().go()}>
+                            {need().label}
+                          </TextAction>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </div>
+              </Show>
+            </div>
+
             <ActionRow class="mt-3" aria-live="polite">
               <Show
                 when={
@@ -1365,6 +1495,9 @@ export const RecipeApprovalCard: Component<{
                 <PrimaryAction
                   onClick={() => void onApply()}
                   disabled={state() === "applying" || blocked()}
+                  aria-describedby={
+                    showSetupGuidance() ? saveHelpId : undefined
+                  }
                 >
                   <Show
                     when={state() === "applying"}

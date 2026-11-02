@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -12,7 +13,7 @@ import {
   useConfirmationDialog,
 } from "@/hooks/useConfirmationDialog"
 import { Dialog, DialogContent, DialogTitle } from "./dialog"
-import { setV2NotificationScope } from "@/components/v2/v2Notifications"
+import { setNotificationScope } from "@/components/notifications/notificationList"
 
 afterEach(() => {
   cleanup()
@@ -70,21 +71,25 @@ describe("top drawer dialog queue", () => {
     })
     await new Promise((resolve) => requestAnimationFrame(resolve))
     fireEvent.click(screen.getByRole("button", { name: "Review form discard" }))
+    flush()
     await screen.findByRole("dialog", { name: "Discard form draft?" })
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await screen.findByRole("dialog", { name: "Active form" })
     expect(
       screen.getByRole("textbox", { name: "Draft with waiting request" })
     ).toHaveValue("Unsaved")
     fireEvent.click(screen.getByRole("button", { name: "Finish form" }))
+    flush()
     await screen.findByRole("dialog", { name: "Waiting unrelated decision" })
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await expect(unrelated).resolves.toBe(false)
   })
 
   it("opens a confirmation after an idle provider receives initial account scope", async () => {
-    setV2NotificationScope("before-provider-mount")
+    setNotificationScope("before-provider-mount")
     let api!: ReturnType<typeof useConfirmationDialog>
     const Capture = () => {
       api = useConfirmationDialog()
@@ -95,13 +100,14 @@ describe("top drawer dialog queue", () => {
         <Capture />
       </ConfirmationDialogProvider>
     ))
-    setV2NotificationScope("initial-signed-in-account")
+    setNotificationScope("initial-signed-in-account")
     const result = api.requestConfirmation({
       title: "First account decision",
       content: "The provider was mounted before the account was ready.",
     })
     await screen.findByRole("dialog", { name: "First account decision" })
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await expect(result).resolves.toBe(false)
   })
 
@@ -134,8 +140,10 @@ describe("top drawer dialog queue", () => {
     ).toBeNull()
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "Finish prompt" }))
+    flush()
     await screen.findByRole("dialog", { name: "Unrelated decision" })
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await expect(result).resolves.toBe(false)
   })
 
@@ -170,17 +178,20 @@ describe("top drawer dialog queue", () => {
     ))
     const input = screen.getByRole("textbox", { name: "Nested draft" })
     fireEvent.input(input, { target: { value: "Unsaved nested value" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Review discard" }))
+    flush()
     await screen.findByRole("dialog", { name: "Discard nested draft?" })
     expect(screen.queryByRole("dialog", { name: "Nested form" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await screen.findByRole("dialog", { name: "Nested form" })
     expect(screen.getByRole("textbox", { name: "Nested draft" })).toBe(input)
     expect(input).toHaveValue("Unsaved nested value")
   })
 
   it("cancels active and queued confirmations when the account changes", async () => {
-    setV2NotificationScope("queue-account-a")
+    setNotificationScope("queue-account-a")
     let api!: ReturnType<typeof useConfirmationDialog>
     const Capture = () => {
       api = useConfirmationDialog()
@@ -200,7 +211,7 @@ describe("top drawer dialog queue", () => {
       content: "Account A",
     })
     await screen.findByRole("dialog", { name: "Delete old account file?" })
-    setV2NotificationScope("queue-account-b")
+    setNotificationScope("queue-account-b")
     await expect(first).resolves.toBe(false)
     await expect(second).resolves.toBe(false)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -235,6 +246,7 @@ describe("top drawer dialog queue", () => {
     expect(screen.queryByRole("dialog", { name: "Waiting prompt" })).toBeNull()
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
     fireEvent.click(screen.getByRole("button", { name: "Finish first" }))
+    flush()
     await screen.findByRole("dialog", { name: "Waiting prompt" })
     expect(screen.getAllByRole("dialog")).toHaveLength(1)
   })
@@ -260,12 +272,15 @@ describe("top drawer dialog queue", () => {
     ))
     const input = await screen.findByRole("textbox", { name: "Unsaved skill" })
     fireEvent.input(input, { target: { value: "Unsubmitted work" } })
+    flush()
     input.focus()
     fireEvent.click(screen.getByRole("button", { name: "Discard changes" }))
+    flush()
     await screen.findByRole("dialog", { name: "Discard skill changes?" })
     expect(screen.queryByRole("dialog", { name: "Edit skills" })).toBeNull()
     expect(input.isConnected).toBe(true)
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }))
+    flush()
     await screen.findByRole("dialog", { name: "Edit skills" })
     expect(screen.getByRole("textbox", { name: "Unsaved skill" })).toBe(input)
     expect(input).toHaveValue("Unsubmitted work")
@@ -297,6 +312,7 @@ describe("top drawer dialog queue", () => {
     })
     await screen.findByRole("dialog", { name: "Delete file?" })
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }))
+    flush()
     const queued = api.requestConfirmation({
       title: "Next decision",
       content: "Still waiting.",
@@ -308,6 +324,7 @@ describe("top drawer dialog queue", () => {
     await screen.findByRole("alert")
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    flush()
     await screen.findByRole("dialog", { name: "Next decision" })
     api.hideConfirmationDialog()
     await expect(queued).resolves.toBe(false)

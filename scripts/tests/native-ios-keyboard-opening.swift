@@ -93,7 +93,7 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
         previousHeight = before
         guard probing, !busy else { return }
         busy = true
-        web.evaluateJavaScript("document.querySelector('.v2-mobile-command-region')?.getBoundingClientRect().bottom") { value, error in
+        web.evaluateJavaScript("document.querySelector('.mobile-command-region')?.getBoundingClientRect().bottom") { value, error in
             defer { self.busy = false }
             guard self.probing, error == nil, let bottom = value as? Double else { return }
             let after = self.referenceHeight()
@@ -132,7 +132,7 @@ final class KeyboardOpeningProbeController: UIViewController, WKNavigationDelega
             self.web.evaluateJavaScript("""
             (() => {
               const input = document.querySelector('.composer-message-box-row textarea');
-              const footer = document.querySelector('.v2-mobile-command-region');
+              const footer = document.querySelector('.mobile-command-region');
               if (!input || !footer) throw new Error('Composer must be mounted');
               const start = performance.now();
               window.keyboardOpeningFrames = [];

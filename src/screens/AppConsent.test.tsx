@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
@@ -10,6 +11,9 @@ import AppConsent from "@/screens/AppConsent"
 
 // A mutable consent-query stub the tests drive directly.
 const queryState = vi.hoisted(() => ({
+  get isSuccess() {
+    return !this.isPending && !this.isError && this.data !== undefined
+  },
   isLoading: false,
   isPending: false,
   isError: false,
@@ -122,6 +126,7 @@ describe("AppConsent", () => {
     expect(screen.getByText("Approving for")).toBeInTheDocument()
     expect(screen.getByText("u@example.com")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /Switch account/ }))
+    flush()
     expect(
       screen.getByRole("button", { name: "Add account" })
     ).toBeInTheDocument()
@@ -163,7 +168,9 @@ describe("AppConsent", () => {
       /Read your main memory/
     ) as HTMLInputElement
     fireEvent.click(mainBox)
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Approve" }))
+    flush()
     await waitFor(() =>
       expect(mocks.approveConsentRequest).toHaveBeenCalledWith("consent-123", [
         "profile:read:name",
@@ -185,6 +192,7 @@ describe("AppConsent", () => {
     })
     render(() => <AppConsent />)
     fireEvent.click(screen.getByRole("button", { name: "Decline" }))
+    flush()
     await waitFor(() =>
       expect(mocks.declineConsentRequest).toHaveBeenCalledWith("consent-123")
     )

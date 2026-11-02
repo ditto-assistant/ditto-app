@@ -1,6 +1,5 @@
 import { useFeature } from "@/hooks/useFeatures"
-import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
-import { Key } from "@solid-primitives/keyed"
+import type { DittoAppIcon } from "@/components/shell/AppIcons"
 import {
   AlertCircle,
   AtSign,
@@ -34,7 +33,7 @@ import {
   Volume2,
   Waypoints,
   Wrench,
-} from "@/components/v2/V2AppIcons"
+} from "@/components/shell/AppIcons"
 import { ExternalLink } from "lucide-solid"
 import {
   ChatAppConnectionsCard,
@@ -52,7 +51,7 @@ import {
   createMemo,
   createSignal,
   For,
-  onCleanup,
+  onSettled,
   Show,
 } from "solid-js"
 import { z } from "zod"
@@ -610,9 +609,9 @@ interface MessagePartsRendererProps {
    * What happened before the reply's work began (Auto choosing its model),
    * above its execution Details.
    */
-  header?: import("solid-js").JSX.Element
+  header?: import("@solidjs/web").JSX.Element
   /** Message actions stay after the answer, outside its execution disclosure. */
-  footer?: import("solid-js").JSX.Element
+  footer?: import("@solidjs/web").JSX.Element
   parts: ContentV2[]
   keyPrefix: string
   /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
@@ -1104,6 +1103,47 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         }
       }
     }
+    // Prose written before a later Details step narrates that work ("I'll
+    // check memory first..."). Left in the answer it stacks below the Details
+    // row out of stream order, so it goes into Details beside the steps it
+    // narrates; only prose after the last step stays below as the answer. A
+    // finished turn that ended on a step keeps its last prose as the answer
+    // rather than showing nothing outside Details.
+    const lastDetailAt = detailParts.reduce(
+      (latest, detail) => Math.max(latest, detail.index),
+      -1
+    )
+    const textParts = primary.filter(
+      (item) => item.type === "part" && item.part.type === "text"
+    )
+    // Blank text (a stray delta) is not an answer and must not stand in for one.
+    const answerCandidates = textParts.filter(
+      (item) => item.type === "part" && !!item.part.content?.trim()
+    )
+    const keptAnswer =
+      !props.isMessageStreaming &&
+      !answerCandidates.some(
+        (item) => item.type === "part" && item.index > lastDetailAt
+      )
+        ? answerCandidates.at(-1)
+        : undefined
+    const narration = new Set(
+      textParts.filter(
+        (item) =>
+          item !== keptAnswer &&
+          item.type === "part" &&
+          item.index < lastDetailAt
+      )
+    )
+    if (narration.size > 0) {
+      for (let i = primary.length - 1; i >= 0; i--) {
+        const item = primary[i]
+        if (!narration.has(item) || item.type !== "part") continue
+        primary.splice(i, 1)
+        detailParts.push({ part: item.part, index: item.index })
+      }
+      detailParts.sort((a, b) => a.index - b.index)
+    }
     if (detailParts.length > 0) {
       primary.unshift({
         type: "activity",
@@ -1329,7 +1369,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let audioRef!: HTMLAudioElement
 
-    createEffect(() => {
+    onSettled(() => {
       const audio = audioRef
       if (!audio) return
 
@@ -1341,11 +1381,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       audio.addEventListener("loadedmetadata", handleLoadedMetadata)
       audio.addEventListener("ended", handleEnded)
 
-      onCleanup(() => {
+      return () => {
         audio.removeEventListener("timeupdate", handleTimeUpdate)
         audio.removeEventListener("loadedmetadata", handleLoadedMetadata)
         audio.removeEventListener("ended", handleEnded)
-      })
+      }
     })
 
     const handlePlayPause = () => {
@@ -1440,7 +1480,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "text":
         return (
-          <MarkdownRenderer>
+          <MarkdownRenderer math streaming={props.isMessageStreaming}>
             {props.isMessageStreaming
               ? part.content
               : removeInlineGeneratedImageArtifactLinks(part.content)}
@@ -1486,13 +1526,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           : () => undefined
         const [rawOpened, setRawOpened] = createSignal(false)
         const [rawSource, setRawSource] = createSignal("")
-        createEffect(() => {
-          if (!isVisible() || !requestedOpen()) setRawOpened(false)
-          else if (isCodeMode && codeSource() === null) {
-            setRawOpened(true)
-            setRawSource(getToolCallArgsText(part))
+        createEffect(
+          () => ({
+            visible: isVisible(),
+            open: requestedOpen(),
+            source: codeSource(),
+            args: getToolCallArgsText(part),
+          }),
+          ({ visible, open, source, args }) => {
+            if (!visible || !open) setRawOpened(false)
+            else if (isCodeMode && source === null) {
+              setRawOpened(true)
+              setRawSource(args)
+            }
           }
-        })
+        )
         const getToolCallOpen = () =>
           requestedOpen() &&
           (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
@@ -1821,33 +1869,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
-        createEffect(() => {
-          const image = imageElement()
-          if (
-            !props.compactAssistant ||
-            !getImageOpen() ||
-            !imageURL() ||
-            !image
-          )
-            return
-          const container = image.closest<HTMLElement>(".messages-scroll-view")
-          if (!container) return
-          const refreshSnapshot = () => {
-            if (!image.complete) {
-              imageScrollSnapshot = captureImageReaderState(container, image)
+        createEffect(
+          () => ({
+            image: imageElement(),
+            compact: props.compactAssistant,
+            open: getImageOpen(),
+            url: imageURL(),
+          }),
+          ({ image, compact, open, url }) => {
+            if (!compact || !open || !url || !image) return
+            const container = image.closest<HTMLElement>(
+              ".messages-scroll-view"
+            )
+            if (!container) return
+            const refreshSnapshot = () => {
+              if (!image.complete) {
+                imageScrollSnapshot = captureImageReaderState(container, image)
+              }
+            }
+            imageScrollContainer = container
+            refreshSnapshot()
+            container.addEventListener("scroll", refreshSnapshot, {
+              passive: true,
+            })
+            return () => {
+              container.removeEventListener("scroll", refreshSnapshot)
+              imageScrollSnapshot = null
+              imageScrollContainer = null
             }
           }
-          imageScrollContainer = container
-          refreshSnapshot()
-          container.addEventListener("scroll", refreshSnapshot, {
-            passive: true,
-          })
-          onCleanup(() => {
-            container.removeEventListener("scroll", refreshSnapshot)
-            imageScrollSnapshot = null
-            imageScrollContainer = null
-          })
-        })
+        )
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1936,7 +1987,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
                     role="button"
-                    tabIndex={0}
+                    tabindex={0}
                     aria-label={imageTitle}
                     loading="lazy"
                     class={cn(
@@ -2975,7 +3026,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
                 <div class="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
-                  <MarkdownRenderer>{part.content}</MarkdownRenderer>
+                  <MarkdownRenderer math>{part.content}</MarkdownRenderer>
                 </div>
               </CollapsibleContent>
             </div>
@@ -3116,30 +3167,32 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // A shrink clamps the box to a new, higher tail: follow from there.
       if (followTail) followedTop = box.scrollTop
     }
-    createEffect(() => {
-      const box = detailsScroll()
-      const content = box?.firstElementChild
-      if (!props.compactAssistant || !box || !content) return
-      if (typeof ResizeObserver === "undefined") return
-      const observer = new ResizeObserver(() => {
-        if (!followTail || !props.isMessageStreaming) return
-        const movedUp =
-          followedTop !== undefined &&
-          box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
-          !atTail(box)
-        if (movedUp) {
-          followTail = false
-          return
-        }
-        box.scrollTop = box.scrollHeight - box.clientHeight
-        followedTop = box.scrollTop
-      })
-      observer.observe(content)
-      // The box's own height can change too (a viewport resize, the
-      // keyboard), which moves the tail without the content changing.
-      observer.observe(box)
-      onCleanup(() => observer.disconnect())
-    })
+    createEffect(
+      () => ({ box: detailsScroll(), compact: props.compactAssistant }),
+      ({ box, compact }) => {
+        const content = box?.firstElementChild
+        if (!compact || !box || !content) return
+        if (typeof ResizeObserver === "undefined") return
+        const observer = new ResizeObserver(() => {
+          if (!followTail || !props.isMessageStreaming) return
+          const movedUp =
+            followedTop !== undefined &&
+            box.scrollTop < followedTop - DETAILS_TAIL_SLOP &&
+            !atTail(box)
+          if (movedUp) {
+            followTail = false
+            return
+          }
+          box.scrollTop = box.scrollHeight - box.clientHeight
+          followedTop = box.scrollTop
+        })
+        observer.observe(content)
+        // The box's own height can change too (a viewport resize, the
+        // keyboard), which moves the tail without the content changing.
+        observer.observe(box)
+        return () => observer.disconnect()
+      }
+    )
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     //
@@ -3165,16 +3218,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Tool completion is a pause within a turn, not the end of the activity.
     // Hold the automatic expansion through subsequent reasoning/tool rounds.
     const hasStreamedActivity = createMemo<boolean>(
-      (wasStreaming) =>
-        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming),
-      false
+      (wasStreaming = false) =>
+        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming)
     )
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ??
       (hasInteractiveToolResult() ||
         (!props.compactAssistant && hasStreamedActivity()))
-    createEffect(() => {
-      if (getActivityOpen()) setHasOpened(true)
+    createEffect(getActivityOpen, (open) => {
+      if (open) setHasOpened(true)
     })
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
@@ -3289,9 +3341,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         ? props.saveAsWorkflow
         : undefined
     )
-    const timelineItems = createMemo(() => groupProps.items.slice(-8))
+    // The dots are steps; narration prose inside Details is not one.
+    const timelineSteps = createMemo(() =>
+      groupProps.items.filter((item) => item.part.type !== "text")
+    )
+    const timelineItems = createMemo(() => timelineSteps().slice(-8))
     const hiddenTimelineCount = createMemo(() =>
-      Math.max(0, groupProps.items.length - timelineItems().length)
+      Math.max(0, timelineSteps().length - timelineItems().length)
     )
     const getTimelineDotClass = (item: ActivityPartItem) =>
       cn(
@@ -3318,8 +3374,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         onOpenChange={handleActivityOpenChange}
       >
         <div
-          class="chat-activity-group overflow-hidden"
-          classList={{ "chat-response-details": props.compactAssistant }}
+          class={[
+            "chat-activity-group overflow-hidden",
+            { "chat-response-details": props.compactAssistant },
+          ]}
           data-chat-card="activity"
         >
           <div class="chat-response-utility-row not-prose">
@@ -3427,7 +3485,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 aria-label={
                   props.compactAssistant ? t(msg("Details")) : undefined
                 }
-                classList={{ "chat-details-scroll": props.compactAssistant }}
+                class={{ "chat-details-scroll": !!props.compactAssistant }}
                 data-testid={
                   props.compactAssistant ? "details-scroll" : undefined
                 }
@@ -3530,7 +3588,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <Key each={answerItems()} by="key">
+          <For each={answerItems()} keyed={(item) => item.key}>
             {(item) => {
               const activity = () => {
                 const value = item()
@@ -3553,7 +3611,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </Show>
               )
             }}
-          </Key>
+          </For>
           <Show
             when={
               props.compactAssistant ||
@@ -3582,14 +3640,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             }
           >
             <div class="chat-response-billing-row not-prose">
-              <Key each={compactUsageItems()} by="key">
+              <For each={compactUsageItems()} keyed={(item) => item.key}>
                 {(item) => {
                   const usage = item()
                   return usage.type === "part" ? (
                     <RenderedPart part={usage.part} index={usage.index} />
                   ) : null
                 }}
-              </Key>
+              </For>
             </div>
           </Show>
         </div>

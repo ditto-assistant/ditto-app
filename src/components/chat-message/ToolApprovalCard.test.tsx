@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   cleanup,
@@ -6,7 +7,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal, For, Suspense } from "solid-js"
+import { createSignal, For, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { DittoHTTPError } from "@/types/errors"
@@ -90,12 +91,12 @@ function renderCards(value: unknown = envelope(), count = 1) {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <Suspense fallback={<p>suspense fallback</p>}>
+      <Loading fallback={<p>suspense fallback</p>}>
         <p>earlier message</p>
         <For each={Array.from({ length: count })}>
           {() => <ToolApprovalCard proposal={proposal} />}
         </For>
-      </Suspense>
+      </Loading>
     </QueryClientProvider>
   ))
 }
@@ -165,7 +166,9 @@ describe("ToolApprovalCard", () => {
 
     const approve = approveButtons()[0]
     fireEvent.click(approve)
+    flush()
     fireEvent.click(approve)
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Approved and done")).toBeInTheDocument()
     )
@@ -189,6 +192,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     try {
       await waitFor(
         () => expect(screen.getByText("Approved and done")).toBeInTheDocument(),
@@ -221,6 +225,7 @@ describe("ToolApprovalCard", () => {
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     expect(screen.getByText("Synthetic WhatsApp reply")).toBeInTheDocument()
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByText("WhatsApp message sent")).toBeInTheDocument()
     )
@@ -258,6 +263,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("Rejected — nothing was sent or changed")
@@ -274,6 +280,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("The approved action could not be completed.")
@@ -293,6 +300,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByText("Rejected — nothing was sent or changed")
@@ -305,6 +313,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "Couldn't reach Ditto. Nothing was changed — try again."
@@ -327,6 +336,20 @@ describe("ToolApprovalCard", () => {
   it("restores a decision made before a reload", async () => {
     api.get.mockResolvedValue(row("applied"))
     renderCards()
+    await waitFor(() =>
+      expect(screen.getByText("Approved and done")).toBeInTheDocument()
+    )
+  })
+
+  it("adopts the polled outcome after approval returns a running call", async () => {
+    api.approve.mockResolvedValue({ ok: row("applying"), err: undefined })
+    api.get
+      .mockResolvedValueOnce(row("pending"))
+      .mockResolvedValue(row("applied"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByText("Approved and done")).toBeInTheDocument()
     )
@@ -355,6 +378,7 @@ describe("ToolApprovalCard", () => {
     await waitFor(() => expect(approveButtons()).toHaveLength(2))
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getAllByText("Approved and done")).toHaveLength(2)
     )
@@ -387,10 +411,12 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /Running/ })).toBeDisabled()
     )
     setUser({ uid: "user-2" })
+    flush()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     settle({ ok: row("applied") })
     await Promise.resolve()
@@ -412,6 +438,7 @@ describe("ToolApprovalCard", () => {
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
+    flush()
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: /Sending WhatsApp message/ })

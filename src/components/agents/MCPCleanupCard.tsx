@@ -1,5 +1,5 @@
-import { createMutation, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, For, Show, Suspense } from "solid-js"
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { createEffect, createSignal, flush, For, Loading, Show } from "solid-js"
 import {
   decideMCPCleanup,
   MCPCleanupListSchema,
@@ -9,12 +9,11 @@ import {
 } from "@/api/mcpCleanup"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsRow,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsRow,
+} from "@/components/shell/SettingsPrimitives"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature } from "@/hooks/useFeatures"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
@@ -36,19 +35,16 @@ export function cleanupActionLabel(action: MCPCleanupProposal["action"]) {
 }
 
 export default function MCPCleanupCard() {
-  const enabled = useFeature("mcp_thread_cleanup")
   return (
-    <Show when={enabled()}>
-      <Suspense
-        fallback={
-          <p class="p-4 text-sm">
-            <T>Loading MCP cleanup…</T>
-          </p>
-        }
-      >
-        <CleanupReview />
-      </Suspense>
-    </Show>
+    <Loading
+      fallback={
+        <p class="p-4 text-sm">
+          <T>Loading MCP cleanup…</T>
+        </p>
+      }
+    >
+      <CleanupReview />
+    </Loading>
   )
 }
 
@@ -86,13 +82,14 @@ function CleanupReview() {
       delete next[decisionKey(input)]
       return next
     })
-  createEffect(() => {
-    void user()?.uid
-    void kg()
-    setCursor("")
-    setScanned(false)
-    setConflicts({})
-  })
+  createEffect(
+    () => [user()?.uid, kg()],
+    () => {
+      setCursor("")
+      setScanned(false)
+      setConflicts({})
+    }
+  )
   const proposals = useDittoQuery({
     queryKey: () => ["mcpCleanup", kg() ?? ""],
     url: () => mcpCleanupUrl(kg()),
@@ -113,7 +110,7 @@ function CleanupReview() {
       client.invalidateQueries({ queryKey: ["memories"] }),
     ])
   }
-  const scan = createMutation(() => ({
+  const scan = useMutation(() => ({
     mutationFn: (input: {
       kg: string | undefined
       uid: string | undefined
@@ -134,23 +131,35 @@ function CleanupReview() {
       })
     },
   }))
-  const decide = createMutation(() => ({
+  const decide = useMutation(() => ({
     mutationFn: (input: DecisionInput) =>
       decideMCPCleanup(input.kg, input.id, input.decision),
-    onSuccess: async (_result, input) => {
+  }))
+  const inFlight = new Set<string>()
+  const submitDecision = async (id: string, decision: Decision) => {
+    const input = { id, decision, kg: kg(), uid: user()?.uid }
+    const key = decisionKey(input)
+    // Set synchronously: a double click cannot enqueue a second decision.
+    if (inFlight.has(key)) return
+    inFlight.add(key)
+    setDeciding((previous) => ({ ...previous, [key]: input }))
+    clearConflict(input)
+    // Paint the per-row pending state before mutate opens its transition.
+    flush()
+    try {
+      await decide.mutate(input)
       if (!inScope(input)) return
       clearConflict(input)
       await refresh()
-    },
-    onError: async (error: unknown, input) => {
-      if (kg() !== input.kg || user()?.uid !== input.uid) return
+    } catch (error) {
+      if (!inScope(input)) return
       if (hasErrorStatus(error, 409)) {
         setConflicts((previous) => ({
           ...previous,
-          [decisionKey(input)]: { ...input, code: getErrorCode(error) },
+          [key]: { ...input, code: getErrorCode(error) },
         }))
         if (
-          input.decision === "approve" &&
+          decision === "approve" &&
           getErrorCode(error) === "mcp_cleanup_stale"
         ) {
           setCursor("")
@@ -163,29 +172,17 @@ function CleanupReview() {
         operation: msg("Couldn't change the MCP session"),
         where: "mcp-cleanup-decision",
       })
-    },
-    onSettled: (_result, _error, input) => {
+    } finally {
+      inFlight.delete(key)
       setDeciding((previous) => {
         const next = { ...previous }
-        delete next[decisionKey(input)]
+        delete next[key]
         return next
       })
-    },
-  }))
-  const submitDecision = (id: string, decision: Decision) => {
-    const input = { id, decision, kg: kg(), uid: user()?.uid }
-    const key = decisionKey(input)
-    // Set synchronously: a double click cannot enqueue a second decision.
-    if (deciding()[key]) return
-    setDeciding((previous) => ({ ...previous, [key]: input }))
-    clearConflict(input)
-    decide.mutate(input)
+    }
   }
   return (
-    <V2SettingsGroup
-      title={<T>MCP thread cleanup</T>}
-      bodyClass="space-y-4 p-4"
-    >
+    <SettingsGroup title={<T>MCP thread cleanup</T>} bodyClass="space-y-4 p-4">
       <p class="text-sm text-muted-foreground">
         <T>
           Review suggestions to organize saved memories, combine related
@@ -263,7 +260,7 @@ function CleanupReview() {
           <div
             class="space-y-2 rounded-lg border p-3"
             data-testid="mcp-cleanup-proposal"
-            aria-busy={!!rowDecision(p.id)}
+            aria-busy={rowDecision(p.id) ? "true" : "false"}
           >
             <p class="text-sm font-medium">{t(cleanupActionLabel(p.action))}</p>
             <p class="break-words text-sm">{p.sourceTitle}</p>
@@ -325,7 +322,7 @@ function CleanupReview() {
       </For>
       <For each={applied()}>
         {(p) => (
-          <V2SettingsRow
+          <SettingsRow
             title={p.sourceTitle}
             description={t(msg("Cleanup applied"))}
           >
@@ -341,9 +338,9 @@ function CleanupReview() {
                 <T>Undo</T>
               </Show>
             </Button>
-          </V2SettingsRow>
+          </SettingsRow>
         )}
       </For>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

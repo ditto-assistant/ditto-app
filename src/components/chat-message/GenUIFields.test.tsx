@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
@@ -148,7 +149,9 @@ describe("GenUI field controls", () => {
     ))
 
     fireEvent.click(view.getByRole("radio", { name: /Townhouse/ }))
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Property type: Townhouse")
@@ -170,8 +173,11 @@ describe("GenUI field controls", () => {
     ))
 
     fireEvent.click(view.getByRole("checkbox", { name: /Garage/ }))
+    flush()
     fireEvent.click(view.getByRole("checkbox", { name: /Office/ }))
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Must have: Garage, Office")
@@ -188,7 +194,9 @@ describe("GenUI field controls", () => {
     ))
 
     fireEvent.click(view.getByRole("radio", { name: "Yes" }))
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Have pets: Yes")
@@ -221,10 +229,13 @@ describe("GenUI field controls", () => {
 
     const box = view.getByRole("combobox", { name: /Neighborhood/ })
     fireEvent.input(box, { target: { value: "well" } })
+    flush()
     // Only the match survives the filter, so it is what Enter takes.
     expect(view.getAllByRole("option")).toHaveLength(1)
     fireEvent.keyDown(box, { key: "Enter" })
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Neighborhood: Wellington")
@@ -258,8 +269,11 @@ describe("GenUI field controls", () => {
 
     const box = view.getByRole("combobox", { name: /Neighborhood/ })
     fireEvent.input(box, { target: { value: "Bellvue" } })
+    flush()
     fireEvent.blur(box)
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Neighborhood: Bellvue")
@@ -284,7 +298,9 @@ describe("GenUI field controls", () => {
     ))
 
     fireEvent.click(view.getByRole("radio", { name: /Other/ }))
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
     expect(
       await view.findByText('Say what "other" means for Style.')
     ).toBeInTheDocument()
@@ -293,7 +309,9 @@ describe("GenUI field controls", () => {
     fireEvent.input(view.getByLabelText(/Style — other/), {
       target: { value: "Split level" },
     })
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Style: Split level")
@@ -316,7 +334,9 @@ describe("GenUI field controls", () => {
     ))
 
     fireEvent.input(view.getByLabelText(/Bedrooms/), { target: { value: "9" } })
+    flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+    flush()
 
     expect(
       await view.findByText("Bedrooms must be at most 6.")
@@ -358,6 +378,7 @@ describe("GenUI field controls", () => {
     )
     const first = render(() => <GenUICard value={card} />)
     fireEvent.click(first.getByRole("checkbox", { name: /Yard/ }))
+    flush()
     first.unmount()
 
     const second = render(() => <GenUICard value={card} />)

@@ -921,7 +921,7 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     { timeout: 10_000 }
   )
   await page
-    .locator(".v2-settings-row-description", { hasText: "1 service on" })
+    .locator(".settings-row-description", { hasText: "1 service on" })
     .first()
     .waitFor({ state: "visible", timeout: 10_000 })
   const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
@@ -1002,9 +1002,9 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
     const gmail = apps
       .querySelector<HTMLButtonElement>(
-        '.v2-settings-row-open[aria-label="Open Gmail"]'
+        '.settings-row-open[aria-label="Open Gmail"]'
       )!
-      .closest(".v2-connection-row")!
+      .closest(".connection-row")!
     const dialog = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ].find((candidate) =>
@@ -1172,9 +1172,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
 
 async function runSettingsAccountQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
-  const account = page.locator(
-    '.v2-account-surface[data-main-surface="account"]'
-  )
+  const account = page.locator('.account-surface[data-main-surface="account"]')
   await account.waitFor({ state: "visible", timeout: 30_000 })
   await account
     .getByRole("button", { name: "Edit profile", exact: true })
@@ -1200,7 +1198,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     const input = element.querySelector<HTMLInputElement>(
       "input[name='firstName']"
     )
-    const card = input?.closest(".v2-settings-group")
+    const card = input?.closest(".settings-group")
     const main = document.querySelector("#main-content")
     if (!card || !input || !main)
       throw new Error("Account probe targets are not mounted")
@@ -1397,7 +1395,7 @@ async function runSettingsAccountQueryStability(page: Page) {
   })
   await accountCard.getByRole("button", { name: "Cancel", exact: true }).click()
   await page.waitForFunction(() =>
-    document.activeElement?.matches(".v2-account-edit-profile")
+    document.activeElement?.matches(".account-edit-profile")
   )
   // A microtask focus can be lost when Suspense swaps the overview back in.
   // Verify it remains focused after that handoff has painted.
@@ -1698,12 +1696,12 @@ async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
 
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  // Usage nests the whole settings surface inside its own `.v2-usage-page`
+  // Usage nests the whole settings surface inside its own `.usage-page`
   // scroller, which leaves `.settings-surface-scroll` inert at full content
   // height. The page element is an ancestor, so it still holds every control
   // this scenario drives — it is just the one that actually scrolls.
-  const panel = page.locator(".v2-usage-page")
-  await panel.locator(".v2-usage-provider-disclosure > summary").click()
+  const panel = page.locator(".usage-page")
+  await panel.locator(".usage-provider-disclosure > summary").click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -1714,10 +1712,9 @@ async function runSettingsUsageQueryStability(page: Page) {
   await keyInput.fill(`sk-${"u".repeat(48)}`)
   const baseURLInput = panel.getByRole("textbox", { name: "Base URL" })
   await baseURLInput.fill("https://example.invalid/v1")
-  const orgInput = panel.getByRole("textbox", {
-    name: "Credits to transfer to Omni Aura",
-  })
-  await orgInput.fill("123456")
+  // The org-usage card and its credit-transfer draft moved to the admin
+  // console (#3404, DITTO-1198); the provider-key form is the draft-bearing
+  // surface Usage still owns.
   await page.waitForFunction(
     () =>
       !window
@@ -1741,16 +1738,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     const keyInput = element.querySelector<HTMLInputElement>(
       "input[placeholder='Paste API key']"
     )
-    const orgInput = element.querySelector<HTMLInputElement>(
-      "input[aria-label='Credits to transfer to Omni Aura']"
-    )
-    const orgCard = element.querySelector(
-      "[data-testid='org-usage-sim-company']"
-    )
     const provider = Array.from(element.querySelectorAll("button")).find(
       (button) => button.textContent?.includes("OpenAI-compatible")
     )
-    if (!root || !keyInput || !orgInput || !orgCard || !provider)
+    if (!root || !keyInput || !provider)
       throw new Error("Usage probe targets are not mounted")
     element.scrollTop = Math.floor(
       (element.scrollHeight - element.clientHeight) * 0.42
@@ -1760,12 +1751,10 @@ async function runSettingsUsageQueryStability(page: Page) {
       panel: 0,
       root: 0,
       keyInput: 0,
-      orgInput: 0,
-      orgCard: 0,
       provider: 0,
     }
     const scrollEvents = [element.scrollTop]
-    const targets = { root, keyInput, orgInput, orgCard, provider }
+    const targets = { root, keyInput, provider }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
       (node.nodeType === Node.ELEMENT_NODE &&
@@ -1808,20 +1797,12 @@ async function runSettingsUsageQueryStability(page: Page) {
         samePanel: p.panel === element && p.panel.isConnected,
         sameRoot: p.root.isConnected,
         sameKeyInput: p.keyInput.isConnected,
-        sameOrgInput: p.orgInput.isConnected,
-        sameOrgCard: p.orgCard.isConnected,
         sameProvider: p.provider.isConnected,
         keyDraft: p.keyInput.value,
         baseURLDraft:
           element.querySelector<HTMLInputElement>("#provider-base-url")?.value,
-        orgDraft: p.orgInput.value,
         selectedProvider: p.provider.className.includes("border-primary"),
-        focused:
-          document.activeElement === p.keyInput
-            ? "key"
-            : document.activeElement === p.orgInput
-              ? "org"
-              : "other",
+        focused: document.activeElement === p.keyInput ? "key" : "other",
         removals: p.removals,
         scrollEvents: p.scrollEvents,
       }
@@ -1829,7 +1810,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   const expectedKey = `sk-${"u".repeat(48)}`
   const assertStable = (
     state: Awaited<ReturnType<typeof snapshot>>,
-    focus: "key" | "org",
+    focus: "key",
     phase: string
   ) => {
     if (
@@ -1837,12 +1818,9 @@ async function runSettingsUsageQueryStability(page: Page) {
       !state.samePanel ||
       !state.sameRoot ||
       !state.sameKeyInput ||
-      !state.sameOrgInput ||
-      !state.sameOrgCard ||
       !state.sameProvider ||
       state.keyDraft !== expectedKey ||
       state.baseURLDraft !== "https://example.invalid/v1" ||
-      state.orgDraft !== "123456" ||
       !state.selectedProvider ||
       state.focused !== focus ||
       Object.values<number>(state.removals).some((count) => count > 0)
@@ -1853,17 +1831,15 @@ async function runSettingsUsageQueryStability(page: Page) {
   const cases = [
     { source: "providers", focus: "key" },
     { source: "keys", focus: "key" },
-    { source: "companies", focus: "org" },
-    { source: "credits", focus: "org" },
-    { source: "usage", focus: "org" },
-    { source: "user", focus: "org" },
-    { source: "tiers", focus: "org" },
+    // Company credits and usage fed only the org card that moved to the
+    // admin console; nothing on this page observes them any more.
+    { source: "companies", focus: "key" },
+    { source: "user", focus: "key" },
+    { source: "tiers", focus: "key" },
   ] as const
   const subcases: Array<Record<string, unknown>> = []
   for (const item of cases) {
-    await (item.focus === "key" ? keyInput : orgInput).evaluate((el) =>
-      el.focus({ preventScroll: true })
-    )
+    await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
     await page.evaluate(
       ({ source, companyId }) =>
         void window.__dittoSimulator!.resetUsageQuery(source, companyId, 800),
@@ -1877,10 +1853,10 @@ async function runSettingsUsageQueryStability(page: Page) {
     assertStable(settled, item.focus, `after ${item.source} settled`)
     subcases.push({ source: item.source, pending, settled })
   }
-  await orgInput.evaluate((el) => el.focus({ preventScroll: true }))
+  await keyInput.evaluate((el) => el.focus({ preventScroll: true }))
   await page.evaluate(() => window.__dittoSimulator!.refetchUsage())
   const refetched = await snapshot()
-  assertStable(refetched, "org", "after normal refetch")
+  assertStable(refetched, "key", "after normal refetch")
   await panel.evaluate(() => (window as any).__dittoUsageProbe.dispose())
   return { before, subcases, refetched }
 }
@@ -2257,7 +2233,7 @@ async function runSettingsPassportResetStability(page: Page) {
     )
   })
   const before = await panel.evaluate((element) => {
-    // v2 renders this through V2SettingsActionRow, whose accessible name comes
+    // v2 renders this through SettingsActionRow, whose accessible name comes
     // from `ariaLabel` and whose visible text sits in child <span>s — there is
     // no <a> carrying the text any more, so a tag+text search found nothing and
     // the probe blew up on `undefined.isConnected`. Match the accessible name,
@@ -2697,7 +2673,7 @@ const SETTINGS_RETURN_TARGETS: Record<
     settings: "[data-main-surface='settings']",
     home: ".new-chat-surface",
   },
-  v2: { settings: "[data-main-surface='account']", home: ".v2-home-surface" },
+  v2: { settings: "[data-main-surface='account']", home: ".home-surface" },
 }
 
 async function runNewChatSettingsReturnFocusStability(
@@ -2788,7 +2764,7 @@ async function runNewChatSettingsReturnFocusStability(
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
  */
-async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
+async function runMobileTemporaryChatDraftIsolation(page: Page) {
   const threadId = "sim-history-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   // Launch already has a visible composer. Wait for this real fixture's scope
@@ -2831,30 +2807,29 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  if (await page.locator(".v2-studio-shell").count()) {
+  if (await page.locator(".studio-shell").count()) {
+    // "Back to agents" returns to the chat that was open (DITTO-1753). The
+    // pane no longer lists this older thread under its agent, so this is the
+    // user's way back to it.
     await openMobileAppMenu(page)
-    await page
-      .getByRole("dialog", { name: "App menu", exact: true })
-      .getByRole("navigation", { name: "Primary navigation", exact: true })
-      .getByRole("link", { name: "Chats", exact: true })
+    const appMenu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await appMenu
+      .getByRole("button", { name: "Back to agents", exact: true })
       .click()
-    await openMobileAppMenu(page)
-    const appMenu = page.getByRole("dialog", {
-      name: "App menu",
-      exact: true,
-    })
-    const expandDittoChats = appMenu.getByRole("button", {
-      name: "Expand Ditto chats",
-      exact: true,
-    })
-    if (await expandDittoChats.count()) await expandDittoChats.click()
-    const owningAgent = appMenu.locator(`[data-chat-agent-id="${threadId}"]`)
-    const expandAgentThreads = owningAgent.getByRole("button", {
-      name: "Expand Launch threads",
-      exact: true,
-    })
-    if (await expandAgentThreads.count()) await expandAgentThreads.click()
-    await owningAgent.locator(`[data-chat-thread-id="${threadId}"]`).click()
+    await appMenu.waitFor({ state: "detached", timeout: 30_000 })
+    await page.waitForFunction(
+      (id) => {
+        const surface = document
+          .querySelector("[data-main-surface]")
+          ?.getAttribute("data-main-surface")
+        return (
+          surface !== "temporary" &&
+          window.__dittoSimulator!.activeChat().threadId === id
+        )
+      },
+      threadId,
+      { timeout: 30_000 }
+    )
   } else {
     await openAgentChatDirectory(page)
     const contacts = page.getByRole("region", {
@@ -2939,12 +2914,12 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
- * legacy ThreadDrawer with the mixed App menu and `.v2-mobile-sidebar`, but
+ * legacy ThreadDrawer with the mixed App menu and `.mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
  * must never remove `#main-content` (that remount is what loses scroll + focus
  * across every surface at once).
  */
-async function runV2MobileSidebarColdSettingsStability(page: Page) {
+async function runMobileSidebarColdSettingsStability(page: Page) {
   await clearPersistedQueryCache(page)
   await page.goto(simulatorUrlWithSearch({ shell: "v2" }), {
     waitUntil: "commit",
@@ -2959,7 +2934,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   await dismissBlockingOverlays(page)
   await installStabilityProbe(page)
 
-  // V2_DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
+  // DESKTOP_MEDIA_QUERY — below it the drawer is the sole route into
   // settings, which is exactly the path this scenario protects.
   const isMobileLayout = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
@@ -3050,14 +3025,15 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
         : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  // Agents & AI and Connections are the two halves of the rail's Customize
-  // entry; the page's switch picks the half.
-  await menu
-    .getByRole(destination === "Settings" ? "button" : "link", {
-      name: destination === "Settings" ? "Settings" : "Customize",
-      exact: true,
-    })
-    .click()
+  // Agents & AI and Connections are the two halves of Customize, which is a
+  // launcher item since the rail left the drawer (DITTO-1753); the page's
+  // switch picks the half. Settings stays the drawer's footer gear.
+  if (destination === "Settings") {
+    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+  } else {
+    await menu.getByRole("button", { name: /^Apps, code and tools/ }).click()
+    await page.getByRole("menuitem", { name: "Customize", exact: true }).click()
+  }
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,
@@ -3098,7 +3074,7 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
 
 async function mobileSettingsLayoutSnapshot(page: Page) {
   return page.evaluate(() => {
-    const surface = document.querySelector<HTMLElement>(".v2-settings-surface")
+    const surface = document.querySelector<HTMLElement>(".settings-surface")
     const content = surface?.querySelector<HTMLElement>(
       ".settings-surface-content"
     )
@@ -3106,7 +3082,7 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
       ".settings-surface-scroll"
     )
     const redundantHeader = surface?.querySelector<HTMLElement>(
-      ".v2-settings-depth-header"
+      ".settings-depth-header"
     )
     if (!surface || !content || !scroll) {
       throw new Error("mobile Settings layout probe targets are not mounted")
@@ -3184,7 +3160,7 @@ async function mobileSettingsLayoutSnapshot(page: Page) {
   })
 }
 
-async function runV2MobileSettingsResponsiveLayout(
+async function runMobileSettingsResponsiveLayout(
   page: Page,
   expectedViewport: { width: number; height: number }
 ) {
@@ -3281,7 +3257,7 @@ async function runV2MobileSettingsResponsiveLayout(
  * no features refetch can remount the shell, so a future gate that reads the
  * features query above the shell cannot silently reintroduce the flash.
  */
-async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
+async function runPersistedReloadFeaturesRefetchStability(page: Page) {
   // The harness's waitForSimulator already loaded the app once; give the
   // persister's 1s write throttle time to flush the warm cache to IndexedDB.
   await page.waitForTimeout(3_000)
@@ -3326,9 +3302,9 @@ async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
  * their own image. Text sends never showed it, which is why this is pinned here
  * with a real paste-and-send.
  */
-async function runV2ConnectorMediaSendStaysPinned(page: Page) {
+async function runConnectorMediaSendStaysPinned(page: Page) {
   await openSimulatorConnectorThread(page)
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
   await field.click()
 
   // A real clipboard paste of a real PNG: the composer's paste path, the
@@ -3345,7 +3321,7 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
     const data = new DataTransfer()
     data.items.add(new File([png], "image.png", { type: "image/png" }))
     document
-      .querySelector("[data-testid=v2-connector-composer] textarea")!
+      .querySelector("[data-testid=connector-composer] textarea")!
       .dispatchEvent(
         new ClipboardEvent("paste", { clipboardData: data, bubbles: true })
       )
@@ -3363,7 +3339,7 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
   // difference. Captured immediately before Enter so nothing else can land in
   // between.
   const preSendBlobs = await page.evaluate(() =>
-    [...document.querySelectorAll(".v2-connector-attachment-image")]
+    [...document.querySelectorAll(".connector-attachment-image")]
       .map((image) => (image as HTMLImageElement).src)
       .filter((src) => src.startsWith("blob:"))
   )
@@ -3373,10 +3349,10 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
 
   const state = await page.evaluate((pre: string[]) => {
     const scroller = document.querySelector(
-      ".v2-connector-chat-scroll"
+      ".connector-chat-scroll"
     ) as HTMLElement | null
     const images = [
-      ...document.querySelectorAll(".v2-connector-attachment-image"),
+      ...document.querySelectorAll(".connector-attachment-image"),
     ] as HTMLImageElement[]
     // Identify the just-sent image by its local object-URL preview rather than
     // by DOM position, because position here depends on the WALL CLOCK.
@@ -3459,19 +3435,32 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
  */
 async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
-  const composer = page.locator("[data-testid=v2-connector-composer] textarea")
+  const composer = page.locator("[data-testid=connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // The sole narrow directory is in the drawer. Open it without changing the
-  // underlying surface; the gestures below drive the real connector UI.
+  // Messaging apps left the agent list for the launcher (DITTO-1753):
+  // "Apps, code and tools" -> Telegram drills the pane into Telegram's chats.
+  // On a narrow layout the pane is the App menu drawer, which stays open on
+  // an app choice so the drilled-in chat list is right there; only picking
+  // the chat closes it.
   const narrow = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
   )
-  if (narrow) {
-    await openAgentChatDirectory(page)
-  }
-  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  const pane = () =>
+    narrow
+      ? page.getByRole("dialog", { name: "App menu", exact: true })
+      : page.locator(".studio-panel")
+  if (narrow) await openMobileAppMenu(page)
+  const thread = pane()
+    .locator("section.bot-threads")
+    .getByText("Aurora Launch Crew", { exact: false })
+    .first()
   if (!(await thread.isVisible().catch(() => false))) {
-    await page.getByText("Telegram", { exact: false }).first().click()
+    await pane()
+      .getByRole("button", { name: /^Apps, code and tools/ })
+      .filter({ visible: true })
+      .first()
+      .click()
+    await page.getByRole("menuitem", { name: /^Telegram\b/ }).click()
     await thread.waitFor({ state: "visible", timeout: 30_000 })
   }
   await thread.click()
@@ -3479,7 +3468,7 @@ async function openSimulatorConnectorThread(page: Page) {
 }
 
 /** Hovering an action rail must not resize a row or move the reader's anchor. */
-async function runV2ConnectorHoverGeometry(page: Page) {
+async function runConnectorHoverGeometry(page: Page) {
   const coverage = new Set<string>()
   const checks: Array<Record<string, unknown>> = []
   let historyChecks = 0
@@ -3500,15 +3489,13 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       sessionId
     )
     const stream = page.locator(
-      `.v2-connector-chat-stream[data-platform="${platform}"]`
+      `.connector-chat-stream[data-platform="${platform}"]`
     )
     await stream.waitFor({ state: "visible", timeout: 10_000 })
     if (platform === "telegram") {
       // The hand-written fixture has no long outgoing text. Send one synthetic
       // simulator message so the same renderer is measured with wrapped text.
-      const composer = page.locator(
-        "[data-testid=v2-connector-composer] textarea"
-      )
+      const composer = page.locator("[data-testid=connector-composer] textarea")
       await composer.fill(
         "Hover geometry fixture: this outgoing message deliberately wraps across several lines so its bubble, the action row underneath it, and the messages nearby can be measured while the pointer moves between them."
       )
@@ -3519,9 +3506,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
     }
     // The surface follows the bottom on cold open. A real upward wheel gesture
     // releases that latch before the history rows are measured.
-    const scrollBox = await page
-      .locator(".v2-connector-chat-scroll")
-      .boundingBox()
+    const scrollBox = await page.locator(".connector-chat-scroll").boundingBox()
     if (!scrollBox) throw new Error(`${platform}: missing transcript scroller`)
     await page.mouse.move(
       scrollBox.x + scrollBox.width / 2,
@@ -3547,7 +3532,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
                 !!markdown &&
                 lineHeight > 0 &&
                 markdown.getBoundingClientRect().height > lineHeight * 1.5,
-              hasActions: !!row.querySelector(".v2-connector-message-actions"),
+              hasActions: !!row.querySelector(".connector-message-actions"),
               hasBubble: !!bubble,
             }
           })
@@ -3586,7 +3571,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       const snapshot = () =>
         page.evaluate((id) => {
           const scroller = document.querySelector<HTMLElement>(
-            ".v2-connector-chat-scroll"
+            ".connector-chat-scroll"
           )!
           const rows = [
             ...scroller.querySelectorAll<HTMLElement>(
@@ -3598,7 +3583,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
           )!
           const bubble = target.querySelector<HTMLElement>(".connector-bubble")!
           const bar = target.querySelector<HTMLElement>(
-            ".v2-connector-message-actions"
+            ".connector-message-actions"
           )!
           const bubbleRect = bubble.getBoundingClientRect()
           return {
@@ -3625,11 +3610,9 @@ async function runV2ConnectorHoverGeometry(page: Page) {
       // permanent 32px blank slot fails even when hover itself is stable.
       const restingRailSpace = await row.evaluate((element) => {
         const rail = element.querySelector<HTMLElement>(
-          ".v2-connector-message-actions"
+          ".connector-message-actions"
         )!
-        const scroller = element.closest<HTMLElement>(
-          ".v2-connector-chat-scroll"
-        )!
+        const scroller = element.closest<HTMLElement>(".connector-chat-scroll")!
         const rowHeight = element.getBoundingClientRect().height
         const scrollHeight = scroller.scrollHeight
         const display = rail.style.display
@@ -3681,7 +3664,7 @@ async function runV2ConnectorHoverGeometry(page: Page) {
         throw new Error(`${platform} ${rowInfo.id}: reply action has no target`)
       }
       const railBox = await row
-        .locator(".v2-connector-message-actions")
+        .locator(".connector-message-actions")
         .boundingBox()
       if (
         !railBox ||
@@ -3835,9 +3818,9 @@ async function runV2ConnectorHoverGeometry(page: Page) {
  * posts but never re-renders, a reply that loses its quote, a mention picker
  * that steals the Enter key from the send.
  */
-async function runV2ConnectorMessageParity(page: Page) {
+async function runConnectorMessageParity(page: Page) {
   await openSimulatorConnectorThread(page)
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
 
   // --- reactions: the fixture thread ships one, and it must toggle.
   const pills = page.getByTestId("message-reactions").first()
@@ -3918,9 +3901,7 @@ async function runV2ConnectorMessageParity(page: Page) {
     await messageRow.evaluate(
       (row) =>
         new Promise<void>((resolve, reject) => {
-          const scroller = row.closest<HTMLElement>(
-            ".v2-connector-chat-scroll"
-          )!
+          const scroller = row.closest<HTMLElement>(".connector-chat-scroll")!
           const timeout = window.setTimeout(() => {
             scroller.removeEventListener("scroll", moved)
             reject(
@@ -4050,7 +4031,7 @@ async function runV2ConnectorMessageParity(page: Page) {
     replyQuotes: document.querySelectorAll("[data-testid=reply-quote]").length,
     draft: (
       document.querySelector(
-        "[data-testid=v2-connector-composer] textarea"
+        "[data-testid=connector-composer] textarea"
       ) as HTMLTextAreaElement | null
     )?.value,
   }))
@@ -4091,8 +4072,8 @@ async function runV2ConnectorMessageParity(page: Page) {
  *
  * Records draft LENGTH only — never contents.
  */
-async function runV2ConnectorReplySurvivesRemount(page: Page) {
-  const FIELD = "textarea.v2-connector-composer-field"
+async function runConnectorReplySurvivesRemount(page: Page) {
+  const FIELD = "textarea.connector-composer-field"
   await openSimulatorConnectorThread(page)
 
   // Identity probe: a WeakMap-assigned id on the textarea is what tells a
@@ -4194,7 +4175,7 @@ async function runV2ConnectorReplySurvivesRemount(page: Page) {
   }
 }
 
-async function runV2ConnectorTypingIndicators(page: Page) {
+async function runConnectorTypingIndicators(page: Page) {
   await openSimulatorConnectorThread(page)
   const sessionID = "external:telegram-sim-1"
 
@@ -4250,7 +4231,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
   }
 
   // --- outbound: typing in the composer tells the platform, once.
-  const field = page.locator("[data-testid=v2-connector-composer] textarea")
+  const field = page.locator("[data-testid=connector-composer] textarea")
   await field.click()
   await field.type("hey there")
   await page.waitForTimeout(400)
@@ -4288,7 +4269,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * a DM time follows the run, neither overlapping its content. Every count is
  * reported and required, so renamed selectors cannot pass with no coverage.
  */
-async function assertV2ConnectorTouchLayout(page: Page) {
+async function assertConnectorTouchLayout(page: Page) {
   const result = await page.evaluate(() => {
     const failures: string[] = []
     const rendered = (element: Element) => {
@@ -4310,7 +4291,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
     for (const row of rows) {
       const id = row.getAttribute("data-message-id") ?? "?"
       const rowRect = row.getBoundingClientRect()
-      const bar = row.querySelector(".v2-connector-message-actions")
+      const bar = row.querySelector(".connector-message-actions")
       if (bar) {
         bars += 1
         const barRect = bar.getBoundingClientRect()
@@ -4318,7 +4299,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           failures.push(`${id}: action bar occupies ${barRect.width}px`)
         }
         for (const button of bar.querySelectorAll(
-          ".v2-connector-message-action"
+          ".connector-message-action"
         )) {
           const rect = button.getBoundingClientRect()
           if (rect.width > 2 || rect.height > 2) {
@@ -4355,10 +4336,10 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       }
       const authorTime =
         row
-          .closest(".v2-connector-chat")
+          .closest(".connector-chat")
           ?.getAttribute("data-conversation-layout") === "channel" &&
         !row.classList.contains("is-unattributed")
-      const times = column.querySelectorAll(".v2-connector-time")
+      const times = column.querySelectorAll(".connector-time")
       const expectedTimes = authorTime
         ? Number(!row.classList.contains("is-continuation"))
         : Number(row.classList.contains("is-run-end"))
@@ -4373,7 +4354,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           failures.push(`${id}: time is not visible`)
         } else if (
           (authorTime
-            ? !time.closest(".v2-connector-author-line") ||
+            ? !time.closest(".connector-author-line") ||
               timeRect.bottom > bubbleRect.top + 1
             : time.parentElement !== column ||
               timeRect.top < bubbleRect.bottom - 1) ||
@@ -4385,13 +4366,13 @@ async function assertV2ConnectorTouchLayout(page: Page) {
       }
       // Reactions remain inside the bubble without a timestamp competing for
       // their last row.
-      const pillRow = row.querySelector(".v2-connector-reactions")
+      const pillRow = row.querySelector(".connector-reactions")
       if (pillRow) {
         reacted += 1
         if (pillRow.parentElement !== bubble) {
           failures.push(`${id}: reactions are outside the bubble`)
         }
-        for (const pill of pillRow.querySelectorAll(".v2-connector-reaction")) {
+        for (const pill of pillRow.querySelectorAll(".connector-reaction")) {
           const pillRect = pill.getBoundingClientRect()
           if (
             pillRect.left < bubbleRect.left - 1 ||
@@ -4402,7 +4383,7 @@ async function assertV2ConnectorTouchLayout(page: Page) {
           }
         }
       }
-      for (const stray of column.querySelectorAll(".v2-connector-hover-time")) {
+      for (const stray of column.querySelectorAll(".connector-hover-time")) {
         if (rendered(stray)) {
           failures.push(`${id}: hover-only time is visible on mobile`)
         }
@@ -4444,9 +4425,9 @@ async function assertV2ConnectorTouchLayout(page: Page) {
  * 3. a tap gesture that fights scrolling,
  * 4. reaction layout changes retargeting a compatibility click to an image.
  */
-async function runV2ConnectorTouchGestures(page: Page) {
+async function runConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
-  await assertV2ConnectorTouchLayout(page)
+  await assertConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("touch gesture scenario has no viewport")
@@ -4525,7 +4506,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       // A media tap intentionally opens its viewer, not the bubble menu.
       // Choose text-only content so any opened viewer is an unintended
       // compatibility click, not an intentional tap on a media attachment.
-      .filter({ hasNot: page.locator(".v2-connector-attachment") })
+      .filter({ hasNot: page.locator(".connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
     const messageID = await plainRow.getAttribute("data-message-id")
@@ -4645,7 +4626,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
     }
     // Telegram's order: reactions above the actions.
-    const reactionBar = menu.locator(".v2-connector-menu-reactions")
+    const reactionBar = menu.locator(".connector-menu-reactions")
     if (!(await reactionBar.isVisible())) {
       throw new Error("the tapped menu has no reaction bar")
     }
@@ -4674,12 +4655,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // belongs to the shell header, and tapping it would navigate.
     phase = "dismiss menu via composer"
     const composerBox = await page
-      .locator("[data-testid=v2-connector-composer] textarea")
+      .locator("[data-testid=connector-composer] textarea")
       .boundingBox()
     if (!composerBox || menuBox.y + menuBox.height > composerBox.y) {
       throw new Error("the message menu covers the composer dismissal target")
     }
-    await page.locator("[data-testid=v2-connector-composer] textarea").tap()
+    await page.locator("[data-testid=connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
     // --- 2. TWO taps react, exactly once, with no menu ---------------------
@@ -4785,7 +4766,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // menu now follows its row instead. Asserting the scroll DELTA is what
     // makes this step falsifiable: a synthetic `scroll` event on a container
     // that never moved would pass against any implementation.
-    const scroller = page.locator(".v2-connector-chat-scroll")
+    const scroller = page.locator(".connector-chat-scroll")
     phase = "tap then scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
@@ -4902,7 +4883,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const replyContext = page.getByTestId("composer-context")
     const rowSwipeState = () =>
       row.evaluate((element) => {
-        const glyph = element.querySelector(".v2-connector-swipe-reply")
+        const glyph = element.querySelector(".connector-swipe-reply")
         const glyphRect = glyph?.getBoundingClientRect()
         return {
           swiping: element.classList.contains("is-swiping"),
@@ -4964,7 +4945,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     ) {
       throw new Error(`the row did not settle: ${JSON.stringify(settled)}`)
     }
-    await page.locator(".v2-connector-compose-context-cancel").first().click()
+    await page.locator(".connector-compose-context-cancel").first().click()
     await replyContext.waitFor({ state: "hidden", timeout: 5_000 })
     await touch.detach()
 
@@ -5024,7 +5005,7 @@ async function measureTouchTarget(
   return { width: box.width, height: box.height }
 }
 
-async function runV2NewTaskTouchTargets(page: Page) {
+async function runNewTaskTouchTargets(page: Page) {
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("New Task geometry viewport is unavailable")
   const coarsePointer = await page.evaluate(
@@ -5938,7 +5919,7 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   // Integrations now lives inside the directory's native disclosure; a
   // <summary> is not exposed as a button in every browser accessibility tree.
-  await panel.locator(".v2-agent-integrations-disclosure > summary").click()
+  await panel.locator(".agent-integrations-disclosure > summary").click()
   const connectionRow = panel
     .getByTestId("agent-connection-row")
     .filter({ hasText: "Claude Desktop" })
@@ -6190,9 +6171,7 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("archived")
   )
-  const panel = page.locator(
-    '[data-main-surface="archived"] .v2-settings-detail'
-  )
+  const panel = page.locator('[data-main-surface="archived"] .settings-detail')
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   await page.evaluate(() =>
     window.__dittoSimulator!.selectDittosGraph("omniaura")
@@ -7430,18 +7409,18 @@ async function main() {
     {
       id: "v2-persisted-reload-features-refetch-keeps-main-content",
       shell: "v2" as const,
-      run: () => runV2PersistedReloadFeaturesRefetchStability(page),
+      run: () => runPersistedReloadFeaturesRefetchStability(page),
     },
     {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+      run: () => runMobileSidebarColdSettingsStability(mobilePage),
     },
     {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2" as const,
-      run: () => runV2ConnectorMediaSendStaysPinned(page),
+      run: () => runConnectorMediaSendStaysPinned(page),
     },
     {
       /**
@@ -7459,24 +7438,24 @@ async function main() {
        */
       id: "v2-connector-reply-survives-remount-without-navigation",
       shell: "v2" as const,
-      run: () => runV2ConnectorReplySurvivesRemount(page),
+      run: () => runConnectorReplySurvivesRemount(page),
     },
     {
       id: "v2-connector-typing-indicators",
       shell: "v2" as const,
-      run: () => runV2ConnectorTypingIndicators(page),
+      run: () => runConnectorTypingIndicators(page),
     },
     {
       id: "v2-connector-message-parity",
       page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(connectorParityPage),
+      run: () => runConnectorMessageParity(connectorParityPage),
     },
     {
       id: "v2-connector-hover-geometry",
       page: connectorHoverPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorHoverGeometry(connectorHoverPage),
+      run: () => runConnectorHoverGeometry(connectorHoverPage),
     },
     {
       /**
@@ -7488,20 +7467,20 @@ async function main() {
       id: "v2-connector-touch-gestures",
       page: touchPortraitPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorTouchGestures(touchPortraitPage),
+      run: () => runConnectorTouchGestures(touchPortraitPage),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",
       page: mobilePage,
       shell: "v2" as const,
-      run: () => runV2MobileTemporaryChatDraftIsolation(mobilePage),
+      run: () => runMobileTemporaryChatDraftIsolation(mobilePage),
     },
     {
       id: "v2-mobile-settings-layout-320",
       page: narrowPhonePage,
       shell: "v2" as const,
       run: () =>
-        runV2MobileSettingsResponsiveLayout(narrowPhonePage, {
+        runMobileSettingsResponsiveLayout(narrowPhonePage, {
           width: 320,
           height: 568,
         }),
@@ -7511,7 +7490,7 @@ async function main() {
       page: mobilePage,
       shell: "v2" as const,
       run: () =>
-        runV2MobileSettingsResponsiveLayout(mobilePage, {
+        runMobileSettingsResponsiveLayout(mobilePage, {
           width: 390,
           height: 844,
         }),
@@ -7536,13 +7515,13 @@ async function main() {
       id: "v2-mobile-new-task-touch-targets",
       page: touchPortraitPage,
       shell: "v2" as const,
-      run: () => runV2NewTaskTouchTargets(touchPortraitPage),
+      run: () => runNewTaskTouchTargets(touchPortraitPage),
     },
     {
       id: "v2-mobile-landscape-new-task-controls-reachable",
       page: touchLandscapePage,
       shell: "v2" as const,
-      run: () => runV2NewTaskTouchTargets(touchLandscapePage),
+      run: () => runNewTaskTouchTargets(touchLandscapePage),
     },
   ].filter((scenario) => selected(scenario.id))
 

@@ -11,19 +11,19 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createStore,
   For,
-  type JSX,
   Match,
-  on,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
 } from "solid-js"
-import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
+import { queryData } from "@/lib/queryData"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
@@ -175,6 +175,7 @@ import {
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
+import type { JSX } from "@solidjs/web"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -386,10 +387,10 @@ export const WorkflowEditor: Component<{
     if (!s || s.runMode !== "recurring" || !s.cron) return
     // Only over a schedule the person hasn't set themselves.
     if (f.runMode !== "manual" && !scheduleSuggested()) return
-    set({
-      runMode: "cron",
-      cronExpr: s.cron,
-      timezone: s.timezone || browserTimezone(),
+    set((state) => {
+      state.runMode = "cron"
+      state.cronExpr = s.cron!
+      state.timezone = s.timezone || browserTimezone()
     })
     setSuggested({ cron: s.cron, note: s.note })
     setCronOpen(false)
@@ -404,7 +405,10 @@ export const WorkflowEditor: Component<{
     setRenaming(true)
   }
   const finishRename = (keep: boolean) => {
-    if (!keep || !f.name.trim()) set("name", nameBeforeRename)
+    if (!keep || !f.name.trim())
+      set((s) => {
+        s.name = nameBeforeRename
+      })
     setRenaming(false)
     queueMicrotask(() => document.getElementById("wf-title-button")?.focus())
   }
@@ -467,7 +471,10 @@ export const WorkflowEditor: Component<{
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
-  if (props.seedDraftId && !props.existing) draft.setDraftId(props.seedDraftId)
+  onSettled(() => {
+    if (props.seedDraftId && !props.existing)
+      draft.setDraftId(props.seedDraftId)
+  })
 
   const saving = () =>
     leaving() ||
@@ -673,21 +680,40 @@ export const WorkflowEditor: Component<{
               !cronError(brief.cron) &&
               f.runMode === "manual"
             ) {
-              set("cronExpr", brief.cron)
-              set("runMode", "cron")
+              set((s) => {
+                s.cronExpr = brief.cron!
+              })
+              set((s) => {
+                s.runMode = "cron"
+              })
             }
-            if (brief.name && !f.name.trim()) set("name", brief.name)
+            if (brief.name && !f.name.trim())
+              set((s) => {
+                s.name = brief.name!
+              })
             const before = { cronExpr, runMode, name }
             const after = {
-              cronExpr: f.cronExpr,
-              runMode: f.runMode,
-              name: f.name,
+              cronExpr:
+                brief.cron && !cronError(brief.cron) && runMode === "manual"
+                  ? brief.cron
+                  : cronExpr,
+              runMode:
+                brief.cron && !cronError(brief.cron) && runMode === "manual"
+                  ? "cron"
+                  : runMode,
+              name: brief.name && !name.trim() ? brief.name : name,
             }
             // Only what the person has not touched since goes back.
             undoPlanFill = () => {
               if (f.runMode === after.runMode && f.cronExpr === after.cronExpr)
-                set({ runMode: before.runMode, cronExpr: before.cronExpr })
-              if (f.name === after.name) set("name", before.name)
+                set((s) => {
+                  s.runMode = before.runMode
+                  s.cronExpr = before.cronExpr
+                })
+              if (f.name === after.name)
+                set((s) => {
+                  s.name = before.name
+                })
             }
           }
         }
@@ -818,7 +844,10 @@ export const WorkflowEditor: Component<{
       }
       // Keep the user's name if they've already set one; otherwise adopt the
       // drafted name.
-      if (reply.name.trim() && !f.name.trim()) set("name", d.name)
+      if (reply.name.trim() && !f.name.trim())
+        set((s) => {
+          s.name = d.name
+        })
       if (chat) {
         setToolsNotInTrace(reply.toolsNotInTrace ?? [])
         applySuggestedSchedule(reply.suggestedSchedule)
@@ -832,20 +861,24 @@ export const WorkflowEditor: Component<{
         const spec = withDescription(d.spec)
         if (h) h.load(spec)
         else goAdvanced(spec)
-        outline.adopt(reply.outline)
+        queueMicrotask(() => outline.adopt(reply.outline))
         return
       }
       if (d.needsGraph) {
         goAdvanced(withDescription(d.spec))
-        outline.adopt(reply.outline)
+        queueMicrotask(() => outline.adopt(reply.outline))
         return
       }
       // Linear draft in simple mode → fill the step list (and the things that
       // change each time) right here.
-      set("inputs", toEditorInputs(d.spec.inputSchema))
-      set("steps", toWFSteps(d.steps))
+      set((s) => {
+        s.inputs = toEditorInputs(d.spec.inputSchema)
+      })
+      set((s) => {
+        s.steps = toWFSteps(d.steps)
+      })
       setDescription(draftDescription(d.spec.description))
-      outline.adopt(reply.outline)
+      queueMicrotask(() => outline.adopt(reply.outline))
     } catch {
       if (!attempt.stopped)
         setGenError(t(msg("Couldn't draft a workflow — try again.")))
@@ -874,20 +907,18 @@ export const WorkflowEditor: Component<{
       : undefined
 
   const addStep = () =>
-    set(
-      "steps",
-      produce((s) => s.push(blankStep()))
-    )
+    set((s) => {
+      s.steps.push(blankStep())
+    })
   const removeStep = (id: number) =>
-    set("steps", (s) => (s.length > 1 ? s.filter((x) => x.id !== id) : s))
+    set((s) => {
+      if (s.steps.length > 1) s.steps = s.steps.filter((x) => x.id !== id)
+    })
   const setStep = (id: number, patch: Partial<WFStep>) =>
-    set(
-      "steps",
-      produce((s) => {
-        const i = s.findIndex((x) => x.id === id)
-        if (i >= 0) Object.assign(s[i], patch)
-      })
-    )
+    set((s) => {
+      const step = s.steps.find((x) => x.id === id)
+      if (step) Object.assign(step, patch)
+    })
 
   // ---- Tools a step runs on its own ---------------------------------------
   // A step's autoApproveTools run without stopping to ask. Taking one back
@@ -986,20 +1017,18 @@ export const WorkflowEditor: Component<{
 
   // ---- Things that change each time --------------------------------------
   const setInput = (id: number, patch: Partial<EditorInput>) =>
-    set(
-      "inputs",
-      produce((list) => {
-        const i = list.findIndex((x) => x.id === id)
-        if (i >= 0) Object.assign(list[i], patch)
-      })
-    )
+    set((s) => {
+      const input = s.inputs.find((x) => x.id === id)
+      if (input) Object.assign(input, patch)
+    })
   const addInput = () =>
-    set(
-      "inputs",
-      produce((list) => list.push(blankEditorInput(nextInputId++)))
-    )
+    set((s) => {
+      s.inputs.push(blankEditorInput(nextInputId++))
+    })
   const removeInput = (id: number) =>
-    set("inputs", (list) => list.filter((x) => x.id !== id))
+    set((s) => {
+      s.inputs = s.inputs.filter((x) => x.id !== id)
+    })
   // The Name field edits the label. A new input's machine name follows its
   // label until the person leaves the field (or a step starts reading it, or
   // the workflow is saved); from then on it is fixed, so renaming an input
@@ -1171,7 +1200,9 @@ export const WorkflowEditor: Component<{
   // that the outline does not: a tool that needs an OK, a draft Ditto could
   // not finish, or a tool the chat it came from never used.
   // A saved workflow opens on the outline of its plan.
-  if (props.seedPlan) outline.adopt(props.seedPlan.outline)
+  onSettled(() => {
+    if (props.seedPlan) outline.adopt(props.seedPlan.outline)
+  })
   // What the workflow does in one sentence: the plan's, which a change made
   // through the plan rewrites and a saved workflow brings back with it.
   const taskSentence = () => {
@@ -1453,8 +1484,12 @@ export const WorkflowEditor: Component<{
       if (h && graph) h.load(spec)
       else goAdvanced(spec)
     } else {
-      set("inputs", toEditorInputs(fix.draft.spec.inputSchema))
-      set("steps", toWFSteps(fix.draft.steps))
+      set((s) => {
+        s.inputs = toEditorInputs(fix.draft.spec.inputSchema)
+      })
+      set((s) => {
+        s.steps = toWFSteps(fix.draft.steps)
+      })
       setDescription(draftDescription(fix.draft.spec.description))
     }
     setUsedFix({ note: fix.note, changed: fix.changed, originalKey, before })
@@ -1466,8 +1501,12 @@ export const WorkflowEditor: Component<{
     const used = usedFix()
     if (!used) return
     const { before } = used
-    set("inputs", before.inputs)
-    set("steps", before.steps)
+    set((s) => {
+      s.inputs = before.inputs
+    })
+    set((s) => {
+      s.steps = before.steps
+    })
     setDescription(before.description)
     if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
     else {
@@ -1577,26 +1616,20 @@ export const WorkflowEditor: Component<{
   }
   // How each try ended, once.
   createEffect(
-    on(
-      () => rehearsal.phase(),
-      (phase) => {
-        if (phase === "done") {
-          const view = untrack(tryView)
-          if (view && view.status !== "running")
-            trackWorkflow({
-              action: "try_result",
-              verdict: view.status,
-              repair_offered: !!untrack(offeredFix),
-            })
-        } else if (
-          phase === "error" ||
-          phase === "limit" ||
-          phase === "timeout"
-        )
-          trackWorkflow({ action: "try_result", verdict: phase })
-      },
-      { defer: true }
-    )
+    () => rehearsal.phase(),
+    (phase) => {
+      if (phase === "done") {
+        const view = untrack(tryView)
+        if (view && view.status !== "running")
+          trackWorkflow({
+            action: "try_result",
+            verdict: view.status,
+            repair_offered: !!untrack(offeredFix),
+          })
+      } else if (phase === "error" || phase === "limit" || phase === "timeout")
+        trackWorkflow({ action: "try_result", verdict: phase })
+    },
+    { defer: true }
   )
 
   // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
@@ -1604,26 +1637,22 @@ export const WorkflowEditor: Component<{
   // creates an empty draft.
   if (!isEdit()) {
     createEffect(
-      on(
-        () => recipeSpec(),
-        (spec) => {
-          if (spec && user()?.uid === editorUserID) draft.autosave(spec)
-        },
-        { defer: true }
-      )
+      () => recipeSpec(),
+      (spec) => {
+        if (spec && user()?.uid === editorUserID) draft.autosave(spec)
+      },
+      { defer: true }
     )
   }
 
   // The backend's reason goes stale once the workflow changes.
   createEffect(
-    on(
-      () => recipeSpec(),
-      () => {
-        setServerError("")
-        setNeedsOk(null)
-      },
-      { defer: true }
-    )
+    () => recipeSpec(),
+    () => {
+      setServerError("")
+      setNeedsOk(null)
+    },
+    { defer: true }
   )
 
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
@@ -1656,12 +1685,10 @@ export const WorkflowEditor: Component<{
   })
   onCleanup(unregisterLeaveGuard)
   createEffect(
-    on(
-      () => user()?.uid,
-      (uid) => {
-        if (uid !== editorUserID) unregisterLeaveGuard()
-      }
-    )
+    () => user()?.uid,
+    (uid) => {
+      if (uid !== editorUserID) unregisterLeaveGuard()
+    }
   )
   const requestClose = () => runAfterSurfaceLeave(() => props.onDone())
 
@@ -1694,7 +1721,9 @@ export const WorkflowEditor: Component<{
     // The graph editor has no step card to ask on; the sentence says it.
     if (!graph) {
       const step = f.steps[refusal.step - 1]
-      setNeedsOk({ stepId: step.id, tools: refusal.tools, error: err, raw })
+      const ask = { stepId: step.id, tools: refusal.tools, error: err, raw }
+      setNeedsOk(ask)
+      return ask
     }
   }
 
@@ -1711,11 +1740,11 @@ export const WorkflowEditor: Component<{
   const [scheduleUnsaved, setScheduleUnsaved] = createSignal(false)
   // Any change to "When it runs" makes the next press a fresh attempt.
   createEffect(
-    on(
-      () => [f.runMode, f.cronExpr, f.runAt, f.timezone],
-      () => setScheduleUnsaved(false),
-      { defer: true }
-    )
+    () => [f.runMode, f.cronExpr, f.runAt, f.timezone],
+    () => {
+      setScheduleUnsaved(false)
+    },
+    { defer: true }
   )
   const openCreated = () => {
     const recipeId = createdId()
@@ -1761,10 +1790,9 @@ export const WorkflowEditor: Component<{
       if (created && created.specKey === specKey) {
         // Already written exactly like this: only the schedule is left.
       } else if (recipeId) {
-        await updateRecipe.mutateAsync({ id: recipeId, spec })
+        await updateRecipe.mutate({ id: recipeId, spec })
       } else {
-        recipeId = (await createRecipe.mutateAsync({ ...spec, idempotencyKey }))
-          .id
+        recipeId = (await createRecipe.mutate({ ...spec, idempotencyKey })).id
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
@@ -1791,7 +1819,7 @@ export const WorkflowEditor: Component<{
         switch (plan.automation) {
           case "create":
             automationId = (
-              await createAutomation.mutateAsync({
+              await createAutomation.mutate({
                 ...scheduleSpec(recipeId),
                 // The same schedule asked for twice is one schedule.
                 ...(isEdit()
@@ -1801,13 +1829,13 @@ export const WorkflowEditor: Component<{
             ).id
             break
           case "update":
-            await updateAutomation.mutateAsync({
+            await updateAutomation.mutate({
               id: props.existing!.automationId!,
               spec: scheduleSpec(recipeId),
             })
             break
           case "delete":
-            await deleteAutomation.mutateAsync(props.existing!.automationId!)
+            await deleteAutomation.mutate(props.existing!.automationId!)
             automationId = undefined
             break
         }
@@ -1836,19 +1864,25 @@ export const WorkflowEditor: Component<{
       // toast by the mutation. Either way keep the editor open and re-enable
       // autosave so the draft is kept. Once the workflow exists it is no
       // longer a draft, so autosave stays off: it would turn it back into one.
-      if (!disposed) showRefusal(err)
+      if (!disposed) {
+        const ask = showRefusal(err)
+        if (ask)
+          requestAnimationFrame(() => {
+            if (disposed) return
+            const allowButton = document.getElementById(
+              `wf-allow-${ask.stepId}`
+            )
+            allowButton?.scrollIntoView?.({
+              block: "center",
+              behavior: "smooth",
+            })
+            allowButton?.focus({ preventScroll: true })
+          })
+      }
       if (!created) draft.resume()
     } finally {
       if (!disposed) setSubmitting(false)
     }
-    // A step that needs an OK: take the person to its Allow.
-    const ask = needsOk()
-    if (ask && !disposed)
-      requestAnimationFrame(() => {
-        const allowButton = document.getElementById(`wf-allow-${ask.stepId}`)
-        allowButton?.scrollIntoView?.({ block: "center", behavior: "smooth" })
-        allowButton?.focus({ preventScroll: true })
-      })
   }
 
   // The zone a schedule's times are in, as people read it ("America/New
@@ -1889,7 +1923,9 @@ export const WorkflowEditor: Component<{
                 checked={f.runMode === mode && !(mode === "manual" && inChat())}
                 onChange={() => {
                   setWantsChat(false)
-                  set("runMode", mode)
+                  set((s) => {
+                    s.runMode = mode
+                  })
                 }}
               />
               {t(label)}
@@ -1904,7 +1940,9 @@ export const WorkflowEditor: Component<{
               data-run-in-chat
               checked={inChat()}
               onChange={() => {
-                set("runMode", "manual")
+                set((s) => {
+                  s.runMode = "manual"
+                })
                 setWantsChat(true)
               }}
             />
@@ -1964,12 +2002,24 @@ export const WorkflowEditor: Component<{
         <Input
           type="datetime-local"
           value={f.runAt}
-          onInput={(e) => set("runAt", e.currentTarget.value)}
+          onInput={(e) => {
+            const value = e.currentTarget.value
+            set((s) => {
+              s.runAt = value
+            })
+          }}
           class="max-w-xs"
         />
       </Show>
       <Show when={f.runMode === "cron" && (cronOpen() || !scheduleSuggested())}>
-        <CronBuilder value={f.cronExpr} onChange={(c) => set("cronExpr", c)} />
+        <CronBuilder
+          value={f.cronExpr}
+          onChange={(c) =>
+            set((s) => {
+              s.cronExpr = c
+            })
+          }
+        />
       </Show>
     </fieldset>
   )
@@ -1977,14 +2027,11 @@ export const WorkflowEditor: Component<{
   // ---- Apps a step needs ----------------------------------------------------
   // The person's tool catalog says which apps are connected. A step that
   // uses an app with no tools in it would stop every run there, so it is
-  // said on the step, with a way to connect it right here. Read untracked
-  // behind dataUpdatedAt: this must never suspend the surface. Nothing is
-  // claimed until the catalog has loaded.
+  // said on the step, with a way to connect it right here. Read without
+  // suspending the surface. Nothing is claimed until the catalog has loaded.
   const toolCatalog = useAutomationTools()
   const availableTools = createMemo((): string[] | null => {
-    if (!toolCatalog.isSuccess) return null
-    void toolCatalog.dataUpdatedAt
-    const tools = untrack(() => toolCatalog.data)?.tools ?? []
+    const tools = queryData(toolCatalog)?.tools ?? []
     return tools.length ? tools.map((tool) => tool.name) : null
   })
   const missingAppsFor = (step: {
@@ -2152,6 +2199,7 @@ export const WorkflowEditor: Component<{
       )
     const extraOther = () =>
       extraToolsFor(step).filter((tool) => !toolActsOutward(tool))
+    onCleanup(() => goalFields.delete(step.id))
     const ask = () => {
       const current = needsOk()
       return current && current.stepId === step.id ? current : null
@@ -2269,26 +2317,30 @@ export const WorkflowEditor: Component<{
                 >
                   <button
                     type="button"
-                    class={segmentClass}
-                    classList={{
-                      "bg-muted text-foreground": step.type === "agentic",
-                      "text-muted-foreground hover:bg-muted/50":
-                        step.type !== "agentic",
-                    }}
-                    aria-pressed={step.type === "agentic"}
+                    class={[
+                      segmentClass,
+                      {
+                        "bg-muted text-foreground": step.type === "agentic",
+                        "text-muted-foreground hover:bg-muted/50":
+                          step.type !== "agentic",
+                      },
+                    ]}
+                    aria-pressed={step.type === "agentic" ? "true" : "false"}
                     onClick={() => setStep(step.id, { type: "agentic" })}
                   >
                     <T>AI</T>
                   </button>
                   <button
                     type="button"
-                    class={segmentClass}
-                    classList={{
-                      "bg-muted text-foreground": step.type === "script",
-                      "text-muted-foreground hover:bg-muted/50":
-                        step.type !== "script",
-                    }}
-                    aria-pressed={step.type === "script"}
+                    class={[
+                      segmentClass,
+                      {
+                        "bg-muted text-foreground": step.type === "script",
+                        "text-muted-foreground hover:bg-muted/50":
+                          step.type !== "script",
+                      },
+                    ]}
+                    aria-pressed={step.type === "script" ? "true" : "false"}
                     onClick={() => setStep(step.id, { type: "script" })}
                   >
                     <T>Code</T>
@@ -2338,10 +2390,6 @@ export const WorkflowEditor: Component<{
                   ref={(el: HTMLTextAreaElement) => {
                     goalFields.set(step.id, el)
                     // A removed step leaves no textarea behind.
-                    onCleanup(() => {
-                      if (goalFields.get(step.id) === el)
-                        goalFields.delete(step.id)
-                    })
                   }}
                   aria-label={t(msg("Code for step {{n}}"), {
                     n: n(),
@@ -2364,10 +2412,6 @@ export const WorkflowEditor: Component<{
                 ref={(el: HTMLTextAreaElement) => {
                   goalFields.set(step.id, el)
                   // A removed step leaves no textarea behind.
-                  onCleanup(() => {
-                    if (goalFields.get(step.id) === el)
-                      goalFields.delete(step.id)
-                  })
                 }}
                 aria-label={t(msg("Goal for step {{n}}"), { n: n() })}
                 value={step.goal}
@@ -2401,7 +2445,7 @@ export const WorkflowEditor: Component<{
                     </p>
                   </Show>
                   <Show when={missingInputsFor(step).length}>
-                    <p class="text-[var(--v2-warning,var(--foreground))]">
+                    <p class="text-[var(--app-warning,var(--foreground))]">
                       {t(
                         msg(
                           "Mentions an input that no longer exists: {{names}}"
@@ -2416,7 +2460,9 @@ export const WorkflowEditor: Component<{
                     <TextAction
                       disclosure
                       open={insertOpen() === step.id}
-                      aria-expanded={insertOpen() === step.id}
+                      aria-expanded={
+                        insertOpen() === step.id ? "true" : "false"
+                      }
                       aria-controls={`wf-insert-${step.id}`}
                       onClick={() =>
                         setInsertOpen((open) =>
@@ -2464,7 +2510,7 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
         <Show when={!stepEditing(step) && missingInputsFor(step).length}>
-          <p class="mt-2 text-xs text-[var(--v2-warning,var(--foreground))]">
+          <p class="mt-2 text-xs text-[var(--app-warning,var(--foreground))]">
             {t(msg("Mentions an input that no longer exists: {{names}}"), {
               names: missingInputsFor(step).join(", "),
             })}
@@ -2559,7 +2605,7 @@ export const WorkflowEditor: Component<{
         >
           <p
             role="status"
-            class="mt-2 text-sm text-[var(--v2-warning,var(--foreground))]"
+            class="mt-2 text-sm text-[var(--app-warning,var(--foreground))]"
           >
             {step.type === "script"
               ? cantAskSentence(step, n(), true)
@@ -2669,7 +2715,12 @@ export const WorkflowEditor: Component<{
                   aria-label={t(msg("Workflow name"))}
                   value={f.name}
                   class="text-xl! font-semibold"
-                  onInput={(e) => set("name", e.currentTarget.value)}
+                  onInput={(e) => {
+                    const value = e.currentTarget.value
+                    set((s) => {
+                      s.name = value
+                    })
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault()
@@ -2719,7 +2770,7 @@ export const WorkflowEditor: Component<{
             ref={(el) => (tryStatusEl = el)}
             // Focusable from code only: where focus lands when a try starts
             // from the action row.
-            tabIndex={-1}
+            tabindex={-1}
             role="group"
             aria-label={t(msg("Trying it once"))}
             class="rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -2790,7 +2841,7 @@ export const WorkflowEditor: Component<{
         <Show when={!isEdit() && draft.lastError()}>
           <div
             role="alert"
-            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--v2-danger,var(--destructive))]"
+            class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--app-danger,var(--destructive))]"
           >
             <p>
               <T>
@@ -3162,13 +3213,18 @@ export const WorkflowEditor: Component<{
         </Show>
 
         <Show when={!fromChat()}>
-          <label class={fieldStack} classList={{ hidden: bare() }}>
+          <label class={[fieldStack, { hidden: bare() }]}>
             <span class={fieldLabel}>
               <T>Name</T>
             </span>
             <Input
               value={f.name}
-              onInput={(e) => set("name", e.currentTarget.value)}
+              onInput={(e) => {
+                const value = e.currentTarget.value
+                set((s) => {
+                  s.name = value
+                })
+              }}
               placeholder={t(msg("e.g. Weekly research digest"))}
             />
           </label>
@@ -3176,7 +3232,7 @@ export const WorkflowEditor: Component<{
 
         {/* Simple step list. Stays mounted (hidden) under the graph editor so
           switching back never loses the linear steps. */}
-        <div class={viewStack} classList={{ hidden: advanced() }}>
+        <div class={[viewStack, { hidden: advanced() }]}>
           {/* The detail behind the outline, one tap away: the things that
               change each time (when there are none yet) and the steps. */}
           <Show when={stepsFoldable()}>
@@ -3184,7 +3240,7 @@ export const WorkflowEditor: Component<{
               <TextAction
                 disclosure
                 open={!stepsFolded()}
-                aria-expanded={!stepsFolded()}
+                aria-expanded={!stepsFolded() ? "true" : "false"}
                 aria-controls="wf-steps-body"
                 data-testid="workflow-edit-steps"
                 onClick={() => setStepsOpen(stepsFolded())}
@@ -3234,8 +3290,7 @@ export const WorkflowEditor: Component<{
           <section aria-labelledby="wf-steps-heading" class={sectionStack}>
             <h4
               id="wf-steps-heading"
-              class={sectionHeading}
-              classList={{ "sr-only": blank() || stepsFolded() }}
+              class={[sectionHeading, { "sr-only": blank() || stepsFolded() }]}
             >
               <T>Steps</T>
             </h4>
@@ -3243,8 +3298,7 @@ export const WorkflowEditor: Component<{
                 step's Allow button can still be found and scrolled to. */}
             <div
               id="wf-steps-body"
-              class={sectionStack}
-              classList={{ hidden: stepsFolded() }}
+              class={[sectionStack, { hidden: stepsFolded() }]}
             >
               <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
               {/* Two rows on a phone, so each link keeps its own 44px. */}
@@ -3268,7 +3322,7 @@ export const WorkflowEditor: Component<{
                   editor. Remembered on this device. */}
               <ActionRow>
                 <TextAction
-                  aria-pressed={technical()}
+                  aria-pressed={technical() ? "true" : "false"}
                   data-testid="workflow-technical-details"
                   onClick={() => setShowTechnicalDetails(!technical())}
                 >
@@ -3287,7 +3341,7 @@ export const WorkflowEditor: Component<{
         {/* Graph editor: an in-place expansion of this same page. Mounted once
           opened and toggled with the simple list via `hidden` so no work is lost. */}
         <Show when={advEntered()}>
-          <div class={sectionStack} classList={{ hidden: !advanced() }}>
+          <div class={[sectionStack, { hidden: !advanced() }]}>
             <div class="flex items-center justify-between gap-2">
               <BackAction onClick={() => setAdvanced(false)}>
                 <T>Back to simple steps</T>
@@ -3307,7 +3361,7 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
-        <div classList={{ hidden: bare(), contents: !bare() }}>
+        <div class={{ hidden: bare(), contents: !bare() }}>
           {scheduleFieldset()}
         </div>
 

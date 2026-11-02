@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
@@ -15,12 +16,13 @@ import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
-  resolve(repoRoot, "src/components/v2/v2-auth.css"),
+  resolve(repoRoot, "src/components/shell/auth.css"),
   "utf8"
 )
 
 const mocks = vi.hoisted(() => ({
   pathname: "/login",
+  previewID: "" as string | undefined,
   searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
@@ -59,6 +61,10 @@ const mocks = vi.hoisted(() => ({
   }>,
   activeAccountID: "default",
   switchAccount: vi.fn(),
+}))
+
+vi.mock("@/lib/previewEnvironment", () => ({
+  previewEnvironmentID: () => mocks.previewID,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -193,6 +199,7 @@ function fillInput(label: string, value: string) {
   fireEvent.input(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
     target: { value },
   })
+  flush()
 }
 
 describe("Login", () => {
@@ -254,9 +261,42 @@ describe("Login", () => {
   afterEach(() => {
     cleanup()
     mocks.searchParams = {}
+    mocks.previewID = ""
     // Login stashes ?redirect= in localStorage (pendingRedirect); drop it so
     // the funnel test cannot leak its destination into later cases.
     localStorage.clear()
+  })
+
+  it("hides the preview shortcut during password reset", () => {
+    mocks.previewID = "3624"
+    render(() => <Login />)
+    expect(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Forgot your password?" })
+    )
+    flush()
+    expect(
+      screen.queryByRole("button", { name: "Use encrypted test account" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("switches signup to sign-in when selecting the existing preview account", () => {
+    mocks.previewID = "3624"
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use encrypted test account" })
+    )
+    flush()
+    expect(mocks.navigate).toHaveBeenCalledWith("/login")
+    expect(screen.getByLabelText("Email")).toHaveValue(
+      "pr3624-encrypted@preview-test.heyditto.ai"
+    )
+    expect(
+      screen.getByRole("button", { name: /^Sign in$/ })
+    ).toBeInTheDocument()
   })
 
   it("names the CLI harness when the CLI device flow sent the user here", () => {
@@ -309,6 +349,7 @@ describe("Login", () => {
       screen.getByText("Continue with a signed-in account")
     ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
     await Promise.resolve()
     expect(mocks.switchAccount).toHaveBeenCalledWith("work")
   })
@@ -331,6 +372,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Use Work User" }))
+    flush()
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "work@example.com was signed out on this device. Sign in again."
@@ -353,6 +395,7 @@ describe("Login", () => {
     fillInput("Email", "person@example.com")
     fillInput("Password", "secret123")
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    flush()
 
     expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
@@ -367,10 +410,12 @@ describe("Login", () => {
     fillInput("Email", "keyboard@example.com")
     const passwordInput = screen.getByLabelText<HTMLInputElement>(/^Password$/i)
     fireEvent.input(passwordInput, { target: { value: "keyboard-secret" } })
+    flush()
 
     const form = passwordInput.closest("form")
     expect(form).not.toBeNull()
     fireEvent.submit(form!)
+    flush()
 
     expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
       expect.anything(),
@@ -386,6 +431,7 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.beginGoogleRedirectSignIn).toHaveBeenCalledWith(
@@ -396,7 +442,7 @@ describe("Login", () => {
     expect(mocks.signInWithPopup).not.toHaveBeenCalled()
   })
 
-  it("sends a brand-new Google account straight to onboarding, with no Terms pop-up", async () => {
+  it("lands a brand-new Google account in the app, with no Terms pop-up", async () => {
     mocks.getUser.mockResolvedValue({ err: new Error("user not found") })
     mocks.signInWithPopup.mockImplementation(() => {
       mocks.authUser = {
@@ -412,10 +458,11 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
-    await waitFor(() =>
-      expect(mocks.navigate).toHaveBeenCalledWith("/onboarding")
-    )
+    // The welcome modal in the app collects the Terms; no setup route.
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
     expect(mocks.createUser).toHaveBeenCalled()
     expect(
       screen.queryByRole("dialog", { name: "Terms of Service" })
@@ -441,6 +488,7 @@ describe("Login", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Continue with Google" })
     )
+    flush()
 
     await waitFor(() =>
       expect(mocks.navigate).toHaveBeenCalledWith(
@@ -467,7 +515,9 @@ describe("Login", () => {
     expect(showPasswordButton).toHaveAttribute("aria-pressed", "false")
 
     fireEvent.input(passwordInput, { target: { value: "still-secret" } })
+    flush()
     fireEvent.click(showPasswordButton)
+    flush()
 
     expect(passwordInput).toHaveAttribute("type", "text")
     expect(passwordInput).toHaveValue("still-secret")
@@ -507,6 +557,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: "email" })
     expect(
@@ -520,6 +571,7 @@ describe("Login", () => {
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "All sign-up options" }))
+    flush()
 
     expect(mocks.setSearchParams).toHaveBeenCalledWith({ method: undefined })
     expect(
@@ -534,6 +586,7 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
 
     expect(mocks.navigate).toHaveBeenCalledWith("/signup")
     expect(
@@ -545,7 +598,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -553,6 +608,7 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     expect(
       await screen.findByRole("heading", { name: "Account created" })
@@ -625,26 +681,26 @@ describe("Login", () => {
         (_, imported: string) => loadCSS(resolve(dirname(absolute), imported))
       )
     }
-    const standalone = loadCSS("src/components/v2/v2-auth.css")
-    const application = loadCSS("src/components/v2/v2.css")
+    const standalone = loadCSS("src/components/shell/auth.css")
+    const application = loadCSS("src/components/shell/app.css")
     const portalColors = (css: string) =>
-      /\.v2-product-shell,\s*\.v2-portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
+      /\.product-shell,\s*\.portal-scope\s*\{([^}]+)\}/.exec(css)?.[1]
     expect(portalColors(standalone)).toBeDefined()
     expect(portalColors(standalone)).toBe(portalColors(application))
-    expect(portalColors(standalone)).toContain("--input: var(--v2-line)")
-    expect(standalone).toContain("--v2-line:")
+    expect(portalColors(standalone)).toContain("--input: var(--app-line)")
+    expect(standalone).toContain("--app-line:")
     render(() => <Login />)
     expect(document.querySelector("[data-login-scroll-root]")).toHaveClass(
-      "v2-portal-scope"
+      "portal-scope"
     )
   })
 
   it("keeps login content below native safe areas", () => {
     expect(authStyles).toMatch(
-      /\.v2-auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+      /\.auth-shell \{[\s\S]*?padding-top:\s*calc\(\s*env\(safe-area-inset-top, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
     )
     expect(authStyles).toMatch(
-      /\.v2-auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
+      /\.auth-shell \{[\s\S]*?padding-bottom:\s*calc\(\s*env\(safe-area-inset-bottom, 0px\)\s*\+\s*clamp\(0\.75rem, 2dvh, 1\.5rem\)\s*\);/
     )
   })
 
@@ -652,7 +708,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -660,9 +718,11 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+    flush()
 
     expect(mocks.signOut).toHaveBeenCalledOnce()
     expect(
@@ -677,7 +737,9 @@ describe("Login", () => {
     render(() => <Login />)
 
     fireEvent.click(screen.getByRole("button", { name: "Create an account" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "Sign up with email" }))
+    flush()
     fillInput("First Name", "New")
     fillInput("Last Name", "User")
     fillInput("Email", "new@example.com")
@@ -685,13 +747,16 @@ describe("Login", () => {
     fillInput("Confirm password", "secret123")
 
     fireEvent.click(screen.getByRole("button", { name: "Create account" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Account created" })
     fireEvent.click(screen.getByRole("button", { name: "Back to login" }))
+    flush()
 
     await screen.findByRole("heading", { name: "Sign in to Ditto" })
     fillInput("Password", "secret123")
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+    flush()
 
     expect(
       await screen.findByText("Please verify your email before signing in.")

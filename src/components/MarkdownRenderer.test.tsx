@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { liveDocumentHandlerParses } from "@/lib/liveDocumentParsing.testing"
@@ -653,6 +653,7 @@ it("updates old path mentions after a rename without replacing the inline button
   })
   expect(button).not.toHaveTextContent("messages")
   setTitle("<" + "b>Renamed</b>.png")
+  flush()
   expect(button).toHaveTextContent("<" + "b>Renamed</b>.png")
   expect(button.querySelector("b")).toBeNull()
   expect(container.querySelector("[data-context-file-id]")).toBe(button)
