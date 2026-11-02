@@ -758,31 +758,36 @@ const Login = () => {
    */
   const startDesktopBrowserSignIn = (method: DesktopSignInMethod): boolean => {
     const bridge = window.dittoDesktop?.auth
-    const run = bridge?.browserSignIn
-      ? async (pairingCode: string) => {
-          const result = await bridge.browserSignIn!({
-            provider: method,
-            pairingCode,
-          })
-          if (!result.ok) return result
-          return {
-            ok: true as const,
-            credential: OAuthCredential.fromJSON(result.credential),
-          }
-        }
-      : method === "google" && bridge?.googleSignIn
+    // Only take over the button when the shell can also cancel the attempt;
+    // otherwise a closed browser tab would leave sign-in stuck until timeout.
+    const run =
+      bridge?.browserSignIn && bridge.cancelBrowserSignIn
         ? async (pairingCode: string) => {
-            const result = await bridge.googleSignIn!({ pairingCode })
+            const result = await bridge.browserSignIn!({
+              provider: method,
+              pairingCode,
+            })
             if (!result.ok) return result
             return {
               ok: true as const,
-              credential: GoogleAuthProvider.credential(
-                result.idToken ?? null,
-                result.accessToken ?? null
-              ),
+              credential: OAuthCredential.fromJSON(result.credential),
             }
           }
-        : null
+        : method === "google" &&
+            bridge?.googleSignIn &&
+            bridge.cancelGoogleSignIn
+          ? async (pairingCode: string) => {
+              const result = await bridge.googleSignIn!({ pairingCode })
+              if (!result.ok) return result
+              return {
+                ok: true as const,
+                credential: GoogleAuthProvider.credential(
+                  result.idToken ?? null,
+                  result.accessToken ?? null
+                ),
+              }
+            }
+          : null
     if (!run) return false
 
     void (async () => {

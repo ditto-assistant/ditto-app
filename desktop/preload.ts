@@ -66,6 +66,26 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
       }),
     cancelBrowserSignIn: () =>
       ipcRenderer.invoke("desktop:browser-sign-in-cancel"),
+    // Renderer bundles from desktop 3.5.3, still in a service worker cache,
+    // call these and read Google's tokens directly.
+    googleSignIn: async (options: { pairingCode: string }) => {
+      const result = await ipcRenderer.invoke("desktop:browser-sign-in", {
+        provider: "google",
+        pairingCode: String(options.pairingCode),
+      })
+      if (!result?.ok) return result
+      const credential = JSON.parse(result.credential) as {
+        idToken?: string
+        accessToken?: string
+      }
+      return {
+        ok: true,
+        idToken: credential.idToken,
+        accessToken: credential.accessToken,
+      }
+    },
+    cancelGoogleSignIn: () =>
+      ipcRenderer.invoke("desktop:browser-sign-in-cancel"),
   },
   local: {
     networkStatus: () => ipcRenderer.invoke("desktop:local", "network-status"),

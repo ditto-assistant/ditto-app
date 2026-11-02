@@ -61,7 +61,7 @@
     "source": "desktop/preload.ts",
     "destination": "desktop/preload.ts",
     "sha256": "ac9a12d16fac5b05cd2477d5a4c7cc5ce6dc1c80715ccbbad4d40245b9b3d937",
-    "destinationSha256": "268cc0ea704aebe09064fabe03c18d62d8c78cd97918734171486e6dffae7891",
+    "destinationSha256": "c3c9178799ce74b77f635e5841359385da05ad3c17337b677bfe19e7cee7993e",
     "adaptation": "Expose bounded local-task and read-only network IPC methods. Add bounded native channel/sync bridge, disposable-peer packaging/UI tests and immutable resource packaging. DITTO-1606 local capabilities: expose the account-scoped capability bridge; pass the Google sign-in method and verified iMessage recipient through enumerated channel operations. Google Messages removed (excluded: AGPL via libgm; owner decision 2026-10-29). Expose the bounded legacy-import inspect/schedule/restart bridge. Exposes the enumerated desktop identity bridge (desktop/identity/preload.ts). Register the enumerated Computer Use/Live bridge (desktop/computerLive.ts, preloadComputerLive.ts) and package the unsigned Computer Use helper. Run desktop Google sign-in in the default browser through a one-time loopback handoff. Extend default-browser sign-in to Apple, GitHub and X with a provider-aware handoff."
   },
   {
