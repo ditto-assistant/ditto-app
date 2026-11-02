@@ -43,6 +43,7 @@ import {} from "@/api/sessions"
 import type { ContentV2 } from "@/types/memory"
 import {
   FLAG_CHAT_CONNECTORS,
+  FLAG_FOLD_THREADS,
   FLAG_GEN_UI,
   FLAG_NOTIFICATIONS,
   FLAG_WORKFLOW_FROM_CHAT,
@@ -57,6 +58,16 @@ import { ConversationStartMarker } from "@/components/chat/ConversationStartMark
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
 import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
+import {
+  FoldedThreadBackBar,
+  FoldedThreadPill,
+} from "@/components/chat/FoldedThreadPill"
+import { useChatAgentAllThreads } from "@/hooks/useChatAgents"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  type FoldedThreadMarker,
+  foldedThreadMarkers,
+} from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
@@ -347,8 +358,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // nothing. The card COLLECTOR below stays gen_ui-only — that part really is
   // Gen UI's.
   const hasNotificationsSurface = () => genUIEnabled() || notificationsEnabled()
-  const { activeThreadId, setActiveThreadId, sessions, sidebarAgents } =
-    useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    sessions,
+    sidebarAgents,
+    registerThreadMetadata,
+  } = useThreads()
   // A Ditto Code task is a chat thread: it opens here, and the shell frames it
   // as Code (rail, task list) while it is on screen. The task list knows a
   // task's thread before the session list does; the thread's metadata covers
@@ -1213,6 +1229,45 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       threadId: activeThreadId,
       refetch: () => void conversationHistory.refetch(),
     })
+  // Threads are folded into the agent's main chat (DITTO-2110): its other
+  // chats are pills in the timeline, and one opened from a pill says so and
+  // leads back. Off, nothing here is fetched or drawn.
+  const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
+  const surfaceCoordinator = useSurfaceCoordinator()
+  const agentAllThreads = useChatAgentAllThreads(
+    activeAgentID,
+    () => foldThreadsEnabled() && mainSurface() === "chat"
+  )
+  const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
+    foldThreadsEnabled()
+      ? foldedThreadMarkers(queryData(agentAllThreads)?.items ?? [])
+      : []
+  )
+  const [openedFromPill, setOpenedFromPill] = createSignal<{
+    threadId: string
+    mainThreadId: string
+  } | null>(null)
+  const openFoldedThread = (threadId: string): void => {
+    const thread = queryData(agentAllThreads)?.items.find(
+      (item) => item.id === threadId
+    )
+    if (thread) registerThreadMetadata(thread)
+    setOpenedFromPill({ threadId, mainThreadId: activeAgentID() })
+    surfaceCoordinator.openThread(threadId)
+  }
+  const foldedThreadOrigin = createMemo(() => {
+    const origin = openedFromPill()
+    return foldThreadsEnabled() && origin && origin.threadId === activeThreadId()
+      ? origin
+      : null
+  })
+  const backToMainChat = (): void => {
+    const origin = openedFromPill()
+    setOpenedFromPill(null)
+    if (!origin || origin.mainThreadId === MAIN_SESSION_ID)
+      surfaceCoordinator.openMainAgent()
+    else surfaceCoordinator.openThread(origin.mainThreadId)
+  }
   // The way back: a chat created by a move says where it came from, above its
   // first message, and offers to return there.
   const movedFrom = createMemo(() =>
@@ -2098,6 +2153,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           queuedConversationPairId={queuedMove()?.id ?? null}
                           onMoveConversation={moveConversationFrom}
                           movedFrom={movedFrom()}
+                          foldedThreads={foldedThreads()}
+                          onOpenFoldedThread={openFoldedThread}
+                          foldedThreadOrigin={foldedThreadOrigin() !== null}
+                          onBackToMainChat={backToMainChat}
                           movingConversationBack={moveConversation.movingBack()}
                           onMoveConversationBack={() =>
                             void moveConversation.moveBack()
@@ -2314,6 +2373,12 @@ interface MessagesListProps {
   onMoveConversation: (pairId: string) => void
   /** Set when this chat was created by a move: where its conversation came from. */
   movedFrom?: { threadId: string; title?: string }
+  /** The agent's other chats, drawn as pills in its main chat (DITTO-2110). */
+  foldedThreads?: readonly FoldedThreadMarker[]
+  onOpenFoldedThread?: (threadId: string) => void
+  /** This chat was opened from a pill in its agent's main chat. */
+  foldedThreadOrigin?: boolean
+  onBackToMainChat?: () => void
   /** The move back is in flight. */
   movingConversationBack: boolean
   /** Return everything in this chat to the chat it was moved from. */
@@ -2740,6 +2805,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
 
   return (
     <div ref={containerRef} class="messages-list">
+      <Show when={props.foldedThreadOrigin && props.onBackToMainChat}>
+        {(onBack) => <FoldedThreadBackBar onBack={onBack()} />}
+      </Show>
       {/* Above the chat's first message, so only once that message is loaded:
           while older pages remain, the top of the window is not the top of the
           chat. Not while a reply is being written, which the backend refuses. */}
@@ -2758,6 +2826,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       </Show>
       <ServerMessages
         messages={props.messages}
+        foldedThreads={props.foldedThreads}
+        onOpenFoldedThread={props.onOpenFoldedThread}
         compactions={props.compactions ?? []}
         hasEarlierMessages={props.hasEarlierMessages}
         movingConversationPairId={props.movingConversationPairId}
@@ -2846,6 +2916,8 @@ const SummarizingIndicator: Component = () => {
 
 interface ServerMessagesProps {
   messages: Memory[]
+  foldedThreads?: readonly FoldedThreadMarker[]
+  onOpenFoldedThread?: (threadId: string) => void
   failedPrompts: ChatSocketEvent[]
   /** Compaction history (newest first); rendered as markers in the timeline. */
   compactions?: ThreadCompactionEntry[]
@@ -3237,7 +3309,11 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       props.messages,
       props.failedPrompts,
       props.compactions ?? [],
-      { hasEarlierMessages: props.hasEarlierMessages, dayDividers: true }
+      {
+        hasEarlierMessages: props.hasEarlierMessages,
+        dayDividers: true,
+        foldedThreads: props.foldedThreads,
+      }
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
@@ -3276,8 +3352,20 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "day" ? current.at : undefined
         }
+        const foldedThread = () => {
+          const current = entry()
+          return current?.kind === "folded-thread" ? current.thread : undefined
+        }
         return (
           <>
+            <Show when={foldedThread()}>
+              {(thread) => (
+                <FoldedThreadPill
+                  thread={thread()}
+                  onOpen={(id) => props.onOpenFoldedThread?.(id)}
+                />
+              )}
+            </Show>
             <Show when={dayStart()}>
               {(at) => <ChatDayDivider at={at()} />}
             </Show>

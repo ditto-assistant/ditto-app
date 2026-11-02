@@ -17,7 +17,9 @@ import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
+import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -106,6 +108,7 @@ const AGENT_RECENT_LIMIT = 3
  */
 export default function BotSidebar(props: { onNavigate?: () => void }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
@@ -210,7 +213,10 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
         agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
     )
   )
-  const recentOf = (agent: ChatAgent): Session[] => recent().get(agent.id) ?? []
+  // Folded threads (DITTO-2110) live as pills in each agent's main chat, so
+  // the pane lists agents only.
+  const recentOf = (agent: ChatAgent): Session[] =>
+    threadsFolded() ? [] : (recent().get(agent.id) ?? [])
 
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
@@ -475,8 +481,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     agentName={t(msg("Ditto"))}
                     mainThreadId={main().mainThreadId || undefined}
                     onNavigate={props.onNavigate}
-                    onShowHistory={() =>
-                      setSidebarDrill({ kind: "agent", agent: main() })
+                    newThread={!threadsFolded()}
+                    onShowHistory={
+                      threadsFolded()
+                        ? undefined
+                        : () => setSidebarDrill({ kind: "agent", agent: main() })
                     }
                   />
                 </div>
@@ -666,11 +675,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 agentName={agent().name}
                                 mainThreadId={agent().mainThreadId || undefined}
                                 onNavigate={props.onNavigate}
-                                onShowHistory={() =>
-                                  setSidebarDrill({
-                                    kind: "agent",
-                                    agent: agent(),
-                                  })
+                                newThread={!threadsFolded()}
+                                onShowHistory={
+                                  threadsFolded()
+                                    ? undefined
+                                    : () =>
+                                        setSidebarDrill({
+                                          kind: "agent",
+                                          agent: agent(),
+                                        })
                                 }
                                 onArchive={() => archiveAgent(agent())}
                                 sections={sections.sections()}
@@ -777,6 +790,7 @@ function BotThreads(props: {
   isStreaming: (threadId: string) => boolean
 }) {
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const [search, setSearch] = createSignal("")
@@ -860,20 +874,25 @@ function BotThreads(props: {
         <Show when={agent()}>
           {(current) => (
             <>
-              <button
-                type="button"
-                class="bot-threads__new"
-                aria-label={t(msg("New chat with {{name}}"), { name: title() })}
-                title={t(msg("New chat with {{name}}"), { name: title() })}
-                onClick={newChat}
-              >
-                <BrandIcon name="chat-plus" size={16} />
-              </button>
+              <Show when={!threadsFolded()}>
+                <button
+                  type="button"
+                  class="bot-threads__new"
+                  aria-label={t(msg("New chat with {{name}}"), {
+                    name: title(),
+                  })}
+                  title={t(msg("New chat with {{name}}"), { name: title() })}
+                  onClick={newChat}
+                >
+                  <BrandIcon name="chat-plus" size={16} />
+                </button>
+              </Show>
               <AgentRowMenu
                 agentId={current().kind === "main" ? "main" : current().id}
                 agentName={title()}
                 mainThreadId={current().mainThreadId || undefined}
                 onNavigate={props.onNavigate}
+                newThread={!threadsFolded()}
               />
             </>
           )}

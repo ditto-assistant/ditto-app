@@ -1,3 +1,5 @@
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { queryData } from "@/lib/queryData"
 import { localServices, localServiceName } from "@/desktop/local-chat-state"
 import { LocalChatRows } from "@/desktop/lazy-local-chats"
@@ -154,6 +156,8 @@ export default function ChatContactsSidebar(props: {
   onCloseDetails?: () => void
 }) {
   const t = useT()
+  // One chat per agent under `fold_threads` (DITTO-2110): no "New chat".
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const shellNavigation = useShellNavigation()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   // Desktop and drawer controls must label their own instance.
@@ -1404,7 +1408,13 @@ export default function ChatContactsSidebar(props: {
                             consume it. Retiring the legacy sidebar left
                             startNewAgentThread with no caller, which is why
                             every new chat landed on the Main agent. */}
-                                      <Show when={contact.agentId}>
+                                      <Show
+                                        when={
+                                          threadsFolded()
+                                            ? undefined
+                                            : contact.agentId
+                                        }
+                                      >
                                         {(agentId) => (
                                           <button
                                             type="button"
