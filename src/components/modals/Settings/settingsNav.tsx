@@ -321,7 +321,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Private storage"),
     pageTitle: msg("Private Storage"),
     icon: <HardDrive size={16} />,
-    section: "Connections",
+    section: "Data & Privacy",
     aliases: [
       "hippius",
       "bucket",
@@ -362,7 +362,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Secrets"),
     pageTitle: msg("Secrets"),
     icon: <Lock size={16} />,
-    section: "Connections",
+    section: "Data & Privacy",
     aliases: [
       "secrets",
       "vault",
