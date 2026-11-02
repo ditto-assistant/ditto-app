@@ -41321,6 +41321,14 @@
     "Your new agent can greet you": {
       "hash": "cdc83a91544f1eea",
       "source": "Your new agent can greet you"
+    },
+    "Chat replies finish cleanly": {
+      "hash": "d9b8e1bed0aa4858",
+      "source": "Chat replies finish cleanly"
+    },
+    "A completed reply no longer leaves the conversation stuck in the responding state.": {
+      "hash": "6074803305e5ff35",
+      "source": "A completed reply no longer leaves the conversation stuck in the responding state."
     }
   }
 }

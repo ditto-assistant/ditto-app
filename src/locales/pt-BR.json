@@ -10328,5 +10328,7 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Chat replies finish cleanly": "As respostas do chat terminam corretamente",
+  "A completed reply no longer leaves the conversation stuck in the responding state.": "Uma resposta concluída não deixa mais a conversa presa no estado de resposta."
 }

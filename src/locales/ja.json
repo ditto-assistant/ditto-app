@@ -10328,5 +10328,7 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Chat replies finish cleanly": "チャットの返信が正しく完了",
+  "A completed reply no longer leaves the conversation stuck in the responding state.": "返信が完了した後、会話が応答中のまま止まることがなくなりました。"
 }

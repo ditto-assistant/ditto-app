@@ -10328,5 +10328,7 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Chat replies finish cleanly": "Chat replies finish cleanly",
+  "A completed reply no longer leaves the conversation stuck in the responding state.": "A completed reply no longer leaves the conversation stuck in the responding state."
 }

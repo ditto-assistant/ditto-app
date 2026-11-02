@@ -10328,5 +10328,7 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Chat replies finish cleanly": "채팅 응답이 정상적으로 완료됩니다",
+  "A completed reply no longer leaves the conversation stuck in the responding state.": "응답이 완료된 후 대화가 응답 중 상태에 머무르지 않습니다."
 }

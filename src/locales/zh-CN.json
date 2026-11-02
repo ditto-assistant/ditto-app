@@ -10328,5 +10328,7 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Chat replies finish cleanly": "聊天回复正常结束",
+  "A completed reply no longer leaves the conversation stuck in the responding state.": "回复完成后，对话不会再一直显示正在回复。"
 }
