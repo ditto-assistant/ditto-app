@@ -115,6 +115,36 @@ describe("ChatScrollController", () => {
     controller.dispose()
   })
 
+  it("finds a saved turn by its turn key after the turn's id was renamed", async () => {
+    const { el, content, state, addRow } = feed()
+    const controller = createChatScrollController(el, content)
+    // Saved while the turn was `remote-t1`; it is now the saved pair `pair-9`.
+    const row = addRow("pair-9", () => 1000 + state.top)
+    row.dataset.turnKey = "remote-t1"
+    const landed = await controller.restore({
+      fromLatest: 800,
+      anchor: { messageId: "remote-t1", turnKey: "remote-t1", fromBottom: 200 },
+    })
+    expect(landed).toBe(true)
+    expect(state.top).toBe(-800)
+    controller.dispose()
+  })
+
+  it("prefers the turn key over a stale id another row now carries", async () => {
+    const { el, content, state, addRow } = feed()
+    const controller = createChatScrollController(el, content)
+    // A different row happens to carry the old id; the turn moved on.
+    addRow("remote-t1", () => 300 + state.top)
+    const turn = addRow("pair-9", () => 1000 + state.top)
+    turn.dataset.turnKey = "remote-t1"
+    await controller.restore({
+      fromLatest: 800,
+      anchor: { messageId: "remote-t1", turnKey: "remote-t1", fromBottom: 200 },
+    })
+    expect(state.top).toBe(-800)
+    controller.dispose()
+  })
+
   it("falls back to the latest message when the saved row never renders", async () => {
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
       cb(0)
@@ -145,7 +175,8 @@ describe("leave-and-return reading position", () => {
   it("hands a mid-history departure back to the same feed, once", () => {
     const { el, content, state, addRow } = feed()
     const controller = createChatScrollController(el, content)
-    addRow("r1", () => 1000 + state.top)
+    const row = addRow("r1", () => 1000 + state.top)
+    row.dataset.turnKey = "pending-1"
     state.top = -900
     setActiveChatFeedKey("u:kg:t1")
     rememberChatSurfaceDeparture()
@@ -154,7 +185,11 @@ describe("leave-and-return reading position", () => {
     rememberChatSurfaceDeparture()
     const position = takeChatSurfaceReturn("u:kg:t1")
     expect(position?.fromLatest).toBe(900)
-    expect(position?.anchor).toEqual({ messageId: "r1", fromBottom: 100 })
+    expect(position?.anchor).toEqual({
+      messageId: "r1",
+      turnKey: "pending-1",
+      fromBottom: 100,
+    })
     expect(takeChatSurfaceReturn("u:kg:t1")).toBeNull()
     controller.dispose()
   })

@@ -122,7 +122,18 @@ const nativeTopFor = (el: HTMLElement, fromLatest: number) => {
 
 export interface ChatScrollPosition {
   fromLatest: number
-  anchor?: { messageId: string; fromBottom: number }
+  anchor?: {
+    /** The row's current id; the fallback for rows without a turn key. */
+    messageId: string
+    /**
+     * The turn's `data-turn-key`: the id the row was first drawn with. A
+     * turn's `data-message-id` moves from `pending-*`/`remote-*` to its saved
+     * pair id while the reader is away, so a position saved on a fresh turn
+     * must be found again by the key that does not change.
+     */
+    turnKey?: string
+    fromBottom: number
+  }
 }
 
 const escapeId = (value: string) =>
@@ -152,14 +163,33 @@ export const captureChatScrollPosition = (
   const { fromLatest } = readChatScroll(el)
   const row = bottomAnchorRow(el)
   const messageId = row?.dataset.messageId
+  const turnKey = row?.dataset.turnKey
   return {
     fromLatest,
     anchor:
       row && messageId
-        ? { messageId, fromBottom: rowFromBottom(el, row) }
+        ? {
+            messageId,
+            ...(turnKey ? { turnKey } : {}),
+            fromBottom: rowFromBottom(el, row),
+          }
         : undefined,
   }
 }
+
+/** The saved anchor's row: by turn key first, then by its id at save time. */
+const findAnchorRow = (
+  el: HTMLElement,
+  anchor: NonNullable<ChatScrollPosition["anchor"]>
+): HTMLElement | null =>
+  (anchor.turnKey
+    ? el.querySelector<HTMLElement>(
+        `[data-turn-key="${escapeId(anchor.turnKey)}"]`
+      )
+    : null) ??
+  el.querySelector<HTMLElement>(
+    `[data-message-id="${escapeId(anchor.messageId)}"]`
+  )
 
 /* ------------------------------------------------------------------------ *
  * The controller.
@@ -383,9 +413,7 @@ export function createChatScrollController(
           const ready = element.clientHeight > 0
           const row =
             ready && position.anchor
-              ? element.querySelector<HTMLElement>(
-                  `[data-message-id="${escapeId(position.anchor.messageId)}"]`
-                )
+              ? findAnchorRow(element, position.anchor)
               : null
           if (row && position.anchor) {
             // Scrolling up (more negative) moves rows down toward the
