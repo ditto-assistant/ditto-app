@@ -453,7 +453,10 @@ export const RecipeApprovalCard: Component<{
   }
   // Quiet: the run's progress appears on this card.
   const runNow = useRunRecipeNow({ quiet: true })
-  const [startedRunId, setStartedRunId] = createSignal("")
+  // Seeded from the stored card, so a reload still follows the run it started.
+  const [startedRunId, setStartedRunId] = createSignal(
+    props.proposal.lastRunId ?? ""
+  )
   const openSaved = () => {
     const saved = savedWorkflow()
     if (saved) openWorkflowTarget(saved)
@@ -468,6 +471,7 @@ export const RecipeApprovalCard: Component<{
         id: recipeId,
         kgId: PERSONAL_MAIN_RECIPE_KG_ID,
         ...(inputs().length > 0 ? { inputs: inputValues() } : {}),
+        savedCardToolCallId: props.idempotencyKey,
       })
       .then((run) => {
         setStartedRunId(run.id)

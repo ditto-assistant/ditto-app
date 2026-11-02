@@ -197,6 +197,12 @@ describe("WorkflowCard", () => {
     )
   })
 
+  it("accepts a stored card whose lastRunId is null", () => {
+    renderCard({ lastRunId: null })
+    expect(screen.queryByText("run status")).toBeNull()
+    expect(screen.getByRole("button", { name: /Run now/ })).toBeTruthy()
+  })
+
   it("follows the run it started last after a reload", () => {
     renderCard({ lastRunId: "run-from-before" })
     expect(screen.getByText("run status")).toBeTruthy()

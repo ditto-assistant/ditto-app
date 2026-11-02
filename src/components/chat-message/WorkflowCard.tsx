@@ -77,7 +77,7 @@ export const WorkflowCardSchema = z.object({
   alreadyExists: z.boolean().optional(),
   // The run this card's Run now started last, written into the stored card,
   // so a reloaded card still follows and opens it (DITTO-1227).
-  lastRunId: z.string().optional(),
+  lastRunId: z.string().nullish(),
 })
 
 export type WorkflowCardData = z.infer<typeof WorkflowCardSchema>
@@ -112,7 +112,7 @@ export const WorkflowCard: Component<{
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
   const [runId, setRunId] = createSignal(
-    props.lastRunId ?? props.card.lastRunId ?? ""
+    props.lastRunId || props.card.lastRunId || ""
   )
   const [starting, setStarting] = createSignal(false)
   const { user } = useAuth()
