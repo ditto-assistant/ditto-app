@@ -411,6 +411,54 @@ describe("WebKit fallback (no native scroll anchoring)", () => {
     expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBe(1)
   })
 
+  it("tells the reader's own scroll from growth while a swipe is still moving", () => {
+    withResizeObserver()
+    const { el, content, state } = feed({ height: 5000, viewport: 600 })
+    let turnHeight = 2000
+    const turnBottom = () => state.viewport - state.top
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.dataset.messageId = "remote-1"
+    row.getBoundingClientRect = () =>
+      ({
+        top: turnBottom() - turnHeight,
+        bottom: turnBottom(),
+        height: turnHeight,
+      }) as DOMRect
+    const paragraphs: HTMLElement[] = []
+    const addParagraph = () => {
+      const offset = paragraphs.length * 100
+      const paragraph = document.createElement("p")
+      paragraph.getBoundingClientRect = () => {
+        const top = turnBottom() - turnHeight + offset
+        return { top, bottom: top + 100, height: 100 } as DOMRect
+      }
+      row.appendChild(paragraph)
+      paragraphs.push(paragraph)
+    }
+    for (let index = 0; index < 20; index += 1) addParagraph()
+    content.appendChild(row)
+
+    createChatScrollController(el, content)
+    state.top = -300
+    el.dispatchEvent(new Event("scroll"))
+    const read = paragraphs[16]
+    const readTop = read.getBoundingClientRect().top
+
+    // One coasting frame: the swipe moves the feed up by 40px, and a
+    // paragraph lands below in the same frame. The scroll event arrives
+    // before any ResizeObserver callback.
+    state.top -= 40
+    addParagraph()
+    turnHeight += 100
+    el.dispatchEvent(new Event("scroll"))
+
+    // Only the reader's 40px shows: the block moved down by exactly that.
+    expect(read.getBoundingClientRect().top).toBe(readTop + 40)
+    expect(state.top).toBe(-440)
+    expect(window.__dittoChatScrollWrites?.["anchor-fallback"]).toBe(1)
+  })
+
   it("leaves a reader at the latest message following the stream", () => {
     const resize = withResizeObserver()
     const { el, content, state, addRow } = feed({ height: 5000, viewport: 600 })

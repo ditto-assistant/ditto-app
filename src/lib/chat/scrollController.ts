@@ -353,12 +353,19 @@ export function createChatScrollController(
      being read (inside the row nearest the viewport's bottom edge) at the same
      distance from that edge. The block, not the row: when the reader is inside
      the turn that is streaming, that row's bottom never moves. If the block is
-     re-rendered away, the row's top edge stands in for it. */
+     re-rendered away, the row's top edge stands in for it.
+
+     The anchor also records scrollTop, so growth is told apart from the
+     reader's own scrolling: a scroll by d moves the block by exactly d, and
+     anything beyond that is growth. That lets a scroll event (a finger or a
+     coasting swipe) correct growth too; otherwise it would re-record the
+     anchor after the new text laid out and the observer would see none. */
   let fallbackAnchor: {
     row: HTMLElement
     rowTop: number
     node: HTMLElement
     nodeTop: number
+    scrollTop: number
   } | null = null
   let fallbackObserver: ResizeObserver | undefined
   const rememberFallbackAnchor = () => {
@@ -377,34 +384,37 @@ export function createChatScrollController(
       rowTop: topFromBottom(element, row),
       node,
       nodeTop: topFromBottom(element, node),
+      scrollTop: element.scrollTop,
     }
   }
-  const onScroll = () => rememberFallbackAnchor()
-  if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
-    element.addEventListener("scroll", onScroll, { passive: true })
-    fallbackObserver = new ResizeObserver(() => {
-      // Lifted owns the position while the turn grows.
-      if (lifted) return
-      const anchor = fallbackAnchor
-      if (!anchor || !anchor.row.isConnected) {
-        rememberFallbackAnchor()
-        return
-      }
-      if (readChatScroll(element).atLatest) {
-        fallbackAnchor = null
-        return
-      }
-      // Content moved up on screen when the bottom grew (its distance from the
-      // bottom edge increased): scroll up by the same amount, i.e. make
-      // scrollTop more negative by (current - remembered).
-      const drift = anchor.node.isConnected
-        ? anchor.nodeTop - topFromBottom(element, anchor.node)
-        : anchor.rowTop - topFromBottom(element, anchor.row)
-      if (Math.abs(drift) > 0.5) {
-        write(element.scrollTop + drift, "anchor-fallback")
-      }
+  const correctFallbackDrift = () => {
+    // Lifted owns the position while the turn grows.
+    if (lifted) return
+    const anchor = fallbackAnchor
+    if (!anchor || !anchor.row.isConnected) {
       rememberFallbackAnchor()
-    })
+      return
+    }
+    if (readChatScroll(element).atLatest) {
+      fallbackAnchor = null
+      return
+    }
+    // Where the anchor would be if only the reader had scrolled: scrolling up
+    // (scrollTop more negative) moves it down, nearer the bottom edge.
+    const scrolled = element.scrollTop - anchor.scrollTop
+    // Content moved up on screen when the bottom grew (its distance from the
+    // bottom edge increased beyond the scroll): scroll up by the same amount.
+    const drift = anchor.node.isConnected
+      ? anchor.nodeTop + scrolled - topFromBottom(element, anchor.node)
+      : anchor.rowTop + scrolled - topFromBottom(element, anchor.row)
+    if (Math.abs(drift) > 0.5) {
+      write(element.scrollTop + drift, "anchor-fallback")
+    }
+    rememberFallbackAnchor()
+  }
+  if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
+    element.addEventListener("scroll", correctFallbackDrift, { passive: true })
+    fallbackObserver = new ResizeObserver(correctFallbackDrift)
     fallbackObserver.observe(content)
     fallbackObserver.observe(element)
   }
@@ -498,7 +508,7 @@ export function createChatScrollController(
     dispose: () => {
       restoreRun += 1
       endLift()
-      element.removeEventListener("scroll", onScroll)
+      element.removeEventListener("scroll", correctFallbackDrift)
       fallbackObserver?.disconnect()
       liftObserver?.disconnect()
       for (const type of userMoves)
