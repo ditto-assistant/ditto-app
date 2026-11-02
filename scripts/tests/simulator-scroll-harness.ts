@@ -12125,17 +12125,23 @@ async function main() {
                   `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
                 )
               await page.getByTestId("chat-composer-textarea").click()
+              // Focus shows the context chips. Since DITTO-2108 they are an
+              // overlay over the feed when no row is in flow, so wait for the
+              // deck to be visible rather than for an in-flow first row.
               if (viewport.id !== "desktop")
                 await page.waitForFunction(() => {
                   const form = document.querySelector(
                     ".primary-compose-shell .composer-form-body"
                   )
+                  const deck = form?.querySelector<HTMLElement>(
+                    ".composer-context-deck"
+                  )
                   return (
                     form?.getAttribute("data-v2-composer-layout") ===
                       "context" &&
-                    Number.parseFloat(
-                      getComputedStyle(form).gridTemplateRows
-                    ) >= 50
+                    !!deck &&
+                    getComputedStyle(deck).visibility === "visible" &&
+                    deck.getBoundingClientRect().height >= 40
                   )
                 })
               const focusedPrivateToggle = await page
