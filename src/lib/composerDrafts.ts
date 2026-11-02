@@ -36,6 +36,8 @@ import { registerDraftFlush } from "@/lib/draftFlushRegistry"
 const DRAFT_KEY_PREFIX = "ditto:composer-draft:v1:"
 /** Local-only backups of admitted remote turns, including unknown/live turns. */
 export const REMOTE_TURN_RECOVERY_DRAFT_PREFIX = "remote-recovery:"
+/** Pre-delivery uncertainty records; only a receipt or explicit retry retires them. */
+export const REMOTE_SUBMISSION_DRAFT_PREFIX = "remote-submission:"
 const CONFIRMED_KEY_PREFIX = "ditto:composer-confirmed:v1:"
 const CONFIRMED_SWEEP_KEY = "ditto:composer-confirmed-sweep:v1"
 const CONFIRMED_SWEEP_BUDGET = 64
@@ -166,10 +168,14 @@ const storage = (): Storage | null => {
  * from another tab while that request is in flight.
  */
 export function localDraftAgentIDs(
-  scope: Pick<DraftScope, "uid" | "accountVersion" | "kgID">
+  scope: Pick<DraftScope, "uid" | "accountVersion" | "kgID">,
+  { requireReadable = false }: { requireReadable?: boolean } = {}
 ): string[] {
   const store = storage()
-  if (!store) return []
+  if (!store) {
+    if (requireReadable) throw new Error("Draft storage unavailable")
+    return []
+  }
   const ids: string[] = []
   try {
     for (let index = 0; index < store.length; index++) {
@@ -191,7 +197,9 @@ export function localDraftAgentIDs(
       }
     }
   } catch {
-    // Storage denial leaves the current composer untouched.
+    // Most callers can hydrate from memory. Submission fencing instead needs
+    // a complete inventory: unreadable storage is never an empty intent list.
+    if (requireReadable) throw new Error("Draft storage unavailable")
   }
   return ids
 }
@@ -268,7 +276,8 @@ const evictOldestDrafts = (store: Storage, keepKey: string): boolean => {
         Array.isArray(parts) &&
         parts.length === 4 &&
         typeof parts[2] === "string" &&
-        parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX)
+        (parts[2].startsWith(REMOTE_TURN_RECOVERY_DRAFT_PREFIX) ||
+          parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX))
       )
         continue
     } catch {
@@ -355,7 +364,25 @@ export const pruneDraftsOutsideAccount = (keep: {
     for (let index = 0; index < store.length; index += 1) {
       const key = store.key(index)
       if (!key || !key.startsWith(DRAFT_KEY_PREFIX)) continue
-      if (!key.startsWith(prefix)) doomed.push(key)
+      if (!key.startsWith(prefix)) {
+        // An unresolved operation belongs to the same UID across page-local
+        // account generation changes. Still remove it when another UID signs in.
+        try {
+          const parts: unknown = JSON.parse(key.slice(DRAFT_KEY_PREFIX.length))
+          if (
+            Array.isArray(parts) &&
+            parts.length === 4 &&
+            parts[0] === 0 &&
+            parts[1] === keep.uid &&
+            typeof parts[2] === "string" &&
+            parts[2].startsWith(REMOTE_SUBMISSION_DRAFT_PREFIX)
+          )
+            continue
+        } catch {
+          /* An unrelated malformed mirror remains an ordinary prune candidate. */
+        }
+        doomed.push(key)
+      }
     }
     for (const key of doomed) store.removeItem(key)
   } catch {
