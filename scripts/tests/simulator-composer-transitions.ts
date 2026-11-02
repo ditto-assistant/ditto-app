@@ -243,17 +243,16 @@ async function record(
 }
 
 async function waitForIdleReply(page: Page) {
-  // The stop button replaces send while a reply streams.
-  await page
-    .waitForFunction(
-      () =>
-        !document.querySelector(
-          "[aria-label='Stop generation'], [aria-label='Stopping response']"
-        ),
-      undefined,
-      { timeout: 20_000 }
-    )
-    .catch(() => {})
+  // The stop button replaces send while a reply streams. A reply still
+  // streaming after the timeout fails the transition rather than measuring it.
+  await page.waitForFunction(
+    () =>
+      !document.querySelector(
+        "[aria-label='Stop generation'], [aria-label='Stopping response']"
+      ),
+    undefined,
+    { timeout: 20_000 }
+  )
   await page.waitForTimeout(500)
 }
 
