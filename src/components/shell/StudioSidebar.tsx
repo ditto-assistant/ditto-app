@@ -1,3 +1,5 @@
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
@@ -50,6 +52,7 @@ export default function StudioSidebar(props: {
       />
     )
   const t = useT()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const surfaces = useSurfaceCoordinator()
   const navigation = useShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
@@ -91,17 +94,20 @@ export default function StudioSidebar(props: {
           <BrandIcon name="sidebar" />
         </button>
       </header>
-      <button
-        type="button"
-        class="studio-create"
-        title={t(msg("New chat"))}
-        onClick={() => navigate(() => surfaces.openNewChat())}
-      >
-        <BrandIcon name="chat-plus" />
-        <span>
-          <T>New chat</T>
-        </span>
-      </button>
+      {/* One chat per agent under fold_threads (DITTO-2110). */}
+      <Show when={!threadsFolded()}>
+        <button
+          type="button"
+          class="studio-create"
+          title={t(msg("New chat"))}
+          onClick={() => navigate(() => surfaces.openNewChat())}
+        >
+          <BrandIcon name="chat-plus" />
+          <span>
+            <T>New chat</T>
+          </span>
+        </button>
+      </Show>
       <div class="studio-sidebar-scroll">
         <Show when={!showChatHistory()}>
           <BackToAgents onNavigate={props.onNavigate} />

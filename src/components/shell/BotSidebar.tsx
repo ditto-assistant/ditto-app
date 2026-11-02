@@ -130,7 +130,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     const entries = sections.sections().map((section) => ({
       id: section.id,
       name: section.name,
-      threadIds: section.threadIds,
+      // Folded threads are pills in their agent's chat, not section rows.
+      threadIds: threadsFolded() ? [] : section.threadIds,
       agents: sections.agentsAvailable()
         ? all.filter((agent) => section.agentIds.includes(agent.id))
         : [],

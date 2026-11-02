@@ -1234,12 +1234,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // leads back. Off, nothing here is fetched or drawn.
   const foldThreadsEnabled = useFeature(FLAG_FOLD_THREADS)
   const surfaceCoordinator = useSurfaceCoordinator()
+  // The agent whose main chat is on screen, or "" on any other thread. A
+  // thread id is not an agent id: an agent's main thread can have its own.
+  const foldedAgentID = createMemo(() => {
+    const active = activeThreadId()
+    if (active === null || active === MAIN_SESSION_ID) return MAIN_SESSION_ID
+    const agent = sidebarAgents().find(
+      (candidate) =>
+        candidate.mainThreadId === active ||
+        (!candidate.mainThreadId && candidate.id === active)
+    )
+    if (agent) return agent.kind === "main" ? MAIN_SESSION_ID : agent.id
+    const session = sessions().find((candidate) => candidate.id === active)
+    return session?.threadKind === "main" && session.agentId
+      ? session.agentId
+      : ""
+  })
   const agentAllThreads = useChatAgentAllThreads(
-    activeAgentID,
+    foldedAgentID,
     () => foldThreadsEnabled() && mainSurface() === "chat"
   )
   const foldedThreads = createMemo<FoldedThreadMarker[]>(() =>
-    foldThreadsEnabled()
+    foldThreadsEnabled() && foldedAgentID()
       ? foldedThreadMarkers(queryData(agentAllThreads)?.items ?? [])
       : []
   )
@@ -1252,7 +1268,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (item) => item.id === threadId
     )
     if (thread) registerThreadMetadata(thread)
-    setOpenedFromPill({ threadId, mainThreadId: activeAgentID() })
+    setOpenedFromPill({
+      threadId,
+      mainThreadId: activeThreadId() ?? MAIN_SESSION_ID,
+    })
     surfaceCoordinator.openThread(threadId)
   }
   const foldedThreadOrigin = createMemo(() => {
@@ -2091,20 +2110,34 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         />
                       </Match>
 
-                      <Match when={!hasContent() && activeThreadId()}>
-                        <ThreadEmptyState />
-                      </Match>
-
+                      {/* A main chat whose only history is folded chats still
+                          shows their pills (DITTO-2110), not the empty state. */}
                       <Match
                         when={
-                          !hasContent() && chatDisplayMessages().length === 0
+                          !hasContent() &&
+                          foldedThreads().length === 0 &&
+                          activeThreadId()
                         }
                       >
                         <ThreadEmptyState />
                       </Match>
 
                       <Match
-                        when={hasContent() || chatDisplayMessages().length > 0}
+                        when={
+                          !hasContent() &&
+                          foldedThreads().length === 0 &&
+                          chatDisplayMessages().length === 0
+                        }
+                      >
+                        <ThreadEmptyState />
+                      </Match>
+
+                      <Match
+                        when={
+                          hasContent() ||
+                          chatDisplayMessages().length > 0 ||
+                          foldedThreads().length > 0
+                        }
                       >
                         {/* ServerMessages are oldest-first for display. Pagination
                             is owned by the fixed header shelf so it can reveal at
