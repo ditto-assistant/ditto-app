@@ -78,7 +78,8 @@
     .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
     .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed
+    .connector-composer-help.is-action-needed,
+    .connector-send-recovery
   )
   .connector-destination-shelf {
   opacity: 1;
@@ -93,7 +94,8 @@
       .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
       .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed
+      .connector-composer-help.is-action-needed,
+      .connector-send-recovery
     )
   )
   .connector-composer-dock,
@@ -103,7 +105,8 @@
       .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
       .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed
+      .connector-composer-help.is-action-needed,
+      .connector-send-recovery
     )
   )
   > .mobile-command-region:not(.is-composer-hidden) {
@@ -122,7 +125,8 @@
       .primary-compose-shell:focus-within,
       .connector-destination-shelf:focus-within,
       .connector-composer[data-composer-disabled="true"],
-      .connector-composer-help.is-action-needed
+      .connector-composer-help.is-action-needed,
+      .connector-send-recovery
     )
   )
   .connector-composer {
@@ -137,7 +141,8 @@
     .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
     .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed
+    .connector-composer-help.is-action-needed,
+    .connector-send-recovery
   )
   :is(
     .connector-composer-dock,
@@ -161,7 +166,8 @@
     .primary-compose-shell:focus-within,
     .connector-destination-shelf:focus-within,
     .connector-composer[data-composer-disabled="true"],
-    .connector-composer-help.is-action-needed
+    .connector-composer-help.is-action-needed,
+    .connector-send-recovery
   ),
 .product-shell:has(
     .workspace-trigger:focus,
