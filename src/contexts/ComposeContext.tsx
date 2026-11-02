@@ -130,9 +130,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [waitingByAgentId, setWaitingByAgentId] = createStore<
     Record<string, boolean>
   >({})
-  const [agentByThread, setAgentByThread] = createStore<
-    Record<string, string>
-  >({})
+  const [agentByThread, setAgentByThread] = createStore<Record<string, string>>(
+    {}
+  )
   const setThreadWaiting = (id: string, waiting: boolean, agentId?: string) => {
     setWaitingByAgentId((state) => {
       state[id] = waiting

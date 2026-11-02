@@ -395,9 +395,18 @@ describe("BotSidebar", () => {
     // Five agents busy: three on their main thread, one on a side thread,
     // one through a socket frame on a thread outside the loaded page.
     mocks.sessions = [thread("a4-side", { agentId: "a4" })]
-    mocks.streaming = ["main", "a1-main", "a2-main", "a3-main", "a4-side", "a5-main"]
+    mocks.streaming = [
+      "main",
+      "a1-main",
+      "a2-main",
+      "a3-main",
+      "a4-side",
+      "a5-main",
+    ]
     render(() => <BotSidebar />)
-    const working = [...document.querySelectorAll(".agent-avatar[data-working]")]
+    const working = [
+      ...document.querySelectorAll(".agent-avatar[data-working]"),
+    ]
     expect(working).toHaveLength(6)
     const animated = document.querySelectorAll(".paper-avatar--working")
     expect(animated).toHaveLength(5)
