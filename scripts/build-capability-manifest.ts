@@ -21,13 +21,17 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { SETTINGS_TAB_FEATURE_FLAGS } from "../src/lib/settingsFeatureFlags"
+import { navigationPathForTab } from "../src/lib/navigationSpaces"
 import {
   type Capability,
+  type CapabilityManifest,
   CapabilityManifestSchema,
   CapabilitySchema,
   MANIFEST_VERSION,
 } from "../src/capabilities/schema"
 import {
+  type AuthoredCapability,
   curatedCapabilities,
   settingsTabProse,
 } from "../src/capabilities/prose"
@@ -64,8 +68,11 @@ function parseSettingsNav(): NavItem[] {
     const end = matches[i + 1]?.index ?? src.length
     const block = src.slice(start, end)
 
-    const label = block.match(/label:\s*"([^"]+)"/)?.[1] ?? id
-    const pageTitle = block.match(/pageTitle:\s*"([^"]+)"/)?.[1]
+    // Labels are source-language literals wrapped in msg() for extraction.
+    // Accept the legacy bare literal too so the generator remains compatible
+    // while Settings entries are migrated incrementally.
+    const label = block.match(/label:\s*(?:msg\(\s*)?"([^"]+)"/)?.[1] ?? id
+    const pageTitle = block.match(/pageTitle:\s*(?:msg\(\s*)?"([^"]+)"/)?.[1]
 
     const aliasesBlock = block.match(/aliases:\s*\[([\s\S]*?)\]/)?.[1] ?? ""
     const aliases = [...aliasesBlock.matchAll(/"([^"]+)"/g)].map((m) => m[1])
@@ -79,14 +86,17 @@ function uniq(values: string[]): string[] {
   return [...new Set(values.filter((v) => v && v.trim().length > 0))]
 }
 
-function build(): { manifest: unknown; errors: string[] } {
+export function build(curated: AuthoredCapability[] = curatedCapabilities): {
+  manifest: CapabilityManifest
+  errors: string[]
+} {
   const errors: string[] = []
   const nav = parseSettingsNav()
   const navById = new Map(nav.map((n) => [n.id, n]))
   const capabilities: Capability[] = []
 
   // --- Settings-tab capabilities: derive metadata, merge prose ---
-  const proseTabs = new Set(settingsTabProse.map((p) => p.tab))
+  const proseTabs = new Set<string>(settingsTabProse.map((p) => p.tab))
   for (const item of nav) {
     if (!proseTabs.has(item.id)) {
       errors.push(
@@ -103,14 +113,22 @@ function build(): { manifest: unknown; errors: string[] } {
       )
       continue
     }
+    const requires = p.requires ?? []
+    const requiresAny = (SETTINGS_TAB_FEATURE_FLAGS[p.tab] ?? []).map(
+      (flag) => `feature:${flag}`
+    )
     capabilities.push(
       CapabilitySchema.parse({
+        availability:
+          p.availability ??
+          (requires.length || requiresAny.length ? "conditional" : "shipped"),
+        constraints: p.constraints ?? [],
         id: `settings.${p.tab}`,
         title: navItem.pageTitle ?? navItem.label,
         summary: p.summary,
         category: p.category,
         kind: "settings-tab",
-        deepLink: `/settings/${p.tab}`,
+        deepLink: navigationPathForTab(p.tab),
         exampleQueries: p.exampleQueries,
         howTo: p.howTo ?? [],
         keywords: uniq([
@@ -119,7 +137,8 @@ function build(): { manifest: unknown; errors: string[] } {
           ...navItem.aliases,
           ...(p.keywords ?? []),
         ]),
-        requires: p.requires ?? [],
+        requires,
+        requiresAny,
         platforms: p.platforms ?? ["web", "ios", "android"],
         source: "settingsNav",
       })
@@ -127,10 +146,16 @@ function build(): { manifest: unknown; errors: string[] } {
   }
 
   // --- Curated capabilities (fully authored) ---
-  for (const c of curatedCapabilities) {
+  for (const c of curated) {
     capabilities.push(
       CapabilitySchema.parse({
         ...c,
+        availability:
+          c.availability ??
+          (c.requires?.length || c.requiresAny?.length
+            ? "conditional"
+            : "shipped"),
+        constraints: c.constraints ?? [],
         howTo: c.howTo ?? [],
         keywords: uniq(c.keywords ?? []),
         requires: c.requires ?? [],
@@ -152,7 +177,7 @@ function build(): { manifest: unknown; errors: string[] } {
 
   const manifest = CapabilityManifestSchema.parse({
     version: MANIFEST_VERSION,
-    generatedFrom: ["settingsNav.tsx", "prose.ts"],
+    generatedFrom: ["settingsNav.tsx", "settingsFeatureFlags.ts", "prose.ts"],
     capabilities,
   })
 
@@ -195,4 +220,4 @@ function main() {
   console.log(`✓ Wrote ${OUT} (${manifest.capabilities.length} capabilities).`)
 }
 
-main()
+if (import.meta.main) main()

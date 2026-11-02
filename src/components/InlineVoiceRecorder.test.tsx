@@ -1,19 +1,34 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
-import { toast } from "sonner-solid"
+
+import { toast } from "@/lib/toast"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InlineVoiceRecorder from "./InlineVoiceRecorder"
+import type { JSX } from "@solidjs/web"
 
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockEnsureAIDataConsent = vi.fn(async () => true)
+const mockOpenNativeAppSettings = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
+let mockRecorderPhase:
+  | { state: "idle" }
+  | { state: "post-recording"; audioFile: File } = {
+  state: "post-recording",
+  audioFile: mockAudioFile,
+}
 let mockRecorderError: string | null =
   "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
+let mockPermissionError: {
+  reason: "denied"
+  title: string
+  message: string
+  canOpenSettings: boolean
+} | null = null
 
 const mockRecorder = {
-  phase: () => ({ state: "post-recording" as const, audioFile: mockAudioFile }),
+  phase: () => mockRecorderPhase,
   error: () => mockRecorderError,
+  permissionError: () => mockPermissionError,
   recordingTime: () => 0,
   frequencyData: () => new Uint8Array(0),
   startRecording: vi.fn(async () => {}),
@@ -35,6 +50,10 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 
 vi.mock("@/lib/analytics", () => ({
   track: (...args: unknown[]) => mockTrack(...args),
+}))
+
+vi.mock("@/lib/nativeAppSettings", () => ({
+  openNativeAppSettings: () => mockOpenNativeAppSettings(),
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -77,8 +96,14 @@ describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockEnsureAIDataConsent.mockResolvedValue(true)
+    mockOpenNativeAppSettings.mockResolvedValue(true)
+    mockRecorderPhase = {
+      state: "post-recording",
+      audioFile: mockAudioFile,
+    }
     mockRecorderError =
       "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
+    mockPermissionError = null
   })
 
   it("keeps attach/transcribe actions visible when transcription fails", () => {
@@ -168,5 +193,35 @@ describe("InlineVoiceRecorder", () => {
     expect(screen.getByTestId("inline-voice-recorder")).toHaveTextContent(
       "Text-only model does not support audio input"
     )
+  })
+
+  it("offers Settings recovery and retry after native microphone denial", async () => {
+    mockRecorderPhase = { state: "idle" }
+    mockRecorderError =
+      "Microphone access is disabled for Ditto. Open Settings to grant microphone permission."
+    mockPermissionError = {
+      reason: "denied",
+      title: "Microphone Permission Needed",
+      message: mockRecorderError,
+      canOpenSettings: true,
+    }
+
+    render(() => (
+      <InlineVoiceRecorder
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }))
+    await vi.waitFor(() => {
+      expect(mockOpenNativeAppSettings).toHaveBeenCalledOnce()
+    })
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Try microphone again" })
+    )
+    expect(mockRecorder.startRecording).toHaveBeenCalledTimes(2)
   })
 })

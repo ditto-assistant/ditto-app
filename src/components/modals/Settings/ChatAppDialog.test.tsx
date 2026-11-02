@@ -1,0 +1,873 @@
+import { flush } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { Connection } from "@/api/connectors"
+import {
+  type ChatApp,
+  ChatAppDialog,
+  chatAppStatus,
+  CONNECTION_DIAGNOSTICS_REFRESH_MS,
+} from "./ChatAppDialog"
+import type { JSX } from "@solidjs/web"
+
+vi.mock("@/i18n", () => ({
+  T: (props: { children: JSX.Element }) => <>{props.children}</>,
+  msg: (key: string) => key,
+  useT:
+    () =>
+    (key: string, params: Record<string, string> = {}): string =>
+      key.replace(/\{\{(\w+)\}\}/g, (_, name: string) => params[name] ?? ""),
+}))
+
+vi.mock("@/components/connectors/ConnectorLogo", () => ({
+  default: () => <span aria-hidden="true" />,
+}))
+
+vi.mock("./AppsTabContent", () => ({
+  DiscordBotPanel: () => null,
+  SlackBotPanel: () => null,
+}))
+
+vi.mock("./SettingsAppShell", () => ({
+  SettingsAppDialog: (props: {
+    children: JSX.Element
+    name: string
+    status: string
+  }) => (
+    <section role="dialog" aria-label={props.name} data-status={props.status}>
+      {props.children}
+    </section>
+  ),
+  SettingsAppStatusPill: () => <span>History connection status</span>,
+  SettingsAppSection: (props: {
+    children: JSX.Element
+    title: JSX.Element
+  }) => (
+    <section>
+      <h2>{props.title}</h2>
+      {props.children}
+    </section>
+  ),
+}))
+
+const makeConnection = (overrides: Partial<Connection> = {}): Connection => ({
+  id: "connection-1",
+  provider: "telegram",
+  name: "Telegram",
+  displayName: "Telegram",
+  status: "active",
+  graphId: "app_telegram_user",
+  agentId: "",
+  messageCount: 12,
+  lastSyncedAt: undefined,
+  lastCheckedAt: undefined,
+  isCatchingUp: false,
+  lastError: "",
+  logoKey: "telegram",
+  capabilities: undefined,
+  ...overrides,
+})
+
+const makeApp = (connection: Connection): ChatApp => ({
+  id: connection.provider,
+  name: connection.name || connection.provider,
+  logoKey: connection.logoKey,
+  description: "",
+  connection,
+  bot: null,
+  botInstalls: 0,
+  connected: connection.status !== "disconnected",
+  needsAttention: connection.status === "error",
+  comingSoon: false,
+})
+
+const renderDialog = (
+  app: () => ChatApp | null,
+  onRefresh = vi.fn(),
+  onConnect = vi.fn()
+) =>
+  render(() => (
+    <ChatAppDialog
+      app={app()}
+      onRefresh={onRefresh}
+      onOpenChange={vi.fn()}
+      onConnect={onConnect}
+      onDisconnect={vi.fn()}
+    />
+  ))
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe("account-based history connection", () => {
+  it.each([false, true])(
+    "explains memory import and selects listed accounts, multiple=%s",
+    async (multiSelect) => {
+      const onConnect = vi.fn().mockResolvedValue({
+        kind: "challenge",
+        challenge: {
+          kind: "select",
+          field: "nativeConnectionID",
+          prompt:
+            "Choose the GroupMe account whose group messages you want to import into your Ditto memories.",
+          state: "opaque-state",
+          options: [
+            { id: "native-account", label: "Synthetic GroupMe account" },
+            { id: "second-account", label: "Second synthetic account" },
+          ],
+          multiSelect,
+        },
+      })
+      renderDialog(
+        () => ({
+          id: "account-app",
+          name: "GroupMe",
+          logoKey: "account-app",
+          description: "",
+          bot: null,
+          botInstalls: 0,
+          connected: false,
+          needsAttention: false,
+          comingSoon: false,
+          connector: {
+            id: "account-app",
+            name: "GroupMe",
+            authKind: "account",
+            logoKey: "account-app",
+            enabled: true,
+            comingSoon: false,
+            officialApi: true,
+            description: "",
+            setupSummary:
+              "Connecting imports group messages into Ditto memories. Sending uses your existing account permission.",
+            setupUrl: "",
+          },
+        }),
+        vi.fn(),
+        onConnect
+      )
+      expect(
+        screen.getByText(/Connecting imports group messages/)
+      ).toBeInTheDocument()
+      expect(screen.queryByRole("textbox")).toBeNull()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect", exact: true })
+      )
+      flush()
+      await waitFor(() =>
+        expect(onConnect).toHaveBeenCalledWith("account-app", { start: "1" })
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByText("Synthetic GroupMe account")
+        ).toBeInTheDocument()
+      )
+      const select = screen.getByRole(
+        multiSelect ? "listbox" : "combobox"
+      ) as HTMLSelectElement
+      if (multiSelect) {
+        for (const option of Array.from(select.options)) option.selected = true
+        fireEvent.change(select)
+        flush()
+        expect(
+          Array.from(select.selectedOptions, (option) => option.value)
+        ).toEqual(["native-account", "second-account"])
+      } else {
+        fireEvent.change(select, { target: { value: "native-account" } })
+        flush()
+      }
+      fireEvent.click(
+        screen.getByRole("button", { name: "Connect", exact: true })
+      )
+      flush()
+      await waitFor(() =>
+        expect(onConnect).toHaveBeenLastCalledWith("account-app", {
+          nativeConnectionID: multiSelect
+            ? "native-account,second-account"
+            : "native-account",
+          _state: "opaque-state",
+        })
+      )
+    }
+  )
+})
+
+it.each([
+  { options: undefined, multiSelect: false },
+  { options: [], multiSelect: false },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: false,
+  },
+  {
+    options: [{ id: "second,account", label: "Unrepresentable choice" }],
+    multiSelect: true,
+  },
+])(
+  "retries an empty account choice challenge without accepting arbitrary input: %s",
+  async ({ options, multiSelect }) => {
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "select",
+        field: "nativeConnectionID",
+        prompt: "Choose account",
+        options,
+        multiSelect,
+        state: "opaque-state",
+      },
+    })
+    renderDialog(
+      () => ({
+        ...makeApp(makeConnection({ provider: "account-app" })),
+        connection: undefined,
+        connected: false,
+        connector: {
+          id: "account-app",
+          name: "GroupMe",
+          authKind: "account",
+          logoKey: "account-app",
+          enabled: true,
+          comingSoon: false,
+          officialApi: true,
+          description: "",
+          setupSummary: "",
+          setupUrl: "",
+        },
+      }),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Try connecting again"
+      )
+    )
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("combobox")).toBeNull()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Connect", exact: true })
+    )
+    flush()
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(2))
+    expect(onConnect).toHaveBeenLastCalledWith("account-app", { start: "1" })
+  }
+)
+
+describe("ChatAppDialog connection diagnostics", () => {
+  it.each([
+    ["telegram", "Telegram"],
+    ["slack", "Slack"],
+  ])(
+    "explains %s reauthorization even when lastError is empty",
+    (provider, name) => {
+      renderDialog(() =>
+        makeApp(
+          makeConnection({
+            provider,
+            name,
+            status: "error",
+            needsReconnect: true,
+            lastError: "",
+          })
+        )
+      )
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        `Reconnect ${name} to resume updates. Your imported history is kept.`
+      )
+      if (provider !== "telegram") {
+        expect(screen.queryByText(/Reconnect Telegram/)).toBeNull()
+      }
+    }
+  )
+
+  it("reauthorizes Telegram in place while keeping imported history", async () => {
+    const revoked = makeConnection({
+      status: "error",
+      needsReconnect: true,
+      lastError: "provider-internal-sentinel",
+    })
+    const [app, setApp] = createSignal<ChatApp | null>({
+      ...makeApp(revoked),
+      connector: {
+        id: "telegram",
+        name: "Telegram",
+        authKind: "phone",
+        logoKey: "telegram",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: true,
+        setupSummary: "",
+        setupUrl: "",
+      },
+    })
+    const onDisconnect = vi.fn()
+    const onConnect = vi.fn().mockResolvedValue({
+      kind: "challenge",
+      challenge: {
+        kind: "code",
+        field: "code",
+        prompt: "Enter the Telegram login code",
+        state: "encrypted-state",
+        options: [],
+        multiSelect: false,
+      },
+    })
+    render(() => (
+      <ChatAppDialog
+        app={app()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={onDisconnect}
+      />
+    ))
+    expect(screen.getByText("Reconnect required")).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent("Paused")
+    expect(screen.getByText("12")).toBeVisible()
+    expect(screen.queryByText("provider-internal-sentinel")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Telegram" }))
+    flush()
+    expect(screen.getByText("Phone number")).toBeVisible()
+    const phone = screen.getByRole("textbox")
+    fireEvent.input(phone, { target: { value: "+14165550123" } })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+    await waitFor(() => expect(onConnect).toHaveBeenCalled())
+    expect(onConnect.mock.calls[0][0]).toBe("telegram")
+    expect(onConnect.mock.calls[0][1]).toEqual({ phone: "+14165550123" })
+    expect(onDisconnect).not.toHaveBeenCalled()
+    expect(screen.getByText("12")).toBeVisible()
+    setApp({ ...app()!, connection: makeConnection(), needsAttention: false })
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Telegram" })
+    ).toBeNull()
+    expect(screen.queryByText("Phone number")).toBeNull()
+  })
+
+  it("does not offer Telegram reauthorization for a transient sync error", () => {
+    const app = makeApp(
+      makeConnection({ status: "error", needsReconnect: false })
+    )
+    renderDialog(() => app)
+    expect(screen.getByText("Needs attention")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Reconnect Telegram" })
+    ).toBeNull()
+  })
+
+  it("explains unavailable billing for an uninstalled paid bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={{ ...makeApp(makeConnection()), bot: "slack", botInstalls: 0 }}
+        paidPlanRequired
+        billingError
+        onOpenChange={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getAllByText("Could not check plan access. Please try again.")
+        .length
+    ).toBeGreaterThan(0)
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
+  it("does not upsell a paid bot for an app that has no bot", () => {
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection())}
+        paidPlanRequired
+        onClose={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+      />
+    ))
+    expect(
+      screen.getByText(/Ditto doesn't have a bot for this app yet/)
+    ).toBeTruthy()
+    expect(
+      screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
+    ).toBeNull()
+  })
+  it("refreshes only while an open connection is visible and reacts in place", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-09-01T12:00:00Z"))
+    const [app, setApp] = createSignal<ChatApp | null>(
+      makeApp(
+        makeConnection({
+          isCatchingUp: true,
+          lastCheckedAt: new Date("2026-09-01T11:59:00Z"),
+          lastSyncedAt: new Date("2026-09-01T11:55:00Z"),
+        })
+      )
+    )
+    const onRefresh = vi.fn()
+    renderDialog(app, onRefresh)
+
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole("status")).toHaveTextContent("Catching up")
+    expect(screen.getByRole("status")).toHaveAttribute("aria-live", "polite")
+    expect(screen.getByText("Last import with messages")).toBeVisible()
+
+    setApp(
+      makeApp(
+        makeConnection({
+          isCatchingUp: false,
+          lastCheckedAt: new Date("2026-09-01T12:00:00Z"),
+          lastSyncedAt: new Date("2026-09-01T11:55:00Z"),
+        })
+      )
+    )
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+
+    vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+
+    setApp(null)
+    flush()
+    vi.advanceTimersByTime(CONNECTION_DIAGNOSTICS_REFRESH_MS)
+    expect(onRefresh).toHaveBeenCalledTimes(2)
+  })
+
+  it("renders older connection responses without invented timestamps", () => {
+    const [app] = createSignal<ChatApp | null>(makeApp(makeConnection()))
+    renderDialog(app)
+
+    expect(screen.getByRole("status")).toHaveTextContent("Automatic")
+    expect(screen.queryByText("Last update check")).toBeNull()
+    expect(screen.queryByText("Last import with messages")).toBeNull()
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByText("12")).toBeVisible()
+  })
+
+  it("keeps the shell and diagnostic status consistent while pending", () => {
+    const pending = makeApp(makeConnection({ status: "pending" }))
+    const [app] = createSignal<ChatApp | null>(pending)
+    renderDialog(app)
+
+    expect(chatAppStatus(pending)).toBe("pending")
+    expect(screen.getByRole("dialog")).toHaveAttribute("data-status", "pending")
+    expect(screen.getByText("Connecting")).toBeVisible()
+  })
+})
+
+describe("ChatAppDialog connection flow", () => {
+  it("explains Slack's read and write permissions before connecting", () => {
+    const app: ChatApp = {
+      id: "slack",
+      name: "Slack",
+      logoKey: "slack",
+      description: "",
+      connector: {
+        id: "slack",
+        name: "Slack",
+        authKind: "oauth",
+        logoKey: "slack",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: true,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    renderDialog(() => app)
+
+    expect(
+      screen.getByText(/Ditto can read your Slack conversations and files/)
+    ).toHaveTextContent(
+      "send messages and upload files as you, and manage conversations"
+    )
+    expect(screen.queryByText(/authorize read-only access/)).toBeNull()
+  })
+
+  it.each([
+    ["whatsapp", "WhatsApp"],
+    ["googlemessages", "Google Messages"],
+  ])("starts %s pairing with one Connect press", async (id, name) => {
+    const app: ChatApp = {
+      id,
+      name,
+      logoKey: id,
+      description: "",
+      connector: {
+        id,
+        name,
+        authKind: "qr",
+        logoKey: id,
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    const [openApp] = createSignal<ChatApp | null>(app)
+    renderDialog(openApp, vi.fn(), onConnect)
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }))
+    flush()
+
+    await waitFor(() => expect(onConnect).toHaveBeenCalledTimes(1))
+    expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
+  })
+})
+
+describe("pending connection billing access", () => {
+  it("does not expose a new pairing form or an upgrade denial before billing resolves", () => {
+    const [checking, setChecking] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(true)
+    const onConnect = vi.fn()
+    const app: ChatApp = {
+      id: "whatsapp",
+      name: "WhatsApp",
+      logoKey: "whatsapp",
+      description: "",
+      connector: {
+        id: "whatsapp",
+        name: "WhatsApp",
+        authKind: "qr",
+        logoKey: "whatsapp",
+        description: "",
+        enabled: true,
+        comingSoon: false,
+        officialApi: false,
+        setupSummary: "",
+        setupUrl: "",
+      },
+      bot: null,
+      botInstalls: 0,
+      connected: false,
+      needsAttention: false,
+      comingSoon: false,
+    }
+    render(() => (
+      <ChatAppDialog
+        app={app}
+        billingChecking={checking()}
+        paidPlanRequired={restricted()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Checking plan access…")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+    setRestricted(false)
+    flush()
+    setChecking(false)
+    flush()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+    setRestricted(true)
+    flush()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    expect(
+      screen.getByText(/Chat connections require a paid plan/)
+    ).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("offers retry after a billing error while keeping connections blocked", () => {
+    const [failed, setFailed] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(true)
+    const onConnect = vi.fn()
+    const retry = vi.fn(() => {
+      setFailed(false)
+      flush()
+      setRestricted(false)
+      flush()
+    })
+    render(() => (
+      <ChatAppDialog
+        app={{
+          ...makeApp(makeConnection()),
+          connection: undefined,
+          connected: false,
+          connector: {
+            id: "telegram",
+            name: "Telegram",
+            authKind: "qr",
+            logoKey: "telegram",
+            description: "",
+            enabled: true,
+            comingSoon: false,
+            officialApi: false,
+            setupSummary: "",
+            setupUrl: "",
+          },
+        }}
+        billingError={failed()}
+        paidPlanRequired={restricted()}
+        onRetryBilling={retry}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not check plan access"
+    )
+    expect(screen.queryByText("Checking plan access…")).toBeNull()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Connect" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry plan access" }))
+    flush()
+    expect(retry).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "Connect" })).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("keeps checking separate from a paid-plan denial and guards reconnect until access resolves", () => {
+    const [checking, setChecking] = createSignal(true)
+    const [restricted, setRestricted] = createSignal(false)
+    const onConnect = vi.fn().mockResolvedValue({ kind: "error" })
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection({ provider: "slack", name: "Slack" }))}
+        billingChecking={checking()}
+        paidPlanRequired={restricted()}
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Checking plan access…")).toBeVisible()
+    expect(
+      screen.queryByText(/Chat connections require a paid plan/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+    setChecking(false)
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Reconnect Slack" })
+    ).toBeVisible()
+    setRestricted(true)
+    flush()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(
+      screen.getByText(/Chat connections require a paid plan/)
+    ).toBeVisible()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+})
+
+describe("Slack reconnect", () => {
+  it("keeps existing diagnostics and disconnect available without offering an unentitled reconnect", () => {
+    const onConnect = vi.fn()
+    render(() => (
+      <ChatAppDialog
+        app={makeApp(makeConnection({ provider: "slack", name: "Slack" }))}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={onConnect}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+    expect(onConnect).not.toHaveBeenCalled()
+  })
+  it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
+    let finish!: (value: { kind: "error" }) => void
+    const onConnect = vi.fn(
+      () =>
+        new Promise<{ kind: "error" }>((resolve) => {
+          finish = resolve
+        })
+    )
+    const app = makeApp(makeConnection({ provider: "slack", name: "Slack" }))
+    renderDialog(() => app, vi.fn(), onConnect)
+    const button = screen.getByRole("button", { name: "Reconnect Slack" })
+    fireEvent.click(button)
+    flush()
+    expect(button).toBeDisabled()
+    expect(onConnect).toHaveBeenCalledWith(
+      "slack",
+      { redirectUri: expect.stringContaining("slack") },
+      expect.any(AbortSignal)
+    )
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    finish({ kind: "error" })
+    await waitFor(() => expect(button).not.toBeDisabled())
+    expect(screen.getByText("Messages imported")).toBeVisible()
+  })
+  it("does not show Slack reconnect on other providers", () => {
+    renderDialog(() => makeApp(makeConnection()))
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+  })
+  it("aborts a pending reconnect when the dialog unmounts", () => {
+    const onConnect = vi.fn(() => new Promise<never>(() => {}))
+    const result = renderDialog(
+      () => makeApp(makeConnection({ provider: "slack", name: "Slack" })),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Slack" }))
+    flush()
+    const signal = onConnect.mock.calls[0][2] as AbortSignal
+    result.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+})
+
+describe("ChatAppDialog chat app bonus offer (DITTO-1070)", () => {
+  const unconnected = (connectionBonus: number): ChatApp => ({
+    id: "telegram",
+    name: "Telegram",
+    logoKey: "telegram",
+    description: "",
+    connector: {
+      id: "telegram",
+      name: "Telegram",
+      authKind: "phone",
+      logoKey: "telegram",
+      description: "",
+      enabled: true,
+      comingSoon: false,
+      officialApi: false,
+      setupSummary: "",
+      setupUrl: "",
+      connectionBonus,
+    },
+    bot: null,
+    botInstalls: 0,
+    connected: false,
+    needsAttention: false,
+    comingSoon: false,
+  })
+
+  it("offers the bonus before the first connection", () => {
+    renderDialog(() => unconnected(1_000_000_000))
+    expect(screen.getByTestId("chat-app-connection-bonus").textContent).toBe(
+      "Earn 1B free credits when you connect Telegram for the first time."
+    )
+  })
+
+  it("offers nothing once the bonus cannot be earned", () => {
+    renderDialog(() => unconnected(0))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
+  })
+
+  it("offers nothing on a connected app or behind the paid-plan gate", () => {
+    renderDialog(() => ({
+      ...unconnected(1_000_000_000),
+      connection: makeConnection(),
+      connected: true,
+    }))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
+    cleanup()
+    render(() => (
+      <ChatAppDialog
+        app={unconnected(1_000_000_000)}
+        paidPlanRequired
+        onRefresh={vi.fn()}
+        onOpenChange={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    expect(screen.queryByTestId("chat-app-connection-bonus")).toBeNull()
+  })
+})
+
+vi.mock("@/components/apps/GroupMeAccountDialog", () => ({
+  default: (props: { historyActive?: boolean }) => (
+    <section role="dialog" aria-label="Unified GroupMe">
+      <button>Connect GroupMe</button>
+      <span>{props.historyActive ? "Sync active" : "Sync inactive"}</span>
+    </section>
+  ),
+}))
+it("opens GroupMe directly in its unified account flow", () => {
+  renderDialog(() => ({
+    id: "groupme",
+    name: "GroupMe",
+    logoKey: "groupme",
+    description: "",
+    bot: null,
+    botInstalls: 0,
+    connected: false,
+    needsAttention: false,
+    comingSoon: false,
+  }))
+  expect(screen.getAllByRole("dialog")).toHaveLength(1)
+  expect(screen.getByRole("button", { name: "Connect GroupMe" })).toBeVisible()
+  expect(screen.queryByText("Chat history")).toBeNull()
+})
+
+it.each([
+  ["active", false, true],
+  ["active", true, false],
+  ["pending", false, false],
+  ["error", false, false],
+  ["disconnected", false, false],
+] as const)(
+  "reports GroupMe history status %s with reconnect %s accurately",
+  (status, needsReconnect, active) => {
+    renderDialog(() => ({
+      id: "groupme",
+      name: "GroupMe",
+      logoKey: "groupme",
+      description: "",
+      bot: null,
+      botInstalls: 0,
+      connected: true,
+      needsAttention: false,
+      comingSoon: false,
+      connection: {
+        id: "synthetic",
+        provider: "groupme",
+        status,
+        needsReconnect,
+      },
+    }))
+    expect(
+      screen.getByText(active ? "Sync active" : "Sync inactive")
+    ).toBeVisible()
+  }
+)

@@ -1,14 +1,17 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import MCPKeysTabContent from "./MCPKeysTabContent"
+import type { JSX } from "@solidjs/web"
 
 const mocks = vi.hoisted(() => ({
   track: vi.fn(),
   showConfirmationDialog: vi.fn(),
   createKey: vi.fn(),
+  providerData: [] as { providerId: string }[],
 }))
 
 vi.mock("lucide-solid", () => {
@@ -35,6 +38,7 @@ vi.mock("@/lib/brand-icons", () => {
     SiClaude: Icon,
     SiCursor: Icon,
     SiGemini: Icon,
+    SiGrok: Icon,
     SiOpenai: Icon,
     SiOpencode: Icon,
   }
@@ -52,7 +56,7 @@ vi.mock("@/lib/mcpUrls", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
-    user: () => ({ uid: "test-user" }),
+    user: () => ({ uid: "test-user", providerData: mocks.providerData }),
   }),
 }))
 
@@ -70,7 +74,7 @@ vi.mock("@/hooks/useMCPKeys", () => ({
   }),
   useCreateMCPKey: () => ({
     isPending: false,
-    mutateAsync: mocks.createKey,
+    mutate: mocks.createKey,
   }),
   useRevokeMCPKey: () => ({
     mutate: vi.fn(),
@@ -89,6 +93,7 @@ const renderTab = (props: { autoOpenCreate?: boolean } = {}) => {
 describe("MCPKeysTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.providerData = []
     mocks.createKey.mockResolvedValue({ key: "ditto_mcp_test_key" })
   })
 
@@ -104,9 +109,9 @@ describe("MCPKeysTabContent", () => {
     expect(webTab).toHaveAttribute("aria-pressed", "true")
 
     // The Web surface surfaces the MCP URL as a copyable field.
-    const urlValues = Array.from(document.querySelectorAll("code")).filter(
-      (el) => (el.textContent ?? "").includes("https://api.heyditto.ai/mcp")
-    )
+    const urlValues = screen
+      .getAllByText("https://api.heyditto.ai/mcp")
+      .filter((el) => el.tagName === "CODE")
     expect(urlValues.length).toBeGreaterThan(0)
   })
 
@@ -116,6 +121,7 @@ describe("MCPKeysTabContent", () => {
     // The Claude provider exposes a Claude Code surface via the segmented
     // control. Selecting it reveals the `claude mcp add` command.
     fireEvent.click(screen.getByRole("button", { name: "Claude Code" }))
+    flush()
 
     const claudeCodeBlocks = Array.from(
       document.querySelectorAll("pre code")
@@ -133,10 +139,35 @@ describe("MCPKeysTabContent", () => {
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
   })
 
-  it("expands the API Keys card when its header is clicked", () => {
+  it("uses flat settings groups and a semantic API key disclosure", () => {
+    const { container } = renderTab()
+
+    expect(
+      screen.getByRole("region", { name: "Setup Instructions" })
+    ).toBeInTheDocument()
+    const disclosure = screen.getByRole("button", {
+      name: "Toggle API key management",
+    })
+    expect(disclosure).toHaveAttribute("aria-expanded", "false")
+    expect(disclosure).toHaveAttribute("aria-controls")
+    expect(container.querySelector('[data-slot="card"]')).toBeNull()
+
+    fireEvent.click(disclosure)
+    flush()
+
+    expect(disclosure).toHaveAttribute("aria-expanded", "true")
+    expect(
+      document.getElementById(disclosure.getAttribute("aria-controls")!)
+    ).toBeInTheDocument()
+  })
+
+  it("expands API key management from its disclosure control", () => {
     renderTab()
 
-    fireEvent.click(screen.getByText("Manage API Keys"))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Toggle API key management" })
+    )
+    flush()
 
     expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
   })
@@ -153,6 +184,7 @@ describe("MCPKeysTabContent", () => {
 
     // Switch to the Codex provider — its first surface (CLI) is the default.
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    flush()
 
     const codeBlocks = document.querySelectorAll("pre code")
     const cliBlocks = Array.from(codeBlocks).filter((el) =>
@@ -172,7 +204,9 @@ describe("MCPKeysTabContent", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    flush()
     fireEvent.click(screen.getByText("Advanced: bearer-token fallback"))
+    flush()
 
     const advancedBlock = Array.from(
       document.querySelectorAll("pre code")
@@ -198,7 +232,9 @@ describe("MCPKeysTabContent", () => {
 
     // Open the Codex provider, then its App surface via the segmented control.
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "App" }))
+    flush()
 
     // Codex App does not support OAuth — the bearer header is the primary flow,
     // rendered in the fields grid (outside the <details> advanced disclosure).
@@ -219,7 +255,9 @@ describe("MCPKeysTabContent", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    flush()
     fireEvent.click(screen.getByRole("button", { name: "App" }))
+    flush()
 
     // CTA shows the suggested name (codex-app for the Codex App pane).
     const suggestedNameMatches = screen.getAllByText(/codex-app/)
@@ -231,6 +269,7 @@ describe("MCPKeysTabContent", () => {
       name: /Create API key/i,
     })
     fireEvent.click(createBtns[0])
+    flush()
 
     expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
   })
@@ -241,7 +280,9 @@ describe("MCPKeysTabContent", () => {
     // Submit the manual create form (input is auto-focused/open).
     const input = screen.getByLabelText("API key name")
     fireEvent.input(input, { target: { value: "my-key" } })
+    flush()
     fireEvent.click(screen.getByRole("button", { name: /^Create$/ }))
+    flush()
 
     // Confirmation banner renders with the freshly created key.
     const banner = await screen.findByText("New API Key Created")
@@ -264,6 +305,7 @@ describe("MCPKeysTabContent", () => {
     const providerLabels = [
       "Claude",
       "Codex",
+      "Grok",
       "OpenCode",
       "Cursor",
       "Antigravity",
@@ -292,6 +334,7 @@ describe("MCPKeysTabContent", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    flush()
 
     const group = screen.getByRole("group", { name: /Codex surface/i })
     const surfaceLabels = Array.from(group.querySelectorAll("button")).map(
@@ -300,10 +343,100 @@ describe("MCPKeysTabContent", () => {
     expect(surfaceLabels).toEqual(["CLI", "App"])
   })
 
+  it("shows a two-prong surface selector for Grok (Cloud, CLI)", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    flush()
+
+    const group = screen.getByRole("group", { name: /Grok surface/i })
+    const surfaceLabels = Array.from(group.querySelectorAll("button")).map(
+      (btn) => btn.textContent?.trim() ?? ""
+    )
+    expect(surfaceLabels).toEqual(["Cloud", "CLI"])
+  })
+
+  it("links the Grok Cloud surface to grok.com/connectors", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    flush()
+
+    const openLink = screen.getByRole("link", { name: /Open Grok connectors/i })
+    expect(openLink).toHaveAttribute("href", "https://grok.com/connectors")
+
+    expect(screen.getByText("Custom")).toBeInTheDocument()
+    expect(
+      screen.getByText(/same page Grok CLI opens from \/mcps/i)
+    ).toBeInTheDocument()
+  })
+
+  it("renames the Grok Cloud CTA when the user signed in with X", () => {
+    mocks.providerData = [{ providerId: "twitter.com" }]
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    flush()
+
+    const manageLink = screen.getByRole("link", {
+      name: /Manage Grok connectors/i,
+    })
+    expect(manageLink).toHaveAttribute("href", "https://grok.com/connectors")
+    expect(screen.getByText(/signed in with X/i)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Open Grok connectors/i })
+    ).not.toBeInTheDocument()
+  })
+
+  it("renders the OAuth-first Grok CLI command", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }))
+    flush()
+
+    const cliBlocks = Array.from(document.querySelectorAll("pre code")).filter(
+      (el) =>
+        (el.textContent ?? "").includes("grok mcp add --transport http ditto")
+    )
+    expect(cliBlocks.length).toBeGreaterThan(0)
+    const primaryCommand = cliBlocks[0].textContent ?? ""
+
+    expect(primaryCommand).toContain(
+      "grok mcp add --transport http ditto https://api.heyditto.ai/mcp"
+    )
+    expect(primaryCommand).not.toContain("--header")
+    expect(primaryCommand).not.toContain("YOUR_API_KEY")
+  })
+
+  it("renders the Grok CLI advanced token command with a bearer header", () => {
+    renderTab()
+
+    fireEvent.click(screen.getByRole("button", { name: "Grok" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "CLI" }))
+    flush()
+    fireEvent.click(screen.getByText("Advanced: bearer-token fallback"))
+    flush()
+
+    const advancedBlock = Array.from(
+      document.querySelectorAll("pre code")
+    ).find((el) => (el.textContent ?? "").includes("Authorization: Bearer"))
+    expect(advancedBlock).toBeTruthy()
+    const advancedCommand = advancedBlock?.textContent ?? ""
+
+    expect(advancedCommand).toContain("grok mcp add --transport http ditto")
+    expect(advancedCommand).toContain(
+      '--header "Authorization: Bearer YOUR_API_KEY"'
+    )
+  })
+
   it("renders no surface selector for single-surface providers", () => {
     renderTab()
 
     fireEvent.click(screen.getByRole("button", { name: "OpenCode" }))
+    flush()
 
     // Single-surface providers go straight to the detail view.
     expect(

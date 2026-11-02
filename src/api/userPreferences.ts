@@ -1,11 +1,13 @@
+import type { User as FirebaseUser } from "firebase/auth"
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   DittoCodePreferences,
   EnterKeyBehavior,
-  MemoryPreferences,
   PreferredModels,
+  SidebarPreferences,
   ToolPreferences,
   UserSchema,
   VoicePreferences,
@@ -17,20 +19,14 @@ export const UserPreferencesUpdateSchema = z
     theme: z.enum(["light", "dark", "system"]).optional(),
     appearance: z
       .object({
-        theme: z
-          .enum([
-            "system",
-            "light",
-            "dark",
-            "sepia",
-            "high-contrast",
-            "midnight",
-            "custom",
-          ])
-          .optional(),
+        theme: z.enum(APPEARANCE_THEME_VALUES).optional(),
         accent: z.object({ hue: z.number() }).nullable().optional(),
         fontFamily: z.enum(["system", "serif", "mono"]).optional(),
         fontSize: z.enum(["small", "medium", "large"]).optional(),
+        // Continuous text scale (pinch gesture + Settings slider). Bounds match
+        // TEXT_SCALE_MIN/MAX; the client clamps before sending, and this
+        // rejects an out-of-range value rather than storing one.
+        textScale: z.number().min(0.85).max(2).optional(),
         textSpacing: z.enum(["tight", "normal", "relaxed"]).optional(),
         density: z.enum(["compact", "comfortable"]).optional(),
         radius: z.enum(["sharp", "default", "rounded"]).optional(),
@@ -53,6 +49,7 @@ export const UserPreferencesUpdateSchema = z
       .enum(["", "minimal", "low", "medium", "high", "xhigh"])
       .optional(),
     enterKeyBehavior: z.enum(["send", "newline"]).optional(),
+    promptAutocomplete: z.boolean().optional(),
     preferredModels: z
       .object({
         mainModel: z.string().optional(),
@@ -64,6 +61,7 @@ export const UserPreferencesUpdateSchema = z
     voice: z
       .object({
         readAloudVoice: z.string().optional(),
+        realtimeModel: z.enum(["fast", "smart"]).optional(),
       })
       .optional(),
     dittoCode: z
@@ -71,6 +69,12 @@ export const UserPreferencesUpdateSchema = z
         model: z.string(),
         customInstructions: z.string(),
         harness: z.string().optional(),
+      })
+      .optional(),
+    sidebar: z
+      .object({
+        organize: z.enum(["by-agent", "one-list"]).optional(),
+        sort: z.enum(["priority", "updated", "manual"]).optional(),
       })
       .optional(),
     tools: z
@@ -83,12 +87,7 @@ export const UserPreferencesUpdateSchema = z
         codeMode: z.boolean().optional(),
       })
       .optional(),
-    memory: z
-      .object({
-        shortTermMemoryCount: z.number().optional(),
-        longTermMemoryChain: z.array(z.number()).optional(),
-      })
-      .optional(),
+    timezone: z.string().optional(),
   })
   .strict()
 
@@ -98,11 +97,14 @@ export type UserPreferencesUpdate = {
   theme?: "light" | "dark" | "system"
   appearance?: AppearancePatch
   tools?: Partial<ToolPreferences>
-  memory?: Partial<MemoryPreferences>
   enterKeyBehavior?: EnterKeyBehavior
+  promptAutocomplete?: boolean
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
+  sidebar?: SidebarPreferences
   reasoningEffort?: ReasoningEffort
+  /** IANA timezone name. Omit to leave the stored zone unchanged. */
+  timezone?: string
 }
 
 export type ReasoningEffort =
@@ -118,13 +120,19 @@ export type ReasoningEffort =
  * @param preferences The preferences to update
  * @returns Result<User> - caller can check for "HTTP 402" in error for payment required
  */
-export function updateUserPreferences(preferences: UserPreferencesUpdate) {
+export function updateUserPreferences(
+  preferences: UserPreferencesUpdate,
+  kgId?: string,
+  user?: FirebaseUser
+) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}`,
+    (userId) =>
+      `/api/v2/users/${userId}${kgId ? `?kgId=${encodeURIComponent(kgId)}` : ""}`,
     UserSchema,
     {
       method: "PATCH",
       body: preferences,
+      ...(user ? { user } : {}),
     }
   )
 }

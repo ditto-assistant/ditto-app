@@ -1,113 +1,313 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
+import solidPulse from "@omniaura/solid-pulse/vite"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
+import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
-import solidPlugin from "vite-plugin-solid"
+import solidPlugin from "@solidjs/vite-plugin"
+import { loadEnv, type Plugin } from "vite"
 import { defineConfig } from "vitest/config"
+
+import i18nConfig from "./solid-translate.config.json"
+import { version as packageVersion } from "./package.json"
+import {
+  releaseNotesChunkFileName,
+  releaseNotesPrecache,
+} from "./scripts/build/release-notes-cache"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
-export default defineConfig({
+/** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
+const DARK_MANIFEST_COLOR = "#08090c"
+export const DARK_MANIFEST_FILENAME = "manifest-dark.webmanifest"
+
+const pwaManifest = {
+  // Stable identity shared by the light and dark manifests below, so Chrome
+  // treats a swap between them as an update of the installed app, not a new one.
+  id: "/",
+  start_url: "/",
+  scope: "/",
+  display: "standalone" as const,
+  name: "Ditto",
+  short_name: "Ditto",
+  description: "Hey Ditto!",
+  // Matches the pre-hydration `theme-color` in index.html and the
+  // field the icons are drawn on, so the install splash is one
+  // continuous surface instead of a light mark on a dark screen.
+  theme_color: "#f1f2f4",
+  background_color: "#f1f2f4",
+  icons: [
+    {
+      src: "icons/round/favicon-16x16.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "16x16",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/favicon-32x32.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "32x32",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/favicon-64x64.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "64x64",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/android-chrome-192x192.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "192x192",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/round/ditto-icon-512x512.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "any",
+    },
+    {
+      src: "icons/square/ditto-icon-maskable-512x512.png?v=brand-kit-tide-v2026.09.10",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
+    },
+  ],
+}
+
+/**
+ * Emit a dark twin of the PWA manifest. Android bakes `theme_color` /
+ * `background_color` into the installed WebAPK and paints the status-bar
+ * strip with them regardless of the page's <meta name="theme-color">, so a
+ * dark-theme install needs a manifest whose colors are dark. index.html and
+ * applyAppearance point <link rel="manifest"> at this file when the resolved
+ * base scheme is dark; Chrome then re-mints the WebAPK on its next update check.
+ */
+function darkManifestPlugin(): Plugin {
+  const darken = (manifest: Record<string, unknown>): string =>
+    JSON.stringify(
+      {
+        ...manifest,
+        theme_color: DARK_MANIFEST_COLOR,
+        background_color: DARK_MANIFEST_COLOR,
+      },
+      null,
+      2
+    )
+  return {
+    name: "ditto-dark-manifest",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] !== `/${DARK_MANIFEST_FILENAME}`)
+          return next()
+        res.setHeader("Content-Type", "application/manifest+json")
+        res.end(darken(pwaManifest))
+      })
+    },
+    generateBundle(_options, bundle) {
+      const light = bundle["manifest.webmanifest"]
+      const source =
+        light && light.type === "asset" && typeof light.source === "string"
+          ? (JSON.parse(light.source) as Record<string, unknown>)
+          : pwaManifest
+      this.emitFile({
+        type: "asset",
+        fileName: DARK_MANIFEST_FILENAME,
+        source: darken(source),
+      })
+    },
+  }
+}
+
+export default defineConfig(({ mode }) => ({
+  // The simulator replaces Firebase/API modules with local aliases. Give its
+  // dependency optimizer a separate cache so running it beside the normal app
+  // cannot delete or rewrite the other server's optimized modules.
+  cacheDir: isSimulator
+    ? "node_modules/.vite-simulator"
+    : mode === "test"
+      ? "node_modules/.vite-test"
+      : "node_modules/.vite",
   test: {
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}"],
+    // scripts/release holds the release-notes publish gate; its tests run
+    // with the app suite so they cannot silently stop executing.
+    include: ["src/**/*.test.{ts,tsx}", "scripts/release/**/*.test.ts"],
     // Ensure solid-js uses browser build
     deps: {
       optimizer: {
         web: {
-          include: ["solid-js", "@solidjs/router"],
+          include: ["solid-js", "@solidjs/web", "@solidjs/router"],
         },
       },
     },
   },
   plugins: [
     tailwindcss(),
-    ...(isSimulator ? [] : [solidGrab()]),
+    // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
+    // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
+    // attributes. The panel/adapters are mounted by src/devtools/initDevtools.ts.
+    ...(loadEnv(mode, process.cwd(), "VITE_PULSE_ENABLED")
+      .VITE_PULSE_ENABLED === "false"
+      ? []
+      : [solidPulse({ panel: false })]),
+    solidGrab(),
     solidPlugin(),
+    // Serve-only mode: virtual translation modules come from the committed
+    // JSON in src/locales/. Extraction + AI translation run exclusively via
+    // the CLI (bun run i18n:translate) so app builds are hermetic.
+    solidTranslate({
+      sourceLocale: i18nConfig.sourceLocale,
+      targetLocales: i18nConfig.targetLocales,
+      localesDir: i18nConfig.localesDir,
+      translate: false,
+    }),
     // Disable PWA in simulator mode
     ...(isSimulator
       ? []
       : [
           VitePWA({
-            // autoUpdate (not "prompt"): a new deploy's service worker takes over
-            // automatically and reloads, instead of waiting on an "update
-            // available" prompt. A prompt is unreachable if the currently-cached
-            // build is broken enough to never render (e.g. a routing loop), which
-            // deadlocks users on the bad bundle — autoUpdate breaks that class of
-            // failure. Pairs with workbox skipWaiting/clientsClaim below.
-            registerType: "autoUpdate",
+            // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
+            // register client reloads the page itself the moment a new worker
+            // activates (`activated` with `event.isUpdate`), and never calls
+            // `onNeedRefresh` — so the app's own "A new version is available /
+            // Update Now / Later" prompt was unreachable in production and
+            // every routine deploy hard-reloaded whoever was mid-sentence.
+            // Losing unsent text to a deploy is not an acceptable cost.
+            //
+            // The reason autoUpdate was chosen still stands: a prompt cannot
+            // be reached if the cached build is broken enough never to render,
+            // which would deadlock users on a bad bundle. That escape hatch is
+            // kept, but it is now conditional on the app ACTUALLY failing —
+            // see the boot watchdog and the chunk-error recovery in
+            // src/lib/updateService.ts — instead of applying to every update.
+            registerType: "prompt",
             injectRegister: false,
-            manifest: {
-              name: "Ditto",
-              short_name: "Ditto",
-              description: "Hey Ditto!",
-              theme_color: "#121212",
-              background_color: "#ffffff",
-              icons: [
-                {
-                  src: "icons/round/favicon-16x16.png",
-                  sizes: "16x16",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/favicon-32x32.png",
-                  sizes: "32x32",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/favicon-64x64.png",
-                  sizes: "64x64",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/round/android-chrome-192x192.png",
-                  sizes: "192x192",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/square/ditto-icon-512x512.png",
-                  sizes: "512x512",
-                  type: "image/png",
-                  purpose: "any",
-                },
-                {
-                  src: "icons/square/ditto-icon-maskable-512x512.png",
-                  sizes: "512x512",
-                  type: "image/png",
-                  purpose: "maskable",
-                },
-                {
-                  src: "icons/square/ditto-icon-maskable-1024x1024.png",
-                  sizes: "1024x1024",
-                  type: "image/png",
-                  purpose: "maskable",
-                },
-              ],
-            },
+            manifest: pwaManifest,
             devOptions: {
               enabled: true,
               type: "module",
             },
             workbox: {
               globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
+              manifestTransforms: [
+                async (entries) => {
+                  // Match appVersion.ts: production injects the release tag;
+                  // previews fall back to package.json. Older notes are cached
+                  // only after they are opened, rather than on every install.
+                  const injectedVersion = loadEnv(
+                    mode,
+                    process.cwd(),
+                    "VITE_APP_VERSION"
+                  ).VITE_APP_VERSION
+                  const currentVersion = /^\d+\.\d+\.\d+$/.test(
+                    injectedVersion ?? ""
+                  )
+                    ? injectedVersion
+                    : packageVersion
+                  return {
+                    manifest: releaseNotesPrecache(entries, currentVersion),
+                    warnings: [],
+                  }
+                },
+              ],
+              // Locale dictionaries are lazy by design (one chunk per locale,
+              // fetched on demand). Precaching them would undo that: every user
+              // would download all 9 dictionaries (~1.9 MB) on SW install and
+              // again on every deploy that touches a string. They're picked up
+              // by the runtimeCaching rule below on first actual use instead.
+              globIgnores: [
+                `assets/{${[
+                  i18nConfig.sourceLocale,
+                  ...i18nConfig.targetLocales,
+                ].join(",")}}-*.js`,
+                // iOS launch images: ~3 MB across every device size and colour
+                // scheme, of which a given device fetches exactly one, and the
+                // OS fetches it outside the service worker anyway. Precaching
+                // them would push the whole set to every user on every deploy.
+                "icons/splash/*.png",
+                // KaTeX (~76 KB gzipped JS + CSS) loads only when a reply
+                // contains math (src/lib/markdownMath.ts); precaching it would
+                // download it for every user on install. Runtime-cached below.
+                "assets/katex-*.{js,css}",
+                "assets/math-*.css",
+              ],
               cleanupOutdatedCaches: true,
-              // skipWaiting + clientsClaim: a freshly-installed worker activates
-              // and takes control of open clients immediately, instead of sitting
-              // in "waiting" until every tab closes. Required for autoUpdate above
-              // to actually swap a broken cached build without user action.
-              skipWaiting: true,
-              clientsClaim: true,
+              // Web push for the installed app: `push` shows FCM messages as
+              // system notifications and `notificationclick` routes the tap
+              // back into the app (src/lib/webPush.ts).
+              importScripts: ["push-sw.js"],
+              // A freshly-installed worker WAITS instead of taking over. This
+              // is what makes deferring an update safe: the running page keeps
+              // the exact asset set it booted with, so a lazy import after
+              // "Later" still resolves. With skipWaiting the new worker claims
+              // the page immediately and `cleanupOutdatedCaches` deletes the
+              // chunks the running build still needs — deferring would then
+              // mean a chunk error instead of a working app.
+              //
+              // The waiting worker is activated on demand by `applyUpdate()`
+              // (the user pressing Update), by the chunk-error recovery, or by
+              // the boot watchdog when the cached build fails to start.
+              skipWaiting: false,
+              clientsClaim: false,
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
               navigateFallback: "/index.html",
-              navigateFallbackDenylist: [/^\/api/], // Don't cache API responses
+              navigateFallbackDenylist: [
+                /^\/api/, // Don't cache API responses
+                // OAuth consent always loads the deployed build from the
+                // network (index.html is served no-store). A cached shell
+                // would show whatever consent screen this browser last
+                // installed — DITTO-1009's raw "org" row was a pre-Oct-1
+                // build — and the update prompt never reaches a one-off
+                // visitor arriving from another app's sign-in (DITTO-1057).
+                /^\/oauth\//,
+              ],
               runtimeCaching: [
+                {
+                  urlPattern: ({ url, sameOrigin }) =>
+                    sameOrigin &&
+                    /^\/assets\/release-notes\/\d+\.\d+\.\d+-[^/]+\.js$/.test(
+                      url.pathname
+                    ),
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "release-notes",
+                    expiration: { maxEntries: 20 },
+                  },
+                },
+                {
+                  // Cache a locale dictionary only once the user actually
+                  // selects that language. Content-hashed filenames make
+                  // CacheFirst safe; maxEntries keeps a few switches around
+                  // without accumulating every locale from every release.
+                  urlPattern: new RegExp(
+                    `/assets/(${[
+                      i18nConfig.sourceLocale,
+                      ...i18nConfig.targetLocales,
+                    ].join("|")})-[^/]+\\.js$`
+                  ),
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "locale-dictionaries",
+                    expiration: { maxEntries: 4 },
+                  },
+                },
+                {
+                  // KaTeX's chunk, stylesheets and the woff2 fonts it actually
+                  // uses, cached on first math render so it keeps working
+                  // offline. Content-hashed names make CacheFirst safe.
+                  urlPattern:
+                    /\/assets\/(katex-[^/]+\.(js|css)|math-[^/]+\.css|KaTeX_[^/]+\.woff2)$/,
+                  handler: "CacheFirst",
+                  options: {
+                    cacheName: "katex",
+                    expiration: { maxEntries: 40 },
+                  },
+                },
                 {
                   urlPattern: /^https:\/\/fonts\.googleapis\.com/,
                   handler: "StaleWhileRevalidate",
@@ -130,7 +330,7 @@ export default defineConfig({
                     },
                   },
                 },
-                // Same-origin build assets are already handled by Workbox
+                // Other same-origin build assets are handled by Workbox
                 // precaching. Runtime StaleWhileRevalidate caches can serve an
                 // older module graph after Cloudflare Pages swaps deployments,
                 // which leaves Vite dynamic imports requesting stale chunks.
@@ -148,6 +348,7 @@ export default defineConfig({
               ],
             },
           }),
+          darkManifestPlugin(),
         ]),
   ],
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
@@ -260,7 +461,19 @@ export default defineConfig({
       { find: "@", replacement: resolve(__dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
-    dedupe: ["solid-js", "@tanstack/solid-query"],
+    dedupe: [
+      "solid-js",
+      "@solidjs/web",
+      "@solidjs/signals",
+      "@tanstack/solid-query",
+    ],
+    // Simulator builds are QA builds: ship Solid's development build so its
+    // dev hooks (component/computation instrumentation) work in the built
+    // simulator, exactly as they do under `vite dev`. Performance probes set
+    // SIMULATOR_SOLID_BUILD=production to time Solid's production build.
+    ...(isSimulator && process.env.SIMULATOR_SOLID_BUILD !== "production"
+      ? { conditions: ["development"] }
+      : {}),
   },
   publicDir: "public",
   server: {
@@ -269,13 +482,17 @@ export default defineConfig({
   build: {
     outDir: "build",
     sourcemap: false,
+    // Simulator builds are QA builds: keep identifiers so component names in
+    // devtools/instrumentation read as names, not `Ue`/`ve`.
+    ...(isSimulator ? { minify: false } : {}),
     cssMinify: "esbuild",
     rolldownOptions: {
       input: {
         main: resolve(__dirname, "index.html"),
       },
       output: {
-        chunkFileNames: "assets/[name]-[hash].js",
+        chunkFileNames: (chunk) =>
+          releaseNotesChunkFileName(chunk.facadeModuleId),
         entryFileNames: "assets/[name]-[hash].js",
       },
     },
@@ -285,4 +502,4 @@ export default defineConfig({
     // Include all primary Solid dependencies for consistent optimization
     include: ["debug", "@tanstack/solid-query"],
   },
-})
+}))

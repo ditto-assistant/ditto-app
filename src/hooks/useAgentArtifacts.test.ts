@@ -1,12 +1,118 @@
+import { QueryClient } from "@tanstack/solid-query"
 import { describe, expect, it } from "vitest"
 import type {
   AgentArtifact,
   AgentArtifactListResult,
+  AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
 import {
+  acknowledgeAgentArtifactSave,
+  agentArtifactDetailQueryKey,
   getAgentArtifactsNextPageParam,
   mergeAgentArtifactListPages,
+  newestArtifactReadResult,
 } from "./useAgentArtifacts"
+
+describe("agent artifact detail cache scope", () => {
+  it("isolates one artifact identity by account and canonical KG", () => {
+    const personal = agentArtifactDetailQueryKey(
+      "main",
+      "artifact-1",
+      "user-a",
+      ""
+    )
+    const company = agentArtifactDetailQueryKey(
+      "main",
+      "artifact-1",
+      "user-a",
+      "app_company_owner"
+    )
+    const otherAccount = agentArtifactDetailQueryKey(
+      "main",
+      "artifact-1",
+      "user-b",
+      "app_company_owner"
+    )
+
+    expect(personal).toEqual([
+      "agent-artifact",
+      "main",
+      "artifact-1",
+      "user-a",
+      "",
+    ])
+    expect(company).not.toEqual(personal)
+    expect(otherAccount).not.toEqual(company)
+  })
+
+  it("atomically advances the exact scoped revision and ignores a late older response", () => {
+    const queryClient = new QueryClient()
+    const companyKey = agentArtifactDetailQueryKey(
+      "main",
+      "artifact-1",
+      "user-a",
+      "app_company_owner"
+    )
+    const personalKey = agentArtifactDetailQueryKey(
+      "main",
+      "artifact-1",
+      "user-a",
+      ""
+    )
+    const initial = artifact("artifact-1", "main", "2026-05-01T00:00:00.000Z")
+    queryClient.setQueryData(companyKey, {
+      artifact: initial,
+      revision: 1,
+      content: "company v1",
+    })
+    queryClient.setQueryData(personalKey, {
+      artifact: initial,
+      revision: 1,
+      content: "personal v1",
+    })
+
+    acknowledgeAgentArtifactSave(
+      queryClient,
+      { ...initial, revision: 3 },
+      "user-a",
+      "app_company_owner",
+      "company v3"
+    )
+    acknowledgeAgentArtifactSave(
+      queryClient,
+      { ...initial, revision: 2 },
+      "user-a",
+      "app_company_owner",
+      "late company v2"
+    )
+
+    expect(queryClient.getQueryData(companyKey)).toMatchObject({
+      revision: 3,
+      content: "company v3",
+    })
+    expect(queryClient.getQueryData(personalKey)).toMatchObject({
+      revision: 1,
+      content: "personal v1",
+    })
+  })
+
+  it("does not let a late refetch response roll the acknowledged revision back", () => {
+    const current = {
+      artifact: {
+        ...artifact("artifact-1", "main", "2026-05-01T00:00:00.000Z"),
+        revision: 3,
+      },
+      revision: 3,
+      content: "v3",
+    } as AgentArtifactReadResult
+    const late = {
+      ...current,
+      revision: 2,
+      content: "v2",
+    }
+    expect(newestArtifactReadResult(current, late)).toBe(current)
+  })
+})
 
 const artifact = (
   id: string,

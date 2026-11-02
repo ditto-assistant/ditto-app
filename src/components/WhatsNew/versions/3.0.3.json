@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Less clutter in the chat sidebar",
+          "description": "We removed the extra New chat row from the sidebar, making it easier to focus on your agents and conversations."
+        }
+      ]
+    }
+  ]
+}

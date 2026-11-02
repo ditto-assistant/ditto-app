@@ -1,8 +1,10 @@
 import { AlertCircle } from "lucide-solid"
-import type { Component, JSX } from "solid-js"
+import type { Component } from "solid-js"
 import { Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 export interface ErrorStateProps {
   icon?: JSX.Element
@@ -33,7 +35,7 @@ const ErrorState: Component<ErrorStateProps> = (props) => (
     <p class="text-muted-foreground mb-4">{props.message}</p>
     <Show when={props.onRetry}>
       <Button onClick={props.onRetry} variant="outline">
-        {props.retryLabel || "Try Again"}
+        {props.retryLabel || <T>Try Again</T>}
       </Button>
     </Show>
   </div>

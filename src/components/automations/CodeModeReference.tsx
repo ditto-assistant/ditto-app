@@ -1,8 +1,17 @@
 import { ChevronRight } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createProjection,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
 import { Input } from "@/components/ui/input"
+import { msg, T, useT } from "@/i18n"
 import { JsCodeBlock } from "./JsCodeBlock"
+import type { JSX } from "@solidjs/web"
 
 /**
  * CodeModeReference is the documentation body for writing Code Mode scripts:
@@ -24,20 +33,23 @@ export const CodeModeReference: Component<{
    */
   compact?: boolean
 }> = (props) => {
+  const t = useT()
   const [query, setQuery] = createSignal("")
-
-  const tools = createMemo(() =>
-    [...props.catalog].sort(
-      (a, b) =>
-        GROUP_RANK(a.group) - GROUP_RANK(b.group) ||
-        a.name.localeCompare(b.name)
-    )
+  const tools = createProjection<AutomationTool[]>(
+    () =>
+      [...props.catalog].sort(
+        (a, b) =>
+          GROUP_RANK(a.group) - GROUP_RANK(b.group) ||
+          a.name.localeCompare(b.name)
+      ),
+    [],
+    { key: "name" }
   )
 
   const visible = createMemo(() => {
     const q = query().trim().toLowerCase()
-    if (!q) return tools()
-    return tools().filter(
+    if (!q) return tools
+    return tools.filter(
       (t) =>
         t.name.toLowerCase().includes(q) ||
         t.label.toLowerCase().includes(q) ||
@@ -46,21 +58,33 @@ export const CodeModeReference: Component<{
   })
 
   // Group the visible tools for sectioned display.
-  const grouped = createMemo(() => {
-    const byGroup = new Map<string, AutomationTool[]>()
-    for (const t of visible()) {
-      const arr = byGroup.get(t.group) ?? []
-      arr.push(t)
-      byGroup.set(t.group, arr)
+  const grouped = createProjection<
+    {
+      group: string
+      label: string
+      items: AutomationTool[]
+    }[]
+  >(
+    () => {
+      const byGroup = new Map<string, AutomationTool[]>()
+      for (const tool of visible()) {
+        const items = byGroup.get(tool.group) ?? []
+        items.push(tool)
+        byGroup.set(tool.group, items)
+      }
+      return [...byGroup.entries()]
+        .sort(([a], [b]) => GROUP_RANK(a) - GROUP_RANK(b))
+        .map(([group, items]) => ({
+          group,
+          label: GROUP_LABELS[group] ? t(GROUP_LABELS[group]) : group,
+          items,
+        }))
+    },
+    [],
+    {
+      key: (item: { name?: string; group?: string }) => item.name ?? item.group,
     }
-    return [...byGroup.entries()]
-      .sort(([a], [b]) => GROUP_RANK(a) - GROUP_RANK(b))
-      .map(([group, items]) => ({
-        group,
-        label: GROUP_LABELS[group] ?? group,
-        items,
-      }))
-  })
+  )
 
   return (
     <div class="space-y-6 text-sm text-muted-foreground">
@@ -68,97 +92,154 @@ export const CodeModeReference: Component<{
         {/* Why it scales — Code Mode vs. pure tool-calling. */}
         <section class="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
           <h2 class="text-sm font-semibold text-foreground">
-            Why Code Mode scales to many tools
+            <T>Why Code Mode scales to many tools</T>
           </h2>
           <p class="text-xs leading-relaxed">
-            With <Strong>pure tool-calling</Strong>, the model is handed the
-            full schema of <em>every</em> connected tool on every turn and takes
-            one model round-trip per call. As your connected apps and MCP
-            servers grow into the dozens or hundreds, that prompt balloons, gets
-            slower, and costs more. Multi-step work also means many
-            back-and-forth turns.
+            <T>With</T>{" "}
+            <Strong>
+              <T>pure tool-calling</T>
+            </Strong>
+            <T>, the model is handed the full schema of</T>{" "}
+            <em>
+              <T>every</T>
+            </em>{" "}
+            <T>
+              connected tool on every turn and takes one model round-trip per
+              call. As your connected apps and MCP servers grow into the dozens
+              or hundreds, that prompt balloons, gets slower, and costs more.
+              Multi-step work also means many back-and-forth turns.
+            </T>
           </p>
           <p class="text-xs leading-relaxed">
-            <Strong>Code Mode flips this.</Strong> The agent{" "}
-            <Strong>discovers only the tools it needs</Strong> and calls them by
-            writing one script. Many tool calls, loops, and filtering run inside
-            a single sandboxed pass with <Strong>one round-trip</Strong>, no
-            per-tool schema bloat, and results composed locally instead of
-            streamed back through the model each step.
+            <Strong>
+              <T>Code Mode flips this.</T>
+            </Strong>{" "}
+            <T>The agent</T>{" "}
+            <Strong>
+              <T>discovers only the tools it needs</T>
+            </Strong>{" "}
+            <T>
+              and calls them by writing one script. Many tool calls, loops, and
+              filtering run inside a single sandboxed pass with
+            </T>{" "}
+            <Strong>
+              <T>one round-trip</T>
+            </Strong>
+            <T>
+              , no per-tool schema bloat, and results composed locally instead
+              of streamed back through the model each step.
+            </T>
           </p>
           <ul class="grid gap-2 sm:grid-cols-2">
             <Rule>
-              <Strong>Fewer model turns.</Strong> Chain and combine tools in
-              code rather than one call per turn.
+              <Strong>
+                <T>Fewer model turns.</T>
+              </Strong>{" "}
+              <T>
+                Chain and combine tools in code rather than one call per turn.
+              </T>
             </Rule>
             <Rule>
-              <Strong>Lower token cost.</Strong> Tool schemas are searched on
-              demand, not pasted into every prompt.
+              <Strong>
+                <T>Lower token cost.</T>
+              </Strong>{" "}
+              <T>
+                Tool schemas are searched on demand, not pasted into every
+                prompt.
+              </T>
             </Rule>
             <Rule>
-              <Strong>Stays fast as tools grow.</Strong> Adding connected apps
-              doesn&apos;t enlarge the prompt.
+              <Strong>
+                <T>Stays fast as tools grow.</T>
+              </Strong>{" "}
+              <T>Adding connected apps doesn&apos;t enlarge the prompt.</T>
             </Rule>
             <Rule>
-              <Strong>Deterministic steps.</Strong> Logic runs as plain code,
-              not model guesses, making it repeatable across runs.
+              <Strong>
+                <T>Deterministic steps.</T>
+              </Strong>{" "}
+              <T>
+                Logic runs as plain code, not model guesses, making it
+                repeatable across runs.
+              </T>
             </Rule>
           </ul>
           <p class="text-xs leading-relaxed">
-            Code Mode powers script steps in automations and recipes, and
-            it&apos;s also how the chat agent calls tools at scale. Turn it on
-            for chat under{" "}
+            <T>
+              Code Mode powers script steps in workflows, and it&apos;s also how
+              the chat agent calls tools at scale. Turn it on under
+            </T>{" "}
             <Strong>
-              Settings → Apps → &ldquo;Use Code Mode for tools&rdquo;
+              <T>
+                Settings → Code Mode → &ldquo;Use Code Mode for tools&rdquo;
+              </T>
             </Strong>
-            ; Ditto also switches to it automatically once you connect more than
-            40 tools.
+            <T>
+              ; Ditto also switches to it automatically once you connect more
+              than 40 tools.
+            </T>
           </p>
         </section>
 
         {/* How it runs. */}
         <section class="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
           <h2 class="text-sm font-semibold text-foreground">
-            How Code Mode runs
+            <T>How Code Mode runs</T>
           </h2>
           <ul class="grid gap-2 sm:grid-cols-2">
             <Rule>
-              Plain JavaScript in a secure sandbox. It is{" "}
-              <Strong>synchronous</Strong>, with no <Mono>await</Mono>,{" "}
-              <Mono>Promise</Mono>, <Mono>fetch</Mono>, network, files, or{" "}
-              <Mono>import</Mono>. Tools are the only I/O.
+              <T>Plain JavaScript in a secure sandbox. It is</T>{" "}
+              <Strong>
+                <T>synchronous</T>
+              </Strong>
+              <T>, with no</T> <Mono>await</Mono>, <Mono>Promise</Mono>,{" "}
+              <Mono>fetch</Mono>
+              <T>, network, files, or</T> <Mono>import</Mono>
+              <T>. Tools are the only I/O.</T>
             </Rule>
             <Rule>
-              Each call <Strong>returns its result directly</Strong> (parsed
-              from JSON). Pass one object of arguments, e.g.{" "}
+              <T>Each call</T>{" "}
+              <Strong>
+                <T>returns its result directly</T>
+              </Strong>{" "}
+              <T>(parsed from JSON). Pass one object of arguments, e.g.</T>{" "}
               <Mono>{`{ queries: ["…"] }`}</Mono>.
             </Rule>
             <Rule>
-              Finish with <Mono>return</Mono> to set the run&apos;s output;{" "}
-              <Mono>console.log(…)</Mono> is also captured. Both show in run
-              history.
+              <T>Finish with</T> <Mono>return</Mono>{" "}
+              <T>to set the run&apos;s output;</T> <Mono>console.log(…)</Mono>{" "}
+              <T>is also captured. Both show in run history.</T>
             </Rule>
             <Rule>
-              An unknown tool <Strong>throws</Strong> (use{" "}
-              <Mono>try/catch</Mono>
-              ); a tool that fails returns a value with an <Mono>
-                error
-              </Mono>{" "}
-              field.
+              <T>An unknown tool</T>{" "}
+              <Strong>
+                <T>throws</T>
+              </Strong>{" "}
+              <T>(use</T> <Mono>try/catch</Mono>
+              <T>); a tool that fails returns a value with an</T>{" "}
+              <Mono>error</Mono> <T>field.</T>
             </Rule>
             <Rule>
-              A gated tool you haven&apos;t pre-authorized returns{" "}
-              <Mono>{`{ status: "queued_for_approval" }`}</Mono> and waits for
-              your approval while the script keeps going.
+              <T>A gated tool you haven&apos;t pre-authorized returns</T>{" "}
+              <Mono>{`{ status: "queued_for_approval" }`}</Mono>{" "}
+              <T>and waits for your approval while the script keeps going.</T>
             </Rule>
             <Rule>
-              Each run stops at its <Strong>timeout</Strong> and{" "}
-              <Strong>max tool calls</Strong> (defaults 180s / 64; set per
-              automation).
+              <T>Each run stops at its</T>{" "}
+              <Strong>
+                <T>timeout</T>
+              </Strong>{" "}
+              <T>and</T>{" "}
+              <Strong>
+                <T>max tool calls</T>
+              </Strong>{" "}
+              <T>(defaults 180s / 64; set per automation).</T>
             </Rule>
           </ul>
           <div class="space-y-1">
-            <p class="text-xs font-medium text-foreground">Calling a tool</p>
+            <p class="text-xs font-medium text-foreground">
+              <T>Calling a tool</T>
+            </p>
             <JsCodeBlock code={CALLING_CONVENTION} />
           </div>
         </section>
@@ -166,7 +247,9 @@ export const CodeModeReference: Component<{
 
       {/* Worked example. */}
       <section class="space-y-2">
-        <h2 class="text-sm font-semibold text-foreground">Example</h2>
+        <h2 class="text-sm font-semibold text-foreground">
+          <T>Example</T>
+        </h2>
         <JsCodeBlock code={EXAMPLE_SCRIPT} />
       </section>
 
@@ -174,56 +257,54 @@ export const CodeModeReference: Component<{
       <section class="space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-sm font-semibold text-foreground">
-            Your tools{" "}
+            <T>Your tools</T>{" "}
             <Show when={!props.loading}>
               <span class="font-normal text-muted-foreground">
-                ({tools().length})
+                ({tools.length})
               </span>
             </Show>
           </h2>
           <Input
-            placeholder="Filter tools…"
+            placeholder={t(msg("Filter tools…"))}
+            aria-label={t(msg("Filter tools"))}
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
             class="h-8 w-full max-w-xs sm:w-56"
           />
         </div>
         <p class="text-xs">
-          Every tool below is callable from your script. Each card shows the
-          call path, its inputs, and what it returns.
+          <T>
+            Every tool below is callable from your script. Expand a row to see
+            its inputs and return value.
+          </T>
         </p>
         <Show when={props.error}>
-          <p class="text-xs text-destructive">Couldn't load tools.</p>
+          <p class="text-xs text-destructive">
+            <T>Couldn't load tools.</T>
+          </p>
         </Show>
         <Show when={props.loading && !props.error}>
-          <p class="text-xs">Loading your tools…</p>
+          <p class="text-xs">
+            <T>Loading your tools…</T>
+          </p>
         </Show>
-        <For each={grouped()}>
+        <For each={grouped}>
           {(grp) => (
             <div class="space-y-1.5">
               <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 {grp.label}{" "}
                 <span class="font-normal">({grp.items.length})</span>
               </p>
-              <Show
-                when={props.compact}
-                fallback={
-                  <div class="grid gap-2 sm:grid-cols-2">
-                    <For each={grp.items}>
-                      {(t) => <ToolSignature tool={t} />}
-                    </For>
-                  </div>
-                }
-              >
-                <div class="flex flex-col gap-1">
-                  <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
-                </div>
-              </Show>
+              <div class="flex flex-col gap-1">
+                <For each={grp.items}>{(t) => <ToolRow tool={t} />}</For>
+              </div>
             </div>
           )}
         </For>
         <Show when={!props.loading && !props.error && visible().length === 0}>
-          <p class="text-xs">No tools match your filter.</p>
+          <p class="text-xs">
+            <T>No tools match your filter.</T>
+          </p>
         </Show>
       </section>
     </div>
@@ -242,22 +323,7 @@ const Rule: Component<{ children: JSX.Element }> = (props) => (
   </li>
 )
 
-// ToolSignature renders one tool as a Code Mode call card: its call path, what
-// it does, its typed inputs, and what it returns.
-const ToolSignature: Component<{ tool: AutomationTool }> = (props) => {
-  const params = createMemo(() => paramRows(props.tool.parameters))
-  return (
-    <div class="flex flex-col gap-1.5 rounded-md border border-border bg-background/50 p-2.5">
-      <code class="break-all font-mono text-[11px] font-medium text-foreground">
-        {jsCallPath(props.tool.name)}({params().length ? "{ … }" : ""})
-      </code>
-      <ToolDetails tool={props.tool} params={params()} />
-    </div>
-  )
-}
-
-// ToolRow is the condensed variant for the docs side panel: a collapsed
-// one-line call path that expands in place to the same details as the card.
+// ToolRow keeps the large live catalog collapsed until a signature is needed.
 const ToolRow: Component<{ tool: AutomationTool }> = (props) => {
   const [open, setOpen] = createSignal(false)
   const params = createMemo(() => paramRows(props.tool.parameters))
@@ -266,7 +332,7 @@ const ToolRow: Component<{ tool: AutomationTool }> = (props) => {
       <button
         type="button"
         class="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-left"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         onClick={() => setOpen((o) => !o)}
       >
         <ChevronRight
@@ -298,7 +364,7 @@ const ToolDetails: Component<{ tool: AutomationTool; params: ParamRow[] }> = (
     <Show when={props.params.length}>
       <div>
         <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
-          Inputs
+          <T>Inputs</T>
         </p>
         <ul class="mt-0.5 space-y-0.5">
           <For each={props.params}>
@@ -308,7 +374,7 @@ const ToolDetails: Component<{ tool: AutomationTool; params: ParamRow[] }> = (
                 <span class="font-mono text-[10px] text-primary">{p.type}</span>
                 <Show when={p.required}>
                   <span class="text-[10px] uppercase text-amber-500">
-                    required
+                    <T>required</T>
                   </span>
                 </Show>
                 <Show when={p.description}>
@@ -323,7 +389,7 @@ const ToolDetails: Component<{ tool: AutomationTool; params: ParamRow[] }> = (
     <Show when={props.tool.returns}>
       <div class="text-xs">
         <span class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
-          Returns{" "}
+          <T>Returns</T>{" "}
         </span>
         <span class="text-muted-foreground">{props.tool.returns}</span>
       </div>
@@ -371,15 +437,21 @@ function jsCallPath(name: string): string {
 const GROUP_ORDER: Record<string, number> = {
   "built-in": 0,
   google: 1,
-  mcp: 2,
-  settings: 3,
+  github: 2,
+  app: 3,
+  composio: 3,
+  mcp: 4,
+  settings: 5,
 }
 const GROUP_RANK = (g: string) => GROUP_ORDER[g] ?? 9
 const GROUP_LABELS: Record<string, string> = {
-  "built-in": "Memory & web",
-  google: "Google Workspace",
-  mcp: "Connected MCP servers",
-  settings: "App settings",
+  "built-in": msg("Memory & web"),
+  google: msg("Google Workspace"),
+  github: msg("GitHub"),
+  app: msg("Connected apps"),
+  composio: msg("Connected apps"),
+  mcp: msg("Connected MCP servers"),
+  settings: msg("App settings"),
 }
 
 const CALLING_CONVENTION = `tools.search_web({ queries: ["…"] })   // built-in
@@ -388,16 +460,15 @@ tools.call("github__create_issue", {}) // any tool by raw name`
 
 const EXAMPLE_SCRIPT = `// A script is a real program: gather once, then let JavaScript
 // filter, branch, group, and format — logic is free, tool calls are not.
-const found = tools.search_memories({ queries: ["this week"] })
-const items = (Array.isArray(found) ? found : []).filter(
-  (m) => m && (m.content || m.text)
-)
+// search_memories returns { memories: [{ id, preview, timestamp, … }] }.
+const found = tools.search_memories({ queries: ["this week"], since: "7d" })
+const items = ((found && found.memories) || []).filter((m) => m && m.preview)
 if (items.length === 0) return "Nothing new this week — skipped the digest."
 
 // Group into themes with plain code (regex rules, object maps, loops).
 const themes = { work: [], ideas: [], other: [] }
 for (const m of items) {
-  const text = m.content || m.text
+  const text = m.preview
   if (/meeting|standup|review/i.test(text)) themes.work.push(text)
   else if (/idea|maybe|what if/i.test(text)) themes.ideas.push(text)
   else themes.other.push(text)

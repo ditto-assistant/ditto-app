@@ -1,6 +1,18 @@
-import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
-import { type JSX, Show } from "solid-js"
+import {
+  Archive,
+  Bot,
+  LoaderCircle,
+  Pin,
+  Plug2,
+  Server,
+  SquarePen,
+} from "@/components/shell/AppIcons"
+import { Show } from "solid-js"
 import type { Session } from "@/api/sessions"
+import { inferenceHarnessLabel } from "@/api/sessions"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
 import {
   Tooltip,
@@ -8,12 +20,19 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
 
 interface ThreadItemProps {
   session: Session
   isActive: boolean
   /** Visual variant; "external" swaps the default Bot icon for a Plug2 glyph. Defaults to "chat". */
   variant?: "chat" | "external"
+  /**
+   * Rendered instead of `session.title` when supplied. Connector folders use
+   * it to tell apart threads that share a name (see connectorThreadTitles.ts);
+   * the session itself is never mutated.
+   */
+  displayTitle?: string
   compact?: boolean
   disabled?: boolean
   /** True while this agent's session has a live (local or background) stream. */
@@ -24,6 +43,14 @@ interface ThreadItemProps {
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
   readOnly?: boolean
+  /** Rendered as "<Agent name> · <date>" under a thread nested in a folder. */
+  subtitlePrefix?: string
+  /** When set, a write icon starts a new thread in this row's agent. */
+  onNewThread?: () => void
+  /** Accessible label for the write icon (e.g. "New thread in Work"). */
+  newThreadLabel?: string
+  /** Extra trailing controls (the agent actions menu) rendered after Archive. */
+  actions?: JSX.Element
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -77,23 +104,71 @@ export function AgentIconBadge(props: {
 }
 
 export function ThreadItem(props: ThreadItemProps) {
+  const t = useT()
+
+  /** Brand key for a connector-backed external thread, else undefined. */
+  const brandKey = (): string | undefined =>
+    props.session.metadata?.logoKey || props.session.metadata?.provider
+
+  const isRouterSession = () =>
+    props.session.threadKind === "router_session" ||
+    (props.session.threadKind !== "main" &&
+      !!props.session.metadata?.inference?.session)
+  const isMCPSession = () => props.session.threadKind === "mcp_session"
+
   const formatDate = (dateStr: string) => {
     const date = new Date(dateStr)
     const now = new Date()
     const diffMs = now.getTime() - date.getTime()
     const diffMins = Math.floor(diffMs / (1000 * 60))
-    if (diffMins < 1) return "Just now"
-    if (diffMins < 60) return `${diffMins}m ago`
+    if (diffMins < 1) return t(msg("Just now"))
+    if (diffMins < 60) return t(msg("{{n}}m ago"), { n: diffMins })
     const diffHours = Math.floor(diffMs / (1000 * 60 * 60))
-    if (diffHours < 24) return `${diffHours}h ago`
+    if (diffHours < 24) return t(msg("{{n}}h ago"), { n: diffHours })
     const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-    if (diffDays === 1) return "Yesterday"
-    if (diffDays < 7) return `${diffDays}d ago`
+    if (diffDays === 1) return t(msg("Yesterday"))
+    if (diffDays < 7) return t(msg("{{n}}d ago"), { n: diffDays })
     return date.toLocaleDateString()
+  }
+
+  /**
+   * Disambiguated label when the caller supplied one, else the thread's title.
+   *
+   * A writer default ("New Thread") is never shown: it is not a name the user
+   * or a model chose, and it reads as one. These V1 rows have no shimmer, so a
+   * thread still waiting on its title falls through to the "Untitled Agent"
+   * label the three call sites below already supply for an empty label.
+   */
+  const label = () => {
+    if (props.displayTitle) return props.displayTitle
+    return isPlaceholderThreadTitle(props.session.title)
+      ? ""
+      : props.session.title
   }
 
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
+
+  // Inference-endpoint threads: the endpoint's main thread says so, and a
+  // coding-agent session names the harness that drove it (Claude Code, Codex).
+  const inferenceSubtitle = (): string | null => {
+    const inference = props.session.metadata?.inference
+    if (!inference) return null
+    if (!inference.session) return t(msg("Main thread"))
+    const harness = inferenceHarnessLabel(inference.harness)
+    // A cloud session restored from a teleport capsule says so up front.
+    if (inference.teleport?.capsuleId) {
+      const teleported = t(msg("Teleported"))
+      return harness ? `${teleported} · ${harness}` : teleported
+    }
+    return harness || null
+  }
+
+  const idleSubtitle = () => {
+    const date = formatDate(props.session.updatedAt)
+    const prefix = props.subtitlePrefix ?? inferenceSubtitle()
+    return prefix ? `${prefix} · ${date}` : date
+  }
 
   const renderItem = () => (
     <div
@@ -112,14 +187,14 @@ export function ThreadItem(props: ThreadItemProps) {
         props.onSwitch()
       }}
       role="button"
-      tabIndex={props.disabled ? -1 : 0}
+      tabindex={props.disabled ? -1 : 0}
       onKeyDown={(e) => {
         if (props.disabled) return
         if (e.key === "Enter") props.onSwitch()
       }}
       aria-current={props.isActive ? "true" : undefined}
       aria-disabled={props.disabled ? "true" : undefined}
-      aria-label={props.session.title || "Untitled Agent"}
+      aria-label={label() || t(msg("Untitled Agent"))}
     >
       <AgentIconBadge
         streaming={props.streaming}
@@ -127,7 +202,9 @@ export function ThreadItem(props: ThreadItemProps) {
         compact={props.compact}
       >
         <Show
-          when={props.variant === "external"}
+          when={
+            isRouterSession() || isMCPSession() || props.variant === "external"
+          }
           fallback={
             <Bot
               class={cn(
@@ -138,13 +215,48 @@ export function ThreadItem(props: ThreadItemProps) {
             />
           }
         >
-          <Plug2
-            class={cn(
-              props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-              "text-primary/80",
-              props.isActive && "text-primary"
+          {/* Connector-backed threads (Telegram, Slack, …) show their brand mark;
+              other external threads keep the generic plug. */}
+          <Show
+            when={!isRouterSession() && !isMCPSession() && brandKey()}
+            fallback={
+              <Show
+                when={isRouterSession()}
+                fallback={
+                  <Plug2
+                    aria-label={isMCPSession() ? "MCP session" : undefined}
+                    class={cn(
+                      props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                      "text-primary/80",
+                      props.isActive && "text-primary"
+                    )}
+                  />
+                }
+              >
+                {/* Inference-endpoint threads: identified by metadata.inference,
+                    never by their (renameable) title. */}
+                <Server
+                  aria-label="Router session"
+                  class={cn(
+                    props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                    "text-primary/80",
+                    props.isActive && "text-primary"
+                  )}
+                />
+              </Show>
+            }
+          >
+            {(key) => (
+              <ConnectorLogo
+                logoKey={key()}
+                size={props.compact ? 18 : 14}
+                // No aria-label: ConnectorLogo derives "<provider> logo" itself,
+                // which avoids a translatable string whose only variable part is
+                // an untranslatable brand name.
+                provider={props.session.metadata?.connector ?? key()}
+              />
             )}
-          />
+          </Show>
         </Show>
       </AgentIconBadge>
       <Show when={!props.compact}>
@@ -156,7 +268,7 @@ export function ThreadItem(props: ThreadItemProps) {
                 props.isActive && "font-medium text-foreground"
               )}
             >
-              {props.session.title || "Untitled Agent"}
+              {label() || <T>Untitled Agent</T>}
             </span>
             <Show when={(props.queuedCount ?? 0) > 0}>
               <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
@@ -170,7 +282,7 @@ export function ThreadItem(props: ThreadItemProps) {
               streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            {streamSubtitle() ?? formatDate(props.session.updatedAt)}
+            {streamSubtitle() ?? idleSubtitle()}
           </div>
         </div>
       </Show>
@@ -183,6 +295,25 @@ export function ThreadItem(props: ThreadItemProps) {
               "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
           )}
         >
+          <Show when={props.onNewThread}>
+            {(onNewThread) => (
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-6 w-6 text-muted-foreground hover:text-foreground"
+                disabled={props.disabled}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (props.disabled) return
+                  onNewThread()()
+                }}
+                aria-label={props.newThreadLabel ?? t(msg("New thread"))}
+                title={props.newThreadLabel ?? t(msg("New thread"))}
+              >
+                <SquarePen class="h-3 w-3" />
+              </Button>
+            )}
+          </Show>
           <Button
             variant="ghost"
             size="icon"
@@ -196,8 +327,12 @@ export function ThreadItem(props: ThreadItemProps) {
               if (props.disabled) return
               props.onTogglePinned()
             }}
-            aria-label={props.session.pinned ? "Unpin agent" : "Pin agent"}
-            title={props.session.pinned ? "Unpin agent" : "Pin agent"}
+            aria-label={
+              props.session.pinned ? t(msg("Unpin agent")) : t(msg("Pin agent"))
+            }
+            title={
+              props.session.pinned ? t(msg("Unpin agent")) : t(msg("Pin agent"))
+            }
           >
             <Pin
               class={cn("h-3 w-3", props.session.pinned && "fill-current")}
@@ -213,11 +348,12 @@ export function ThreadItem(props: ThreadItemProps) {
               if (props.disabled) return
               props.onArchive()
             }}
-            aria-label="Archive agent"
-            title="Archive agent"
+            aria-label={t(msg("Archive agent"))}
+            title={t(msg("Archive agent"))}
           >
             <Archive class="h-3 w-3" />
           </Button>
+          {props.actions}
         </div>
       </Show>
     </div>
@@ -228,7 +364,7 @@ export function ThreadItem(props: ThreadItemProps) {
       <Tooltip placement="right">
         <TooltipTrigger asChild>{renderItem()}</TooltipTrigger>
         <TooltipContent side="right" gapSize={8}>
-          {props.session.title || "Untitled Agent"}
+          {label() || <T>Untitled Agent</T>}
         </TooltipContent>
       </Tooltip>
     </Show>

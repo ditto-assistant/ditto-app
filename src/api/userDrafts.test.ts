@@ -1,5 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { agentDraftPath, deleteAgentDraft, saveAgentDraft } from "./userDrafts"
+import {
+  agentDraftPath,
+  AgentDraftSchema,
+  deleteAgentDraft,
+  saveAgentDraft,
+} from "./userDrafts"
+
+it("retains connector operation identity and reply metadata through server draft parsing", () => {
+  const metadata = {
+    composerMode: "thread",
+    connectorSend: {
+      actionId: "original-operation",
+      payload: "complete-payload",
+    },
+    connectorRetry: {
+      actionId: "previous-uncertain-operation",
+      payload: "previous-complete-payload",
+    },
+    replyTo: {
+      messageId: "outside-loaded-page",
+      preview: "original quote",
+      author: "Synthetic peer",
+    },
+    mentions: [{ userId: "peer", label: "@peer" }],
+    attachments: [
+      {
+        name: "diagram.png",
+        size: 3,
+        type: "image/png",
+        sha256:
+          "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+      },
+    ],
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "draft", metadata }).metadata
+  ).toEqual(metadata)
+})
 
 // ============================================================================
 // Mock Setup
@@ -16,12 +53,27 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 
 describe("agentDraftPath", () => {
   it("builds the agent-scoped draft path", () => {
-    expect(agentDraftPath("main")).toBe("/api/v5/agents/main/draft")
-    expect(agentDraftPath("agent-123")).toBe("/api/v5/agents/agent-123/draft")
+    expect(agentDraftPath("main", "")).toBe("/api/v5/agents/main/draft?kg=")
+    expect(agentDraftPath("agent-123", "app_company_owner")).toBe(
+      "/api/v5/agents/agent-123/draft?kg=app_company_owner"
+    )
   })
 
   it("url-encodes the agent id", () => {
-    expect(agentDraftPath("a/b c")).toBe("/api/v5/agents/a%2Fb%20c/draft")
+    expect(agentDraftPath("a/b c", "app/a b")).toBe(
+      "/api/v5/agents/a%2Fb%20c/draft?kg=app%2Fa%20b"
+    )
+  })
+
+  it("omits the workspace entirely for a server-derived thread", () => {
+    // NOT the same as `?kg=`. An explicit kg must match the thread's own
+    // persisted workspace or the server answers 409, and a connected-chat
+    // session belongs to its connection's graph rather than whatever graph the
+    // app has active — so it must not be sent at all.
+    expect(agentDraftPath("external:telegram-sim-1", null)).toBe(
+      "/api/v5/agents/external%3Atelegram-sim-1/draft"
+    )
+    expect(agentDraftPath("main", "")).toContain("?kg=")
   })
 })
 
@@ -41,48 +93,101 @@ describe("saveAgentDraft", () => {
   it("returns the result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    const result = await saveAgentDraft("main", "Hello, world!")
+    const result = await saveAgentDraft("main", "", "Hello, world!")
     expect(result).toEqual({ ok: undefined })
   })
 
   it("calls fetchDittoAPI with the agent-scoped draft URL", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "test prompt")
+    await saveAgentDraft("main", "app_company_owner", "test prompt")
 
     expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
     const [url] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/agents/main/draft")
+    expect(url).toBe("/api/v5/agents/main/draft?kg=app_company_owner")
   })
 
   it("scopes the URL to different agents", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("alice-agent", "test")
+    await saveAgentDraft("alice-agent", "", "test")
     expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-      "/api/v5/agents/alice-agent/draft"
+      "/api/v5/agents/alice-agent/draft?kg="
     )
 
-    await saveAgentDraft("bob-agent", "test")
+    await saveAgentDraft("bob-agent", "app_b_owner", "test")
     expect(mockFetchDittoAPI.mock.calls[1][0]).toBe(
-      "/api/v5/agents/bob-agent/draft"
+      "/api/v5/agents/bob-agent/draft?kg=app_b_owner"
     )
   })
 
-  it("passes z.void() as the validation schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("keeps the metadata and timestamp the backend echoes back", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { prompt: "test" } })
 
-    await saveAgentDraft("main", "test")
+    await saveAgentDraft("main", "", "test")
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    expect(schema).toBeDefined()
-    expect(schema.parse(undefined)).toBeUndefined()
+    // `updatedAt` and `metadata` used to be parsed and thrown away. They are
+    // load-bearing now: the timestamp is how a late GET is compared against
+    // the device's local mirror, and the metadata carries the reply context
+    // and attachment references that make a restored draft usable.
+    expect(
+      schema.parse({
+        agentID: "main",
+        prompt: "test",
+        metadata: { replyTo: { messageId: "m-1", preview: "which build?" } },
+        updatedAt: "2026-07-22T21:38:44Z",
+      })
+    ).toEqual({
+      agentID: "main",
+      kgID: "",
+      prompt: "test",
+      metadata: { replyTo: { messageId: "m-1", preview: "which build?" } },
+      updatedAt: Date.parse("2026-07-22T21:38:44Z"),
+    })
+  })
+
+  it("reports an unknown age rather than a wrong one for an older backend", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { prompt: "test" } })
+    await saveAgentDraft("main", "", "test")
+    const [, schema] = mockFetchDittoAPI.mock.calls[0]
+    // 0, not "now": a draft of unknown age must LOSE to any local edit, and
+    // defaulting to the current time would make it win every comparison.
+    expect(schema.parse({ prompt: "test" })).toMatchObject({ updatedAt: 0 })
+    expect(
+      schema.parse({ prompt: "test", updatedAt: "not a date" })
+    ).toMatchObject({ updatedAt: 0 })
+  })
+
+  it("passes draft metadata through to the backend", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await saveAgentDraft("external:telegram-1", null, "caption", {
+      attachments: [{ name: "shot.png", size: 12, type: "image/png" }],
+      composerMode: "thread",
+    })
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    expect(options.body).toEqual({
+      prompt: "caption",
+      metadata: {
+        attachments: [{ name: "shot.png", size: 12, type: "image/png" }],
+        composerMode: "thread",
+      },
+    })
+  })
+
+  it("survives the page being discarded mid-write", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await saveAgentDraft("main", "", "typed just before unload")
+    const [, , options] = mockFetchDittoAPI.mock.calls[0]
+    // Without keepalive the browser cancels the unload flush and the server
+    // copy of the user's unsent text stays stale.
+    expect(options.keepalive).toBe(true)
   })
 
   it("uses PATCH method", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "test prompt")
+    await saveAgentDraft("main", "", "test prompt")
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.method).toBe("PATCH")
@@ -91,7 +196,7 @@ describe("saveAgentDraft", () => {
   it("sends prompt in body", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "Hello, how are you?")
+    await saveAgentDraft("main", "", "Hello, how are you?")
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt: "Hello, how are you?" })
@@ -101,7 +206,7 @@ describe("saveAgentDraft", () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
     const prompt = "Hello! How's the weather? 🌤️ <script>alert('test')</script>"
 
-    await saveAgentDraft("main", prompt)
+    await saveAgentDraft("main", "", prompt)
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt })
@@ -111,7 +216,7 @@ describe("saveAgentDraft", () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
     const prompt = "a".repeat(10000)
 
-    await saveAgentDraft("main", prompt)
+    await saveAgentDraft("main", "", prompt)
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt })
@@ -120,7 +225,7 @@ describe("saveAgentDraft", () => {
   it("returns error result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ err: "Network error" })
 
-    const result = await saveAgentDraft("main", "test")
+    const result = await saveAgentDraft("main", "", "test")
     expect(result).toEqual({ err: "Network error" })
   })
 })
@@ -141,11 +246,11 @@ describe("deleteAgentDraft", () => {
   it("calls fetchDittoAPI with the agent-scoped draft URL and DELETE", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await deleteAgentDraft("main")
+    await deleteAgentDraft("main", "app_company_owner")
 
     expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
     const [url, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/agents/main/draft")
+    expect(url).toBe("/api/v5/agents/main/draft?kg=app_company_owner")
     expect(options.method).toBe("DELETE")
     expect(options.body).toBeUndefined()
   })
@@ -153,7 +258,35 @@ describe("deleteAgentDraft", () => {
   it("returns the result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    const result = await deleteAgentDraft("agent-9")
+    const result = await deleteAgentDraft("agent-9", "")
     expect(result).toEqual({ ok: undefined })
   })
+})
+
+it("retains a minimal owned editor snapshot and rejects non-owned snapshot metadata", () => {
+  const editingMessage = {
+    id: "canonical-row",
+    messageId: "canonical-message",
+    isFromSelf: true,
+    sentAt: "2026-12-01T12:00:00Z",
+    senderId: "self",
+    senderName: "Synthetic owner",
+    editedAt: "",
+  }
+  const metadata = {
+    editingMessageId: editingMessage.messageId,
+    editingMessage,
+  }
+  expect(
+    AgentDraftSchema.parse({ prompt: "Saved edit", metadata }).metadata
+  ).toEqual(metadata)
+  expect(
+    AgentDraftSchema.safeParse({
+      prompt: "Saved edit",
+      metadata: {
+        ...metadata,
+        editingMessage: { ...editingMessage, isFromSelf: false },
+      },
+    }).success
+  ).toBe(false)
 })

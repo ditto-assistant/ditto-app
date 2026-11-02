@@ -101,6 +101,35 @@ describe("provider model helpers", () => {
     expect(model.zeroDataRetentionSupported).toBe(true)
   })
 
+  it("maps Engy provider catalog models as ZDR", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "engy/glm-5.2",
+        canonicalSlug: "glm-5.2",
+        name: "GLM 5.2",
+        inputModalities: ["text"],
+        supportedParameters: ["tools", "reasoning_effort"],
+        contextLength: 208192,
+        pricing: { prompt: "0.00000068", completion: "0.0000015" },
+        free: false,
+        recommended: false,
+        zeroDataRetentionSupported: true,
+      },
+      "engy"
+    )
+
+    expect(model.name).toBe("engy/glm-5.2")
+    expect(model.provider).toBe("engy")
+    expect(model.catalogProvider).toBe("engy")
+    expect(model.displayName).toBe("GLM 5.2")
+    expect(model.modelFlavor).toBe("Engy")
+    expect(model.characterClass).toBe("engy")
+    expect(model.zeroDataRetentionSupported).toBe(true)
+    expect(model.contextLength).toBe(208192)
+    expect(model.costPerMillionInputTokens).toBeCloseTo(0.68)
+    expect(model.costPerMillionOutputTokens).toBeCloseTo(1.5)
+  })
+
   it("maps Google AI Studio provider catalog models", () => {
     const model = providerModelToLLMModel(
       {

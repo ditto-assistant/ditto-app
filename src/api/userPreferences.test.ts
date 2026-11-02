@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { updateUserPreferences } from "./userPreferences"
+import {
+  updateUserPreferences,
+  UserPreferencesUpdateSchema,
+} from "./userPreferences"
 import type { UserPreferencesUpdate } from "./userPreferences"
 import { UserSchema } from "./getUser"
 
@@ -39,9 +42,6 @@ function makeUserResponse() {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
       enterKeyBehavior: "send" as const,
     },
   }
@@ -61,6 +61,38 @@ function makePreferencesUpdate(
 // ============================================================================
 
 describe("updateUserPreferences", () => {
+  it("sends explicit autocomplete opt-out and preserves it through response parsing", async () => {
+    const response = makeUserResponse()
+    const withPreference = {
+      ...response,
+      preferences: { ...response.preferences, promptAutocomplete: false },
+    }
+    mockFetchDittoAPIOrThrow.mockResolvedValue(UserSchema.parse(withPreference))
+
+    const saved = await updateUserPreferences({ promptAutocomplete: false })
+
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      expect.any(Function),
+      UserSchema,
+      expect.objectContaining({ body: { promptAutocomplete: false } })
+    )
+    expect(saved.preferences.promptAutocomplete).toBe(false)
+    expect(
+      UserPreferencesUpdateSchema.parse({ promptAutocomplete: false })
+    ).toEqual({ promptAutocomplete: false })
+    expect(
+      UserSchema.parse(response).preferences.promptAutocomplete
+    ).toBeUndefined()
+  })
+
+  it("passes the captured Firebase principal to the UID-bound transport", async () => {
+    const actor = { uid: "captured-member" } as import("firebase/auth").User
+    const preferences = { reasoningEffort: "" } as const
+    await updateUserPreferences(preferences, "org-space", actor)
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url(actor.uid)).toBe("/api/v2/users/captured-member?kgId=org-space")
+    expect(options).toEqual({ method: "PATCH", body: preferences, user: actor })
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -115,6 +147,16 @@ describe("updateUserPreferences", () => {
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.method).toBe("PATCH")
   })
+  it("attaches the actual workspace only as an encoded admission scope", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const preferences = { preferredModels: { mainModel: "manual-model" } }
+    await updateUserPreferences(preferences, "app_space/user?private")
+    const [url, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(url("member")).toBe(
+      "/api/v2/users/member?kgId=app_space%2Fuser%3Fprivate"
+    )
+    expect(options.body).toEqual(preferences)
+  })
 
   it("sends theme preference in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
@@ -149,18 +191,6 @@ describe("updateUserPreferences", () => {
     expect(options.body).toEqual(prefs)
   })
 
-  it("sends memory preferences in body", async () => {
-    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
-    const prefs: UserPreferencesUpdate = {
-      memory: { shortTermMemoryCount: 20 },
-    }
-
-    await updateUserPreferences(prefs)
-
-    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
-    expect(options.body).toEqual(prefs)
-  })
-
   it("sends voice preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
@@ -174,13 +204,24 @@ describe("updateUserPreferences", () => {
     expect(options.body).not.toHaveProperty("preferred_read_aloud_voice")
   })
 
+  it("sends realtime model preferences in the voice namespace", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
+    const prefs: UserPreferencesUpdate = {
+      voice: { realtimeModel: "smart" },
+    }
+
+    await updateUserPreferences(prefs)
+
+    const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(options.body).toEqual(prefs)
+  })
+
   it("sends multiple preferences in body", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeUserResponse())
     const prefs: UserPreferencesUpdate = {
       theme: "system",
       preferredModels: { mainModel: "gpt-4o" },
       tools: { googleSearch: false },
-      memory: { shortTermMemoryCount: 5 },
       enterKeyBehavior: "newline",
       voice: { readAloudVoice: "en-US-Chirp3-HD-Kore" },
     }
@@ -258,4 +299,38 @@ describe("updateUserPreferences", () => {
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.body).toEqual({ enterKeyBehavior: "newline" })
   })
+
+  it("accepts timezone updates in the runtime schema", () => {
+    expect(
+      UserPreferencesUpdateSchema.parse({
+        timezone: "America/Los_Angeles",
+      })
+    ).toEqual({ timezone: "America/Los_Angeles" })
+  })
+})
+
+describe("brand-kit appearance round trip", () => {
+  for (const palette of [
+    "carbon",
+    "parchment",
+    "signal",
+    "vermilion",
+    "tide",
+  ]) {
+    for (const mode of ["light", "dark"]) {
+      const theme = `${palette}-${mode}`
+      it(`keeps ${theme} through both write and user response schemas`, () => {
+        const update = UserPreferencesUpdateSchema.parse({
+          appearance: { theme },
+        })
+        expect(update.appearance?.theme).toBe(theme)
+        const response = makeUserResponse()
+        const user = UserSchema.parse({
+          ...response,
+          preferences: { ...response.preferences, appearance: { theme } },
+        })
+        expect(user.preferences.appearance?.theme).toBe(theme)
+      })
+    }
+  }
 })

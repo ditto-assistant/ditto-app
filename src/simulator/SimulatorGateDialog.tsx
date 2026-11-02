@@ -12,10 +12,10 @@ import {
   Component,
   createContext,
   createSignal,
-  JSX,
   Show,
   useContext,
 } from "solid-js"
+import type { JSX } from "@solidjs/web"
 
 // ---------------------------------------------------------------------------
 // Context
@@ -85,7 +85,7 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
   }
 
   return (
-    <SimulatorGateContext.Provider value={{ showGate }}>
+    <SimulatorGateContext value={{ showGate }}>
       {props.children}
 
       <Show when={open()}>
@@ -117,7 +117,7 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
               "max-width": "340px",
               width: "90%",
               "text-align": "center",
-              "box-shadow": "var(--shadow-paper)",
+              "box-shadow": "var(--shadow-surface)",
               animation: "simulator-gate-scale-in 0.15s ease-out",
             }}
             onClick={(e) => e.stopPropagation()}
@@ -215,6 +215,6 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
           }
         `}</style>
       </Show>
-    </SimulatorGateContext.Provider>
+    </SimulatorGateContext>
   )
 }

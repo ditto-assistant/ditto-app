@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A smoother composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Attachments upload as you compose",
+          "description": "Files begin uploading when you attach them, so they’re ready when you send. If a connection drops, uploads wait and resume when you’re back online; you can retry a failed upload, and your message won’t send without its attachments."
+        }
+      ]
+    }
+  ]
+}

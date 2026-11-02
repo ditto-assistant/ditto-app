@@ -5,13 +5,9 @@ import {
   InAppBrowser,
   iOSViewStyle,
 } from "@capacitor/inappbrowser"
-import {
-  createMutation,
-  createQuery,
-  useQueryClient,
-} from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { createSignal, onCleanup } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   deleteSlackInstall,
   exchangeSlackCode,
@@ -22,6 +18,7 @@ import {
   updateSlackInstall,
 } from "@/api/slack"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import {
   getSlackRedirectUri,
   parseSlackOAuthCallbackURL,
@@ -30,7 +27,7 @@ import {
 
 export function useSlackStatus() {
   const { user } = useAuth()
-  return createQuery(() => ({
+  return useQuery(() => ({
     queryKey: ["slack-status", user()?.uid],
     queryFn: () => getSlackStatus(user()!.uid),
     enabled: !!user()?.uid,
@@ -39,9 +36,10 @@ export function useSlackStatus() {
 }
 
 export function useUpdateSlackInstall() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  return createMutation(() => ({
+  return useMutation(() => ({
     mutationFn: (vars: { installId: string; patch: SlackInstallPatch }) =>
       updateSlackInstall(user()!.uid, vars.installId, vars.patch),
     // Patch the cached install in place from the server's response instead of
@@ -64,12 +62,13 @@ export function useUpdateSlackInstall() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update Slack settings")
+      toast.error(error.message || t(msg("Failed to update Slack settings")))
     },
   }))
 }
 
 export function useSlackOAuth() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [isConnecting, setIsConnecting] = createSignal(false)
@@ -140,19 +139,21 @@ export function useSlackOAuth() {
       await closeNativeBrowser()
 
       if (callback.error) {
-        toast.error(`Slack sign-in failed: ${callback.error}`)
+        toast.error(
+          t(msg("Slack sign-in failed: {{error}}"), { error: callback.error })
+        )
         await finish()
         return
       }
 
       if (!callback.code) {
-        toast.error("Slack sign-in failed: missing authorization code")
+        toast.error(t(msg("Slack sign-in failed: missing authorization code")))
         await finish()
         return
       }
 
       if (callback.state !== state) {
-        toast.error("Slack sign-in failed: invalid OAuth state")
+        toast.error(t(msg("Slack sign-in failed: invalid OAuth state")))
         await finish()
         return
       }
@@ -160,10 +161,10 @@ export function useSlackOAuth() {
       try {
         await exchangeSlackCode(uid, callback.code, state, redirectUri)
         invalidateSlackQueries(uid)
-        toast.success("Slack connected!")
+        toast.success(t(msg("Slack connected!")))
       } catch (err) {
         toast.error(
-          err instanceof Error ? err.message : "Failed to connect Slack"
+          err instanceof Error ? err.message : t(msg("Failed to connect Slack"))
         )
       }
 
@@ -195,7 +196,7 @@ export function useSlackOAuth() {
         ...DefaultWebViewOptions,
         clearCache: false,
         clearSessionCache: false,
-        closeButtonText: "Cancel",
+        closeButtonText: t(msg("Cancel")),
         showNavigationButtons: false,
         android: {
           ...DefaultWebViewOptions.android,
@@ -224,7 +225,7 @@ export function useSlackOAuth() {
     )
 
     if (!popup) {
-      toast.error("Popup blocked. Please allow popups for this site.")
+      toast.error(t(msg("Popup blocked. Please allow popups for this site.")))
       setIsConnecting(false)
       return
     }
@@ -238,13 +239,13 @@ export function useSlackOAuth() {
 
       const { code, error, state: callbackState } = event.data
       if (error) {
-        toast.error(`Slack sign-in failed: ${error}`)
+        toast.error(t(msg("Slack sign-in failed: {{error}}"), { error }))
         setIsConnecting(false)
         return
       }
 
       if (callbackState !== state) {
-        toast.error("Slack sign-in failed: invalid OAuth state")
+        toast.error(t(msg("Slack sign-in failed: invalid OAuth state")))
         setIsConnecting(false)
         return
       }
@@ -253,10 +254,12 @@ export function useSlackOAuth() {
         try {
           await exchangeSlackCode(uid, code, state, redirectUri)
           invalidateSlackQueries(uid)
-          toast.success("Slack connected!")
+          toast.success(t(msg("Slack connected!")))
         } catch (err) {
           toast.error(
-            err instanceof Error ? err.message : "Failed to connect Slack"
+            err instanceof Error
+              ? err.message
+              : t(msg("Failed to connect Slack"))
           )
         }
       }
@@ -279,7 +282,7 @@ export function useSlackOAuth() {
 
     const uid = user()?.uid
     if (!uid) {
-      toast.error("Please sign in first")
+      toast.error(t(msg("Please sign in first")))
       return
     }
 
@@ -295,7 +298,9 @@ export function useSlackOAuth() {
         await cleanupNativeFlow()
       }
       toast.error(
-        err instanceof Error ? err.message : "Failed to start Slack sign-in"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to start Slack sign-in"))
       )
       setIsConnecting(false)
     }
@@ -307,10 +312,12 @@ export function useSlackOAuth() {
     try {
       await deleteSlackInstall(uid, installId)
       invalidateSlackQueries(uid)
-      toast.success("Slack workspace removed")
+      toast.success(t(msg("Slack workspace removed")))
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to remove Slack workspace"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to remove Slack workspace"))
       )
     }
   }

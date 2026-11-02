@@ -68,3 +68,22 @@ export const auth = {
 export function getActiveAuth() {
   return auth
 }
+
+// The simulator's single fake account always occupies the default slot, so
+// credential operations comparing this before and after a re-authentication
+// never see it change.
+export function getActiveAccountID() {
+  return "default"
+}
+
+// The simulator's single fake account is never "another" account, so the
+// login screen never asks Google for its account chooser here.
+export function listAccountSessions(): Array<{ id: string; uid: string }> {
+  return []
+}
+
+export async function listSignedInUsers(): Promise<
+  Array<{ accountID: string; user: unknown }>
+> {
+  return []
+}

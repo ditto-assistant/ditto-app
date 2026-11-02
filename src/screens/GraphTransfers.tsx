@@ -3,6 +3,7 @@ import { ArrowLeftRight } from "lucide-solid"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import IncomingGraphTransfers from "@/components/modals/Settings/IncomingGraphTransfers"
+import { T } from "@/i18n"
 
 // GraphTransfers is the standalone landing page the transfer email links to
 // (/graphs/transfers). It shows the recipient's incoming graph transfers with
@@ -15,17 +16,19 @@ export default function GraphTransfers() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <ArrowLeftRight class="h-5 w-5" />
-            Workspace transfers for you
+            <T>Workspace transfers for you</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
           <IncomingGraphTransfers />
           <p class="text-sm text-muted-foreground">
-            Anything addressed to you appears above. Nothing has been
-            transferred unless you approve it.
+            <T>
+              Anything addressed to you appears above. Nothing has been
+              transferred unless you approve it.
+            </T>
           </p>
           <Button variant="outline" onClick={() => navigate("/")}>
-            Go to Ditto
+            <T>Go to Ditto</T>
           </Button>
         </CardContent>
       </Card>

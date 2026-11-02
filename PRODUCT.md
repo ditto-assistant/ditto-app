@@ -1,75 +1,113 @@
-# Impeccable Design Context - Ditto App
-
-This file is the app-facing companion to the landing design context:
-
-- Golden reference: `/Users/peyton/code/ditto/landing-astro/.impeccable.md`
-- GitHub issue: `https://github.com/ditto-assistant/ditto-app/issues/1123`
-- Installed skill: `npx skills add pbakaus/impeccable`
+# Ditto V2 Product Design Context
 
 ## Register
 
-Product UI. Design serves repeated task work: writing to Ditto, searching memory, changing settings, reviewing threads, and using native iOS/Android/PWA surfaces.
+Product UI. Design serves repeated task work: messaging Ditto, reviewing
+threads, searching memory, managing friends and files, changing settings, and
+using native iOS, Android, and PWA surfaces.
+
+## Source Of Truth
+
+- Brand assets, typography, palettes, and wavegrids: `docs/brand/brand-kit-integration-2026-09-14.md`
+  (brand-kit commit `a22d0d4ba1cd3e06836be4a720fd71e2f8953db9`).
+- `docs/design/ditto-v2-onboarding-screen-review-live.html`
+- `docs/design/v2-onboarding-flow.md`
+- `docs/ditto-v2-product-spec.md`
+- `pattern-demo.html` and `src/components/brand/PatternDemo.tsx`
+
+The September 14 brand-kit integration supersedes older branding in the V2
+references. Their interaction and layout contracts continue to apply.
 
 ## Users
 
-Neurodivergent knowledge workers in survival mode. They are often overloaded, skeptical of loud AI product styling, and sensitive to interfaces that feel visually noisy. The app should lower cognitive load and feel like an instrument that remembers.
+Neurodivergent knowledge workers in survival mode. They are often overloaded,
+skeptical of loud AI product styling, and sensitive to interfaces that feel
+visually noisy. The app should lower cognitive load and feel like a precise,
+calm instrument that remembers.
 
 ## Personality
 
-Warm. Archival. Tuned.
+Calm. Direct. Alive.
 
-The app is quieter and denser than the landing page, but it shares the same material language: warm paper, graphite ink, brass emphasis, and careful spacing. It should never look like a generic purple/blue AI SaaS product.
+The product is prompt-first, dense without feeling crowded, and confident
+without decoration. Motion explains state. Familiar controls disappear into
+the task.
 
-## Palette
+## Visual System
 
-Source colors come from the landing golden file. The app maps them into CSS variables in `src/styles/variables.css`.
+- Use the kit's Carbon, Parchment, Signal, Vermilion, or Tide light/dark palette.
+- Use Ditto Brand Local: body 400, controls 600, headings 800. Preserve a user's
+  explicit chat font preference and monospace code. System fonts are fallbacks.
+- Hierarchy comes from lightness, weight, spacing, and one-pixel boundaries.
+- Pair each palette's action with action-ink, paper with paper-ink, and island
+  with island-ink. Retain semantic destructive, warning, and success feedback.
+- Rounded containers are allowed when they clarify ownership. Avoid nested
+  cards and excessive interior padding.
 
-- Paper Light:
-  - `--paper`: `oklch(97% 0.008 85)`
-  - `--ink`: `oklch(22% 0.015 60)`
-  - `--brass`: `oklch(62% 0.13 75)`
-  - `--plum`: `oklch(32% 0.08 340)`
-  - Use warm paper surfaces, graphite text, and restrained brass/plum accents.
-- Paper Night:
-  - Ground: `oklch(18% 0.03 260)`
-  - Text: bone paper
-  - Accent: brass lamp glow
-  - Use night blue as the dark theme ground. Do not use neon blue, generic slate, glassmorphism, or glow effects.
+## Legacy Dark Tokens
 
-Important mapping: the parchment/tan palette is light mode. The night blue palette is dark mode.
+These historical values remain reference only. Current brand palettes use the
+170 exact roles in `src/styles/brand-kit-themes.css`; accessibility and custom
+themes retain their own settings.
 
-## Theming Rules
+- Ground: `oklch(13.5% 0.006 265)`
+- Raised ground: `oklch(17.5% 0.006 265)`
+- Panel: `oklch(20.5% 0.006 265)`
+- Strong panel: `oklch(24% 0.006 265)`
+- Line: `oklch(32% 0.006 265)`
+- Strong line: `oklch(46% 0.006 265)`
+- Text: `oklch(94% 0.006 265)`
+- Muted text: `oklch(69% 0.006 265)`
+- Quiet text: `oklch(54% 0.006 265)`
 
-- Text colors must be theme-aware. Prefer `text-foreground`, `text-muted-foreground`, `text-primary`, `text-destructive`, or CSS variables such as `var(--foreground)`.
-- Do not hardcode white, black, gray, slate, zinc, or blue for text in regular UI.
-- Overlay-only camera/image controls may use high-contrast overlay colors, but app chrome, modals, headings, cards, menus, and settings must use tokens.
-- No gradient text. Existing `.gradient-title` and `.gradient-header` class names are legacy compatibility shims and must render solid theme text.
-- No left or right colored side-stripe accents on cards, threads, tabs, alerts, or callouts. Use full borders, subtle rings, background tint, or icon emphasis.
-- Primary actions use restrained brass, not the retired `#3684c9` blue.
-- Light mode must be first-class. Modal titles, What's New headings, dialog headers, and muted text must remain readable on Paper Light.
+Light and high-contrast modes invert the same neutral hierarchy. They do not
+switch to a separate material or brand language.
 
-## Logo And Icons
+## Brand And Icons
 
-Use the existing Paper Ditto SVG. Do not redraw, reinterpret, or restyle the logo.
+- App identity: the kit's sculptural D through `V2AppMark`; favicon, PWA, and
+  native launchers are generated by `scripts/generate-icons.ts` from the Tide app
+  icon `public/assets/brand-kit/svg/ditto-app-icon-tide-dark.svg`.
+- Assistant identity: the Live Mode face through `DittoGlyph` and `DITTO_AVATAR`.
+  Never use the avatar as the app icon or logo.
+- Full name: the hybrid `DittoLogo` / `V2Wordmark`, with opt-in `ss20` text and
+  the exact `public/assets/brand-kit/svg/DITTO.svg` outline as a font-load fallback.
+  Do not pair the full wordmark with another D or avatar. The sidebar remains
+  D + the destination title “Chats.”
+- Wave backgrounds use the kit's eight-second loop, with the matching poster
+  for reduced motion or static exports. Brand marks themselves stay still.
+- Product icons use the square-dot Ditto vocabulary documented by the pattern
+  demo. Lucide icons may be used where no product icon exists, but must inherit
+  the current monochrome foreground.
 
-- Canonical mark: `public/assets/originals/paperditto.svg`
-- App icons and favicons should be generated from the Paper Ditto mark.
+## Interaction Rules
+
+- Preserve real authentication, routing, state, streaming, history, files,
+  friends, permissions, and native capability boundaries.
+- Do not simulate camera or sensor hardware.
+- The Activity Island is software activity UI and appears only where runtime
+  and device detection support it.
+- Desktop uses one contextual sidebar. Mobile uses a drawer and safe-area-aware
+  bottom navigation.
+- Minimum touch target: 44 by 44 CSS pixels.
+- Motion lasts 150 to 250 milliseconds, uses exponential ease-out curves, and
+  respects reduced motion.
 
 ## Accessibility
 
-Accessibility is part of the visual direction, not a final pass.
-
-- WCAG AA contrast minimum for all text and interactive labels.
-- Focus rings must remain visible in both themes.
-- Button foreground colors must be paired tokens such as `text-primary-foreground` or `text-destructive-foreground`.
-- Alt text must describe content, not styling. Decorative images use empty alt text only when another visible label already names the object.
+- WCAG AA contrast minimum for text and interactive labels.
+- Visible focus rings in every mode.
+- Semantic elements before ARIA workarounds.
+- Every interactive icon has an accessible name.
+- Decorative images use empty alternative text only when adjacent visible copy
+  already supplies the meaning.
 
 ## Anti-References
 
-- Purple-to-blue gradient UI
-- Dark glassmorphism
-- Neon edge glows
-- Gradient text
-- White-on-paper or near-invisible modal headers
-- Hardcoded `text-white` for normal UI labels
-- Blue left stripes for selected items
+- Gradient text or decorative color gradients
+- Decorative glass effects or neon glows
+- Colored selection stripes
+- Decorative display type in product controls
+- Multiple independent sidebar owners
+- Fake native hardware, contacts, files, or account state
+- Generic card grids and repeated explanatory copy

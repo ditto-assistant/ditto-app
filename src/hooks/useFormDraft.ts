@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import { debounce } from "perfect-debounce"
 import { useAuth } from "@/hooks/useAuth"
 import type { Result } from "@/types/common"
@@ -39,6 +39,14 @@ export interface FormDraft<TSpec> {
   setDraftId: (id: string | null) => void
   /** True while a draft save request is in flight. */
   saving: () => boolean
+  /** Changes not yet persisted, including a failed draft write. */
+  pending: () => boolean
+  /**
+   * The last autosave failure message, or null when the most recent save
+   * succeeded. Surfaced so the form can warn the user their progress isn't being
+   * persisted instead of failing silently.
+   */
+  lastError: () => string | null
   /**
    * Immediately persist any pending edit instead of waiting out the debounce.
    * Called when the user leaves a field (focus-out) so autosave doesn't hinge on
@@ -72,7 +80,35 @@ export function useFormDraft<
   const { user } = useAuth()
   const [draftId, setDraftId] = createSignal<string | null>(null)
   const [saving, setSaving] = createSignal(false)
+  const [pending, setPending] = createSignal(false)
+  // Last autosave failure — null while saves are landing. Never let a failed
+  // draft save pass silently; the form surfaces this so the user knows their
+  // in-progress work isn't being persisted.
+  const [lastError, setLastError] = createSignal<string | null>(null)
   let disposed = false
+  let stopped = false
+  let revision = 0
+  let scopeVersion = 0
+  let scopeUserID = user()?.uid
+  let scopeInvalidated = false
+  createEffect(
+    () => user()?.uid,
+    (nextUserID) => {
+      if (nextUserID !== scopeUserID) {
+        scopeVersion++
+        scopeUserID = nextUserID
+        scopeInvalidated = true
+        stopped = true
+        setDraftId(null)
+      }
+    }
+  )
+  interface PendingWrite {
+    spec: TSpec
+    userId: string | undefined
+    scope: number
+    revision: number
+  }
 
   // Serialize writes: the first create must land (yielding an id) before any
   // follow-up update targets it, so chain rather than fire in parallel.
@@ -97,32 +133,49 @@ export function useFormDraft<
     disposed = true
   })
 
-  const persist = async (spec: TSpec) => {
+  const persist = async (write: PendingWrite) => {
     if (disposed) return
-    const userId = user()?.uid
-    if (!userId) return
+    const { spec, userId } = write
+    const currentScope = () =>
+      !disposed && write.scope === scopeVersion && userId === user()?.uid
+    if (!userId || !currentScope()) {
+      setLastError("Your account changed. Reopen the workflow before saving.")
+      return
+    }
     setSaving(true)
     try {
       const body = { ...spec, status: "draft" } as TSpec
       const id = draftId()
-      if (id) {
-        await cfg.update(userId, id, body)
-      } else {
-        const res = await cfg.create(userId, body)
-        if (res.ok) {
-          setDraftId(res.ok.id)
-          cfg.onDraftCreated?.(res.ok.id)
-        }
+      // Check the Result: a failed create/update returns { err } rather than
+      // throwing, so discarding it here would drop the draft silently.
+      const res = id
+        ? await cfg.update(userId, id, body)
+        : await cfg.create(userId, body)
+      if (!currentScope()) return
+      if (res.err) {
+        setLastError(res.err.message || "Couldn't save your draft.")
+        return
       }
+      setLastError(null)
+      if (write.revision === revision) setPending(false)
+      if (!id && res.ok) {
+        setDraftId(res.ok.id)
+        cfg.onDraftCreated?.(res.ok.id)
+      }
+    } catch (e) {
+      if (currentScope())
+        setLastError(
+          e instanceof Error ? e.message : "Couldn't save your draft."
+        )
     } finally {
       setSaving(false)
     }
   }
 
-  const debounced = debounce((spec: TSpec) => {
+  const debounced = debounce((write: PendingWrite) => {
     clearMaxWait()
     chain = chain
-      .then(() => persist(spec))
+      .then(() => persist(write))
       .catch((e) => console.error("draft autosave failed:", e))
     return chain
   }, cfg.debounceMs ?? 800)
@@ -143,16 +196,26 @@ export function useFormDraft<
 
   return {
     autosave: (spec) => {
-      if (disposed) return
+      if (disposed || stopped || user()?.uid !== scopeUserID) return
+      setPending(true)
       scheduleMaxWait()
-      void debounced(spec)
+      void debounced({
+        spec,
+        userId: user()?.uid,
+        scope: scopeVersion,
+        revision: ++revision,
+      })
     },
     draftId,
     setDraftId,
     saving,
+    pending,
+    lastError,
     flush,
     stop: async () => {
-      disposed = true
+      const stopScope = scopeVersion
+      const stopUserID = user()?.uid
+      stopped = true
       clearMaxWait()
       // Flush any pending edit so submit promotes the very latest content, not
       // a stale debounced snapshot.
@@ -164,10 +227,22 @@ export function useFormDraft<
         }
       }
       await chain
+      // Legacy form callers promote the returned id immediately. Reject rather
+      // than returning null when their original owner disappeared during the
+      // drain, or they could create an active row in the next account.
+      if (
+        disposed ||
+        scopeInvalidated ||
+        stopScope !== scopeVersion ||
+        stopUserID !== user()?.uid
+      )
+        throw new Error(
+          "This form is no longer active. Reopen it before saving."
+        )
       return draftId()
     },
     resume: () => {
-      disposed = false
+      if (!disposed && !scopeInvalidated) stopped = false
     },
   }
 }

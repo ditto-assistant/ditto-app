@@ -5,14 +5,15 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
-const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
+const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
 // Increment to invalidate ALL persisted caches on deploy. MUST be bumped whenever
 // a persisted query's key or data shape changes, or existing users rehydrate the
 // old shape into new code and crash (e.g. #1920 multi-account added
 // accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
-const CACHE_BUSTER = "v3"
+// v6 discards legacy snapshots that could include plaintext mutation variables.
+const CACHE_BUSTER = "v6"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -172,7 +173,9 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: FIVE_MINUTES_MS,
-      gcTime: FIFTEEN_MINUTES_MS,
+      // Must stay >= persistOptions.maxAge (see queryClient.test.ts): an entry
+      // that would be restored from disk must not be GC-able sooner in memory.
+      gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -194,13 +197,20 @@ export const persister = createAsyncStoragePersister({
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
-  // Match the in-memory staleTime so persisted queries don't outlive what we
-  // consider fresh. Previously this was 15 minutes, which let stale model
-  // catalogs and other data survive across page loads for up to 3x the
-  // in-session staleTime — confusing when backend data (e.g. Ditto Picks)
-  // changes.
-  maxAge: FIVE_MINUTES_MS,
+  // How old a persisted entry may be and still be RESTORED on boot. Restored
+  // entries keep their dataUpdatedAt, so each query's own staleTime still decides
+  // whether it refetches on mount — a 5-minute cap therefore never made anything
+  // fresher, it only threw away the cache on every reopen more than a few minutes
+  // after the last one and forced a cold first paint (skeleton, then network).
+  // A day-long cap gives the Linear-style boot: paint the last known feed and
+  // thread list instantly, revalidate in the background.
+  maxAge: TWENTY_FOUR_HOURS_MS,
   buster: CACHE_BUSTER,
+  // TanStack persists PAUSED (offline) mutations by default, variables and
+  // all — which here means a vault passphrase, recovery code or secret value
+  // written to IndexedDB in plaintext. No mutation defaults are registered, so
+  // a restored mutation has no mutationFn and could never resume anyway.
+  dehydrateOptions: { shouldDehydrateMutation: () => false },
 }
 
 /**

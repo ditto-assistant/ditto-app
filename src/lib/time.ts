@@ -9,15 +9,19 @@ export function getUserTimezoneOffset(): number {
 }
 
 /**
- * Get the browser/device IANA timezone name (e.g., "America/New_York").
- * Falls back to "UTC" if Intl is unavailable.
+ * Resolve the browser/device IANA timezone, or undefined when unavailable.
  */
-export function getBrowserTimezone(): string {
+export function resolveBrowserTimezone(): string | undefined {
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
   } catch {
-    return "UTC"
+    return undefined
   }
+}
+
+/** Get the browser/device timezone, falling back to UTC for display logic. */
+export function getBrowserTimezone(): string {
+  return resolveBrowserTimezone() ?? "UTC"
 }
 
 /**

@@ -1,0 +1,278 @@
+:where(.product-shell, .portal-scope) {
+  color-scheme: dark;
+
+  /* Monochrome material palette from the approved V2 review surface. */
+  --app-canvas: oklch(15.5% 0.008 270);
+  --app-surface: oklch(20% 0.008 270);
+  --app-raised: oklch(27% 0.009 270);
+  --app-ink: oklch(94.5% 0.006 265);
+  /* 80% (not 70%) so muted text clears 7:1 — WCAG 1.4.6 (AAA) — on every
+     surface it lands on, down to 7.19:1 on the lightest raised material. */
+  --app-muted: oklch(80% 0.008 265);
+  --app-line: oklch(31% 0.009 270);
+  --app-island: oklch(12% 0.005 265);
+  --app-island-raised: var(--app-raised);
+  --app-island-ink: var(--app-ink);
+  --app-island-muted: var(--app-muted);
+  --app-danger: oklch(65% 0.16 28);
+  --app-selection: oklch(31% 0.009 270);
+  --app-action: oklch(76% 0.006 265);
+  --app-action-ink: oklch(18% 0.006 270);
+  --app-positive: oklch(72% 0.09 160);
+  --app-board-mist: oklch(19% 0.012 272);
+  --app-board-sunlight: oklch(20% 0.014 96);
+  /* The onboarding deck's paper card material. It is its own full-bleed
+     surface rather than an object in the transcript, so it keeps the same
+     light card in every theme; sepia warms it below. */
+  --app-paper-surface: oklch(98.5% 0.002 265);
+  --app-paper-raised: oklch(93.5% 0.002 265);
+  --app-paper-ink: oklch(18% 0.004 265);
+  --app-paper-muted: oklch(40% 0.004 265); /* 7.55:1 on paper-raised */
+  --app-paper-line: oklch(87% 0.003 265);
+  --app-paper-action: oklch(19% 0.004 265);
+
+  /* Conversation objects follow the shell theme. A card is an object sitting
+     on the transcript, so a white slab on the dark canvas reads as a hole in
+     the page — the same reason sepia refuses a cold white card on warm paper.
+     Ditto-owned UI stays monochrome; source artwork and provider marks opt
+     into their own color locally. */
+  --app-chat-card-surface: oklch(23% 0.008 270);
+  --app-chat-card-raised: oklch(28% 0.009 270);
+  --app-chat-card-ink: var(--app-ink);
+  --app-chat-card-muted: var(--app-muted);
+  --app-chat-card-line: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-chat-card-surface)
+  );
+  --app-chat-card-action: var(--app-action);
+  --app-chat-card-action-ink: var(--app-action-ink);
+  --app-chat-card-shadow: 0 10px 28px oklch(7% 0.006 270 / 28%);
+  --app-message-sent: oklch(30% 0.009 270);
+  --app-message-sent-ink: var(--app-ink);
+  --app-message-received: oklch(23% 0.008 270);
+  --app-message-received-ink: var(--app-ink);
+  --app-message-line: color-mix(
+    in oklch,
+    var(--app-ink) 11%,
+    var(--app-message-received)
+  );
+  --app-message-shadow: 0 8px 22px oklch(7% 0.006 270 / 18%);
+  --app-profile-banner: oklch(20% 0.006 265);
+  --app-profile-grid: oklch(32% 0.006 265);
+
+  /* Shared control vocabulary. Ordinary chrome stays solid and tonal so
+     navigation does not compete with content. The mobile command region owns
+     the only opt-in translucent material at the component level. */
+  --app-control-rest: transparent;
+  --app-control-hover: color-mix(in oklch, var(--app-raised) 72%, transparent);
+  --app-control-selected: var(--app-raised);
+  --app-control-selected-ink: var(--app-ink);
+  --app-control-border: var(--app-line);
+  --app-selected-shadow: none;
+  --app-selected-lift-shadow: none;
+  --app-action-shadow: none;
+  --app-glass-surface: var(--app-surface);
+  --app-glass-raised: var(--app-raised);
+  --app-glass-line: var(--app-line);
+  --app-glass-sheen: transparent;
+  --app-glass-highlight: none;
+  --app-glass-shadow: none;
+  --app-panel-surface: var(--app-surface);
+  --app-panel-line: var(--app-line);
+  --app-panel-shadow: none;
+  --app-ambient-canvas: var(--app-canvas);
+  --app-floating-menu-surface: var(--app-surface);
+  --app-floating-menu-line: var(--app-line);
+  --app-floating-menu-shadow: 0 12px 32px rgb(0 0 0 / 0.24);
+
+  /* Shared geometry: one source for shell, directories, and command rails. */
+  --app-target-min: 44px;
+  --app-command-height: 56px;
+  --app-composer-control: 44px;
+  --app-mobile-control: 44px;
+  --app-mobile-surface-header: 56px;
+  --app-mobile-dock-height: 52px;
+  --app-mobile-dock-search: 52px;
+  --app-mobile-bottom-clearance: calc(112px + env(safe-area-inset-bottom));
+  --app-mobile-folder-size: 143px;
+  --app-directory-row-min: 58px;
+  --app-command-inset: 14px;
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 16px;
+  --app-space-6: 24px;
+  --app-space-8: 32px;
+  --app-radius-control: 10px;
+  --app-radius-panel: 16px;
+  --app-radius-shell: 22px;
+  --app-radius-pill: 999px;
+  --app-message-radius: 20px;
+  --app-message-tail-radius: 5px;
+  --app-panel-radius: var(--app-radius-shell);
+  --app-font-meta: 12px;
+  --app-font-control: 14px;
+  --app-font-body: 16px;
+  --app-font-section: 20px;
+  --app-font-title: 24px;
+  --app-font-line-control: 1.4;
+  --app-font-line-body: 1.55;
+  --app-font-line-heading: 1.25;
+  --app-weight-body: 400;
+  --app-weight-control: 600;
+  --app-weight-heading: 600;
+  --app-focus-ring: 0 0 0 2px
+    color-mix(in oklch, var(--app-ink) 58%, transparent);
+  --app-elevation-float: 0 12px 32px rgb(0 0 0 / 0.1);
+  /* Reading rails. Every use site is `min(100%, <rail>)`, so on phones these
+     caps never bind and the rail is simply the surface width. The command
+     rail is the header/composer pill silhouette, held a constant 100px inside
+     the content rail so the top and bottom controls stay a matched pair. */
+  --app-content-rail-max: 820px;
+  --app-message-rail-max: 780px;
+  --app-command-rail-max: 720px;
+  --app-surface-rail-max: 1080px;
+  --app-message-inset: 24px;
+
+  --app-motion-fast: 120ms;
+  --app-motion-state: 190ms;
+  --app-motion-surface: 240ms;
+  --app-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --app-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --app-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Wide windows: the rails track the stage instead of staying pinned to the
+   caps a laptop needs, so a large display fills with content rather than
+   margin. `100vw - 420px` approximates the stage — the desktop sidebar is
+   clamp(272px, 22vw, 296px) and the shell adds 24px of padding — plus the
+   ~100px of breathing room the rail already keeps at each edge. The floor
+   means nothing changes below a ~1240px window; the ceiling stops prose from
+   running to ultrawide line lengths. The message and command rails are
+   derived, so the three stay in the same relationship they have today: the
+   message rail sits inside the list's 24px inset, the command pill 100px
+   inside that. */
+@media (min-width: 1024px) {
+  :where(.product-shell, .portal-scope) {
+    --app-content-rail-max: clamp(820px, calc(100vw - 420px), 1280px);
+    --app-message-rail-max: calc(
+      var(--app-content-rail-max) - 2 * var(--app-message-inset)
+    );
+    --app-command-rail-max: calc(var(--app-content-rail-max) - 100px);
+    /* The full-width surfaces (Files, Memories, storage, the chat zero state)
+       already ran wider than the transcript, so they only grow once the chat
+       rail overtakes them — never narrower than the 1080px they use today. */
+    --app-surface-rail-max: max(1080px, var(--app-content-rail-max));
+  }
+}
+
+/* Light mode preserves the same monochrome hierarchy through inversion. */
+html:not(.dark) :where(.product-shell, .portal-scope) {
+  color-scheme: light;
+
+  --app-canvas: #f0f0f0;
+  --app-surface: #f8f8f8;
+  --app-raised: #e6e6e6;
+  --app-ink: #101010;
+  --app-muted: #4a4a4a; /* 7.10:1 on raised, 7.78:1 on canvas */
+  --app-line: #d7d7d7;
+  --app-island: oklch(20% 0.006 265);
+  --app-island-raised: oklch(29% 0.006 265);
+  --app-island-ink: oklch(96% 0.004 265);
+  --app-island-muted: oklch(80% 0.004 265); /* 7.59:1 on island-raised */
+  --app-danger: oklch(52% 0.17 28);
+  --app-selection: oklch(90% 0.004 265);
+  --app-action: var(--app-ink);
+  --app-action-ink: var(--app-surface);
+  --app-positive: oklch(84% 0.11 160);
+  --app-board-mist: oklch(93.5% 0.018 258);
+  --app-board-sunlight: oklch(94% 0.035 96);
+  --app-selected-shadow: none;
+  --app-selected-lift-shadow: none;
+  --app-action-shadow: none;
+  --app-glass-surface: var(--app-surface);
+  --app-glass-raised: var(--app-raised);
+  --app-glass-line: var(--app-line);
+  --app-glass-sheen: transparent;
+  --app-glass-highlight: none;
+  --app-glass-shadow: none;
+  --app-panel-surface: var(--app-surface);
+  --app-panel-line: var(--app-line);
+  --app-panel-shadow: none;
+  --app-ambient-canvas: var(--app-canvas);
+  --app-floating-menu-surface: var(--app-surface);
+  --app-floating-menu-line: var(--app-line);
+  --app-floating-menu-shadow: 0 12px 32px rgb(24 26 31 / 0.14);
+  /* Light mode's chat card IS the paper card — the shell is already light, so
+     the two materials coincide here. They are still declared apart: dark and
+     sepia move the card and leave the deck alone. */
+  --app-chat-card-surface: var(--app-paper-surface);
+  --app-chat-card-raised: var(--app-paper-raised);
+  --app-chat-card-ink: var(--app-paper-ink);
+  --app-chat-card-muted: var(--app-paper-muted);
+  --app-chat-card-line: var(--app-paper-line);
+  --app-chat-card-action: var(--app-paper-action);
+  --app-chat-card-action-ink: var(--app-paper-surface);
+  --app-chat-card-shadow: 0 10px 28px oklch(10% 0.003 265 / 12%);
+  --app-message-sent: var(--app-chat-card-raised);
+  --app-message-sent-ink: var(--app-chat-card-ink);
+  --app-message-received: var(--app-chat-card-surface);
+  --app-message-received-ink: var(--app-chat-card-ink);
+  --app-message-line: var(--app-chat-card-line);
+  --app-message-shadow: var(--app-chat-card-shadow);
+}
+
+/*
+  Sepia — the light hierarchy re-lit as warm paper. Same lightness steps and the
+  same monochrome discipline as light mode; only the hue changes, so contrast
+  ratios and the surface/raised/line ordering carry over unchanged.
+
+  Sepia renders on the light base, so this block must follow the `html:not(.dark)`
+  one above: both selectors have the same specificity and source order decides.
+
+  Chat cards warm along with the shell here, unlike the shared light card
+  material in the two monochrome themes. Sepia exists for long reading, and a
+  cold white card on warm paper is exactly the contrast it is meant to remove.
+*/
+html[data-theme="sepia"] :where(.product-shell, .portal-scope) {
+  color-scheme: light;
+
+  --app-canvas: oklch(93% 0.026 82);
+  --app-surface: oklch(95.5% 0.022 82);
+  --app-raised: oklch(89% 0.03 82);
+  --app-ink: oklch(26% 0.035 58);
+  --app-muted: oklch(38% 0.033 64); /* 7.22:1 on raised */
+  --app-line: oklch(83% 0.034 80);
+  --app-island: oklch(28% 0.036 62);
+  --app-island-raised: oklch(36% 0.036 64);
+  --app-island-ink: oklch(95% 0.02 82);
+  --app-island-muted: oklch(87% 0.026 78); /* 7.39:1 on island-raised */
+  --app-danger: oklch(50% 0.17 28);
+  --app-selection: oklch(86% 0.038 82);
+  --app-positive: oklch(78% 0.1 148);
+  --app-board-mist: oklch(92% 0.026 88);
+  --app-board-sunlight: oklch(93% 0.042 92);
+  --app-profile-banner: oklch(90% 0.03 82);
+  --app-profile-grid: oklch(80% 0.034 80);
+
+  /* The deck warms with the card here: sepia lights the whole page as paper,
+     so both materials move together. */
+  --app-paper-surface: oklch(96.5% 0.022 84);
+  --app-paper-raised: oklch(92% 0.03 82);
+  --app-paper-ink: oklch(25% 0.035 58);
+  --app-paper-muted: oklch(38% 0.033 64); /* 7.94:1 on paper-raised */
+  --app-paper-line: oklch(85% 0.032 80);
+  --app-paper-action: oklch(26% 0.035 58);
+
+  --app-chat-card-surface: var(--app-paper-surface);
+  --app-chat-card-raised: var(--app-paper-raised);
+  --app-chat-card-ink: var(--app-paper-ink);
+  --app-chat-card-muted: var(--app-paper-muted);
+  --app-chat-card-line: var(--app-paper-line);
+  --app-chat-card-action: var(--app-paper-action);
+  --app-chat-card-action-ink: var(--app-paper-surface);
+  --app-chat-card-shadow: 0 10px 28px oklch(38% 0.04 60 / 14%);
+
+  --app-floating-menu-shadow: 0 12px 32px rgb(74 58 34 / 0.16);
+}

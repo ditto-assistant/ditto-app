@@ -6,11 +6,24 @@
  */
 import tailwindcss from "@tailwindcss/vite"
 import { resolve } from "path"
-import solidPlugin from "vite-plugin-solid"
+import { solidTranslate } from "solid-translate/vite"
+import solidPlugin from "@solidjs/vite-plugin"
 import { defineConfig } from "vite"
 
+import i18nConfig from "./solid-translate.config.json"
+
 export default defineConfig({
-  plugins: [tailwindcss(), solidPlugin()],
+  plugins: [
+    tailwindcss(),
+    solidPlugin(),
+    // Serve-only mode — see vite.config.ts for the full note.
+    solidTranslate({
+      sourceLocale: i18nConfig.sourceLocale,
+      targetLocales: i18nConfig.targetLocales,
+      localesDir: i18nConfig.localesDir,
+      translate: false,
+    }),
+  ],
   resolve: {
     alias: [
       { find: "@assets", replacement: resolve(__dirname, "src/assets") },
@@ -29,6 +42,13 @@ export default defineConfig({
           __dirname,
           "src/simulator/SimulatorAuthProvider.tsx"
         ),
+      },
+      // English-only island: replace the lazy locale manifest so
+      // `inlineDynamicImports: true` below can't fold all 9 locale
+      // dictionaries (~2 MB of JSON) into the landing-page bundle.
+      {
+        find: "virtual:solid-translate/lazy",
+        replacement: resolve(__dirname, "src/simulator/mockTranslations.ts"),
       },
       // General @ alias
       { find: "@", replacement: resolve(__dirname, "src") },

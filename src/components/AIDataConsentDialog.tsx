@@ -13,13 +13,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const DATA_CATEGORIES = [
-  "messages and prompts",
-  "photos, files, and audio you attach",
-  "voice transcripts and live voice audio",
-  "memory context and connected-app results used in a request",
+  msg("messages and prompts"),
+  msg("photos, files, and audio you attach"),
+  msg("voice transcripts and live voice audio"),
+  msg("memory context and connected-app results used in a request"),
 ]
 
 const PROVIDERS =
@@ -31,16 +32,17 @@ interface AIDataConsentDetailsProps {
 }
 
 export function AIDataConsentDetails(props: AIDataConsentDetailsProps) {
+  const t = useT()
   return (
     <div class={cn("space-y-3 text-sm", props.class)}>
       <div class="rounded-lg border bg-muted/25 p-3">
         <div class="mb-2 flex items-center gap-2 font-medium">
           <FileText class="h-4 w-4 text-muted-foreground" />
-          What may be sent
+          <T>What may be sent</T>
         </div>
         <ul class="list-disc space-y-1.5 pl-5 text-muted-foreground">
           <For each={DATA_CATEGORIES}>
-            {(item) => <li class="leading-5">{item}</li>}
+            {(item) => <li class="leading-5">{t(item)}</li>}
           </For>
         </ul>
       </div>
@@ -48,38 +50,45 @@ export function AIDataConsentDetails(props: AIDataConsentDetailsProps) {
       <div class="rounded-lg border bg-muted/25 p-3">
         <div class="mb-2 flex items-center gap-2 font-medium">
           <Bot class="h-4 w-4 text-muted-foreground" />
-          Who receives it
+          <T>Who receives it</T>
         </div>
         <p class="leading-5 text-muted-foreground">
-          Ditto and the third-party AI providers needed for the feature or model
-          you choose. Providers may include {PROVIDERS}.
+          <T>
+            Ditto and the third-party AI providers needed for the feature or
+            model you choose. Providers may include <Var>{PROVIDERS}</Var>.
+          </T>
         </p>
       </div>
 
       <div class="flex gap-2 rounded-lg border bg-muted/25 p-3">
         <Mic class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <p class="leading-5 text-muted-foreground">
-          Your current model's separate data-retention notice still applies.
-          This permission only covers sending data so Ditto can function.
+          <T>
+            Your current model's separate data-retention notice still applies.
+            This permission only covers sending data so Ditto can function.
+          </T>
         </p>
       </div>
 
       <p class="text-xs leading-5 text-muted-foreground">
-        See the{" "}
+        <T>See the</T>{" "}
         <a
           class="font-medium text-primary underline-offset-4 transition-colors [-webkit-tap-highlight-color:transparent] hover:text-primary/90 focus:outline-none focus-visible:underline focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
           href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
           target="_blank"
           rel="noopener noreferrer"
         >
-          Privacy Policy
+          <T>Privacy Policy</T>
         </a>{" "}
-        for more detail.
+        <T>for more detail.</T>
       </p>
 
       <Show when={props.error}>
         {(error) => (
-          <p class="rounded-md border border-destructive/30 bg-destructive/10 p-2 text-sm text-destructive">
+          <p
+            role="alert"
+            class="feedback-callout rounded-md border border-border bg-muted/25 p-2 text-sm text-foreground"
+          >
             {error()}
           </p>
         )}
@@ -117,10 +126,14 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
           <div class="mb-2 flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
             <ShieldCheck class="h-5 w-5 text-primary" />
           </div>
-          <DialogTitle>Allow AI processing</DialogTitle>
+          <DialogTitle>
+            <T>Allow AI processing</T>
+          </DialogTitle>
           <DialogDescription class="text-sm leading-6">
-            Ditto works by sending selected data to AI services when you ask it
-            to respond, transcribe, speak, or use live voice.
+            <T>
+              Ditto works by sending selected data to AI services when you ask
+              it to respond, transcribe, speak, or use live voice.
+            </T>
           </DialogDescription>
         </DialogHeader>
 
@@ -147,7 +160,7 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
             disabled={props.isAccepting}
             class="w-full sm:w-auto"
           >
-            Not Now
+            <T>Not Now</T>
           </Button>
           <Button
             type="button"
@@ -155,9 +168,11 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
             disabled={props.isAccepting}
             class="w-full sm:w-auto"
           >
-            {props.isAccepting
-              ? "Saving..."
-              : (props.acceptLabel ?? "Allow AI Processing")}
+            {props.isAccepting ? (
+              <T>Saving...</T>
+            ) : (
+              (props.acceptLabel ?? <T>Allow AI Processing</T>)
+            )}
           </Button>
         </DialogFooter>
       </DialogContent>

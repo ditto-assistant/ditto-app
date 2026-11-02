@@ -1,8 +1,14 @@
+import { flush } from "solid-js"
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { GITHUB_NATIVE_HTTPS_CALLBACK_URL } from "@/lib/githubOAuth"
-import { useGitHubOAuth } from "./useGitHub"
+import { toast } from "@/lib/toast"
+import {
+  GITHUB_CALLBACK_READY_MESSAGE_TYPE,
+  GITHUB_CALLBACK_TARGET_MESSAGE_TYPE,
+  GITHUB_NATIVE_HTTPS_CALLBACK_URL,
+} from "@/lib/githubOAuth"
+import { useGitHubOAuth, useGitHubRepos } from "./useGitHub"
 
 const mocks = vi.hoisted(() => {
   const state = {
@@ -14,10 +20,17 @@ const mocks = vi.hoisted(() => {
     browserNavigationListener: undefined as
       | ((event: { url?: string }) => void)
       | undefined,
+    broadcastMessageListener: undefined as
+      | ((event: MessageEvent) => void)
+      | undefined,
+    popupClosed: false,
   }
   const removeAppListener = vi.fn(async () => {})
   const removeBrowserClosedListener = vi.fn(async () => {})
   const removeBrowserNavigationListener = vi.fn(async () => {})
+  const popupClose = vi.fn()
+  const popupPostMessage = vi.fn()
+  class GitHubReauthorizationRequiredError extends Error {}
 
   return {
     state,
@@ -59,7 +72,30 @@ const mocks = vi.hoisted(() => {
       installationId: null,
       createdAt: "2026-07-02T00:00:00Z",
     })),
+    getGitHubStatus: vi.fn(async () => ({
+      connected: true,
+      connection: {
+        id: "connection-1",
+        githubLogin: "octocat",
+        githubUserId: 1,
+        avatarUrl: "",
+        installationId: null as number | null,
+        createdAt: "2026-07-02T00:00:00Z",
+      },
+      dittoAccounts: [],
+    })),
+    GitHubReauthorizationRequiredError,
+    listGitHubRepos: vi.fn(async () => []),
     disconnectGitHub: vi.fn(async () => {}),
+    popupClose,
+    popupPostMessage,
+    popup: {
+      close: popupClose,
+      postMessage: popupPostMessage,
+      get closed() {
+        return state.popupClosed
+      },
+    } as unknown as Window,
   }
 })
 
@@ -68,6 +104,24 @@ vi.mock("@capacitor/core", () => ({
     isNativePlatform: () => mocks.state.isNativePlatform,
   },
 }))
+
+class MockBroadcastChannel {
+  constructor(_name: string) {}
+
+  addEventListener(_eventName: string, listener: EventListener) {
+    mocks.state.broadcastMessageListener = listener as (
+      event: MessageEvent
+    ) => void
+  }
+
+  removeEventListener(_eventName: string, listener: EventListener) {
+    if (mocks.state.broadcastMessageListener === listener) {
+      mocks.state.broadcastMessageListener = undefined
+    }
+  }
+
+  close() {}
+}
 
 vi.mock("@capacitor/app", () => ({
   App: {
@@ -123,8 +177,10 @@ vi.mock("@/api/github", () => ({
   getGitHubAuthURL: mocks.getGitHubAuthURL,
   exchangeGitHubCode: mocks.exchangeGitHubCode,
   disconnectGitHub: mocks.disconnectGitHub,
-  getGitHubStatus: vi.fn(),
-  listGitHubRepos: vi.fn(),
+  getGitHubStatus: mocks.getGitHubStatus,
+  getDittoCodeInstallation: async () => null,
+  GitHubReauthorizationRequiredError: mocks.GitHubReauthorizationRequiredError,
+  listGitHubRepos: mocks.listGitHubRepos,
 }))
 
 describe("useGitHubOAuth", () => {
@@ -141,6 +197,8 @@ describe("useGitHubOAuth", () => {
     mocks.state.appUrlOpenListener = undefined
     mocks.state.browserClosedListener = undefined
     mocks.state.browserNavigationListener = undefined
+    mocks.state.broadcastMessageListener = undefined
+    mocks.state.popupClosed = false
     mocks.removeAppListener.mockClear()
     mocks.removeBrowserClosedListener.mockClear()
     mocks.removeBrowserNavigationListener.mockClear()
@@ -150,12 +208,22 @@ describe("useGitHubOAuth", () => {
     mocks.inAppBrowserClose.mockClear()
     mocks.getGitHubAuthURL.mockClear()
     mocks.exchangeGitHubCode.mockClear()
+    mocks.getGitHubStatus.mockClear()
+    mocks.listGitHubRepos.mockClear()
     mocks.disconnectGitHub.mockClear()
+    mocks.popupClose.mockClear()
+    mocks.popupPostMessage.mockClear()
+    vi.mocked(toast.success).mockClear()
+    vi.mocked(toast.error).mockClear()
+    vi.spyOn(window, "open").mockReturnValue(mocks.popup)
+    vi.stubGlobal("BroadcastChannel", MockBroadcastChannel)
   })
 
   afterEach(() => {
     cleanup()
     queryClient.clear()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   function renderOAuth() {
@@ -174,6 +242,42 @@ describe("useGitHubOAuth", () => {
 
     return () => oauth
   }
+
+  function renderRepos() {
+    let repos!: ReturnType<typeof useGitHubRepos>
+
+    const Harness = () => {
+      repos = useGitHubRepos()
+      return null
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    return () => repos
+  }
+
+  it("marks cached GitHub status for reconnection on a repo auth failure", async () => {
+    mocks.listGitHubRepos.mockRejectedValueOnce(
+      new mocks.GitHubReauthorizationRequiredError()
+    )
+    const repos = renderRepos()
+
+    await waitFor(() => {
+      expect(repos().isError).toBe(true)
+    })
+    expect(queryClient.getQueryData(["github-status", "user-1"])).toMatchObject(
+      {
+        connected: false,
+        reauthorizationRequired: true,
+        connection: { githubLogin: "octocat" },
+      }
+    )
+    expect(mocks.listGitHubRepos).toHaveBeenCalledTimes(1)
+  })
 
   it("opens native GitHub OAuth with the hosted redirect URI", async () => {
     const oauth = renderOAuth()
@@ -276,6 +380,202 @@ describe("useGitHubOAuth", () => {
     expect(mocks.removeBrowserNavigationListener).toHaveBeenCalled()
   })
 
+  it("finishes web OAuth when the callback cannot access its opener", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+    mocks.state.broadcastMessageListener?.(
+      new MessageEvent("message", {
+        data: {
+          type: "github-oauth-callback",
+          code: "code-1",
+          state: "state-1",
+          error: null,
+          installationId: null,
+          setupAction: null,
+        },
+      })
+    )
+
+    await waitFor(() => {
+      expect(mocks.exchangeGitHubCode).toHaveBeenCalledWith(
+        "user-1",
+        "code-1",
+        "state-1",
+        GITHUB_NATIVE_HTTPS_CALLBACK_URL
+      )
+    })
+    expect(toast.success).toHaveBeenCalledWith("GitHub connected!")
+  })
+
+  it("accepts the hosted callback message on a non-production web origin", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://assistant.heyditto.ai",
+        source: mocks.popup,
+        data: { type: GITHUB_CALLBACK_READY_MESSAGE_TYPE },
+      })
+    )
+    expect(mocks.popupPostMessage).toHaveBeenCalledWith(
+      { type: GITHUB_CALLBACK_TARGET_MESSAGE_TYPE },
+      "https://assistant.heyditto.ai"
+    )
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://assistant.heyditto.ai",
+        source: mocks.popup,
+        data: {
+          type: "github-oauth-callback",
+          code: "code-1",
+          state: "state-1",
+          error: null,
+          installationId: null,
+          setupAction: null,
+        },
+      })
+    )
+
+    await waitFor(() => {
+      expect(mocks.exchangeGitHubCode).toHaveBeenCalledWith(
+        "user-1",
+        "code-1",
+        "state-1",
+        GITHUB_NATIVE_HTTPS_CALLBACK_URL
+      )
+    })
+  })
+
+  it("rejects callback messages from an untrusted origin", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://attacker.example",
+        source: mocks.popup,
+        data: {
+          type: "github-oauth-callback",
+          code: "stolen-code",
+          state: "state-1",
+          error: null,
+          installationId: null,
+          setupAction: null,
+        },
+      })
+    )
+
+    expect(mocks.exchangeGitHubCode).not.toHaveBeenCalled()
+    expect(oauth().isConnecting()).toBe(true)
+  })
+
+  it("reports a web OAuth failure when the callback cannot access its opener", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+    mocks.state.broadcastMessageListener?.(
+      new MessageEvent("message", {
+        data: {
+          type: "github-oauth-callback",
+          code: null,
+          state: "state-1",
+          error: "access_denied",
+          installationId: null,
+          setupAction: null,
+        },
+      })
+    )
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "GitHub sign-in failed: access_denied"
+      )
+    })
+    expect(mocks.exchangeGitHubCode).not.toHaveBeenCalled()
+  })
+
+  it("reports when the web OAuth popup closes before returning a result", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    await oauth().connect()
+    mocks.state.popupClosed = true
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith("GitHub sign-in was canceled.")
+    })
+    expect(oauth().isConnecting()).toBe(false)
+  })
+
+  it("confirms a GitHub App installation from its callback", async () => {
+    const oauth = renderOAuth()
+
+    oauth().prepareAppInstallation()
+    mocks.state.broadcastMessageListener?.(
+      new MessageEvent("message", {
+        data: {
+          type: "github-oauth-callback",
+          code: null,
+          state: null,
+          error: null,
+          installationId: "123",
+          setupAction: "install",
+        },
+      })
+    )
+
+    expect(toast.success).toHaveBeenCalledWith("GitHub App installed!")
+    expect(mocks.getGitHubStatus).not.toHaveBeenCalled()
+    expect(oauth().isInstalling()).toBe(false)
+  })
+
+  it("confirms a GitHub App installation when the user returns", async () => {
+    mocks.state.isNativePlatform = false
+    mocks.getGitHubStatus.mockResolvedValueOnce({
+      connected: true,
+      connection: {
+        id: "connection-1",
+        githubLogin: "octocat",
+        githubUserId: 1,
+        avatarUrl: "",
+        installationId: 123,
+        createdAt: "2026-07-02T00:00:00Z",
+      },
+      dittoAccounts: [],
+    })
+    const oauth = renderOAuth()
+
+    oauth().prepareAppInstallation()
+    mocks.state.popupClosed = true
+    window.dispatchEvent(new Event("focus"))
+
+    await waitFor(() => {
+      expect(mocks.getGitHubStatus).toHaveBeenCalledWith("user-1")
+    })
+    expect(toast.success).toHaveBeenCalledWith("GitHub App installed!")
+  })
+
+  it("reports a canceled GitHub App installation when the user returns", async () => {
+    mocks.state.isNativePlatform = false
+    const oauth = renderOAuth()
+
+    oauth().prepareAppInstallation()
+    mocks.state.popupClosed = true
+    window.dispatchEvent(new Event("focus"))
+
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(
+        "GitHub App installation was not completed."
+      )
+    })
+  })
+
   it("prevents duplicate disconnect requests while one is pending", async () => {
     let finishDisconnect!: () => void
     mocks.disconnectGitHub.mockImplementationOnce(
@@ -287,6 +587,7 @@ describe("useGitHubOAuth", () => {
     const oauth = renderOAuth()
 
     const firstDisconnect = oauth().disconnect()
+    flush()
     expect(oauth().isDisconnecting()).toBe(true)
     await oauth().disconnect()
     expect(mocks.disconnectGitHub).toHaveBeenCalledTimes(1)

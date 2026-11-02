@@ -9,6 +9,7 @@ const PROVIDER_PREFIXES = [
   "Chutes",
   "Cohere",
   "DeepSeek",
+  "Engy",
   "GM",
   "Google",
   "IBM Granite",

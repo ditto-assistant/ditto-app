@@ -1,0 +1,747 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Menu,
+  nativeTheme,
+  session,
+  shell,
+} from "electron"
+import type { WebContents } from "electron"
+import { createRequire } from "node:module"
+import { readDeviceNetworkStatus } from "./transport/status"
+import { installLegacyImport } from "./legacyImport"
+import { registerDesktopCapabilities } from "./capabilities"
+import { registerDesktopIdentity } from "./identity/register"
+import { registerComputerLive } from "./computerLive"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs"
+import { dirname, join, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import nativeColors from "../public/assets/brand-kit/themes-hex.json"
+import { formatDesktopLogDetail, sanitizeDesktopLogValue } from "./logging"
+import {
+  buildDesktopContextMenuTemplate,
+  buildDesktopMenuTemplate,
+  type DesktopCommand,
+} from "./menu"
+import {
+  classifyNavigationURL,
+  classifyWindowOpenURL,
+  createSecureWebPreferences,
+  DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+  isAllowedExternalURL,
+  resolveDesktopAppURL,
+  shouldGrantDesktopPermissionCheck,
+  shouldGrantDesktopPermissionRequest,
+  withDesktopContentSecurityPolicy,
+} from "./security"
+import {
+  DEFAULT_WINDOW_STATE,
+  type PersistedWindowState,
+  readPersistedWindowState,
+  shouldPersistWindowState,
+} from "./windowState"
+
+const desktopMainDir = dirname(fileURLToPath(import.meta.url))
+
+declare const __DITTO_DESKTOP_URL__: string | undefined
+declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+
+installUserDataDirOverride()
+
+const desktopAppURL = resolveDesktopAppURL({
+  buildOverride: __DITTO_DESKTOP_URL__,
+  isPackaged: app.isPackaged,
+  releaseChannel:
+    process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
+    process.env.DITTO_DESKTOP_CHANNEL ??
+    __DITTO_DESKTOP_RELEASE_CHANNEL__,
+  runtimeOverride: process.env.DITTO_DESKTOP_URL,
+})
+const authNavigationWebContents = new WeakSet<WebContents>()
+const desktopAppWebContents = new WeakSet<WebContents>()
+const guardedWebContents = new WeakSet<WebContents>()
+const nativeRequire = createRequire(import.meta.url)
+let localRuntime:
+  | {
+      status(): unknown
+      currentWorkspace(): string | null
+      selectWorkspace(folder: string): unknown
+      run(
+        provider: string,
+        prompt: string,
+        sessionId?: string
+      ): { id: number; sessionId: string }
+      cancel(id: number): boolean
+      close(): Promise<void>
+    }
+  | undefined
+let channelRuntime:
+  | {
+      call(
+        method: string,
+        service: unknown,
+        ...args: unknown[]
+      ): Promise<unknown>
+      syncCall(
+        method: string,
+        uid: unknown,
+        ...args: unknown[]
+      ): Promise<unknown>
+      close(): Promise<void>
+    }
+  | undefined
+
+function getChannelRuntime() {
+  if (!channelRuntime) {
+    const { ChannelRuntime } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/channel-host.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/channel-host.cjs")
+    )
+    let binaryDir = app.isPackaged
+      ? join(process.resourcesPath, "channel-sidecars")
+      : resolve(desktopMainDir, "../../desktop/runtime/native/bin")
+    const fixtureDir = process.env.DITTO_DESKTOP_CHANNEL_FIXTURE_DIR
+    if (areSmokeHooksEnabled() && fixtureDir) {
+      const fixture = realpathSync(fixtureDir)
+      if (!fixture.startsWith(realpathSync(app.getPath("userData")) + "/"))
+        throw new Error(
+          "Channel fixture must stay inside the disposable smoke profile."
+        )
+      binaryDir = fixture
+    }
+    channelRuntime = new ChannelRuntime({
+      home: join(app.getPath("userData"), "local-channels"),
+      binaryDir,
+      emit: (event: unknown) => {
+        for (const window of BrowserWindow.getAllWindows())
+          if (desktopAppWebContents.has(window.webContents))
+            window.webContents.send("desktop:channel-event", event)
+      },
+    })
+  }
+  return channelRuntime!
+}
+
+for (const [channel, sync] of [
+  ["desktop:channels", false],
+  ["desktop:chat-sync", true],
+] as const) {
+  ipcMain.handle(
+    channel,
+    async (event, method: unknown, scope: unknown, ...args: unknown[]) => {
+      if (quitting || !trustedSender(event) || typeof method !== "string")
+        return { ok: false, code: "unauthorized" }
+      try {
+        if (!sync && method === "messages-settings" && scope === "imessage") {
+          await shell.openExternal(
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+          )
+          return { ok: true }
+        }
+        const runtime = getChannelRuntime()
+        return {
+          ok: true,
+          value: await (sync
+            ? runtime.syncCall(method, scope, ...args)
+            : runtime.call(method, scope, ...args)),
+        }
+      } catch (error) {
+        logDesktopError("Local chat operation failed", error)
+        return { ok: false, code: "local-operation-failed" }
+      }
+    }
+  )
+}
+
+function trustedSender(event: Electron.IpcMainInvokeEvent): boolean {
+  return (
+    desktopAppWebContents.has(event.sender) &&
+    event.senderFrame === event.sender.mainFrame &&
+    new URL(event.senderFrame.url).origin === desktopAppURL.origin
+  )
+}
+
+function getLocalRuntime() {
+  if (!localRuntime) {
+    const { LocalRuntime } = nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/host.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/host.cjs")
+    )
+    localRuntime = new LocalRuntime({
+      home: join(app.getPath("userData"), "local-runtime"),
+      approve: async (
+        provider: string,
+        event: { payload?: { detail?: string; args?: unknown } },
+        signal: AbortSignal
+      ) => {
+        const window = BrowserWindow.getFocusedWindow()
+        if (!window || !desktopAppWebContents.has(window.webContents))
+          return "decline"
+        const result = await dialog.showMessageBox(window, {
+          type: "question",
+          title: `${provider} needs permission`,
+          message: event.payload?.detail || "Allow this coding agent action?",
+          detail: JSON.stringify(event.payload?.args ?? {}, null, 2).slice(
+            0,
+            12000
+          ),
+          buttons: ["Deny", "Allow once"],
+          defaultId: 0,
+          cancelId: 0,
+          noLink: true,
+          signal,
+        })
+        return result.response === 1 ? "accept" : "decline"
+      },
+      emit: (event: unknown) => {
+        for (const window of BrowserWindow.getAllWindows()) {
+          if (desktopAppWebContents.has(window.webContents))
+            window.webContents.send("desktop:local-event", event)
+        }
+      },
+    })
+  }
+  return localRuntime!
+}
+
+ipcMain.handle(
+  "desktop:local",
+  async (event, method: unknown, ...args: unknown[]) => {
+    if (quitting || !trustedSender(event))
+      return { ok: false, code: "unauthorized" }
+    try {
+      const runtime = getLocalRuntime()
+      switch (method) {
+        case "network-status":
+          return { ok: true, value: await readDeviceNetworkStatus() }
+        case "status":
+          return { ok: true, value: runtime.status() }
+        case "choose-workspace": {
+          // The disposable smoke profile cannot drive a native folder dialog.
+          const smokeFolder = process.env.DITTO_DESKTOP_SMOKE_WORKSPACE
+          if (areSmokeHooksEnabled() && smokeFolder)
+            return { ok: true, value: runtime.selectWorkspace(smokeFolder) }
+          const selection = await dialog.showOpenDialog({
+            properties: ["openDirectory"],
+          })
+          if (selection.canceled || !selection.filePaths[0])
+            return { ok: true, value: runtime.status() }
+          return {
+            ok: true,
+            value: runtime.selectWorkspace(selection.filePaths[0]),
+          }
+        }
+        case "run":
+          if (typeof args[0] !== "string" || typeof args[1] !== "string") break
+          if (args[2] !== undefined && typeof args[2] !== "string") break
+          return { ok: true, value: runtime.run(args[0], args[1], args[2]) }
+        case "cancel":
+          if (typeof args[0] !== "number") break
+          return { ok: true, value: runtime.cancel(args[0]) }
+      }
+    } catch (error) {
+      logDesktopError("Local operation failed", error)
+      return { ok: false, code: "local-operation-failed" }
+    }
+    return { ok: false, code: "invalid-operation" }
+  }
+)
+
+const legacyImport = installLegacyImport({
+  load: () =>
+    nativeRequire(
+      app.isPackaged
+        ? join(app.getAppPath(), "desktop/runtime/legacy-import.cjs")
+        : resolve(desktopMainDir, "../../desktop/runtime/legacy-import.cjs")
+    ),
+  smokeHooksEnabled: areSmokeHooksEnabled(),
+  trustedSender,
+  isQuitting: () => quitting,
+  logError: logDesktopError,
+})
+
+registerDesktopCapabilities({
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerComputerLive({
+  desktopMainDir,
+  nativeRequire,
+  trustedSender,
+  isAppContents: (contents) => desktopAppWebContents.has(contents),
+  logError: logDesktopError,
+})
+
+registerDesktopIdentity({
+  trustedSender,
+  isQuitting: () => quitting,
+  appWebContents: desktopAppWebContents,
+  log: logDesktopError,
+  openExternal: openExternalAllowlisted,
+  selectedWorkspace: () => getLocalRuntime().currentWorkspace(),
+  smokeHooks: areSmokeHooksEnabled(),
+  desktopAppOrigin: desktopAppURL.origin,
+  authProviderOrigins: DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS,
+})
+
+let drained = false
+let quitting = false
+app.on("before-quit", (event) => {
+  if ((!localRuntime && !channelRuntime) || drained) return
+  event.preventDefault()
+  quitting = true
+  const runtime = localRuntime
+  const chats = channelRuntime
+  localRuntime = undefined
+  channelRuntime = undefined
+  void Promise.allSettled([runtime?.close(), chats?.close()]).finally(() => {
+    drained = true
+    app.quit()
+  })
+})
+
+app.enableSandbox()
+
+function installUserDataDirOverride(): void {
+  const userDataDir = process.env.DITTO_DESKTOP_USER_DATA_DIR
+  if (!userDataDir) return
+
+  const resolvedUserDataDir = resolve(userDataDir)
+  mkdirSync(resolvedUserDataDir, { recursive: true })
+  app.setPath("userData", resolvedUserDataDir)
+}
+
+function getPreloadPath(): string {
+  return join(desktopMainDir, "../preload/preload.cjs")
+}
+
+function getAppIconPath(): string {
+  return join(app.getAppPath(), "public/icons/desktop/icon.png")
+}
+
+function getWindowStatePath(): string {
+  return join(app.getPath("userData"), "window-state.json")
+}
+
+function readWindowState(): PersistedWindowState {
+  try {
+    const raw = readFileSync(getWindowStatePath(), "utf8")
+    return readPersistedWindowState(raw) ?? DEFAULT_WINDOW_STATE
+  } catch {
+    // Missing or invalid window state should never block startup.
+  }
+
+  return DEFAULT_WINDOW_STATE
+}
+
+function persistWindowState(window: BrowserWindow): void {
+  if (
+    !shouldPersistWindowState({
+      isDestroyed: window.isDestroyed(),
+      isFullScreen: window.isFullScreen(),
+      isMinimized: window.isMinimized(),
+    })
+  ) {
+    return
+  }
+
+  try {
+    const bounds = window.getBounds()
+    writeFileSync(getWindowStatePath(), `${JSON.stringify(bounds, null, 2)}\n`)
+  } catch (error) {
+    logDesktopError("Failed to persist window state", error)
+  }
+}
+
+function areSmokeHooksEnabled(): boolean {
+  return process.env.DITTO_DESKTOP_ENABLE_SMOKE_HOOKS === "true"
+}
+
+function installWindowStatePersistence(window: BrowserWindow): void {
+  let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+  const scheduleSave = () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    saveTimer = setTimeout(() => persistWindowState(window), 400)
+  }
+
+  window.on("resize", scheduleSave)
+  window.on("move", scheduleSave)
+  window.on("close", () => {
+    if (saveTimer) clearTimeout(saveTimer)
+    persistWindowState(window)
+  })
+}
+
+function getLogPath(): string {
+  const logsPath = app.getPath("logs")
+  mkdirSync(logsPath, { recursive: true })
+  return join(logsPath, "desktop.log")
+}
+
+function logDesktopError(message: string, error?: unknown): void {
+  try {
+    const detail = formatDesktopLogDetail(error)
+    appendFileSync(
+      getLogPath(),
+      `[${new Date().toISOString()}] ${sanitizeDesktopLogValue(message)}${detail ? `\n${detail}` : ""}\n`
+    )
+  } catch {
+    // Logging must not throw back into app lifecycle or navigation handling.
+  }
+}
+
+function installCrashLogging(): void {
+  process.on("uncaughtException", (error) => {
+    logDesktopError("Uncaught exception", error)
+  })
+
+  process.on("unhandledRejection", (reason) => {
+    logDesktopError("Unhandled rejection", reason)
+  })
+}
+
+function getExternalOpenSmokeLogPath(): string | null {
+  const logPath = process.env.DITTO_DESKTOP_EXTERNAL_OPEN_LOG_PATH
+  return logPath ? resolve(logPath) : null
+}
+
+function recordExternalOpenForSmoke(url: string): boolean {
+  const logPath = getExternalOpenSmokeLogPath()
+  // Outside a smoke run a stray log path must not swallow real link opens.
+  if (!logPath || !areSmokeHooksEnabled()) return false
+
+  mkdirSync(dirname(logPath), { recursive: true })
+  appendFileSync(
+    logPath,
+    `${JSON.stringify({
+      timestamp: new Date().toISOString(),
+      url: sanitizeDesktopLogValue(url),
+    })}\n`
+  )
+  return true
+}
+
+async function openExternalAllowlisted(url: string): Promise<boolean> {
+  if (!isAllowedExternalURL(url)) {
+    logDesktopError("Blocked external URL", url)
+    return false
+  }
+
+  if (recordExternalOpenForSmoke(url)) {
+    return true
+  }
+
+  await shell.openExternal(url)
+  return true
+}
+
+async function clearDesktopAuthProviderSessionData(): Promise<void> {
+  await session.defaultSession.clearData({
+    dataTypes: ["cookies", "localStorage", "indexedDB", "serviceWorkers"],
+    originMatchingMode: "third-parties-included",
+    origins: [...DESKTOP_AUTH_PROVIDER_SESSION_ORIGINS],
+  })
+}
+
+function secureChildWindowOptions() {
+  return {
+    webPreferences: createSecureWebPreferences({
+      devTools: !app.isPackaged,
+    }),
+  }
+}
+
+function handleWindowOpen(url: string) {
+  const decision = classifyWindowOpenURL(url, desktopAppURL.origin)
+
+  if (decision === "allow-auth-popup") {
+    return {
+      action: "allow" as const,
+      overrideBrowserWindowOptions: secureChildWindowOptions(),
+    }
+  }
+
+  if (decision === "open-external") {
+    setImmediate(() => {
+      openExternalAllowlisted(url).catch((error) => {
+        logDesktopError("Failed to open external URL", error)
+      })
+    })
+  } else {
+    logDesktopError("Blocked new window URL", url)
+  }
+
+  return { action: "deny" as const }
+}
+
+function installNavigationGuards(contents: WebContents): void {
+  if (guardedWebContents.has(contents)) return
+  guardedWebContents.add(contents)
+
+  contents.setWindowOpenHandler(({ url }) => handleWindowOpen(url))
+
+  contents.on("did-create-window", (window, details) => {
+    if (
+      classifyWindowOpenURL(details.url, desktopAppURL.origin) ===
+      "allow-auth-popup"
+    ) {
+      authNavigationWebContents.add(window.webContents)
+    }
+  })
+
+  contents.on("will-navigate", (event, navigationURL) => {
+    const decision = classifyNavigationURL(
+      navigationURL,
+      desktopAppURL.origin,
+      {
+        allowAuthNavigation: authNavigationWebContents.has(contents),
+      }
+    )
+
+    if (decision === "allow-in-app") {
+      return
+    }
+
+    event.preventDefault()
+    if (decision === "open-external") {
+      openExternalAllowlisted(navigationURL).catch((error) => {
+        logDesktopError("Failed to open external navigation URL", error)
+      })
+      return
+    }
+
+    logDesktopError("Blocked navigation URL", navigationURL)
+  })
+
+  contents.on("will-attach-webview", (event) => {
+    event.preventDefault()
+    logDesktopError("Blocked webview attachment")
+  })
+
+  contents.on("context-menu", (event, params) => {
+    event.preventDefault()
+
+    const template = buildDesktopContextMenuTemplate({
+      canCopy: params.editFlags.canCopy,
+      canCut: params.editFlags.canCut,
+      canDelete: params.editFlags.canDelete,
+      canPaste: params.editFlags.canPaste,
+      canRedo: params.editFlags.canRedo,
+      canSelectAll: params.editFlags.canSelectAll,
+      canUndo: params.editFlags.canUndo,
+      hasSelection: params.selectionText.trim().length > 0,
+      isEditable: params.isEditable,
+    })
+    if (template.length === 0) return
+
+    Menu.buildFromTemplate(template).popup({
+      window: BrowserWindow.fromWebContents(contents) ?? undefined,
+    })
+  })
+}
+
+function installSessionGuards(): void {
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({
+      responseHeaders: app.isPackaged
+        ? withDesktopContentSecurityPolicy(
+            details.responseHeaders,
+            details.url,
+            desktopAppURL.origin
+          )
+        : details.responseHeaders,
+    })
+  })
+
+  session.defaultSession.setPermissionCheckHandler(
+    (webContents, permission, requestingOrigin, details) => {
+      if (!webContents || !desktopAppWebContents.has(webContents)) {
+        return false
+      }
+
+      return shouldGrantDesktopPermissionCheck({
+        desktopAppOrigin: desktopAppURL.origin,
+        isMainFrame: details.isMainFrame,
+        mediaType: details.mediaType,
+        permission,
+        requestingOrigin,
+        requestingUrl: details.requestingUrl,
+        securityOrigin: details.securityOrigin,
+        webContentsUrl: webContents.getURL(),
+      })
+    }
+  )
+
+  session.defaultSession.setPermissionRequestHandler(
+    (webContents, permission, callback, details) => {
+      const mediaTypes =
+        "mediaTypes" in details ? details.mediaTypes : undefined
+      const securityOrigin =
+        "securityOrigin" in details ? details.securityOrigin : undefined
+
+      callback(
+        desktopAppWebContents.has(webContents) &&
+          shouldGrantDesktopPermissionRequest({
+            desktopAppOrigin: desktopAppURL.origin,
+            isMainFrame: details.isMainFrame,
+            mediaTypes,
+            permission,
+            requestingUrl: details.requestingUrl,
+            securityOrigin,
+            webContentsUrl: webContents.getURL(),
+          })
+      )
+    }
+  )
+
+  app.on("web-contents-created", (_event, contents) => {
+    installNavigationGuards(contents)
+  })
+}
+
+function sendDesktopCommand(command: DesktopCommand): void {
+  const focusedWindow = BrowserWindow.getFocusedWindow()
+  if (!focusedWindow || focusedWindow.isDestroyed()) return
+  focusedWindow.webContents.send("desktop:command", command)
+}
+
+function createAppMenu(): void {
+  const template = buildDesktopMenuTemplate({
+    appName: app.name,
+    isMac: process.platform === "darwin",
+    isPackaged: app.isPackaged,
+    onCommand: sendDesktopCommand,
+    onOpenDocs: () => {
+      openExternalAllowlisted("https://heyditto.ai/docs").catch((error) => {
+        logDesktopError("Failed to open docs", error)
+      })
+    },
+  })
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
+}
+
+function createMainWindow(): BrowserWindow {
+  const windowState = readWindowState()
+  const iconPath = getAppIconPath()
+
+  const mainWindow = new BrowserWindow({
+    backgroundColor:
+      nativeColors.carbon[nativeTheme.shouldUseDarkColors ? "dark" : "light"][
+        "--ditto-canvas"
+      ].hex,
+    height: windowState.height,
+    icon: existsSync(iconPath) ? iconPath : undefined,
+    minHeight: 640,
+    minWidth: 900,
+    show: false,
+    title: "Ditto",
+    width: windowState.width,
+    x: windowState.x,
+    y: windowState.y,
+    webPreferences: createSecureWebPreferences({
+      devTools: !app.isPackaged,
+      preload: getPreloadPath(),
+    }),
+  })
+  desktopAppWebContents.add(mainWindow.webContents)
+
+  installWindowStatePersistence(mainWindow)
+
+  mainWindow.once("ready-to-show", () => {
+    mainWindow.show()
+  })
+
+  mainWindow.webContents.on(
+    "did-fail-load",
+    (_event, code, description, url) => {
+      logDesktopError(`Failed to load ${url}: ${code} ${description}`)
+    }
+  )
+
+  void mainWindow.loadURL(desktopAppURL.toString())
+
+  return mainWindow
+}
+
+ipcMain.handle("desktop:open-external", async (event, url: unknown) => {
+  if (!trustedSender(event)) return { error: "Unauthorized", ok: false }
+  if (typeof url !== "string") {
+    return { error: "URL must be a string", ok: false }
+  }
+
+  const ok = await openExternalAllowlisted(url)
+  return ok
+    ? { ok: true }
+    : { error: "URL is not allowlisted for external navigation", ok: false }
+})
+
+ipcMain.handle("desktop:clear-auth-session", async (event) => {
+  if (!trustedSender(event)) {
+    logDesktopError(
+      "Blocked desktop auth session cleanup from untrusted sender"
+    )
+    return { error: "Unauthorized desktop auth session cleanup", ok: false }
+  }
+
+  try {
+    await clearDesktopAuthProviderSessionData()
+    return { ok: true }
+  } catch (error) {
+    logDesktopError("Failed to clear desktop auth provider session data", error)
+    return { error: "Failed to clear desktop auth session", ok: false }
+  }
+})
+
+ipcMain.handle("desktop:smoke-persist-window-state", (event) => {
+  if (!areSmokeHooksEnabled()) {
+    return { error: "Desktop smoke hooks are disabled", ok: false }
+  }
+
+  const window = BrowserWindow.fromWebContents(event.sender)
+  if (!window || window.isDestroyed()) {
+    return { error: "No active BrowserWindow for smoke persistence", ok: false }
+  }
+
+  persistWindowState(window)
+  return { ok: true }
+})
+
+app.whenReady().then(async () => {
+  app.setAppUserModelId("ai.omniaura.ditto.desktop")
+  app.setName("Ditto")
+  app.setAppLogsPath(join(app.getPath("userData"), "logs"))
+
+  installCrashLogging()
+  // Before any window can start a local runtime that opens these databases.
+  await legacyImport.runPending()
+  installSessionGuards()
+  createAppMenu()
+  createMainWindow()
+
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createMainWindow()
+    }
+  })
+})
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
+    app.quit()
+  }
+})

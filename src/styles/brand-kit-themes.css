@@ -1,0 +1,860 @@
+/* Canonical 170 role values from brand-kit/kit/themes.css.
+   Keep each palette/mode block byte-identical to the supplied kit. */
+/* Exact user-supplied Ditto theme values. Scope a component with both data attributes. */
+
+[data-ditto-theme="carbon"][data-ditto-mode="light"] {
+  --ditto-canvas: oklch(96% 0.004 270);
+  --ditto-surface: oklch(99% 0.002 270);
+  --ditto-raised: oklch(90% 0.006 270);
+  --ditto-ink: oklch(17% 0.006 270);
+  --ditto-muted: oklch(40% 0.008 270);
+  --ditto-rule: oklch(79% 0.007 270);
+  --ditto-island: oklch(14% 0.006 270);
+  --ditto-island-raised: oklch(23% 0.008 270);
+  --ditto-island-ink: oklch(96% 0.004 270);
+  --ditto-island-muted: oklch(78% 0.006 270);
+  --ditto-action: oklch(20% 0.008 270);
+  --ditto-action-ink: oklch(97% 0.003 270);
+  --ditto-selection: oklch(86% 0.007 270);
+  --ditto-paper: oklch(99% 0.002 85);
+  --ditto-paper-raised: oklch(93% 0.004 85);
+  --ditto-paper-ink: oklch(18% 0.008 60);
+  --ditto-paper-muted: oklch(42% 0.008 60);
+}
+
+[data-ditto-theme="carbon"][data-ditto-mode="dark"] {
+  --ditto-canvas: oklch(14% 0.006 270);
+  --ditto-surface: oklch(19% 0.007 270);
+  --ditto-raised: oklch(24% 0.008 270);
+  --ditto-ink: oklch(96% 0.004 270);
+  --ditto-muted: oklch(78% 0.008 270);
+  --ditto-rule: oklch(31% 0.008 270);
+  --ditto-island: oklch(10% 0.005 270);
+  --ditto-island-raised: oklch(21% 0.008 270);
+  --ditto-island-ink: oklch(96% 0.004 270);
+  --ditto-island-muted: oklch(78% 0.008 270);
+  --ditto-action: oklch(86% 0.006 270);
+  --ditto-action-ink: oklch(16% 0.006 270);
+  --ditto-selection: oklch(30% 0.008 270);
+  --ditto-paper: oklch(96% 0.006 85);
+  --ditto-paper-raised: oklch(90% 0.008 85);
+  --ditto-paper-ink: oklch(18% 0.008 60);
+  --ditto-paper-muted: oklch(43% 0.008 60);
+}
+
+[data-ditto-theme="parchment"][data-ditto-mode="light"] {
+  --ditto-canvas: oklch(95% 0.022 78);
+  --ditto-surface: oklch(98% 0.012 78);
+  --ditto-raised: oklch(90% 0.032 72);
+  --ditto-ink: oklch(21% 0.028 52);
+  --ditto-muted: oklch(42% 0.035 52);
+  --ditto-rule: oklch(77% 0.035 72);
+  --ditto-island: oklch(24% 0.032 52);
+  --ditto-island-raised: oklch(32% 0.034 56);
+  --ditto-island-ink: oklch(96% 0.018 78);
+  --ditto-island-muted: oklch(78% 0.028 72);
+  --ditto-action: oklch(39% 0.1 38);
+  --ditto-action-ink: oklch(97% 0.012 78);
+  --ditto-selection: oklch(86% 0.04 72);
+  --ditto-paper: oklch(99% 0.01 78);
+  --ditto-paper-raised: oklch(93% 0.024 75);
+  --ditto-paper-ink: oklch(21% 0.028 52);
+  --ditto-paper-muted: oklch(42% 0.035 52);
+}
+
+[data-ditto-theme="parchment"][data-ditto-mode="dark"] {
+  --ditto-canvas: oklch(17% 0.022 55);
+  --ditto-surface: oklch(21% 0.026 58);
+  --ditto-raised: oklch(27% 0.032 62);
+  --ditto-ink: oklch(94% 0.025 78);
+  --ditto-muted: oklch(77% 0.025 72);
+  --ditto-rule: oklch(36% 0.03 60);
+  --ditto-island: oklch(12% 0.018 52);
+  --ditto-island-raised: oklch(24% 0.03 58);
+  --ditto-island-ink: oklch(95% 0.022 78);
+  --ditto-island-muted: oklch(78% 0.024 72);
+  --ditto-action: oklch(85% 0.055 72);
+  --ditto-action-ink: oklch(20% 0.03 52);
+  --ditto-selection: oklch(31% 0.04 62);
+  --ditto-paper: oklch(91% 0.04 76);
+  --ditto-paper-raised: oklch(84% 0.05 72);
+  --ditto-paper-ink: oklch(21% 0.032 52);
+  --ditto-paper-muted: oklch(43% 0.035 55);
+}
+
+[data-ditto-theme="signal"][data-ditto-mode="light"] {
+  --ditto-canvas: oklch(94% 0.03 155);
+  --ditto-surface: oklch(98% 0.015 158);
+  --ditto-raised: oklch(87% 0.06 155);
+  --ditto-ink: oklch(18% 0.03 164);
+  --ditto-muted: oklch(39% 0.04 160);
+  --ditto-rule: oklch(76% 0.06 158);
+  --ditto-island: oklch(16% 0.03 166);
+  --ditto-island-raised: oklch(25% 0.045 164);
+  --ditto-island-ink: oklch(94% 0.055 150);
+  --ditto-island-muted: oklch(78% 0.06 153);
+  --ditto-action: oklch(36% 0.14 155);
+  --ditto-action-ink: oklch(98% 0.012 155);
+  --ditto-selection: oklch(84% 0.08 155);
+  --ditto-paper: oklch(96% 0.035 150);
+  --ditto-paper-raised: oklch(89% 0.06 153);
+  --ditto-paper-ink: oklch(18% 0.03 164);
+  --ditto-paper-muted: oklch(39% 0.04 160);
+}
+
+[data-ditto-theme="signal"][data-ditto-mode="dark"] {
+  --ditto-canvas: oklch(14% 0.008 270);
+  --ditto-surface: oklch(19% 0.009 270);
+  --ditto-raised: oklch(25% 0.011 270);
+  --ditto-ink: oklch(94% 0.006 270);
+  --ditto-muted: oklch(78% 0.008 270);
+  --ditto-rule: oklch(34% 0.01 270);
+  --ditto-island: oklch(10% 0.006 270);
+  --ditto-island-raised: oklch(22% 0.012 270);
+  --ditto-island-ink: oklch(94% 0.006 270);
+  --ditto-island-muted: oklch(78% 0.008 270);
+  --ditto-action: oklch(84% 0.14 150);
+  --ditto-action-ink: oklch(16% 0.028 165);
+  --ditto-selection: oklch(29% 0.04 160);
+  --ditto-paper: oklch(88% 0.12 150);
+  --ditto-paper-raised: oklch(81% 0.12 152);
+  --ditto-paper-ink: oklch(16% 0.028 165);
+  --ditto-paper-muted: oklch(35% 0.045 162);
+}
+
+[data-ditto-theme="vermilion"][data-ditto-mode="light"] {
+  --ditto-canvas: oklch(95% 0.008 30);
+  --ditto-surface: oklch(98% 0.004 30);
+  --ditto-raised: oklch(89% 0.016 30);
+  --ditto-ink: oklch(19% 0.012 30);
+  --ditto-muted: oklch(41% 0.018 30);
+  --ditto-rule: oklch(78% 0.018 30);
+  --ditto-island: oklch(18% 0.014 30);
+  --ditto-island-raised: oklch(27% 0.02 30);
+  --ditto-island-ink: oklch(96% 0.008 30);
+  --ditto-island-muted: oklch(78% 0.012 30);
+  --ditto-action: oklch(48% 0.16 29);
+  --ditto-action-ink: oklch(97% 0.01 78);
+  --ditto-selection: oklch(86% 0.035 30);
+  --ditto-paper: oklch(97% 0.016 76);
+  --ditto-paper-raised: oklch(91% 0.025 68);
+  --ditto-paper-ink: oklch(19% 0.012 30);
+  --ditto-paper-muted: oklch(41% 0.018 30);
+}
+
+[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
+  --ditto-canvas: oklch(16% 0.018 235);
+  --ditto-surface: oklch(20% 0.022 235);
+  --ditto-raised: oklch(27% 0.028 235);
+  --ditto-ink: oklch(94% 0.008 230);
+  --ditto-muted: oklch(77% 0.014 230);
+  --ditto-rule: oklch(35% 0.028 235);
+  --ditto-island: oklch(11% 0.02 235);
+  --ditto-island-raised: oklch(23% 0.027 235);
+  --ditto-island-ink: oklch(94% 0.008 230);
+  --ditto-island-muted: oklch(77% 0.014 230);
+  --ditto-action: oklch(69% 0.16 31);
+  --ditto-action-ink: oklch(15% 0.02 235);
+  --ditto-selection: oklch(30% 0.05 32);
+  --ditto-paper: oklch(93% 0.025 75);
+  --ditto-paper-raised: oklch(86% 0.035 70);
+  --ditto-paper-ink: oklch(18% 0.018 32);
+  --ditto-paper-muted: oklch(42% 0.025 35);
+}
+
+[data-ditto-theme="tide"][data-ditto-mode="light"] {
+  --ditto-canvas: oklch(94% 0.018 230);
+  --ditto-surface: oklch(98% 0.008 230);
+  --ditto-raised: oklch(88% 0.035 225);
+  --ditto-ink: oklch(20% 0.045 245);
+  --ditto-muted: oklch(42% 0.04 238);
+  --ditto-rule: oklch(77% 0.04 228);
+  --ditto-island: oklch(23% 0.06 244);
+  --ditto-island-raised: oklch(31% 0.073 243);
+  --ditto-island-ink: oklch(94% 0.042 88);
+  --ditto-island-muted: oklch(78% 0.045 93);
+  --ditto-action: oklch(29% 0.095 244);
+  --ditto-action-ink: oklch(97% 0.015 85);
+  --ditto-selection: oklch(85% 0.06 220);
+  --ditto-paper: oklch(97% 0.02 88);
+  --ditto-paper-raised: oklch(91% 0.032 88);
+  --ditto-paper-ink: oklch(20% 0.045 245);
+  --ditto-paper-muted: oklch(42% 0.04 238);
+}
+
+[data-ditto-theme="tide"][data-ditto-mode="dark"] {
+  --ditto-canvas: oklch(18% 0.06 244);
+  --ditto-surface: oklch(24% 0.073 243);
+  --ditto-raised: oklch(31% 0.082 238);
+  --ditto-ink: oklch(94% 0.042 88);
+  --ditto-muted: oklch(78% 0.045 93);
+  --ditto-rule: oklch(43% 0.078 238);
+  --ditto-island: oklch(13% 0.05 244);
+  --ditto-island-raised: oklch(27% 0.078 241);
+  --ditto-island-ink: oklch(94% 0.042 88);
+  --ditto-island-muted: oklch(78% 0.045 93);
+  --ditto-action: oklch(82% 0.13 210);
+  --ditto-action-ink: oklch(17% 0.06 244);
+  --ditto-selection: oklch(35% 0.08 238);
+  --ditto-paper: oklch(82% 0.13 210);
+  --ditto-paper-raised: oklch(76% 0.12 210);
+  --ditto-paper-ink: oklch(17% 0.06 244);
+  --ditto-paper-muted: oklch(37% 0.065 238);
+}
+
+/* Product aliases keep every foreground with its supplied surface. Legacy
+   accessibility and custom palettes retain their own token blocks. */
+html[data-ditto-theme][data-ditto-mode]:not(
+    :where(
+      [data-theme="sepia"],
+      [data-theme="midnight"],
+      [data-theme="high-contrast"],
+      [data-theme="custom"]
+    )
+  ),
+html[data-ditto-theme][data-ditto-mode]:not(
+    :where(
+      [data-theme="sepia"],
+      [data-theme="midnight"],
+      [data-theme="high-contrast"],
+      [data-theme="custom"]
+    )
+  )
+  :is(.product-shell, .portal-scope) {
+  --background: var(--ditto-canvas);
+  --foreground: var(--ditto-ink);
+  --card: var(--ditto-surface);
+  --card-foreground: var(--ditto-ink);
+  --popover: var(--ditto-surface);
+  --popover-foreground: var(--ditto-ink);
+  --primary: var(--ditto-action);
+  --primary-foreground: var(--ditto-action-ink);
+  --secondary: var(--ditto-raised);
+  --secondary-foreground: var(--ditto-ink);
+  --muted: var(--ditto-raised);
+  --muted-foreground: var(--ditto-muted);
+  --accent: var(--ditto-selection);
+  --accent-foreground: var(--ditto-ink);
+  --border: var(--ditto-rule);
+  --input: var(--ditto-surface);
+  --ring: var(--ditto-action);
+  --sidebar: var(--ditto-surface);
+  --sidebar-foreground: var(--ditto-ink);
+  --sidebar-primary: var(--ditto-action);
+  --sidebar-primary-foreground: var(--ditto-action-ink);
+  --sidebar-accent: var(--ditto-raised);
+  --sidebar-accent-foreground: var(--ditto-ink);
+  --sidebar-border: var(--ditto-rule);
+  --sidebar-ring: var(--ditto-action);
+  --footer-background: var(--ditto-surface);
+  --header-background: var(--ditto-surface);
+}
+
+html[data-ditto-theme][data-ditto-mode]:not(
+    :where(
+      [data-theme="sepia"],
+      [data-theme="midnight"],
+      [data-theme="high-contrast"],
+      [data-theme="custom"]
+    )
+  )
+  :is(.product-shell, .portal-scope) {
+  color-scheme: inherit;
+  --app-canvas: var(--ditto-canvas);
+  --app-surface: var(--ditto-surface);
+  --app-raised: var(--ditto-raised);
+  --app-ink: var(--ditto-ink);
+  --app-muted: var(--ditto-muted);
+  --app-line: var(--ditto-rule);
+  --app-island: var(--ditto-island);
+  --app-island-raised: var(--ditto-island-raised);
+  --app-island-ink: var(--ditto-island-ink);
+  --app-island-muted: var(--ditto-island-muted);
+  --app-action: var(--ditto-action);
+  --app-action-ink: var(--ditto-action-ink);
+  --app-selection: var(--ditto-selection);
+  --app-paper-surface: var(--ditto-paper);
+  --app-paper-raised: var(--ditto-paper-raised);
+  --app-paper-ink: var(--ditto-paper-ink);
+  --app-paper-muted: var(--ditto-paper-muted);
+  --app-paper-action: var(--ditto-paper-ink);
+  --app-chat-card-surface: var(--ditto-surface);
+  --app-chat-card-raised: var(--ditto-raised);
+  --app-chat-card-ink: var(--ditto-ink);
+  --app-chat-card-muted: var(--ditto-muted);
+  --app-chat-card-action: var(--ditto-action);
+  --app-chat-card-action-ink: var(--ditto-action-ink);
+  --app-message-sent: var(--ditto-selection);
+  --app-message-sent-ink: var(--ditto-ink);
+  --app-message-received: var(--ditto-surface);
+  --app-message-received-ink: var(--ditto-ink);
+  --app-profile-banner: var(--ditto-surface);
+  --app-profile-grid: var(--ditto-raised);
+  --app-board-mist: var(--ditto-surface);
+  --app-board-sunlight: var(--ditto-raised);
+  --app-control-selected: var(--ditto-selection);
+  --app-control-selected-ink: var(--ditto-ink);
+  --app-floating-menu-surface: var(--ditto-surface);
+  --app-floating-menu-line: var(--ditto-rule);
+  --app-paper-line: color-mix(
+    in oklch,
+    var(--ditto-paper-ink) 18%,
+    var(--ditto-paper)
+  );
+  --app-chat-card-line: var(--ditto-rule);
+  --app-message-line: var(--ditto-rule);
+  --app-chat-card-shadow: 0 10px 28px
+    color-mix(in oklch, var(--ditto-ink) 10%, transparent);
+  --app-message-shadow: 0 8px 22px
+    color-mix(in oklch, var(--ditto-ink) 8%, transparent);
+}
+
+/* The accessibility and Midnight presets predate the V2 scope. Capture their
+   resolved root roles before the shell redefines generic tokens, avoiding a
+   background -> canvas -> background custom-property cycle. */
+html:is([data-theme="high-contrast"], [data-theme="midnight"]) {
+  --appearance-preset-canvas: var(--background);
+  --appearance-preset-surface: var(--card);
+  --appearance-preset-popover: var(--popover);
+  --appearance-preset-input: var(--input);
+  --appearance-preset-ink: var(--foreground);
+  --appearance-preset-muted: var(--muted-foreground);
+  --appearance-preset-raised: var(--secondary);
+  --appearance-preset-line: var(--border);
+  --appearance-preset-action: var(--primary);
+  --appearance-preset-action-ink: var(--primary-foreground);
+  --appearance-preset-selection: var(--accent);
+}
+
+html:is([data-theme="high-contrast"], [data-theme="midnight"])
+  :is(.product-shell, .portal-scope) {
+  --app-canvas: var(--appearance-preset-canvas);
+  --app-surface: var(--appearance-preset-surface);
+  --app-raised: var(--appearance-preset-raised);
+  --app-ink: var(--appearance-preset-ink);
+  --app-muted: var(--appearance-preset-muted);
+  --app-line: var(--appearance-preset-line);
+  --app-action: var(--appearance-preset-action);
+  --app-action-ink: var(--appearance-preset-action-ink);
+  --app-selection: var(--appearance-preset-selection);
+  --app-island: var(--app-canvas);
+  --app-island-ink: var(--app-ink);
+  --app-island-raised: var(--app-raised);
+  --app-island-muted: var(--app-muted);
+  --app-chat-card-surface: var(--app-surface);
+  --app-chat-card-raised: var(--app-raised);
+  --app-chat-card-ink: var(--app-ink);
+  --app-chat-card-muted: var(--app-muted);
+  --app-chat-card-line: var(--app-line);
+  --app-chat-card-action: var(--app-action);
+  --app-chat-card-action-ink: var(--app-action-ink);
+  --app-message-sent: var(--app-selection);
+  --app-message-sent-ink: var(--app-ink);
+  --app-message-received: var(--app-surface);
+  --app-message-received-ink: var(--app-ink);
+  --app-message-line: var(--app-line);
+  --app-floating-menu-surface: var(--appearance-preset-popover);
+  --app-floating-menu-line: var(--app-line);
+  --app-control-selected: var(--app-selection);
+  --app-control-selected-ink: var(--app-ink);
+  --app-profile-banner: var(--app-surface);
+  --app-profile-grid: var(--app-raised);
+  --app-board-mist: var(--app-surface);
+  --app-board-sunlight: var(--app-raised);
+  --background: var(--app-canvas);
+  --popover: var(--appearance-preset-popover);
+  --input: var(--appearance-preset-input);
+  --primary: var(--app-action);
+  --primary-foreground: var(--app-action-ink);
+  --accent: var(--app-selection);
+}
+
+html[data-theme="high-contrast"] :is(.product-shell, .portal-scope) {
+  --app-focus-ring: 0 0 0 2px var(--app-ink);
+  --app-island: var(--app-action);
+  --app-island-ink: var(--app-action-ink);
+  --app-island-raised: color-mix(
+    in oklch,
+    var(--app-action) 90%,
+    var(--app-action-ink)
+  );
+  --app-island-muted: color-mix(
+    in oklch,
+    var(--app-action-ink) 85%,
+    var(--app-action)
+  );
+  --app-paper-surface: var(--app-surface);
+  --app-paper-raised: var(--app-raised);
+  --app-paper-ink: var(--app-ink);
+  --app-paper-muted: var(--app-muted);
+  --app-paper-line: var(--app-line);
+  --app-paper-action: var(--app-action);
+}
+
+/* Custom colors also need their foreground pairs outside V2 (dialogs, code
+   editors and legacy controls). Inline user overrides remain authoritative. */
+html[data-theme="custom"] {
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --muted-foreground: color-mix(in oklch, var(--foreground) 76%, var(--card));
+  --accent-foreground: var(--foreground);
+  --input: var(--card);
+  --ring: var(--foreground);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --text-secondary: var(--muted-foreground);
+}
+
+/* Root aliases survive the V2 scope's generic-token declarations. Keeping the
+   background and card independent is essential to saved custom palettes. */
+html[data-theme="custom"] :is(.product-shell, .portal-scope) {
+  --app-canvas: var(--appearance-custom-background, var(--ditto-canvas));
+  --app-surface: var(--appearance-custom-card, var(--ditto-surface));
+  --app-raised: var(--appearance-custom-secondary, var(--ditto-raised));
+  --app-ink: var(--appearance-custom-foreground, var(--ditto-ink));
+  --app-muted: color-mix(in oklch, var(--app-ink) 76%, var(--app-surface));
+  --app-line: var(--appearance-custom-border, var(--ditto-rule));
+  --app-action: var(--appearance-custom-primary, var(--ditto-action));
+  --app-action-ink: var(
+    --appearance-custom-primary-foreground,
+    var(--ditto-action-ink)
+  );
+  --app-selection: var(--appearance-custom-accent, var(--ditto-selection));
+  --app-island: var(--app-action);
+  --app-island-raised: color-mix(
+    in oklch,
+    var(--app-action) 90%,
+    var(--app-action-ink)
+  );
+  --app-island-ink: var(--app-action-ink);
+  --app-island-muted: color-mix(
+    in oklch,
+    var(--app-action-ink) 80%,
+    var(--app-action)
+  );
+  --app-chat-card-surface: var(--app-surface);
+  --app-chat-card-raised: var(--app-raised);
+  --app-chat-card-ink: var(--app-ink);
+  --app-chat-card-muted: var(--app-muted);
+  --app-chat-card-line: var(--app-line);
+  --app-chat-card-action: var(--app-action);
+  --app-chat-card-action-ink: var(--app-action-ink);
+  --app-message-sent: var(--app-selection);
+  --app-message-sent-ink: var(--app-ink);
+  --app-message-received: var(--app-surface);
+  --app-message-received-ink: var(--app-ink);
+  --app-floating-menu-surface: var(--app-surface);
+  --background: var(--app-canvas);
+  --primary: var(--app-action);
+  --primary-foreground: var(--app-action-ink);
+  --accent: var(--app-selection);
+  --muted: var(--appearance-custom-muted, var(--app-raised));
+}
+
+/* Semantic colors follow mode, not palette hue. Use both members whenever
+   a status token is painted as a filled control. */
+html[data-ditto-theme][data-ditto-mode] :is(.product-shell, .portal-scope) {
+  --app-positive: var(--status-positive);
+  --app-positive-ink: var(--status-positive-foreground);
+  --app-danger: var(--status-danger);
+  --app-danger-ink: var(--status-danger-foreground);
+  --app-warning: var(--status-warning);
+  --app-warning-ink: var(--status-warning-foreground);
+
+  /* These aliases otherwise resolve once on html, before a nested scope owns
+     its actual card/input/text colors. Rebind them alongside the V2 roles. */
+  --background-primary: var(--background);
+  --background-secondary: var(--card);
+  --background-tertiary: var(--muted);
+  --background-input: var(--input);
+  --background-floating: var(--popover);
+  --background-editor: var(--card);
+  --background-editor-header: var(--muted);
+  --text-normal: var(--foreground);
+  --text-muted: var(--muted-foreground);
+  --text-secondary: var(--muted-foreground);
+  --text-brand: var(--primary);
+  --text-white: var(--primary-foreground);
+  --border-color: var(--border);
+  --interactive-normal: var(--muted-foreground);
+  --interactive-hover: var(--foreground);
+  --interactive-active: var(--primary);
+}
+
+html[data-ditto-theme][data-ditto-mode="dark"]
+  :is(.product-shell, .portal-scope) {
+  /* The shared dark danger ramp needs a little more luminance on the lightest
+     raised brand surface. Keep one semantic red across all dark palettes. */
+  --app-danger: color-mix(
+    in oklch,
+    var(--status-danger) 90%,
+    var(--app-dark-text)
+  );
+}
+
+/* A custom palette can put light text on a dark canvas even though its legacy
+   base mode is light. Preserve status hue while deriving readable emphasis
+   from the user's chosen text color; paired fill labels use their card color. */
+html[data-ditto-theme][data-ditto-mode][data-theme="custom"]
+  :is(.product-shell, .portal-scope) {
+  --app-positive: color-mix(
+    in oklch,
+    var(--app-ink) 76%,
+    var(--status-positive)
+  );
+  --app-positive-ink: var(--app-surface);
+  --app-danger: color-mix(in oklch, var(--app-ink) 76%, var(--status-danger));
+  --app-danger-ink: var(--app-surface);
+  --app-warning: color-mix(in oklch, var(--app-ink) 76%, var(--status-warning));
+  --app-warning-ink: var(--app-surface);
+  --cm-keyword: var(--app-ink);
+  --cm-string: var(--app-ink);
+  --cm-number: var(--app-ink);
+  --cm-function: var(--app-ink);
+  --cm-property: var(--app-ink);
+  --cm-operator: var(--app-ink);
+  --cm-comment: var(--app-muted);
+  --app-control-selected: var(--app-selection);
+  --app-control-selected-ink: var(--app-ink);
+  --input: var(--app-surface);
+  --popover: var(--app-surface);
+
+  /* Custom may use dark surfaces without the OS dark class. Keep code legible
+     with its chosen text/surface pair instead of guessing a syntax ramp. */
+  [data-v2-code-syntax] {
+    background: var(--app-raised);
+    color: var(--app-ink);
+  }
+
+  [data-v2-code-syntax] span {
+    color: var(--app-ink);
+  }
+}
+
+html[data-ditto-theme] .personalization-theme-mini[data-ditto-theme] {
+  --app-theme-preview-ground: var(--ditto-canvas);
+  --app-theme-preview-surface: var(--ditto-surface);
+  --app-theme-preview-raised: var(--ditto-raised);
+  --app-theme-preview-ink: var(--ditto-ink);
+  --app-theme-preview-line: var(--ditto-rule);
+}
+
+html[data-ditto-theme][data-ditto-mode]
+  .personalization-advanced-theme-swatch[data-ditto-theme] {
+  --app-theme-chip-ground: var(--ditto-canvas);
+  --app-theme-chip-ink: var(--ditto-action);
+  background: var(--ditto-canvas);
+  color: var(--ditto-action);
+}
+
+html[data-ditto-theme][data-ditto-mode]
+  .personalization-advanced-theme-swatch[data-preview-tone="custom"] {
+  --app-theme-chip-ground: var(
+    --appearance-preview-custom-background,
+    var(--ditto-canvas)
+  );
+  --app-theme-chip-ink: var(
+    --appearance-preview-custom-primary,
+    var(--ditto-action)
+  );
+  background: var(--app-theme-chip-ground);
+  color: var(--app-theme-chip-ink);
+}
+
+html[data-ditto-theme="carbon"][data-ditto-mode="light"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-carbon-light.png");
+}
+
+html[data-ditto-theme="carbon"][data-ditto-mode="dark"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-carbon-dark.png");
+}
+
+html[data-ditto-theme="parchment"][data-ditto-mode="light"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-parchment-light.png");
+}
+
+html[data-ditto-theme="parchment"][data-ditto-mode="dark"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-parchment-dark.png");
+}
+
+html[data-ditto-theme="signal"][data-ditto-mode="light"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-signal-light.png");
+}
+
+html[data-ditto-theme="signal"][data-ditto-mode="dark"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-signal-dark.png");
+}
+
+html[data-ditto-theme="vermilion"][data-ditto-mode="light"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-vermilion-light.png");
+}
+
+html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-vermilion-dark.png");
+}
+
+html[data-ditto-theme="tide"][data-ditto-mode="light"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-tide-light.png");
+}
+
+html[data-ditto-theme="tide"][data-ditto-mode="dark"] {
+  --ditto-wavegrid-poster: url("/assets/brand-kit/wavegrids/ditto-wavegrid-tide-dark.png");
+}
+
+/* These are the existing wave slots. Preserve geometry and paint the original
+   kit palette directly; grayscale/inversion would erase the theme. */
+html[data-ditto-theme][data-ditto-mode] .sidebar-overlay::before {
+  background-image: var(--ditto-wavegrid-poster);
+  background-position: center;
+  background-size: cover;
+  filter: none;
+  mix-blend-mode: normal;
+}
+
+html[data-ditto-theme][data-ditto-mode] .mobile-sidebar-wave {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  opacity: 0.78;
+  filter: none;
+  mix-blend-mode: normal;
+  pointer-events: none;
+}
+
+html[data-ditto-theme][data-ditto-mode] .mobile-sidebar-wave-canvas {
+  position: absolute;
+  inset: auto;
+  top: 50%;
+  left: 50%;
+  display: block;
+  max-width: none;
+  transform: translate(-50%, -50%);
+}
+
+/* Vermilion dark follows the supplied product reference: coral chrome and
+   actions above a blue-black wave field. Keep the kit's source roles intact;
+   these are material assignments for this one palette. */
+.shell-brand-wave {
+  display: none;
+}
+
+html[data-ditto-theme="vermilion"][data-ditto-mode="dark"] {
+  /* Selected controls use the canvas's cool slate hue, per the product
+     correction, while coral remains the action and header color. */
+  &,
+  :is(.product-shell, .portal-scope) {
+    --accent: var(--ditto-rule);
+    --app-selection: var(--ditto-rule);
+    --app-control-selected: var(--ditto-rule);
+  }
+
+  .shell-brand-wave {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: block;
+    overflow: hidden;
+    background: var(--ditto-canvas) var(--ditto-wavegrid-poster) center / cover;
+    pointer-events: none;
+  }
+
+  .shell-brand-wave > .mobile-sidebar-wave {
+    opacity: 0.64;
+  }
+
+  .product-shell.is-mobile-sidebar-open > .shell-brand-wave {
+    display: none;
+  }
+
+  .shell-stage {
+    background: color-mix(in oklch, var(--ditto-canvas) 48%, transparent);
+  }
+
+  :is(.main-content, .depth-surface, .home-surface) {
+    background: transparent;
+  }
+
+  /* The transcript reset declares these backgrounds important. Keep bubbles
+     and content cards opaque while allowing the shared canvas beneath them. */
+  .product-shell
+    :is(
+      .chat-feed-container,
+      .messages-container,
+      .messages-scroll-view,
+      .custom-scroll-to-bottom
+    ) {
+    background: transparent !important;
+  }
+
+  .desktop-sidebar {
+    background: color-mix(in oklch, var(--ditto-surface) 66%, transparent);
+  }
+
+  .desktop-sidebar
+    :is(
+      .desktop-sidebar-layout,
+      .desktop-global-rail,
+      .desktop-context-pane,
+      .sidebar-content
+    ) {
+    background: transparent;
+  }
+
+  .sidebar-overlay::after {
+    background: color-mix(in oklch, var(--ditto-canvas) 44%, transparent);
+  }
+
+  .app-mark {
+    --ditto-paper: var(--ditto-action);
+    --ditto-paper-ink: var(--ditto-action-ink);
+  }
+
+  :is(
+    .shell-header,
+    .desktop-context-header,
+    .mobile-utility-header,
+    .mobile-settings-header
+  ) {
+    --app-surface: var(--ditto-action);
+    --app-header-surface: var(--ditto-action);
+    --app-studio-accent: var(--ditto-action-ink);
+    --app-studio-accent-soft: color-mix(
+      in oklch,
+      var(--ditto-action-ink) 16%,
+      var(--ditto-action)
+    );
+    --app-ink: var(--ditto-action-ink);
+    --app-muted: color-mix(
+      in oklch,
+      var(--ditto-action-ink) 80%,
+      var(--ditto-action)
+    );
+    --app-raised: color-mix(
+      in oklch,
+      var(--ditto-action) 90%,
+      var(--ditto-action-ink)
+    );
+    --app-line: color-mix(
+      in oklch,
+      var(--ditto-action-ink) 25%,
+      var(--ditto-action)
+    );
+    --app-panel-line: var(--app-line);
+    --app-control-hover: var(--app-raised);
+    --app-action: var(--ditto-action-ink);
+    --app-action-ink: var(--ditto-action);
+    --app-focus-ring: 0 0 0 2px var(--ditto-action-ink);
+    border-color: var(--app-line);
+    background: var(--ditto-action);
+    color: var(--ditto-action-ink);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  :is(.mobile-utility-header, .mobile-settings-header) .app-mark {
+    --ditto-paper: var(--ditto-action-ink);
+    --ditto-paper-ink: var(--ditto-action);
+  }
+
+  /* Attached drawers restore dark roles after inheriting the coral chrome
+     palette. Menus portaled into their own portal-scope already do so. */
+  .shell-header
+    :is(
+      .header-memory-drawer,
+      .header-notifications-drawer,
+      .header-context-drawer
+    ) {
+    --app-header-surface: var(--ditto-surface);
+    --app-studio-accent: var(--ditto-action);
+    --app-studio-accent-soft: color-mix(
+      in oklch,
+      var(--ditto-action) 16%,
+      var(--ditto-surface)
+    );
+    --app-canvas: var(--ditto-canvas);
+    --app-surface: var(--ditto-surface);
+    --app-raised: var(--ditto-raised);
+    --app-ink: var(--ditto-ink);
+    --app-muted: var(--ditto-muted);
+    --app-line: var(--ditto-rule);
+    --app-action: var(--ditto-action);
+    --app-action-ink: var(--ditto-action-ink);
+    --app-selection: var(--ditto-rule);
+    --app-panel-line: var(--ditto-rule);
+    --app-control-hover: color-mix(
+      in oklch,
+      var(--ditto-raised) 72%,
+      transparent
+    );
+    --app-control-selected: var(--ditto-rule);
+    --app-control-selected-ink: var(--ditto-ink);
+    --app-control-border: var(--ditto-rule);
+    --app-floating-menu-surface: var(--ditto-surface);
+    --app-floating-menu-line: var(--ditto-rule);
+    --app-focus-ring: 0 0 0 2px
+      color-mix(in oklch, var(--ditto-ink) 58%, transparent);
+    --background: var(--ditto-surface);
+    --foreground: var(--ditto-ink);
+    --card: var(--ditto-surface);
+    --card-foreground: var(--ditto-ink);
+    --popover: var(--ditto-surface);
+    --popover-foreground: var(--ditto-ink);
+    --primary: var(--ditto-action);
+    --primary-foreground: var(--ditto-action-ink);
+    --secondary: var(--ditto-raised);
+    --secondary-foreground: var(--ditto-ink);
+    --muted: var(--ditto-raised);
+    --muted-foreground: var(--ditto-muted);
+    --accent: var(--ditto-rule);
+    --accent-foreground: var(--ditto-ink);
+    --border: var(--ditto-rule);
+    --input: var(--ditto-surface);
+    --ring: var(--ditto-action);
+    color: var(--ditto-ink);
+    background: var(--ditto-surface);
+    border-color: var(--ditto-rule);
+  }
+
+  .desktop-context-header small {
+    color: var(--app-muted);
+  }
+
+  .desktop-context-header .desktop-context-action:not(.is-quiet) {
+    background: var(--ditto-action-ink);
+    color: var(--ditto-action);
+  }
+
+  @media (max-width: 1023px) {
+    :is(.mobile-utility-header, .mobile-settings-header) {
+      position: relative;
+      isolation: isolate;
+    }
+
+    :is(.mobile-utility-header, .mobile-settings-header)::after {
+      top: 0;
+      bottom: auto;
+      z-index: -1;
+      height: 100%;
+      background: var(--ditto-action);
+    }
+  }
+
+  /* Selected navigation is a dark surface with a coral marker; solid coral
+     stays reserved for the header, primary actions, and app identity. */
+  :is(.sidebar-nav-button, .desktop-rail-button).is-active,
+  .desktop-rail-button[aria-current="page"] {
+    color: var(--ditto-action);
+  }
+}

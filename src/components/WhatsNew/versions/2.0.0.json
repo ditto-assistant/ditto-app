@@ -1,0 +1,179 @@
+{
+  "sections": [
+    {
+      "title": "Build and Run Workflows",
+      "features": [
+        {
+          "type": "new",
+          "title": "Describe a workflow and see its plan take shape",
+          "description": "Create workflows from a plain-language request, review a readable outline, and see Ditto explain questions or missing app connections as it builds. You can refine the outline, try the workflow, and review what each step did before saving."
+        },
+        {
+          "type": "new",
+          "title": "Turn repeated chat work into a workflow",
+          "description": "Save useful work from a conversation as a workflow, try it before saving, and get suggestions for tasks you repeat. Workflow cards in chat let you open, run, pause, edit, or delete a saved workflow without leaving the conversation."
+        },
+        {
+          "type": "new",
+          "title": "Answer workflow questions in the run",
+          "description": "Workflows can ask for text, dates, or one or more choices. Answer questions on the run page, in chat, or from a notification, and the workflow continues with your response."
+        },
+        {
+          "type": "new",
+          "title": "Import skills and browse workflow starters",
+          "description": "Start from an everyday workflow template or import an agent skill to create a workflow or conversational guide. Ditto summarizes what the import could and could not carry over so you can review it before creating anything."
+        }
+      ]
+    },
+    {
+      "title": "More Ways to Work with Chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Let Auto choose a model for a reply",
+          "description": "Choose Auto in the model picker and select Quick, Balanced, or Thorough reasoning. Replies and workflow steps show which model Auto selected and provide details about usage."
+        },
+        {
+          "type": "new",
+          "title": "Place a Home message in the conversation it continues",
+          "description": "When available, a message sent from Home can continue a relevant conversation. You can move it into its own chat or move it back, with clear indicators while a reply is still in progress."
+        },
+        {
+          "type": "new",
+          "title": "Share a memory as context in chat",
+          "description": "Copy or share a memory link, then paste it into a message to include it as a reference. Shared memories appear as readable chips in the composer and conversation."
+        },
+        {
+          "type": "improved",
+          "title": "Find your place in long conversations",
+          "description": "A date marker shows how far back you have scrolled and lets you jump between loaded days or return to the latest message. Generated image replies and connected-chat actions are also easier to follow."
+        }
+      ]
+    },
+    {
+      "title": "Create and Edit Files",
+      "features": [
+        {
+          "type": "new",
+          "title": "Work with spreadsheets in your Library",
+          "description": "Import spreadsheets, edit cells, and use formulas in the Library. Workbook changes and recovered copies preserve their source and editing state."
+        },
+        {
+          "type": "improved",
+          "title": "A smoother document editing experience",
+          "description": "Edit documents with richer formatting, pagination, and an assistant for working with document content. Saving and reopening documents better preserves formatting, images, and your in-progress changes."
+        },
+        {
+          "type": "new",
+          "title": "Create and revise images in Studio",
+          "description": "Use the image workspace to create images and make revisions to your projects. Availability may depend on your account and enabled features."
+        }
+      ]
+    },
+    {
+      "title": "A New Way to Use Ditto",
+      "features": [
+        {
+          "type": "new",
+          "title": "Explore Ditto's updated app workspace",
+          "description": "The redesigned workspace brings chats, Files, Memories, and other tools into one app experience, with a refreshed sidebar, mobile navigation, and themes. The updated app is now the main Ditto experience."
+        },
+        {
+          "type": "improved",
+          "title": "Keep chats organized and easy to return to",
+          "description": "Browse conversations grouped under agents and connected services, find older chats as you scroll, and switch between chats without losing your place. Unfinished chats and drafts are easier to resume."
+        },
+        {
+          "type": "improved",
+          "title": "Make chat replies easier to follow",
+          "description": "Tool activity, structured answers, approvals, and generated images have clearer presentations. You can also jump through a long conversation by date, review completed compactions, and recover a reply if a connection drops."
+        }
+      ]
+    },
+    {
+      "title": "Connected Apps and Memories",
+      "features": [
+        {
+          "type": "new",
+          "title": "Chat with connected services, including GroupMe",
+          "description": "Browse connected app conversations, load older GroupMe history when you need it, and keep drafts while navigating. GroupMe messages can be longer, and your connected accounts and sync status are easier to manage."
+        },
+        {
+          "type": "improved",
+          "title": "Connect and manage app accounts more clearly",
+          "description": "Browse a larger app catalog, connect supported services, and manage multiple connected accounts. Choose available access levels for apps, manage app tools for agents, and see clearer guidance when an account needs to reconnect."
+        },
+        {
+          "type": "new",
+          "title": "Mention apps, repositories, and files in a message",
+          "description": "Use the composer to find connected apps, MCP servers, repositories, and files as you write. Mentions make it easier to give Ditto the context or connected source you want it to use."
+        },
+        {
+          "type": "new",
+          "title": "Explore what Ditto remembers about you",
+          "description": "For accounts with the feature enabled, About you shows remembered facts by topic, lets you correct or remove them, and links each fact to its source conversation. It can also show how facts have changed over time."
+        },
+        {
+          "type": "improved",
+          "title": "Control how you explore memories",
+          "description": "Search and explore the knowledge map more easily, switch between list and map views, and open a fact's source memory directly."
+        }
+      ]
+    },
+    {
+      "title": "More Ways to Manage Your Account",
+      "features": [
+        {
+          "type": "new",
+          "title": "Change your sign-in details in Settings",
+          "description": "Manage your email and password from your account settings, including setting a password for an account created with a supported sign-in provider. Changes ask you to confirm your identity when needed."
+        },
+        {
+          "type": "new",
+          "title": "Keep multiple Ditto accounts on one device",
+          "description": "Switch between saved accounts on sign-in, app authorization, and account-linking screens, or add another account and return to the request you were handling."
+        },
+        {
+          "type": "new",
+          "title": "Share an invite with referrals",
+          "description": "For accounts where referrals are available, find your invite link and track referrals and rewards in Settings. A referred account can also see its invite information on the billing page."
+        },
+        {
+          "type": "improved",
+          "title": "Choose your language from the app chrome",
+          "description": "Open the language menu from sign-in or the app sidebar to change the display language without first navigating to Settings."
+        }
+      ]
+    },
+    {
+      "title": "Billing and Notifications",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose from updated plans and manage usage",
+          "description": "The billing page introduces Free, Flex, Plus, and Pro plan options, with clearer plan changes and organization funding details. Available billing choices depend on your account and organization."
+        },
+        {
+          "type": "new",
+          "title": "Get notifications in an installed web app",
+          "description": "An installed web app can receive push notifications and open the relevant screen when you tap one. Configure notification preferences in Settings."
+        },
+        {
+          "type": "improved",
+          "title": "Find app and account settings more easily",
+          "description": "Settings links to the admin and developer consoles for company and app management. Sign-in and app authorization screens also help you choose the account, understand requested permissions and access, and choose how long an authorization lasts."
+        },
+        {
+          "type": "new",
+          "title": "Review detailed Router activity and setup guides",
+          "description": "For accounts with Router access, configure endpoints and keys, follow recorded sessions as chats, and see activity, routing, usage, and savings details. Settings includes setup guides for supported developer tools."
+        },
+        {
+          "type": "improved",
+          "title": "Download and organize your files",
+          "description": "Download files directly from the app, move files and folders with drag and drop, and preview attached images and pasted Markdown. Document editing also keeps Word changes visible as you work."
+        }
+      ]
+    }
+  ]
+}

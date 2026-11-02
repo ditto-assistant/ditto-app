@@ -12,6 +12,8 @@
  * otherwise fall through to the network.
  */
 
+import { FaultLayer, type Override, Rng } from "@omniaura/scenario-sim"
+
 export interface SimulatorOverride {
   /**
    * HTTP status to return. `>= 400` surfaces to the app as a `DittoHTTPError`
@@ -41,18 +43,11 @@ export interface SimulatorOverride {
 /** A path matcher: a substring (matched with `path.includes`) or a `RegExp`. */
 export type SimulatorOverrideMatcher = string | RegExp
 
-interface OverrideEntry {
-  matcher: SimulatorOverrideMatcher
-  override: SimulatorOverride
-  /** Remaining matches before auto-expiry; `Infinity` for sticky overrides. */
-  remaining: number
-}
-
 const PERSISTED_OVERRIDES_KEY = "ditto-simulator-endpoint-overrides"
 
 // Most-recently-set entries are unshifted to the front, so a later override
 // wins over an earlier overlapping one.
-const overrides: OverrideEntry[] = []
+const faults = new FaultLayer(new Rng("ditto-endpoint-overrides"))
 let hydratedPersistedOverrides = false
 
 const matcherKey = (matcher: SimulatorOverrideMatcher): string =>
@@ -60,19 +55,23 @@ const matcherKey = (matcher: SimulatorOverrideMatcher): string =>
     ? `re:${matcher.source}:${matcher.flags}`
     : `str:${matcher}`
 
-const entryMatches = (
-  entry: OverrideEntry,
-  path: string,
-  method: string
-): boolean => {
-  const wantMethod = entry.override.method
-  if (wantMethod && wantMethod.toUpperCase() !== method.toUpperCase()) {
-    return false
-  }
-  return entry.matcher instanceof RegExp
-    ? entry.matcher.test(path)
-    : path.includes(entry.matcher)
-}
+const legacyOverride = (entry: Override): SimulatorOverride => ({
+  status: entry.status ?? 500,
+  ...(entry.body === undefined ? {} : { body: entry.body }),
+  ...(entry.method === undefined ? {} : { method: entry.method }),
+  ...(entry.times === undefined ? {} : { times: entry.times }),
+  ...(entry.delayMs === undefined ? {} : { delayMs: entry.delayMs }),
+})
+
+const sharedMatcher = (matcher: SimulatorOverrideMatcher) =>
+  matcher instanceof RegExp
+    ? { regex: matcher.source, flags: matcher.flags }
+    : matcher
+
+const sharedMatcherKey = (matcher: Override["matcher"]) =>
+  typeof matcher === "string"
+    ? matcherKey(matcher)
+    : matcherKey(new RegExp(matcher.regex, matcher.flags))
 
 /**
  * Register (or replace) an override. An existing override with the same matcher
@@ -83,11 +82,7 @@ export function setSimulatorOverride(
   override: SimulatorOverride
 ): void {
   clearSimulatorOverride(matcher)
-  overrides.unshift({
-    matcher,
-    override,
-    remaining: override.times ?? Number.POSITIVE_INFINITY,
-  })
+  faults.setOverride({ matcher: sharedMatcher(matcher), ...override })
 }
 
 /** Remove a specific override (matched by its matcher's identity). */
@@ -95,14 +90,13 @@ export function clearSimulatorOverride(
   matcher: SimulatorOverrideMatcher
 ): void {
   const key = matcherKey(matcher)
-  for (let i = overrides.length - 1; i >= 0; i--) {
-    if (matcherKey(overrides[i].matcher) === key) overrides.splice(i, 1)
-  }
+  for (const entry of faults.listOverrides())
+    if (sharedMatcherKey(entry.matcher) === key) faults.clearOverride(entry.id)
 }
 
 /** Remove every active override (reset to the pure success scenario). */
 export function clearSimulatorOverrides(): void {
-  overrides.length = 0
+  faults.clearOverrides()
 }
 
 /** Snapshot of active overrides — handy for asserting state from a test. */
@@ -111,9 +105,9 @@ export function listSimulatorOverrides(): Array<{
   override: SimulatorOverride
   remaining: number
 }> {
-  return overrides.map((e) => ({
-    matcher: matcherKey(e.matcher),
-    override: e.override,
+  return faults.listOverrides().map((e) => ({
+    matcher: sharedMatcherKey(e.matcher),
+    override: legacyOverride(e),
     remaining: e.remaining,
   }))
 }
@@ -157,14 +151,6 @@ export function matchSimulatorOverride(
 ): SimulatorOverride | null {
   hydratePersistedOverrides()
 
-  for (let i = 0; i < overrides.length; i++) {
-    const entry = overrides[i]
-    if (!entryMatches(entry, path, method)) continue
-    if (entry.remaining !== Number.POSITIVE_INFINITY) {
-      entry.remaining -= 1
-      if (entry.remaining <= 0) overrides.splice(i, 1)
-    }
-    return entry.override
-  }
-  return null
+  const entry = faults.matchOverride(path, method)
+  return entry ? legacyOverride(entry) : null
 }

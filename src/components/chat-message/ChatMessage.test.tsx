@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { afterEach, describe, expect, it, vi } from "vitest"
 import ChatMessage from "./ChatMessage"
+import type { JSX } from "@solidjs/web"
 
 interface AvatarMockProps {
   children?: JSX.Element
@@ -12,7 +13,18 @@ interface AvatarMockProps {
 
 interface MessageActionsMockProps {
   canEdit?: boolean
+  canDelete?: boolean
+  canCopyUnformatted?: boolean
+  canCopy?: boolean
+  canEvaluate?: boolean
+  compact?: boolean
+  compactUser?: boolean
+  menuOnlyDocumentAction?: boolean
+  modelLabel?: string
+  timestampLabel?: string
   onEdit?: () => void
+  onDelete?: () => void
+  copyUnformattedSource?: string
 }
 
 vi.mock("@/components/ui/avatar", () => ({
@@ -55,15 +67,33 @@ vi.mock("@/lib/haptics", () => ({
 }))
 
 vi.mock("../MarkdownRenderer", () => ({
-  default: (props: { children?: unknown }) => <>{props.children}</>,
+  default: (props: { children?: JSX.Element }) => (
+    <div class="markdown-content">{props.children}</div>
+  ),
 }))
 
 vi.mock("./MessageActions", () => ({
   default: (props: MessageActionsMockProps) => (
-    <div data-testid="message-actions">
+    <div
+      data-testid="message-actions"
+      data-can-copy={String(props.canCopy !== false)}
+      data-can-evaluate={String(props.canEvaluate !== false)}
+      data-compact={String(props.compact === true)}
+      data-compact-user={String(props.compactUser === true)}
+      data-menu-only-document={String(props.menuOnlyDocumentAction === true)}
+      data-model-label={props.modelLabel}
+      data-timestamp-label={props.timestampLabel}
+      data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
+      data-copy-source={props.copyUnformattedSource}
+    >
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
+        </button>
+      )}
+      {props.canDelete !== false && (
+        <button data-testid="delete-button" onClick={() => props.onDelete?.()}>
+          Delete
         </button>
       )}
     </div>
@@ -71,17 +101,220 @@ vi.mock("./MessageActions", () => ({
 }))
 
 vi.mock("./MessagePartsRenderer", () => ({
-  default: () => <div data-testid="message-parts" />,
-}))
-
-vi.mock("./TypingIndicator", () => ({
-  default: () => <div data-testid="typing-indicator" />,
+  isGenUIPart: () => false,
+  default: (props: {
+    parts?: Array<{ type: string; content: string }>
+    header?: JSX.Element
+    footer?: JSX.Element
+    isMessageStreaming?: boolean
+  }) => (
+    <div
+      data-testid="message-parts"
+      data-streaming={String(!!props.isMessageStreaming)}
+    >
+      {props.header}
+      <span data-testid="message-parts-text">
+        {props.parts
+          ?.filter((part) => part.type === "text")
+          .map((part) => part.content)
+          .join("\n")}
+      </span>
+      {props.footer}
+    </div>
+  ),
 }))
 
 describe("ChatMessage", () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  // Regression: the transcript renderer was originally placed in the
+  // "no v2 parts" markdown fallback, but connector memories always arrive WITH
+  // outputParts — so the feature was dead on every real payload while the
+  // component's own unit tests passed. Assert through ChatMessage with parts.
+  it("renders a connector transcript as individual bubbles when output arrives as v2 parts", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "text",
+            content: "Marcus: hello there\nJordan: hi\nJordan: how are you?",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="chat:slack:channel"
+        sourceContext="#frontend"
+        menuProps={{ id: "connector-1" }}
+      />
+    ))
+
+    const transcript = container.querySelector(".connector-transcript")
+    expect(transcript).not.toBeNull()
+    expect(transcript?.getAttribute("data-platform")).toBe("slack")
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
+    // Jordan speaks twice in a row: named once, second bubble is a continuation.
+    expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
+    expect(
+      screen.queryByRole("img", { name: "Ditto assistant message" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("renders the connector provenance header as a chip, not bracket text", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "[slack \u00b7 #frontend \u00b7 2026-08-06 21:44]",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        source="chat:slack:channel"
+        menuProps={{ id: "connector-2" }}
+      />
+    ))
+
+    const chip = container.querySelector(".connector-header-chip")
+    expect(chip).not.toBeNull()
+    expect(chip?.textContent).toContain("#frontend")
+    expect(chip?.textContent).not.toContain("[")
+  })
+
+  it("preserves decoded sender boundaries, attachment rendering and message actions", () => {
+    const raw =
+      'author="Maya" | provider_user_id="1" | direction=peer | message="Status: ready"'
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: raw },
+          { type: "image", content: "/image.png" },
+        ]}
+        connectorMessages={[
+          { speaker: "Maya", text: "Status: ready", continuation: false },
+        ]}
+        connectorAttachments={[{ type: "image", content: "/image.png" }]}
+        source="chat:telegram:group"
+        sourceContext="Launch crew"
+        timestamp={new Date("2026-09-19T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "decoded-memory" }}
+      />
+    ))
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(1)
+    expect(container.querySelector(".connector-speaker")).toHaveTextContent(
+      "Maya"
+    )
+    expect(
+      container.querySelector(".connector-bubble .sr-only")
+    ).toHaveTextContent("Maya:")
+    expect(screen.getByText("Status: ready")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts")).toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-copy-source",
+      raw
+    )
+    expect(
+      screen.queryByRole("img", { name: "Ditto assistant message" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent).not.toContain("provider_user_id")
+  })
+
+  it("renders attachment-only imports without revealing the transport header", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: "[slack · #pricing · 2026-09-19 12:00]" },
+          { type: "image", content: "/image.png" },
+        ]}
+        connectorMessages={[]}
+        connectorAttachments={[{ type: "image", content: "/image.png" }]}
+        source="chat:slack:channel"
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "attachment-memory" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toBeInTheDocument()
+    expect(container.textContent).not.toContain("[slack")
+  })
+
+  it("leaves a non-connector source on the normal markdown path", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Marcus: hello there" }]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        source="claude-code"
+        menuProps={{ id: "plain-1" }}
+      />
+    ))
+    expect(container.querySelector(".connector-transcript")).toBeNull()
+  })
+
+  it("renders the workflow suggestion under the reply, inside the reply's row", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Done." }]}
+        timestamp={new Date("2026-09-30T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "pair-1" }}
+        afterReply={<div data-testid="after-reply" />}
+      />
+    ))
+    const row = container.querySelector(".chat-message-row.is-assistant")!
+    const after = screen.getByTestId("after-reply")
+    expect(row).toContainElement(after)
+    // Last in the row: below the bubble and its utility rail.
+    expect(row.lastElementChild).toBe(after)
+    expect(
+      row
+        .querySelector(".chat-message-bubble")!
+        .compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("reports copyable rendered Markdown to the message actions", async () => {
+    render(() => (
+      <ChatMessage
+        content="# Launch plan"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "markdown-copy-1" }}
+      />
+    ))
+
+    await vi.waitFor(() => {
+      expect(screen.getByTestId("message-actions")).toHaveAttribute(
+        "data-can-copy-unformatted",
+        "true"
+      )
+    })
+  })
+
+  it("does not report non-Markdown assistant content as copyable Markdown", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "image",
+            content: "https://example.com/generated-image.png",
+          },
+        ]}
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "image-only-1" }}
+      />
+    ))
+
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy-unformatted",
+      "false"
+    )
   })
 
   it("uses the provided profile avatar for user messages", () => {
@@ -115,6 +348,44 @@ describe("ChatMessage", () => {
 
     const banner = screen.getByTestId("agent-memory-banner")
     expect(banner).toHaveTextContent("Saved to memory by claude-code")
+    expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
+  })
+
+  it("uses recorded MCP branding without a rollout flag", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved task decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        memoryMetadata={{
+          _dittoMCPSession: true,
+          _dittoMCPHarness: { id: "codex", evidence: "initialize" },
+        }}
+        menuProps={{ id: "mcp-recorded" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by Codex"
+    )
+  })
+
+  it("preserves the reported source on legacy MCP records without client metadata", () => {
+    render(() => (
+      <ChatMessage
+        content="Unidentified client decision."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="codex"
+        memoryMetadata={{ _dittoMCPSession: true }}
+        menuProps={{ id: "mcp-unidentified" }}
+      />
+    ))
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by codex"
+    )
   })
 
   it("labels a default 'mcp' source generically in the provenance banner", () => {
@@ -206,6 +477,136 @@ describe("ChatMessage", () => {
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 
+  it("heads a starting reply with its start line, and not a finished one", () => {
+    const decision = {
+      model: "openai/gpt-6-luna",
+      effort: "low",
+      candidates: ["openai/gpt-6-luna"],
+      level: "quick",
+      tier: "fast",
+      reason: "simple",
+    }
+    const { unmount } = render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Hel" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    const status = screen.getByTestId("reply-start-line")
+    // Passed as the renderer's header, which it draws above Details and the
+    // answer (covered in MessagePartsRenderer.test).
+    expect(
+      status.compareDocumentPosition(screen.getByTestId("message-parts-text")) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    unmount()
+
+    // A finished reply keeps the details in its ⋯ menu, not on the reply.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        autoDecision={decision}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
+  // DITTO-1938: a pending row whose turn the server already completed (the
+  // slot bridging to its durable row) renders as finished, so the compact
+  // layout keeps the answer below Details. It stays optimistic: its id is not
+  // a durable pair, so it still offers no actions.
+  it("renders a completed pending reply as finished but keeps it optimistic", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        isStreaming={false}
+        outputParts={[{ type: "text", content: "Ditto QA seed page" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "false"
+    )
+    expect(screen.queryByTestId("message-actions")).toBeNull()
+  })
+
+  it("treats an optimistic reply as streaming unless told otherwise", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-10-31T14:14:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[{ type: "text", content: "Ditto QA" }]}
+        menuProps={{ id: "remote-turn-1" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toHaveAttribute(
+      "data-streaming",
+      "true"
+    )
+  })
+
+  it("shows Auto's choice before the reply's first part", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        autoDecision={{
+          model: "openai/gpt-6-luna",
+          effort: "low",
+          candidates: ["openai/gpt-6-luna"],
+          level: "quick",
+          tier: "fast",
+          reason: "simple",
+        }}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-line")).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+  })
+
+  it("starts a reply with typing dots before anything else arrives", () => {
+    // A hand-picked model sends no Auto notice: the dots alone say Ditto is
+    // on it, so the pending reply is never an empty card.
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isOptimistic
+        outputParts={[]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.getByTestId("reply-start-dots")).toBeInTheDocument()
+    expect(screen.queryByTestId("auto-decision-tier")).toBeNull()
+  })
+
+  it("draws no start line on a finished reply", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        outputParts={[{ type: "text", content: "Hello" }]}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+    expect(screen.queryByTestId("reply-start-line")).toBeNull()
+  })
+
   it("offers Edit on the latest user message pair", () => {
     render(() => (
       <ChatMessage
@@ -218,6 +619,101 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+  })
+
+  it("offers Edit and Delete to the message author", () => {
+    render(() => (
+      <ChatMessage
+        content="My shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-a"
+        isLatestMessagePair
+        menuProps={{ id: "message-own" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("offers Delete but not Edit to an explicit company owner/admin", () => {
+    render(() => (
+      <ChatMessage
+        content="A member's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="company-admin"
+        canModerate
+        isLatestMessagePair
+        menuProps={{ id: "message-moderated" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("hides Edit and Delete on a peer-authored message", () => {
+    render(() => (
+      <ChatMessage
+        content="A teammate's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-peer" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("delete-button")).not.toBeInTheDocument()
+  })
+
+  it("keeps legacy rows without author identity mutable", () => {
+    render(() => (
+      <ChatMessage
+        content="Legacy message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-legacy" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("forwards the concrete graph through Delete and Edit", () => {
+    render(() => (
+      <ChatMessage
+        content="Shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-a"
+        authorUID="member-a"
+        kgID="app_company_owner"
+        isLatestMessagePair
+        menuProps={{ id: "message-shared" }}
+      />
+    ))
+
+    screen.getByTestId("delete-button").click()
+    expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
+      kgID: "app_company_owner",
+    })
+
+    screen.getByTestId("edit-button").click()
+    expect(beginMessageEditMock).toHaveBeenCalledWith(
+      "message-shared",
+      "Shared message",
+      "app_company_owner"
+    )
   })
 
   it("starts a transactional edit and refocuses the input", () => {
@@ -291,5 +787,339 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+})
+
+describe("gen UI provenance chip", () => {
+  // The durable path: the backend stamps a2ui on the pair's first text part
+  // (backend#2224) and the bubble reads it — no in-memory record needed, so
+  // the chip survives a reload.
+  it("renders the chip from the pair's a2ui echo", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "Hold the launch.",
+            a2ui: {
+              uiId: "call_777",
+              actionId: "hold",
+              cardTitle: "Review the launch checklist",
+              actionLabel: "Hold",
+            },
+          },
+        ]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-echo-1" }}
+      />
+    ))
+    const chip = container.querySelector("[data-gen-ui-provenance]")
+    expect(chip).not.toBeNull()
+    expect(chip?.textContent).toContain("Review the launch checklist")
+    expect(chip?.textContent).toContain("Hold")
+  })
+
+  it("labels an echo without display copy from history, else generically", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[
+          {
+            type: "text",
+            content: "Hold the launch.",
+            a2ui: { uiId: "call_unknown" },
+          },
+        ]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-echo-2" }}
+      />
+    ))
+    expect(
+      container.querySelector("[data-gen-ui-provenance]")?.textContent
+    ).toContain("Answered a card")
+  })
+
+  it("shows no chip on assistant messages or unmarked user turns", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        inputParts={[{ type: "text", content: "plain message" }]}
+        timestamp={new Date("2026-08-28T12:00:00Z")}
+        isUser={true}
+        menuProps={{ id: "pair-plain" }}
+      />
+    ))
+    expect(container.querySelector("[data-gen-ui-provenance]")).toBeNull()
+  })
+})
+
+describe("assistant outcome and action presentation", () => {
+  afterEach(cleanup)
+
+  it("labels metadata-only saved history as unknown and removes empty copy/ratings", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "seed_memories", content: '{"memories":[]}' }]}
+        timestamp={new Date("2026-09-19T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "metadata-only" }}
+      />
+    ))
+    expect(screen.getByTestId("response-outcome-unknown")).toHaveTextContent(
+      "No reply was saved."
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-evaluate",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact",
+      "true"
+    )
+  })
+
+  it("does not announce an unavailable historical answer during streaming", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "reasoning", content: "Considering", isStreaming: true },
+        ]}
+        timestamp={new Date()}
+        isUser={false}
+        isOptimistic
+        menuProps={{ id: "pending" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId("message-actions")).not.toBeInTheDocument()
+  })
+
+  it("keeps textless artifacts evaluable without offering empty text copy", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "file-result",
+              output: '{"artifact_id":"file-1"}',
+            },
+          },
+        ]}
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "artifact-only" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-evaluate",
+      "true"
+    )
+  })
+})
+
+describe("compact conversation metadata", () => {
+  afterEach(cleanup)
+
+  it("keeps ordinary prompt metadata in More without a separate timestamp", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser
+        isLatestMessagePair
+        menuProps={{ id: "compact-prompt" }}
+      />
+    ))
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "has-compact-message-meta"
+    )
+    expect(container.querySelector(".chat-message-timestamp")).toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact-user",
+      "true"
+    )
+    expect(
+      screen.getByTestId("message-actions").getAttribute("data-timestamp-label")
+    ).toBeTruthy()
+  })
+
+  it("places one compact action footer after a legacy answer with empty output parts", () => {
+    render(() => (
+      <ChatMessage
+        content="legacy answer"
+        outputParts={[]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "legacy-empty-parts" }}
+      />
+    ))
+
+    const answer = screen.getByText("legacy answer")
+    const actions = screen.getAllByTestId("message-actions")
+    expect(actions).toHaveLength(1)
+    expect(actions[0]).toHaveAttribute("data-can-copy", "true")
+    expect(actions[0]).toHaveAttribute("data-compact", "true")
+    expect(actions[0]).toHaveAttribute("data-compact-user", "false")
+    expect(
+      answer.compareDocumentPosition(actions[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0)
+  })
+
+  it("keeps the answer without a Ditto byline and puts the exact model in menu metadata", () => {
+    const model = "moonshotai/kimi-k2.6"
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: "Hello back." },
+          { type: "token_usage", content: JSON.stringify({ model }) },
+        ]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "compact-answer" }}
+      />
+    ))
+    expect(container.querySelector(".v2-response-byline")).toBeNull()
+    expect(screen.getByText("Hello back.")).toBeVisible()
+    expect(container.querySelector(".chat-message-timestamp")).toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-model-label",
+      model
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-menu-only-document",
+      "true"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact",
+      "true"
+    )
+  })
+
+  it("preserves shared sender attribution and timestamp", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        content="Shared update"
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser
+        senderTag={{ uid: "peer", label: "@maya", resolved: true }}
+        menuProps={{ id: "shared-update" }}
+      />
+    ))
+    expect(screen.getByTestId("sender-tag")).toHaveTextContent("@maya")
+    expect(container.querySelector(".chat-message-timestamp")).not.toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact-user",
+      "false"
+    )
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "has-compact-message-meta"
+    )
+  })
+
+  it.each(["chat:slack:channel", "realtime", "artifact_edit", "onboarding"])(
+    "preserves the existing metadata mode for %s",
+    (source) => {
+      const { container } = render(() => (
+        <ChatMessage
+          content="Special message"
+          timestamp={new Date("2026-09-21T12:00:00Z")}
+          isUser
+          source={source}
+          menuProps={{ id: `special-${source}` }}
+        />
+      ))
+      expect(container.querySelector(".chat-message-timestamp")).not.toBeNull()
+      expect(screen.getByTestId("message-actions")).toHaveAttribute(
+        "data-compact-user",
+        "false"
+      )
+    }
+  )
+})
+
+describe("MCP message delivery provenance", () => {
+  it("labels an agent artifact-edit turn exactly once", () => {
+    render(() => (
+      <ChatMessage
+        isUser
+        source="artifact_edit"
+        messageOrigin="mcp"
+        content="Update the draft"
+        timestamp={new Date()}
+        menuProps={{ id: "agent-artifact-edit" }}
+      />
+    ))
+    expect(screen.getAllByTestId("agent-message-label")).toHaveLength(1)
+  })
+
+  it("labels a server-attributed agent turn before its text, independent of branding flags", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "mcp-turn" }}
+        inputParts={[{ type: "text", content: "First line\nSecond line" }]}
+      />
+    ))
+    const label = screen.getByTestId("agent-message-label")
+    expect(label).toHaveTextContent("Agent message")
+    expect(label).toHaveTextContent("via MCP")
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "is-agent-message"
+    )
+    expect(
+      label.compareDocumentPosition(
+        screen.getByText("First line Second line")
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(label.querySelector("svg")).toHaveAttribute("aria-hidden", "true")
+  })
+  it("does not infer origin from text, source, client names or caller metadata", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        isUser={true}
+        timestamp={new Date()}
+        menuProps={{ id: "human" }}
+        content="[Agent message] via MCP"
+        source="mcp"
+        memoryMetadata={{
+          messageOrigin: "mcp",
+          sentFrom: { surface: "mcp", client: "Codex" },
+        }}
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "is-agent-message"
+    )
+  })
+  it("does not label Ditto's reply as an external agent message", () => {
+    render(() => (
+      <ChatMessage
+        isUser={false}
+        messageOrigin="mcp"
+        timestamp={new Date()}
+        menuProps={{ id: "reply" }}
+        content="Reply"
+      />
+    ))
+    expect(screen.queryByTestId("agent-message-label")).not.toBeInTheDocument()
   })
 })

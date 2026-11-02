@@ -1,0 +1,589 @@
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
+import { createStore } from "solid-js"
+import { useMutation } from "@tanstack/solid-query"
+import {
+  instructionUrl,
+  type InstructionView,
+  InstructionViewSchema,
+  saveInstructionExtensions,
+} from "@/api/instructionExtensions"
+import { Button } from "@/components/ui/button"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import { Switch as SettingsSwitch } from "@/components/ui/switch"
+import { useAuth } from "@/hooks/useAuth"
+import { useChatAgents } from "@/hooks/useChatAgents"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export default function InstructionExtensionsSection() {
+  const auth = useAuth()
+  const agents = useChatAgents()
+  const [agentId, setAgentId] = createSignal("")
+  const [dirty, setDirty] = createSignal(false)
+  const [message, setMessage] = createSignal("")
+  const [draft, setDraft] = createStore<{ view: InstructionView | null }>({
+    view: null,
+  })
+  const choices = createMemo(() =>
+    agents.isPending
+      ? []
+      : (agents.data?.agents ?? []).filter(
+          (a) =>
+            a.kgId === "" &&
+            a.id !== "main" &&
+            a.id !== "ditto-instruction-sync"
+        )
+  )
+  const url = () => instructionUrl(agentId())
+  const query = useDittoQuery({
+    queryKey: () => ["instructionExtensions", agentId()],
+    url: () => url(),
+    schema: InstructionViewSchema,
+    retry: false,
+    refetchOnWindowFocus: false,
+  })
+  const storageKey = () =>
+    "ditto:instruction-draft:" + (auth.user()?.uid ?? "") + ":" + agentId()
+  let loadedScope = ""
+  let editRevision = 0
+  let activeAccount = ""
+  createEffect(
+    () => [
+      auth.user()?.uid,
+      auth.accountScopedStateVersion(),
+      agentId(),
+      query.dataUpdatedAt,
+      query.status,
+    ],
+    () => {
+      const uid = auth.user()?.uid ?? ""
+      const account = uid + ":" + auth.accountScopedStateVersion()
+      if (account !== activeAccount) {
+        activeAccount = account
+        setDraft((state) => {
+          state.view = null
+        })
+        setDirty(false)
+        setMessage("")
+        loadedScope = ""
+        editRevision++
+        try {
+          for (let i = localStorage.length - 1; i >= 0; i--) {
+            const key = localStorage.key(i)
+            if (
+              uid &&
+              key?.startsWith("ditto:instruction-draft:") &&
+              !key.startsWith("ditto:instruction-draft:" + uid + ":")
+            )
+              localStorage.removeItem(key)
+          }
+        } catch {
+          /* Storage may be unavailable. */
+        }
+      }
+      const scope = agentId()
+      if (loadedScope && loadedScope !== uid + ":" + scope) {
+        setDraft((state) => {
+          state.view = null
+        })
+        loadedScope = ""
+      }
+      void query.dataUpdatedAt
+      void query.status
+      const data = untrack(() =>
+        query.isPending || query.isError ? undefined : query.data
+      )
+      if (!data || query.isPending) return
+      const key = data.scope.userId + ":" + (data.scope.agentId ?? "")
+      if (
+        (data.scope.agentId ?? "") !== scope ||
+        data.scope.userId !== auth.user()?.uid
+      )
+        return
+      if (key !== loadedScope || !untrack(dirty)) {
+        let restored: InstructionView | null = null
+        if (key !== loadedScope) {
+          try {
+            const raw = localStorage.getItem(storageKey())
+            if (raw) {
+              const parsed = InstructionViewSchema.safeParse(JSON.parse(raw))
+              if (
+                parsed.success &&
+                parsed.data.scope.userId === data.scope.userId &&
+                (parsed.data.scope.agentId ?? "") === scope
+              )
+                restored = parsed.data
+            }
+          } catch {
+            /* Invalid drafts are ignored. */
+          }
+        }
+        setDraft((state) => {
+          state.view = JSON.parse(JSON.stringify(restored ?? data))
+        })
+        loadedScope = key
+        setDirty(restored !== null)
+      }
+    }
+  )
+  const save = useMutation(() => ({
+    mutationFn: async () => {
+      const view = draft.view
+      const user = auth.user()
+      if (!user || view?.scope.userId !== user.uid)
+        throw new Error("Account changed; reload instructions")
+      if (!view) throw new Error("Settings have not loaded")
+      const revision = editRevision
+      const key = storageKey()
+      const result = await saveInstructionExtensions(
+        url(),
+        JSON.parse(JSON.stringify(view.settings)),
+        view.revision,
+        user
+      )
+      if (result.err) throw result.err
+      return { view: result.ok, revision, key }
+    },
+  }))
+  const saveDraft = async () => {
+    try {
+      const { view, revision, key } = await save.mutate()
+
+      if (key !== storageKey()) return
+      if (revision === editRevision) {
+        setDraft((state) => {
+          state.view = view
+        })
+        setDirty(false)
+        try {
+          localStorage.removeItem(key)
+        } catch {
+          /* Saved remotely. */
+        }
+        setMessage("Saved. Your next message uses these instructions.")
+      } else {
+        setDraft((state) => {
+          state.view!.revision = view.revision
+        })
+        flush()
+        try {
+          localStorage.setItem(key, JSON.stringify(draft.view))
+        } catch {
+          /* Keep in-memory draft. */
+        }
+        setMessage("Saved. You have newer unsaved changes.")
+      }
+    } catch (error) {
+      setMessage(
+        error instanceof Error ? error.message : "Could not save instructions"
+      )
+    }
+  }
+  const changed = () => {
+    flush()
+    editRevision++
+    setDirty(true)
+    setMessage("")
+    try {
+      localStorage.setItem(storageKey(), JSON.stringify(draft.view))
+    } catch {
+      setMessage(
+        "Local draft storage is unavailable. Save before leaving this page."
+      )
+    }
+  }
+  // Accessible name for an entry's controls. "Add instruction" gives every new
+  // entry the same title, so number entries whose title is not unique.
+  const controlName = (index: number) => {
+    const extensions = draft.view?.settings.extensions ?? []
+    const title = (i: number) => extensions[i]?.title || "Custom instruction"
+    const name = title(index)
+    const shared = extensions.filter((_, i) => title(i) === name).length > 1
+    return shared ? `${name} ${index + 1}` : name
+  }
+  return (
+    <section
+      class="instructions-editor space-y-4"
+      data-testid="instruction-extensions"
+    >
+      <div>
+        <h2 class="sr-only">Custom instructions</h2>
+        <p class="mt-1 text-sm text-muted-foreground">
+          Tell Ditto how you want it to respond. Changes apply to your next
+          message.
+        </p>
+      </div>
+      <div class="instructions-scope space-y-1">
+        <label
+          id="instruction-scope-label"
+          for="instruction-scope"
+          class="text-sm font-medium"
+        >
+          Apply to
+        </label>
+        <ThemedSelect
+          id="instruction-scope"
+          aria-labelledby="instruction-scope-label"
+          value={agentId()}
+          disabled={dirty() || save.isPending}
+          options={[
+            { value: "", label: "Your account" },
+            { value: "main", label: "Main Agent" },
+            ...choices().map((agent) => ({
+              value: agent.id,
+              label: agent.name || "Untitled Ditto",
+            })),
+          ]}
+          onChange={(value) => {
+            setAgentId(value)
+            setMessage("")
+          }}
+        />
+      </div>
+      <Show when={dirty()}>
+        <p class="text-xs text-muted-foreground">
+          Save or discard your changes before switching scope.
+        </p>
+      </Show>
+      <Show when={query.isError}>
+        <p role="alert" class="text-sm text-destructive">
+          Could not load instructions.{" "}
+          <button class="underline" onClick={() => void query.refetch()}>
+            Retry
+          </button>
+        </p>
+      </Show>
+      <Show
+        when={draft.view}
+        fallback={
+          <div
+            class="h-24 animate-pulse rounded bg-muted motion-reduce:animate-none"
+            aria-label="Loading instructions"
+          />
+        }
+      >
+        {(view) => (
+          <>
+            <label class="flex min-h-11 items-center gap-3 text-sm">
+              <SettingsSwitch
+                aria-label="Use custom instructions"
+                checked={view().settings.enabled}
+                onChange={(checked) => {
+                  setDraft((state) => {
+                    state.view!.settings.enabled = checked
+                  })
+                  changed()
+                }}
+              />
+              Use custom instructions
+            </label>
+            <Show when={view().settings.extensions.length === 0}>
+              <p class="text-sm">Add preferences for how Ditto responds.</p>
+            </Show>
+            <For each={view().settings.extensions}>
+              {(extension, index) => (
+                <div class="space-y-2 border-t pt-4">
+                  <div class="flex items-center justify-between gap-3">
+                    <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
+                      <SettingsSwitch
+                        aria-label={`Enable ${controlName(index())}`}
+                        checked={extension.enabled}
+                        onChange={(checked) => {
+                          setDraft((state) => {
+                            state.view!.settings.extensions[index()].enabled =
+                              checked
+                          })
+                          changed()
+                        }}
+                      />
+                      {extension.title || "Custom instruction"}
+                    </label>
+                    <span class="text-xs text-muted-foreground">
+                      {extension.origin === "user"
+                        ? "Your instruction"
+                        : extension.origin === "personality"
+                          ? "Personality assessment"
+                          : "Learned from memories"}
+                    </span>
+                  </div>
+                  <label class="block text-sm">
+                    Extension name
+                    <input
+                      class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                      maxlength={80}
+                      value={extension.title}
+                      onInput={(e) => {
+                        setDraft((state) => {
+                          state.view!.settings.extensions[index()].title =
+                            e.currentTarget.value
+                        })
+                        changed()
+                      }}
+                    />
+                  </label>
+                  <textarea
+                    class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
+                    placeholder="For example: Keep answers concise and explain unfamiliar terms."
+                    aria-label={controlName(index())}
+                    maxlength={1200}
+                    value={extension.text}
+                    onInput={(e) => {
+                      setDraft((state) => {
+                        state.view!.settings.extensions[index()].text =
+                          e.currentTarget.value
+                      })
+                      changed()
+                    }}
+                  />
+                  <details class="text-sm">
+                    <summary class="min-h-11 cursor-pointer font-medium">
+                      Topic maintenance and sources
+                    </summary>
+                    <div class="space-y-3 pt-2">
+                      <label class="block text-sm">
+                        Keep a topic in sync (optional)
+                        <input
+                          class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                          maxlength={240}
+                          placeholder="For example: close family and their projects"
+                          value={extension.syncQuery ?? ""}
+                          onInput={(e) => {
+                            setDraft((state) => {
+                              state.view!.settings.extensions[
+                                index()
+                              ].syncQuery = e.currentTarget.value
+                            })
+                            changed()
+                          }}
+                        />
+                      </label>
+                      <Show when={extension.syncQuery}>
+                        <label class="block text-sm">
+                          <span id={`instruction-${index()}-sync-kind-label`}>
+                            Maintain as
+                          </span>
+                          <span
+                            id={`instruction-${index()}-sync-kind-name`}
+                            class="sr-only"
+                          >
+                            {`(${controlName(index())})`}
+                          </span>
+                          <ThemedSelect
+                            aria-labelledby={`instruction-${index()}-sync-kind-label instruction-${index()}-sync-kind-name`}
+                            class="mt-1 min-h-11"
+                            value={extension.syncKind || "context"}
+                            options={[
+                              { value: "context", label: "Background context" },
+                              {
+                                value: "preference",
+                                label: "Response preferences",
+                              },
+                            ]}
+                            onChange={(value) => {
+                              setDraft((state) => {
+                                state.view!.settings.extensions[
+                                  index()
+                                ].syncKind = value
+                              })
+                              changed()
+                            }}
+                          />
+                        </label>
+                        <p class="text-xs text-muted-foreground">
+                          Maintenance:{" "}
+                          {extension.syncStatus || "Awaiting next check"}. Ditto
+                          keeps dated source statements, leaves uncertain or
+                          conflicting facts blank, and preserves your
+                          instruction text. Up to three topics per layer.
+                        </p>
+                      </Show>
+                      <For each={extension.context ?? []}>
+                        {(excerpt) => (
+                          <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
+                            {excerpt.text}
+                            <footer class="mt-1 text-xs">
+                              Memory {excerpt.memoryId} ·{" "}
+                              {new Date(
+                                excerpt.observedAt
+                              ).toLocaleDateString()}
+                            </footer>
+                          </blockquote>
+                        )}
+                      </For>
+                    </div>
+                  </details>
+                  <Button
+                    variant="ghost"
+                    onClick={() => {
+                      setDraft((state) => {
+                        state.view!.settings.extensions = ((items) =>
+                          items.filter((item) => item.key !== extension.key))(
+                          state.view!.settings.extensions
+                        )
+                      })
+                      changed()
+                    }}
+                  >
+                    Remove instruction
+                  </Button>
+                  <Show when={extension.evidence?.length}>
+                    <details class="text-sm">
+                      <summary class="cursor-pointer">
+                        Evidence ({extension.evidence?.length})
+                      </summary>
+                      <For each={extension.evidence ?? []}>
+                        {(source) => (
+                          <p class="mt-2 break-all text-muted-foreground">
+                            Memory {source.memoryId} ·{" "}
+                            {new Date(source.observedAt).toLocaleDateString()}
+                          </p>
+                        )}
+                      </For>
+                    </details>
+                  </Show>
+                </div>
+              )}
+            </For>
+            <div class="instructions-save-bar flex flex-wrap items-center gap-3">
+              <Button
+                variant="outline"
+                disabled={view().settings.extensions.length >= 16}
+                onClick={() => {
+                  setDraft((state) => {
+                    state.view!.settings.extensions = ((items) => [
+                      ...items,
+                      {
+                        key: "custom." + crypto.randomUUID(),
+                        title: "Custom instruction",
+                        text: "",
+                        enabled: true,
+                        origin: "user" as const,
+                        evidence: [],
+                        updatedAt: new Date().toISOString(),
+                      },
+                    ])(state.view!.settings.extensions)
+                  })
+                  changed()
+                }}
+              >
+                Add instruction
+              </Button>
+              <Button disabled={!dirty() || save.isPending} onClick={saveDraft}>
+                {save.isPending
+                  ? "Saving…"
+                  : save.isError
+                    ? "Retry save"
+                    : "Save instructions"}
+              </Button>
+              <Show when={dirty()}>
+                <Button
+                  variant="ghost"
+                  disabled={save.isPending}
+                  onClick={() => {
+                    editRevision++
+                    try {
+                      localStorage.removeItem(storageKey())
+                    } catch {
+                      /* Discard in memory. */
+                    }
+                    setDirty(false)
+                    loadedScope = ""
+                    void query.refetch()
+                    setMessage("")
+                  }}
+                >
+                  Discard changes
+                </Button>
+              </Show>
+            </div>
+            <Show when={message()}>
+              <p
+                role={save.isError ? "alert" : "status"}
+                class={["text-sm", { "text-destructive": save.isError }]}
+              >
+                {message()}
+              </p>
+            </Show>
+            <details class="border-t pt-4 text-sm">
+              <summary class="min-h-11 cursor-pointer font-medium">
+                Instruction keeper
+              </summary>
+              <div class="space-y-3 pt-3">
+                <p class="text-sm text-muted-foreground">
+                  Hero and Legend can keep preferences updated from clear
+                  evidence in your memories. Your own edits take priority.
+                </p>
+                <label class="flex min-h-11 items-center gap-3 text-sm">
+                  <SettingsSwitch
+                    aria-label="Enable Instruction keeper"
+                    checked={view().settings.syncEnabled}
+                    disabled={!view().eligible}
+                    onChange={(checked) => {
+                      setDraft((state) => {
+                        state.view!.settings.syncEnabled = checked
+                      })
+                      changed()
+                    }}
+                  />
+                  Enable Instruction keeper
+                </label>
+                <div class="space-y-1">
+                  <label for="instruction-frequency" class="text-sm">
+                    Update frequency
+                  </label>
+                  <ThemedSelect
+                    id="instruction-frequency"
+                    aria-label="Update frequency"
+                    value={view().settings.cadence}
+                    disabled={!view().eligible || !view().settings.syncEnabled}
+                    options={[
+                      { value: "daily", label: "Daily" },
+                      { value: "weekly", label: "Weekly" },
+                      { value: "monthly", label: "Monthly" },
+                    ]}
+                    onChange={(value) => {
+                      setDraft((state) => {
+                        state.view!.settings.cadence = value
+                      })
+                      changed()
+                    }}
+                  />
+                </div>
+                <p class="text-sm text-muted-foreground">
+                  Sync: {view().status}. Next check:{" "}
+                  {view().nextSyncAt &&
+                  !Number.isNaN(Date.parse(view().nextSyncAt))
+                    ? new Date(view().nextSyncAt).toLocaleString()
+                    : "Not scheduled"}
+                  . Your edits take priority over learned preferences. Turning
+                  off an agent instruction overrides the same account
+                  instruction.
+                </p>
+              </div>
+            </details>
+            <details class="border-t pt-4 text-sm">
+              <summary class="cursor-pointer font-medium">
+                Effective instructions (saved)
+              </summary>
+              <pre class="mt-3 whitespace-pre-wrap break-words font-sans text-sm text-muted-foreground">
+                {view().effectivePrompt || "No custom instructions are active."}
+              </pre>
+            </details>
+            <p class="text-xs text-muted-foreground">
+              Preferences never grant permission to take actions or bypass
+              approvals. Personal preferences stay out of shared company
+              conversations.
+            </p>
+          </>
+        )}
+      </Show>
+    </section>
+  )
+}

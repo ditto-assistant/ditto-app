@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
-import { toast } from "sonner-solid"
+import { toast } from "@/lib/toast"
 import {
   AgentAccount,
   AgentAccountListResponseSchema,
@@ -14,6 +14,7 @@ import {
   UpdateAgentInput,
 } from "@/api/agentAccounts"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
 
@@ -26,6 +27,7 @@ export function getAgentDisplayName(
 }
 
 export function useClaimAgentAccount() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -40,12 +42,12 @@ export function useClaimAgentAccount() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENTS_QUERY_KEY] })
-      toast.success("Agent account claimed")
+      toast.success(t(msg("Agent account claimed")))
       // The claimed agent surfaces as an external session thread.
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to claim agent account")
+      toast.error(error.message || t(msg("Failed to claim agent account")))
     },
   }))
 }
@@ -63,6 +65,7 @@ function useAgentLifecycleMutation(
   action: (agentId: string) => Promise<Result<AgentAccount>>,
   options: { successMessage: string; failureMessage: string }
 ) {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -77,32 +80,32 @@ function useAgentLifecycleMutation(
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENTS_QUERY_KEY] })
-      toast.success(options.successMessage)
+      toast.success(t(options.successMessage))
     },
     onError: (error: Error) => {
-      toast.error(error.message || options.failureMessage)
+      toast.error(error.message || t(options.failureMessage))
     },
   }))
 }
 
 export function usePauseAgentAccount() {
   return useAgentLifecycleMutation(pauseAgentAccount, {
-    successMessage: "Agent paused",
-    failureMessage: "Failed to pause agent",
+    successMessage: msg("Agent paused"),
+    failureMessage: msg("Failed to pause agent"),
   })
 }
 
 export function useResumeAgentAccount() {
   return useAgentLifecycleMutation(resumeAgentAccount, {
-    successMessage: "Agent resumed",
-    failureMessage: "Failed to resume agent",
+    successMessage: msg("Agent resumed"),
+    failureMessage: msg("Failed to resume agent"),
   })
 }
 
 export function useRevokeAgentAccount() {
   return useAgentLifecycleMutation(revokeAgentAccount, {
-    successMessage: "Agent revoked",
-    failureMessage: "Failed to revoke agent",
+    successMessage: msg("Agent revoked"),
+    failureMessage: msg("Failed to revoke agent"),
   })
 }
 
@@ -112,6 +115,7 @@ export interface UpdateAgentVariables {
 }
 
 export function useUpdateAgentAccount() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -128,7 +132,7 @@ export function useUpdateAgentAccount() {
       queryClient.invalidateQueries({ queryKey: [AGENTS_QUERY_KEY] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update agent")
+      toast.error(error.message || t(msg("Failed to update agent")))
     },
   }))
 }
@@ -150,6 +154,7 @@ export interface SetAgentThreadsVariables {
 }
 
 export function useSetAgentThreads() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
@@ -173,10 +178,10 @@ export function useSetAgentThreads() {
       queryClient.invalidateQueries({
         queryKey: [AGENT_THREADS_QUERY_KEY, variables.id],
       })
-      toast.success("Readable threads updated")
+      toast.success(t(msg("Readable threads updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || "Failed to update readable threads")
+      toast.error(error.message || t(msg("Failed to update readable threads")))
     },
   }))
 }

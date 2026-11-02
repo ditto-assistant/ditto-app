@@ -1,5 +1,5 @@
-import { createRoot } from "solid-js"
-import { createStore, produce } from "solid-js/store"
+import { createRoot, flush } from "solid-js"
+import { createStore, reconcile } from "solid-js"
 import { DEFAULT_CHAT_SCROLL_SELECTOR } from "@/lib/chat-scroll"
 
 export interface MessageHeightFreeze {
@@ -53,51 +53,52 @@ const {
       }
     }
 
-    setFreezes(next)
+    setFreezes(reconcile(next))
+    // Freeze the measured layout before the caller changes the viewport width.
+    flush()
   }
 
   const finalizeFreezes = (selector = DEFAULT_CHAT_SCROLL_SELECTOR) => {
     const container = resolveContainer(selector)
     if (!container) return
 
-    setFreezes(
-      produce((state) => {
-        for (const messageId of Object.keys(state)) {
-          const row = container.querySelector<HTMLElement>(
-            `${MESSAGE_PAIR_SELECTOR}[data-message-id="${escapeMessageId(messageId)}"]`
-          )
-          if (!row) {
-            delete state[messageId]
-            continue
-          }
-
-          const freeze = state[messageId]
-          if (!freeze || freeze.expanded) {
-            delete state[messageId]
-            continue
-          }
-
-          const naturalHeight = row.scrollHeight
-          if (naturalHeight > freeze.height + 1) {
-            freeze.overflow = true
-          } else {
-            delete state[messageId]
-          }
+    setFreezes((state) => {
+      for (const messageId of Object.keys(state)) {
+        const row = container.querySelector<HTMLElement>(
+          `${MESSAGE_PAIR_SELECTOR}[data-message-id="${escapeMessageId(messageId)}"]`
+        )
+        if (!row) {
+          delete state[messageId]
+          continue
         }
-      })
-    )
+
+        const freeze = state[messageId]
+        if (!freeze || freeze.expanded) {
+          delete state[messageId]
+          continue
+        }
+
+        const naturalHeight = row.scrollHeight
+        if (naturalHeight > freeze.height + 1) {
+          freeze.overflow = true
+        } else {
+          delete state[messageId]
+        }
+      }
+    })
+    flush()
   }
 
   const expandMessage = (messageId: string) => {
-    setFreezes(
-      produce((state) => {
-        delete state[messageId]
-      })
-    )
+    setFreezes((state) => {
+      delete state[messageId]
+    })
+    flush()
   }
 
   const clearFreezes = () => {
-    setFreezes({})
+    setFreezes(reconcile({}))
+    flush()
   }
 
   return {

@@ -1,7 +1,10 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
+import type { ConversationSurfaceContext } from "@/api/sessions"
 import { routes } from "@/firebaseConfig"
-import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
+import type { ConversationStart } from "@/lib/conversationStart"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -9,7 +12,6 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
-import { addSimulatorConversation } from "@/simulator/mockChatState"
 import type { PromptContentType } from "@/types/content"
 import {
   DittoBackendError,
@@ -22,19 +24,70 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
-import type { ContentSafety } from "@/types/memory"
+import type { ContentSafety, ToolCallResponse } from "@/types/memory"
 
 type TextCallback = (text: string) => void
+
+declare global {
+  interface Window {
+    /**
+     * Simulator-only override for the mocked stream shape. Set by the
+     * Playwright harnesses in scripts/tests before opening a thread.
+     */
+    __dittoSimulatorStreamConfig?: {
+      paragraphs?: number
+      chunkMs?: number
+    }
+  }
+}
 
 const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
 const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
 const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
+
+export interface PromptRequestContext {
+  deviceID: string
+  appVersion: string
+  platform: string
+  androidStreamingModeration: string
+  timezoneOffset: number
+}
+
+export function getPromptRequestContext(
+  nativeEventSourceFetch = getNativeEventSourceFetch()
+): PromptRequestContext {
+  const platform = getPlatformString()
+  return {
+    deviceID: getDeviceID(),
+    appVersion: APP_VERSION,
+    platform,
+    androidStreamingModeration:
+      platform === "android" && !!nativeEventSourceFetch
+        ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        : "",
+    timezoneOffset: getUserTimezoneOffset(),
+  }
+}
 
 export interface PromptV2Content {
   type: PromptContentType
   content: string
   originalFilename?: string
   safety?: ContentSafety
+}
+
+export interface PromptContextMention {
+  // "workflow" is one of the user's saved workflows, picked to run now: the
+  // pick is the go-ahead, so the turn starts it (backend chatv2-workflow-run).
+  type:
+    | "app"
+    | "mcp_server"
+    | "github_repo"
+    | "artifact"
+    | "memory"
+    | "workflow"
+  id: string
+  token: string
 }
 
 // Tool call information for streaming
@@ -58,9 +111,13 @@ export interface TokenUsage {
   reasoningTokens?: number
   embeddingCharacters?: number
   costCredits: number
+  coveredCostCredits?: number
   billed: boolean
   costAvailable: boolean
+  coveredByDitto?: boolean
   byok?: boolean
+  /** The user stopped this turn; its saved output is the partial answer. */
+  stopped?: boolean
   execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
@@ -69,7 +126,28 @@ export interface TokenUsage {
   }
 }
 
+/**
+ * How a turn's model was chosen when the user is on Auto. `level` is their
+ * setting, `tier` the rung the turn got, `reason` why. Absent when the user
+ * picked the model.
+ */
+export interface ModelRouting {
+  /** The model Auto sent the turn to. On the notice and in saved provenance. */
+  model?: string
+  /** The reasoning effort Auto asked for. On the notice and in saved provenance. */
+  effort?: string
+  /** Every model the user's level could have given the turn, fastest first. Only on the notice. */
+  candidates?: string[]
+  mode: string
+  level: string
+  tier: string
+  reason: string
+  decisionMs: number
+}
+
 export interface ExecutionProvenance {
+  /** Set when the model was chosen for the user (Auto). */
+  routing?: ModelRouting
   requestID?: string
   requestedModel: string
   finalModel?: string
@@ -317,37 +395,6 @@ const parsePromptErrorResponse = async (response: Response): Promise<Error> => {
   })
 }
 
-const simulatorArtifactEditPlan = (inputText: string) => {
-  if (!inputText.includes(artifactEditPromptMarker)) return null
-  const artifactId = firstString(
-    /"artifactId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1]
-  )
-  const agentId = firstString(/"agentId"\s*:\s*"([^"]+)"/.exec(inputText)?.[1])
-  const baseRevision = Number(
-    /"baseRevision"\s*:\s*(\d+)/.exec(inputText)?.[1] ?? 1
-  )
-  if (!artifactId || !Number.isFinite(baseRevision)) return null
-
-  const request =
-    /User request:\s*([\s\S]+)$/i.exec(inputText)?.[1]?.trim() ||
-    "Polish this file."
-
-  return {
-    type: "artifact.edit_plan",
-    artifactId,
-    agentId: agentId || "main",
-    baseRevision,
-    operations: [
-      {
-        type: "append",
-        markdown: `## Ditto Draft Note\n\n${request}`,
-      },
-    ],
-    summary: "Added a structured draft note to the file.",
-  }
-}
-
-// Cancel an active prompt streaming request
 export async function cancelPrompt() {
   try {
     await fetchDittoAPIOrThrow(
@@ -374,24 +421,32 @@ export async function getStreamStatus(userID: string) {
 
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
+  /** Immutable principal for an account-scoped async prompt. */
+  user?: User
   input: PromptV2Content[]
   textCallback?: TextCallback | null
   pendingTextCallback?: TextCallback | null
   approvedTextCallback?: TextCallback | null
   revealTextCallback?: TextCallback | null
   inputModerationCallback?: (payload: Record<string, unknown>) => void
+  /**
+   * The raw `model.routing` notice: sent before the reply starts on every
+   * Auto turn (older backends: only when Auto chose the strongest model).
+   */
+  onModelRouting?: (routing: unknown) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
   onToolCalls?: (toolCalls: ToolCallInfo[]) => void
   onToolCallProgress?: (toolCallData: any) => void
   onToolCallCompleted?: (id: string, name: string) => void
-  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onToolResult?: (toolResult: ToolCallResponse) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
+  onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -445,108 +500,45 @@ export async function prompt(opts: {
   // When true the backend skips automatic long-term memory retrieval for this
   // message. Explicit memory tools remain available to the model.
   skipMemories?: boolean
+  // Connected chat apps whose user-owned memory graphs may supplement the
+  // active workspace. "*" means every active app; omitted/empty means none.
+  memorySourceProviders?: string[]
+  // Connected integrations explicitly selected from the composer's @ picker.
+  // The backend resolves these IDs against live, policy-filtered connections
+  // before adding per-turn routing context.
+  contextMentions?: PromptContextMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
   outputSummary?: PromptV2Content[]
+  // Exact A2UI v0.9 event emitted by a fixed Ditto catalog component. The
+  // backend validates it and supplies it to the agent as structured context.
+  a2uiAction?: A2UIClientAction
+  // Declares that this turn belongs to an adaptive Search card. The backend
+  // must use this typed context to expose Gen UI tools/instructions; it is not
+  // a hidden user prompt and must not be inferred from the session title.
+  surfaceContext?: ConversationSurfaceContext
+  // Where the user began this turn when that was not inside its thread (a
+  // message typed on Home). The backend records it on the saved pair.
+  conversationStart?: ConversationStart
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
-    opts.onOpen?.()
-    const inputText = opts.input
-      .map((part) => (typeof part.content === "string" ? part.content : ""))
-      .join("\n")
-    const editPlan = simulatorArtifactEditPlan(inputText)
-    if (editPlan) {
-      opts.onToolResult?.({
-        id: "sim-artifact-edit-plan",
-        output: JSON.stringify(editPlan),
-      })
-      const text = "I prepared a structured edit plan for this file."
-      opts.textCallback?.(text)
-      return text
-    }
-
-    if (inputText.toLowerCase().includes("usage footer race")) {
-      const pairId = `sim-usage-footer-${Date.now()}`
-      const text =
-        "Hey Nick — good to hear from you again. Want another story tonight?"
-      const usage: TokenUsage = {
-        pairID: pairId,
-        model: "simulator/usage-footer-race",
-        agentTurns: 1,
-        inputTokens: 17,
-        outputTokens: 14,
-        costCredits: 23,
-        billed: true,
-        costAvailable: true,
-      }
-
-      // End the first chunk at "goo", emit terminal usage, then complete the
-      // word with the late "d..." delta. This deterministically exercises the
-      // same ordering race as Android's delayed moderation-safe reveal queue.
-      opts.textCallback?.(text.slice(0, 14))
-      opts.onUsage?.(usage)
-      await new Promise((resolve) => setTimeout(resolve, 90))
-      opts.textCallback?.(text.slice(14))
-
-      const memory = addSimulatorConversation(
-        opts.sessionId,
-        opts.input,
-        text,
-        pairId
-      )
-      memory.output = [
-        { type: "text", content: text },
-        { type: "token_usage", content: JSON.stringify(usage) },
-      ]
-      opts.onPairID?.(memory.id)
-      return text
-    }
-
-    const simulatorStreamConfig =
-      typeof window === "undefined"
-        ? undefined
-        : (
-            window as typeof window & {
-              __dittoSimulatorStreamConfig?: {
-                paragraphs?: number
-                chunkMs?: number
-              }
-            }
-          ).__dittoSimulatorStreamConfig
-    // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
-    // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
-    const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14
-    const SIMULATOR_STREAM_CHUNK_MS = simulatorStreamConfig?.chunkMs ?? 90
-    const text = Array.from(
-      { length: SIMULATOR_STREAM_PARAGRAPHS },
-      (_, index) =>
-        `Simulator streamed response paragraph ${index + 1}: this text is intentionally long so the assistant message grows over several seconds. Use DevTools — __dittoSampleScroll(200) — while opening and closing the right Files sidebar to confirm scroll position is not reset to the top. Reflow from sidebar width changes should preserve relative position when you are not pinned to the bottom.`
-    ).join("\n\n")
-    const chunks = text.match(/.{1,32}(?:\s|$)/g) ?? [text]
-    for (const chunk of chunks) {
-      await new Promise((resolve) =>
-        setTimeout(resolve, SIMULATOR_STREAM_CHUNK_MS)
-      )
-      opts.textCallback?.(chunk)
-    }
-    const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
-    opts.onPairID?.(memory.id)
-    return text
+    const { simulatePrompt } =
+      await import("@/simulator/streams/simulatePrompt")
+    return simulatePrompt(opts)
   }
-
-  const timezoneOffset = getUserTimezoneOffset()
-
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
-  const tok = await getToken()
+  const tok = await getToken(opts.user)
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
 
   const nativeEventSourceFetch = getNativeEventSourceFetch()
-  const platform = getPlatformString()
+  const requestContext = getPromptRequestContext(nativeEventSourceFetch)
+  const { platform, timezoneOffset } = requestContext
   const useAndroidObfuscatedStreaming =
-    platform === "android" && !!nativeEventSourceFetch
+    requestContext.androidStreamingModeration ===
+    ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
   const approvedTextDisplay = createApprovedTextDisplayPacer({
     enabled:
       platform === "android" &&
@@ -581,24 +573,39 @@ export async function prompt(opts: {
     if (opts.skipMemories) {
       body.skipMemories = true
     }
+    if (opts.memorySourceProviders?.length) {
+      body.memorySourceProviders = opts.memorySourceProviders
+    }
+    if (opts.contextMentions?.length) {
+      body.contextMentions = opts.contextMentions
+    }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
     }
     if (opts.outputSummary) {
       body.outputSummary = opts.outputSummary
     }
+    if (opts.a2uiAction) {
+      body.a2uiAction = opts.a2uiAction
+    }
+    if (opts.surfaceContext) {
+      body.surfaceContext = opts.surfaceContext
+    }
+    if (opts.conversationStart) {
+      body.conversationStart = opts.conversationStart
+    }
 
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${tok.ok.token}`,
-      "X-Device-ID": getDeviceID(),
-      "X-App-Version": APP_VERSION,
+      "X-Device-ID": requestContext.deviceID,
+      "X-App-Version": requestContext.appVersion,
       "X-Platform": platform,
       "X-Email": tok.ok.email ?? "",
     }
     if (useAndroidObfuscatedStreaming) {
       headers["X-Ditto-Android-Streaming-Moderation"] =
-        ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        requestContext.androidStreamingModeration
     }
     await fetchEventSource(routes.promptV2, {
       method: "POST",
@@ -608,6 +615,16 @@ export async function prompt(opts: {
       body: JSON.stringify(body),
       onopen: async (response) => {
         if (response.status === 402) throw ErrorPaymentRequired
+        // The backend refuses a concurrent prompt with 208 Already Reported —
+        // a SUCCESS-class status, so `response.ok` is true and the refusal
+        // used to read as an opened stream with zero events: the send
+        // resolved as an empty answer (Search rendered "Ditto did not return
+        // an answer" while the FIRST request streamed the real one).
+        if (response.status === 208) {
+          throw new Error(
+            "Ditto is already answering. Stop the current response or wait for it to finish."
+          )
+        }
         if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()
       },
@@ -662,6 +679,12 @@ export async function prompt(opts: {
               break
             }
 
+            case "model.routing": {
+              // Backend sends: EventContent{Data: ModelRouting} -> {"data": {...}}
+              opts.onModelRouting?.(eventData?.data)
+              break
+            }
+
             case "reasoning.content": {
               // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
               const reasoningContent = String(eventData?.data || "")
@@ -707,9 +730,19 @@ export async function prompt(opts: {
                 const output = stringifyToolOutput(
                   toolResultData.output ?? toolResultData.Output
                 )
-                if (id && output) {
+                // An empty output is still a completion — dropping it leaves
+                // the tool call spinning forever in the UI.
+                if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
+                  const originToolName = firstString(
+                    toolResultData.originToolName,
+                    toolResultData.OriginToolName
+                  )
+                  opts.onToolResult({
+                    id,
+                    output,
+                    ...(originToolName ? { originToolName } : {}),
+                  })
                 }
               }
               break
@@ -795,11 +828,18 @@ export async function prompt(opts: {
               break
             }
 
+            case "chat.compaction":
+              opts.onCompaction?.(eventData?.data)
+              break
+
             case "chat.done":
               break
 
             case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+              // Backend sends EventContent{Message, Code, Ref, Action, Retryable}.
+              // A classified failure (code present) carries its code and ref on
+              // the error so toUserFacingError can pick copy and actions without
+              // reading the message.
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
                 approvedTextDisplay.cancel()
@@ -807,6 +847,20 @@ export async function prompt(opts: {
               }
               const msg: string = String(eventData?.message || message.data)
               approvedTextDisplay.cancel()
+              if (typeof eventData?.code === "string" && eventData.code) {
+                throw new DittoHTTPError(0, msg, {
+                  payload: {
+                    code: eventData.code,
+                    ref: eventData.ref,
+                    action: eventData.action,
+                    retryable: eventData.retryable,
+                  },
+                  referenceId:
+                    typeof eventData.ref === "string"
+                      ? eventData.ref
+                      : undefined,
+                })
+              }
               throw new Error(msg)
             }
 

@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import {
   AlertTriangle,
   ArrowLeft,
@@ -18,24 +19,29 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
+import { codeTaskTitle } from "@/components/code/codeTasks"
+import { TaskRecoveryStatus } from "@/components/code/TaskRecoveryStatus"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { createEffect, createSignal, on, onCleanup, Show } from "solid-js"
-import { Portal } from "solid-js/web"
-import { toast } from "sonner-solid"
+import { createEffect, createSignal, onSettled, Show } from "solid-js"
+import { toast } from "@/lib/toast"
 import {
   type AgentJob,
   pauseAgentJob,
   resumeAgentJob,
   sendAgentJobMessage,
 } from "@/api/agentJobs"
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
-import {
-  rightSidebarOpen,
-  setRightPaneTab,
-  useArtifactViewer,
-} from "@/hooks/useArtifactViewer"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
@@ -48,6 +54,7 @@ import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
   job: AgentJob
+  canMutate: boolean
   onBack: () => void
   onApprove: (jobId: string) => Promise<void>
   /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
@@ -70,11 +77,12 @@ function formatCost(millicents: number): string {
 // Friendly badge text for backend error codes. Unknown codes fall through to
 // the raw value so new server-side codes still render something sensible.
 const ERROR_CODE_LABELS: Record<string, string> = {
-  EXECUTION_START_FAILED: "Couldn't start",
-  EXECUTION_FAILED: "Execution failed",
-  RUNNER_DIED: "Runner stopped",
-  TIMEOUT: "Timed out",
-  DISPATCH_FAILED: "Never started",
+  EXECUTION_START_FAILED: msg("Couldn't start"),
+  EXECUTION_FAILED: msg("Execution failed"),
+  RUNNER_DIED: msg("Runner stopped"),
+  TIMEOUT: msg("Timed out"),
+  DISPATCH_FAILED: msg("Never started"),
+  RUNNER_START_FAILED: msg("Didn't start in time"),
 }
 
 function errorCodeLabel(code: string): string {
@@ -84,9 +92,12 @@ function errorCodeLabel(code: string): string {
 // Live countdown of the agent's remaining run time. The wall-clock timeout keeps
 // ticking even while paused, so this always counts down for a running job.
 function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
+  const t = useT()
   const [now, setNow] = createSignal(Date.now())
-  const timer = setInterval(() => setNow(Date.now()), 1000)
-  onCleanup(() => clearInterval(timer))
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  })
   const remaining = () =>
     Math.max(
       0,
@@ -104,18 +115,21 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-amber-400/15 text-amber-400"
+          ? "bg-[color-mix(in_oklch,var(--app-warning,var(--status-warning))_10%,var(--card))] text-[var(--app-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
-      title="Time remaining"
+      title={t(msg("Time remaining"))}
     >
       <Clock class="h-3 w-3" />
-      {label()} left
+      <T>
+        <Var>{label()}</Var> left
+      </T>
     </span>
   )
 }
 
 export function AgentJobDetail(props: AgentJobDetailProps) {
+  const t = useT()
   const { user } = useAuth()
   const [acting, setActing] = createSignal(false)
   const [paused, setPaused] = createSignal(false)
@@ -123,17 +137,12 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const [askMode, setAskMode] = createSignal(false)
   const [sending, setSending] = createSignal(false)
   const [showTask, setShowTask] = createSignal(false)
-  // Title chip text: the flash-lite title, falling back to the prompt's first
-  // line while the title is still empty / generating.
-  const taskTitle = () =>
-    props.job.title?.trim() ||
-    props.job.prompt.split("\n")[0].trim().slice(0, 60) ||
-    "Task"
+  const taskTitle = () => codeTaskTitle(props.job, t(msg("Task")))
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"
   const pipelineLabel = () =>
-    isDocx() ? "DOCX Studio" : harnessLabel(props.job.harness)
+    isDocx() ? t(msg("DOCX Studio")) : harnessLabel(props.job.harness)
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and
@@ -151,7 +160,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   const handlePauseResume = async () => {
     const uid = user()?.uid
-    if (!uid || acting()) return
+    if (!props.canMutate || !uid || acting()) return
     setActing(true)
     const next = !paused()
     try {
@@ -159,7 +168,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       else await resumeAgentJob(uid, props.job.id)
       setPaused(next)
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to pause/resume")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to pause/resume"))
+      )
     } finally {
       setActing(false)
     }
@@ -168,7 +179,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const handleSend = async () => {
     const uid = user()?.uid
     const text = message().trim()
-    if (!uid || !text || sending() || !agentReady()) return
+    if (!props.canMutate || !uid || !text || sending() || !agentReady()) return
     setSending(true)
     try {
       await sendAgentJobMessage(
@@ -178,15 +189,25 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         askMode() ? "ask" : "steer"
       )
       setMessage("")
-      toast.success(askMode() ? "Question sent" : "Guidance sent to the agent")
+      toast.success(
+        askMode()
+          ? t(msg("Question sent"))
+          : t(msg("Guidance sent to the agent"))
+      )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to send message")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to send message"))
+      )
     } finally {
       setSending(false)
     }
   }
 
-  const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+  const eventsQuery = useAgentJobEvents(
+    () => props.job.id,
+    () => props.job.kgId,
+    isRunning
+  )
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
     () => isDocx() && props.job.status === "completed"
@@ -194,56 +215,36 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const completedDocx = () =>
     docxArtifacts.isPending
       ? undefined
-      : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
+      : findDocxJobArtifact(queryData(docxArtifacts)?.artifacts ?? [])
   const { viewArtifact } = useArtifactViewer()
 
   const openCompletedDocx = () => {
     const artifact = completedDocx()
     if (!artifact) return
     queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    // viewArtifact opens the Files surface on this artifact. The tab switch and
+    // the filter event that used to follow addressed the old right-hand pane
+    // and the legacy artifact modal's listener, neither of which is mounted.
     viewArtifact(artifact.id, artifact.agentId)
-    if (typeof document === "undefined") return
-    const filesInCenter = document.querySelector('[data-main-surface="files"]')
-    if (filesInCenter) {
-      window.dispatchEvent(
-        new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
-      )
-    } else {
-      setRightPaneTab("files")
-    }
-    window.setTimeout(() => {
-      window.dispatchEvent(
-        new CustomEvent("ditto:set-artifact-filter", {
-          detail: {
-            filter: "markdown",
-            expandFolder: artifact.path.startsWith("reports/")
-              ? "reports"
-              : undefined,
-          },
-        })
-      )
-    }, 100)
   }
 
   createEffect(
-    on(
-      () => props.job.status,
-      (status, prevStatus) => {
-        if (
-          prevStatus &&
-          prevStatus !== status &&
-          (status === "completed" ||
-            status === "failed" ||
-            status === "cancelled")
-        ) {
-          queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-        }
+    () => props.job.status,
+    (status, prevStatus) => {
+      if (
+        prevStatus &&
+        prevStatus !== status &&
+        (status === "completed" ||
+          status === "failed" ||
+          status === "cancelled")
+      ) {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
       }
-    )
+    }
   )
 
   const handleApprove = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onApprove(props.job.id)
@@ -251,14 +252,16 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       // Approve has an expected failure mode: the backend only claims from
       // awaiting_approval, so losing the race (chat card / another device)
       // errors. Surface it; the hook invalidated queries so the pane re-resolves.
-      toast.error(err instanceof Error ? err.message : "Failed to approve job")
+      toast.error(
+        err instanceof Error ? err.message : t(msg("Failed to approve job"))
+      )
     } finally {
       setActing(false)
     }
   }
 
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.job.id)
@@ -268,7 +271,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const handleDelete = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       // Opens the confirmation dialog and returns; the parent deletes and
@@ -282,6 +285,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   return (
     <div class="flex flex-col gap-4 p-4">
+      <Show when={props.job.threadId}>
+        <TaskRecoveryStatus job={props.job} canMutate={props.canMutate} />
+      </Show>
       {/* Header */}
       <div
         data-testid="task-detail-header"
@@ -290,7 +296,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <button
           type="button"
           onClick={props.onBack}
-          aria-label="Back to tasks"
+          aria-label={t(msg("Back to tasks"))}
           class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
@@ -306,8 +312,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               timeoutSeconds={props.job.timeoutSeconds}
             />
             <Show when={!isDocx() && paused()}>
-              <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
-                Paused
+              <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                <T>Paused</T>
               </span>
             </Show>
           </Show>
@@ -315,11 +321,18 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               failure, so a retry is never silent. */}
           <Show when={(props.job.attempt ?? 1) > 1}>
             <span
-              class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
-              title="This job was automatically retried after its runner failed to start."
+              class="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+              title={t(
+                msg(
+                  "This job was automatically retried after its runner failed to start."
+                )
+              )}
             >
               <RefreshCw class="h-3 w-3" />
-              Attempt {props.job.attempt} of {props.job.maxAttempts}
+              <T>
+                Attempt <Var>{props.job.attempt}</Var> of{" "}
+                <Var>{props.job.maxAttempts}</Var>
+              </T>
             </span>
           </Show>
         </div>
@@ -330,7 +343,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           {/* Durable, refresh-proof approve for a job stuck awaiting approval —
               the same gate the inline chat card offers, but server-backed so it
               survives reload / a lost chat card. */}
-          <Show when={isAwaitingApproval()}>
+          <Show when={props.canMutate && isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleApprove}
@@ -338,23 +351,27 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex min-h-11 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Check class="h-3.5 w-3.5" />
-              Approve &amp; run
+              <T>Approve &amp; run</T>
             </button>
           </Show>
-          <Show when={isLive() && !isDocx()}>
+          <Show
+            when={
+              props.canMutate && isLive() && !isDocx() && !props.job.threadId
+            }
+          >
             <button
               type="button"
               onClick={handlePauseResume}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
                 <Play class="h-3.5 w-3.5" />
               </Show>
-              {paused() ? "Resume" : "Pause"}
+              {paused() ? <T>Resume</T> : <T>Pause</T>}
             </button>
           </Show>
-          <Show when={isRunning() || isAwaitingApproval()}>
+          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
             <button
               type="button"
               onClick={handleCancel}
@@ -362,36 +379,63 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               class="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
-              {isAwaitingApproval() ? "Cancel" : "Stop"}
+              {isAwaitingApproval() ? <T>Cancel</T> : <T>Stop</T>}
             </button>
           </Show>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={acting()}
-            class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-            Delete
-          </button>
+          <Show when={props.canMutate}>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={acting()}
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--app-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--app-danger,var(--status-danger))]! transition-colors hover:bg-[var(--app-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+              <T>Delete</T>
+            </button>
+          </Show>
         </div>
       </div>
 
-      {/* Task chip — the task lives here now (not a separate card); click to
-          read the full prompt rendered as markdown. */}
-      <button
-        type="button"
-        onClick={() => setShowTask(true)}
-        class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        title="View full task"
-      >
-        <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <Show when={isLive()}>
-          <span class="text-muted-foreground">Working on</span>
-        </Show>
-        <span class="font-medium text-foreground/90">{taskTitle()}</span>
-        <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-      </button>
+      <Dialog open={showTask()} onOpenChange={setShowTask}>
+        {/* Task chip — the task lives here now (not a separate card); click to
+            read the full prompt rendered as markdown. */}
+        <DialogTrigger
+          class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          title={t(msg("View full task"))}
+        >
+          <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+          <Show when={isLive()}>
+            <span class="text-muted-foreground">
+              <T>Working on</T>
+            </span>
+          </Show>
+          <span class="font-medium text-foreground/90">{taskTitle()}</span>
+          <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </DialogTrigger>
+
+        <DialogContent
+          hideCloseButton
+          class="max-h-[80vh] max-w-2xl gap-0 overflow-hidden rounded-2xl border-border bg-card p-0"
+        >
+          <div class="flex items-center justify-between border-b border-border px-4 py-1.5">
+            <DialogTitle class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
+              <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">{taskTitle()}</span>
+            </DialogTitle>
+            <DialogClose
+              aria-label={t(msg("Close {{name}} details"), {
+                name: t(msg("Task")),
+              })}
+              class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X class="h-4 w-4" />
+            </DialogClose>
+          </div>
+          <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
+            <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {/* View in Files */}
       <Show when={props.job.status === "completed" && isDocx()}>
@@ -399,15 +443,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={openCompletedDocx}
           disabled={docxArtifacts.isPending || !completedDocx()}
-          aria-busy={docxArtifacts.isPending}
+          aria-busy={docxArtifacts.isPending ? "true" : "false"}
           class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
         >
           <FileText class="h-4 w-4" />
-          {docxArtifacts.isPending
-            ? "Finding document…"
-            : completedDocx()
-              ? "Open document"
-              : "Document unavailable"}
+          {docxArtifacts.isPending ? (
+            <T>Finding document…</T>
+          ) : completedDocx() ? (
+            <T>Open document</T>
+          ) : (
+            <T>Document unavailable</T>
+          )}
         </button>
       </Show>
       <Show when={props.job.status === "completed" && !isDocx()}>
@@ -415,42 +461,26 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-            // Open files view first, then set filter after it mounts
-            const filesInCenter = document.querySelector(
-              '[data-main-surface="files"]'
-            )
-            if (filesInCenter) {
-              // Files already in center — switch its tab to files
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-files-tab", {
-                  detail: { tab: "files" },
-                })
-              )
-            } else if (rightSidebarOpen()) {
-              setRightPaneTab("files")
-            } else {
-              requestFiles()
-            }
-            // Delay filter event so the Files view has time to mount
-            setTimeout(() => {
-              window.dispatchEvent(
-                new CustomEvent("ditto:set-artifact-filter", {
-                  detail: { filter: "projects" },
-                })
-              )
-            }, 100)
+            requestFiles({
+              workspaceId: props.job.agentId || "main",
+              view: "projects",
+            })
           }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Briefcase class="h-4 w-4" />
-          View project in Files
+          <T>View project in Files</T>
         </button>
       </Show>
 
       {/* Per-run artifacts + manifest: every file this run produced, including
           ones that weren't saved (with a reason). */}
       <Show when={isTerminal()}>
-        <AgentJobArtifacts jobId={props.job.id} enabled={isTerminal} />
+        <AgentJobArtifacts
+          jobId={props.job.id}
+          executionKind={props.job.executionKind}
+          enabled={isTerminal}
+        />
       </Show>
 
       {/* Q&A — your /ask questions paired with the agent's answers */}
@@ -469,17 +499,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+        <div class="rounded-xl border border-[var(--app-danger,var(--status-danger))]/30 bg-[var(--app-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--app-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
-            Error
+            <T>Error</T>
             <Show when={props.job.errorCode}>
-              <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
-                {errorCodeLabel(props.job.errorCode!)}
+              <span class="rounded bg-[color-mix(in_oklch,var(--app-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
+                {t(errorCodeLabel(props.job.errorCode!))}
               </span>
             </Show>
           </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
             {props.job.errorMessage}
           </p>
         </div>
@@ -493,33 +523,33 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           props.job.runtimeSeconds > 0
         }
       >
-        <CollapsibleSection title="Usage" defaultExpanded={false}>
+        <CollapsibleSection title={t(msg("Usage"))} defaultExpanded={false}>
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <StatCard
               icon={<Cpu class="h-3.5 w-3.5" />}
-              label="Model Calls"
+              label={t(msg("Model Calls"))}
               value={String(props.job.modelCalls)}
             />
             <StatCard
-              label="Input Tokens"
+              label={t(msg("Input Tokens"))}
               value={props.job.inputTokens.toLocaleString()}
             />
             <StatCard
-              label="Output Tokens"
+              label={t(msg("Output Tokens"))}
               value={props.job.outputTokens.toLocaleString()}
             />
             <StatCard
-              label="Total Tokens"
+              label={t(msg("Total Tokens"))}
               value={props.job.totalTokens.toLocaleString()}
             />
             <StatCard
               icon={<Coins class="h-3.5 w-3.5" />}
-              label="Est. Cost"
+              label={t(msg("Est. Cost"))}
               value={formatCost(props.job.estimatedCostMillicents)}
             />
             <StatCard
               icon={<Clock class="h-3.5 w-3.5" />}
-              label="Runtime"
+              label={t(msg("Runtime"))}
               value={formatRuntime(props.job.runtimeSeconds)}
             />
           </div>
@@ -527,7 +557,9 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
-      <Show when={isLive() && !isDocx()}>
+      <Show
+        when={props.canMutate && isLive() && !isDocx() && !props.job.threadId}
+      >
         <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
           <div class="mx-auto flex max-w-3xl items-center gap-1.5">
             <button
@@ -541,14 +573,14 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               )}
               title={
                 askMode()
-                  ? "Ask — answered inline without changing the task"
-                  : "Steer — redirects the agent's work"
+                  ? t(msg("Ask — answered inline without changing the task"))
+                  : t(msg("Steer — redirects the agent's work"))
               }
             >
               <Show when={askMode()} fallback={<Compass class="h-4 w-4" />}>
                 <HelpCircle class="h-4 w-4" />
               </Show>
-              {askMode() ? "Ask" : "Steer"}
+              {askMode() ? <T>Ask</T> : <T>Steer</T>}
             </button>
             <input
               type="text"
@@ -560,10 +592,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               }}
               placeholder={
                 !agentReady()
-                  ? "Agent is starting up…"
+                  ? t(msg("Agent is starting up…"))
                   : askMode()
-                    ? "Ask the agent a question…"
-                    : "Message the agent to steer it…"
+                    ? t(msg("Ask the agent a question…"))
+                    : t(msg("Message the agent to steer it…"))
               }
               class="h-10 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-[13px] outline-none focus-visible:ring-1 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-60"
             />
@@ -572,45 +604,16 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               onClick={handleSend}
               disabled={!agentReady() || sending() || !message().trim()}
               class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground transition-opacity disabled:opacity-40"
-              title={agentReady() ? "Send" : "Agent is still starting up"}
+              title={
+                agentReady()
+                  ? t(msg("Send"))
+                  : t(msg("Agent is still starting up"))
+              }
             >
               <Send class="h-4 w-4" />
             </button>
           </div>
         </div>
-      </Show>
-
-      {/* Full task, rendered as markdown. Portalled to <body> so it isn't
-          trapped behind the chat composer's stacking context. */}
-      <Show when={showTask()}>
-        <Portal>
-          <div
-            class="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4"
-            onClick={() => setShowTask(false)}
-          >
-            <div
-              class="flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div class="flex items-center justify-between border-b border-border px-4 py-3">
-                <div class="flex min-w-0 items-center gap-2 text-[13px] font-semibold text-foreground">
-                  <FileText class="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span class="truncate">{taskTitle()}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowTask(false)}
-                  class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  <X class="h-4 w-4" />
-                </button>
-              </div>
-              <div class="overflow-auto px-4 py-3 text-[13px] leading-relaxed">
-                <MarkdownRenderer>{props.job.prompt}</MarkdownRenderer>
-              </div>
-            </div>
-          </div>
-        </Portal>
       </Show>
     </div>
   )

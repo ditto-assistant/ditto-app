@@ -1,0 +1,471 @@
+import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
+import {
+  type Component,
+  createEffect,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
+import { createStore, reconcile } from "solid-js"
+import type { ChatAgent } from "@/api/chatAgents"
+import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import type { OAuthGrant } from "@/api/oauth"
+import {
+  AgentPicker,
+  MAIN_AGENT_ID,
+  NEW_AGENT_ID,
+} from "@/components/agents/AgentConnectionForm"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  useChatAgents,
+  useCreateChatAgent,
+  useOAuthGrants,
+  useRevokeOAuthGrant,
+  useUpdateOAuthGrant,
+} from "@/hooks/useChatAgents"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  getMCPKeyDisplayName,
+  useMCPKeysList,
+  useRevokeMCPKey,
+} from "@/hooks/useMCPKeys"
+import { msg, T, useT } from "@/i18n"
+import { track } from "@/lib/analytics"
+import { isPartnerGuideScope } from "@/lib/partnerOAuth"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+
+function retainedRows<T, D>(
+  query: { isSuccess: boolean; data?: D; error?: unknown },
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const { user } = useAuth()
+  const [items, setItems] = createStore<T[]>([])
+  let retainedUserID = untrack(() => user()?.uid)
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (retainedUserID !== userID || !userID) {
+        retainedUserID = userID
+        setItems(reconcile([], key))
+      }
+    }
+  )
+  createEffect(
+    () => ({
+      error: query.error,
+      data:
+        query.isSuccess && query.data !== undefined
+          ? [...select(query.data)]
+          : undefined,
+    }),
+    ({ error, data }) => {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        setItems(reconcile([], key))
+      else if (data !== undefined) setItems(reconcile(data, key))
+    }
+  )
+  return items
+}
+
+/** One row of the connections list, whichever credential backs it. */
+interface ConnectionRow {
+  id: string
+  kind: "mcp_api_key" | "mcp_oauth"
+  name: string
+  agentId: string | null
+  // Query-cache hydration can restore Zod-coerced Dates as ISO strings.
+  createdAt: Date | string
+  lastUsedAt: Date | string | null
+  expiresAt: Date | string | null
+  /** Rename / re-attach is only wired for OAuth grants today. */
+  editable: boolean
+  key?: MCPAPIKeyListItem
+  grant?: OAuthGrant
+}
+
+function validDate(value: Date | string | null | undefined): Date | null {
+  if (!value) return null
+  const date = value instanceof Date ? value : new Date(value)
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function formatDate(
+  d: Date | string | null | undefined,
+  never: string
+): string {
+  const date = validDate(d)
+  if (!date) return never
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  })
+}
+
+function lastActivityTime(row: ConnectionRow): number {
+  return (
+    validDate(row.lastUsedAt)?.getTime() ??
+    validDate(row.createdAt)?.getTime() ??
+    0
+  )
+}
+
+export function agentLabelFor(
+  agentId: string | null,
+  agents: ChatAgent[] | undefined,
+  labels: { main: string; legacy: string; untitled: string }
+): string {
+  if (!agentId) return labels.legacy
+  if (agentId === MAIN_AGENT_ID) return labels.main
+  const agent = agents?.find((a) => a.id === agentId)
+  return agent?.name?.trim() || labels.untitled
+}
+
+/**
+ * Every external MCP connection the user has — API keys and OAuth grants —
+ * with the agent each one writes into. OAuth grants can be renamed, moved to
+ * another agent, or revoked here; keys are revoked here and re-attached from
+ * the MCP tab's create form.
+ */
+const AgentConnectionsCard: Component = () => {
+  const t = useT()
+  const { user } = useAuth()
+  const keysQuery = useMCPKeysList()
+  const grantsQuery = useOAuthGrants()
+  const agentsQuery = useChatAgents()
+  const revokeKey = useRevokeMCPKey()
+  const revokeGrant = useRevokeOAuthGrant()
+  const updateGrant = useUpdateOAuthGrant()
+  const createAgent = useCreateChatAgent()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const retainedKeys = retainedRows(keysQuery, (data) => data.keys, "id")
+  const retainedGrants = retainedRows(grantsQuery, (data) => data.grants, "id")
+  const retainedAgents = retainedRows(agentsQuery, (data) => data.agents, "id")
+
+  const agents = () => retainedAgents
+  const labels = () => ({
+    main: t(msg("Main Agent")),
+    legacy: t(msg("By source (legacy)")),
+    untitled: t(msg("Untitled agent")),
+  })
+
+  const [rows, setRows] = createStore<ConnectionRow[]>([])
+  createEffect(
+    () => {
+      const out: ConnectionRow[] = []
+      {
+        for (const grant of retainedGrants) {
+          if (grant.revokedAt) continue
+          out.push({
+            id: `grant:${grant.id}`,
+            kind: "mcp_oauth",
+            name: grant.name || grant.clientId,
+            agentId: grant.agentId,
+            createdAt: grant.createdAt,
+            lastUsedAt: grant.lastUsedAt,
+            expiresAt: grant.authorizationExpiresAt,
+            editable: !isPartnerGuideScope(grant.scope),
+            grant,
+          })
+        }
+      }
+      {
+        for (const key of retainedKeys) {
+          if (key.revokedAt) continue
+          out.push({
+            id: `key:${key.id}`,
+            kind: "mcp_api_key",
+            name: t(getMCPKeyDisplayName(key.name)),
+            agentId: key.agentId ?? null,
+            createdAt: key.createdAt,
+            lastUsedAt: key.lastUsedAt ?? null,
+            expiresAt: key.expiresAt ?? null,
+            editable: false,
+            key,
+          })
+        }
+      }
+      return out.sort((a, b) => lastActivityTime(b) - lastActivityTime(a))
+    },
+    (out) => {
+      setRows(reconcile(out, "id"))
+    }
+  )
+
+  const hasLoadError = () => keysQuery.isError || grantsQuery.isError
+  const loading = () =>
+    (keysQuery.isPending || grantsQuery.isPending) &&
+    rows.length === 0 &&
+    !hasLoadError()
+  const empty = () =>
+    keysQuery.isSuccess && grantsQuery.isSuccess && rows.length === 0
+  const [retrying, setRetrying] = createSignal(false)
+  const retryFailedConnections = async () => {
+    if (retrying()) return
+    setRetrying(true)
+    try {
+      await Promise.allSettled([
+        ...(keysQuery.isError ? [keysQuery.refetch()] : []),
+        ...(grantsQuery.isError ? [grantsQuery.refetch()] : []),
+      ])
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  // Inline editor for one OAuth grant: name + agent.
+  const [editing, setEditing] = createSignal<string | null>(null)
+  const [editName, setEditName] = createSignal("")
+  const [editAgent, setEditAgent] = createSignal<string>(MAIN_AGENT_ID)
+  const [editNewAgentName, setEditNewAgentName] = createSignal("")
+  let editorUserID = untrack(() => user()?.uid)
+  createEffect(
+    () => user()?.uid,
+    (userID) => {
+      if (editorUserID === userID) return
+      editorUserID = userID
+      setEditing(null)
+      setEditName("")
+      setEditAgent(MAIN_AGENT_ID)
+      setEditNewAgentName("")
+    }
+  )
+
+  const startEdit = (row: ConnectionRow) => {
+    setEditing(row.id)
+    setEditName(row.name)
+    setEditAgent(row.agentId ?? MAIN_AGENT_ID)
+    setEditNewAgentName("")
+  }
+
+  const saveEdit = async (row: ConnectionRow) => {
+    if (!row.grant) return
+    let agentId = editAgent()
+    if (agentId === NEW_AGENT_ID) {
+      const name = editNewAgentName().trim()
+      if (!name) return
+      const created = await createAgent.mutate({ name })
+      agentId = created.id
+    }
+    track("agent_connections", { action: "update", context: row.kind })
+    await updateGrant.mutate({
+      grantId: row.grant.id,
+      input: { name: editName().trim(), agentId },
+    })
+    setEditing(null)
+  }
+
+  const confirmRevoke = (row: ConnectionRow) => {
+    showConfirmationDialog({
+      title: t(msg("Revoke connection")),
+      content: t(
+        msg(
+          'Revoke "{{name}}"? Any client using it loses access immediately. Its threads stay in the agent.'
+        ),
+        { name: row.name }
+      ),
+      confirmLabel: t(msg("Revoke")),
+      cancelLabel: t(msg("Cancel")),
+      variant: "destructive",
+      onConfirm: () => {
+        track("agent_connections", { action: "revoke", context: row.kind })
+        if (row.grant) revokeGrant.mutate(row.grant.id)
+        else if (row.key)
+          revokeKey.mutate({ id: row.key.id, name: row.key.name })
+      },
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <T>MCP connections</T>
+        </CardTitle>
+        <p class="mt-1 text-sm text-muted-foreground">
+          <T>
+            API keys and OAuth connections (Claude, Cursor, the Ditto CLI) and
+            the agent each one writes into. Every burst of activity becomes a
+            thread inside that agent.
+          </T>
+        </p>
+      </CardHeader>
+      <CardContent class="space-y-2">
+        <Show when={loading()}>
+          <div class="space-y-2" role="status" aria-label={t(msg("Loading"))}>
+            <Skeleton class="h-10 w-full" />
+            <Skeleton class="h-10 w-full" />
+          </div>
+        </Show>
+        <Show when={hasLoadError()}>
+          <div
+            role="alert"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm"
+          >
+            <p class="w-full min-w-0 text-muted-foreground sm:w-auto sm:flex-1">
+              <Show
+                when={rows.length > 0}
+                fallback={<T>Connections could not be loaded.</T>}
+              >
+                <T>
+                  Some connection information is unavailable. Available
+                  connections are shown below.
+                </T>
+              </Show>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11 max-sm:w-full"
+              disabled={retrying()}
+              aria-busy={retrying() ? "true" : "false"}
+              onClick={() => void retryFailedConnections()}
+            >
+              <Show when={!retrying()} fallback={<T>Retrying…</T>}>
+                <T>Retry connections</T>
+              </Show>
+            </Button>
+          </div>
+        </Show>
+        <Show when={empty()}>
+          <p class="text-sm text-muted-foreground">
+            <T>
+              No connections yet. Create an MCP API key or authorize an MCP
+              client to see it here.
+            </T>
+          </p>
+        </Show>
+        <For each={rows}>
+          {(row) => (
+            <div
+              class="rounded-lg border border-border/60 p-3"
+              data-testid="agent-connection-row"
+            >
+              <div class="flex items-start gap-3">
+                <span class="mt-0.5 shrink-0 text-muted-foreground">
+                  <Show
+                    when={row.kind === "mcp_oauth"}
+                    fallback={<KeyRound class="h-4 w-4" aria-hidden="true" />}
+                  >
+                    <Link2 class="h-4 w-4" aria-hidden="true" />
+                  </Show>
+                </span>
+                <div class="min-w-0 flex-1 space-y-1">
+                  <Show
+                    when={editing() === row.id}
+                    fallback={
+                      <>
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="truncate text-sm font-medium">
+                            {row.name}
+                          </span>
+                          <Badge variant="secondary">
+                            {row.kind === "mcp_oauth"
+                              ? t(msg("OAuth"))
+                              : t(msg("API key"))}
+                          </Badge>
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          <Show
+                            when={isPartnerGuideScope(row.grant?.scope)}
+                            fallback={
+                              <>
+                                <T>Writes into</T>{" "}
+                                <span class="font-medium text-foreground/90">
+                                  {agentLabelFor(
+                                    row.agentId,
+                                    agents(),
+                                    labels()
+                                  )}
+                                </span>
+                              </>
+                            }
+                          >
+                            <T>Partner guides and workflows</T>
+                          </Show>
+                          {" · "}
+                          <T>Expires</T>{" "}
+                          {formatDate(row.expiresAt, t(msg("never")))}
+                          {" · "}
+                          <T>Last used</T>{" "}
+                          {formatDate(row.lastUsedAt, t(msg("never")))}
+                        </p>
+                      </>
+                    }
+                  >
+                    <div class="space-y-2">
+                      <Input
+                        aria-label={t(msg("Connection name"))}
+                        value={editName()}
+                        onInput={(e) => setEditName(e.currentTarget.value)}
+                      />
+                      <AgentPicker
+                        value={editAgent()}
+                        newAgentName={editNewAgentName()}
+                        agents={agents()}
+                        onAgent={setEditAgent}
+                        onNewAgentName={setEditNewAgentName}
+                      />
+                      <div class="flex gap-2">
+                        <Button
+                          size="sm"
+                          onClick={() => void saveEdit(row)}
+                          disabled={
+                            updateGrant.isPending || createAgent.isPending
+                          }
+                        >
+                          <T>Save</T>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setEditing(null)}
+                        >
+                          <T>Cancel</T>
+                        </Button>
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+                <div class="flex shrink-0 gap-1">
+                  <Show when={row.editable && editing() !== row.id}>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      class="h-8 w-8"
+                      onClick={() => startEdit(row)}
+                      aria-label={t(msg("Edit {{name}}"), { name: row.name })}
+                      title={t(msg("Edit"))}
+                    >
+                      <Pencil class="h-4 w-4" />
+                    </Button>
+                  </Show>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    class="h-8 w-8 text-destructive hover:text-destructive"
+                    onClick={() => confirmRevoke(row)}
+                    aria-label={t(msg("Revoke {{name}}"), { name: row.name })}
+                    title={t(msg("Revoke"))}
+                  >
+                    <Trash2 class="h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </For>
+      </CardContent>
+    </Card>
+  )
+}
+
+export default AgentConnectionsCard

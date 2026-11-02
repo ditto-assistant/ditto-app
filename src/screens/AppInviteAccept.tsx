@@ -3,10 +3,13 @@ import { useNavigate, useParams } from "@solidjs/router"
 import { CheckCircle, Loader2, Store, XCircle } from "lucide-solid"
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { acceptAppInvite } from "@/api/appStore"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useMyAppInvites } from "@/hooks/useAppStore"
+import { queryData } from "@/lib/queryData"
+import { msg, T, useT, Var } from "@/i18n"
 
 type AcceptState = "idle" | "accepting" | "success" | "error"
 
@@ -16,6 +19,7 @@ type AcceptState = "idle" | "accepting" | "success" | "error"
 // provisions only that app's isolated knowledge graph (the app must still ask
 // separately before it can touch the user's main memory).
 export default function AppInviteAccept() {
+  const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
@@ -30,12 +34,12 @@ export default function AppInviteAccept() {
   const invites = useMyAppInvites()
   const match = createMemo(() => {
     if (invites.isPending) return undefined
-    return invites.data?.invites.find((i) => i.token === token())
+    return queryData(invites)?.invites.find((i) => i.token === token())
   })
 
   const accept = async () => {
     if (!user()?.uid) {
-      setErrMsg("Please sign in to accept this invite.")
+      setErrMsg(t(msg("Please sign in to accept this invite.")))
       setState("error")
       return
     }
@@ -45,7 +49,7 @@ export default function AppInviteAccept() {
       setErrMsg(
         result.err instanceof Error
           ? result.err.message
-          : "This invite is invalid or has already been used."
+          : t(msg("This invite is invalid or has already been used."))
       )
       setState("error")
       return
@@ -63,19 +67,34 @@ export default function AppInviteAccept() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Store class="h-5 w-5" />
-            App invitation
+            <T>App invitation</T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={state() !== "success"}>
+            <ActingAccountChooser
+              id="app-invite"
+              heading={<T>Accepting as</T>}
+              disabled={state() === "accepting"}
+              onBeforeSwitch={() => {
+                setErrMsg("")
+                setState("idle")
+              }}
+            />
+          </Show>
           <Switch>
             <Match when={state() === "success"}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  Connected. The app now has its own isolated memory for you. It
-                  will ask separately before it can read your main memory.
+                  <T>
+                    Connected. The app now has its own isolated memory for you.
+                    It will ask separately before it can read your main memory.
+                  </T>
                 </p>
-                <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+                <Button onClick={() => navigate("/")}>
+                  <T>Go to Ditto</T>
+                </Button>
               </div>
             </Match>
 
@@ -84,7 +103,7 @@ export default function AppInviteAccept() {
                 <XCircle class="h-10 w-10 text-destructive" />
                 <p class="text-sm text-muted-foreground">{errMsg()}</p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -94,9 +113,11 @@ export default function AppInviteAccept() {
                 when={match()}
                 fallback={
                   <p class="text-sm text-muted-foreground">
-                    You've been invited to try an app on Ditto. Accepting
-                    creates an isolated memory the app can use for you — your
-                    main memory stays private until you separately approve it.
+                    <T>
+                      You've been invited to try an app on Ditto. Accepting
+                      creates an isolated memory the app can use for you — your
+                      main memory stays private until you separately approve it.
+                    </T>
                   </p>
                 }
               >
@@ -105,16 +126,20 @@ export default function AppInviteAccept() {
                     <span class="font-medium">
                       {match()?.appName || match()?.appId}
                     </span>{" "}
-                    invited you to try their app.
+                    <T>invited you to try their app.</T>
                   </p>
                   <Show when={match()?.adminEmail}>
                     <p class="text-xs text-muted-foreground">
-                      Invited by {match()?.adminEmail}
+                      <T>
+                        Invited by <Var>{match()?.adminEmail}</Var>
+                      </T>
                     </p>
                   </Show>
                   <p class="pt-1 text-xs text-muted-foreground">
-                    Accepting creates an isolated memory for this app. It must
-                    ask separately before it can touch your main memory.
+                    <T>
+                      Accepting creates an isolated memory for this app. It must
+                      ask separately before it can touch your main memory.
+                    </T>
                   </p>
                 </div>
               </Show>
@@ -126,7 +151,7 @@ export default function AppInviteAccept() {
                 <Show when={state() === "accepting"}>
                   <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                 </Show>
-                Accept invitation
+                <T>Accept invitation</T>
               </Button>
             </Match>
           </Switch>

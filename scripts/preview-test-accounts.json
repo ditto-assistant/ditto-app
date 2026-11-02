@@ -1,0 +1,55 @@
+{
+  "_comment": "Default QA accounts minted on every [backend:<branch>] preview. Override per PR with a <!-- preview-accounts {json} --> block in the PR body. hero owns the default org <scope>-org and friend is a member of it (orgRole). See scripts/preview-test-accounts.ts.",
+  "accounts": [
+    {
+      "handle": "free",
+      "planTier": "free"
+    },
+    {
+      "handle": "free-seeded",
+      "planTier": "free",
+      "memories": {
+        "seed": 101,
+        "count": 24
+      }
+    },
+    {
+      "handle": "spark",
+      "planTier": "spark",
+      "balanceTokens": 2000000000
+    },
+    {
+      "handle": "strong",
+      "planTier": "strong",
+      "memories": {
+        "seed": 202,
+        "count": 32
+      }
+    },
+    {
+      "handle": "hero",
+      "planTier": "hero",
+      "balanceTokens": 50000000000,
+      "memories": {
+        "seed": 303,
+        "count": 48
+      },
+      "orgRole": "owner"
+    },
+    {
+      "handle": "hero-broke",
+      "planTier": "hero",
+      "balanceTokens": 0
+    },
+    {
+      "handle": "friend",
+      "planTier": "spark",
+      "orgRole": "member"
+    },
+    {
+      "handle": "onboarding-fresh",
+      "planTier": "free",
+      "fixtureState": "fresh"
+    }
+  ]
+}

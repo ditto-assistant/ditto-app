@@ -4,6 +4,14 @@ Ditto is a personal AI assistant with a long-term memory, a knowledge graph, and
 
 Live at [heyditto.ai](https://heyditto.ai).
 
+## Unified PR previews
+
+A branch preview uses `https://pr-N-app.heyditto.ai`, where N is the **ditto-app PR number**. Sign in there with the minted preview account from the PR's sticky comment. The matching platform/admin consoles reuse that session at `https://pr-N-platform.heyditto.ai` and `https://pr-N-admin.heyditto.ai`; `api` and `share` use the same naming pattern. Firebase/Workers build URLs remain deployment upstreams; use the canonical first-party URLs for shared-session QA.
+
+The PR title selects `[backend:branch]` and optionally `[console:branch]`, `[landing:branch]`, and `[backroom:branch]`. Console defaults to a resolved main commit. Landing and Backroom remain unlinked without explicit markers. Every requested service must already have a successful build for its resolved SHA before linking; the workflow reports those revisions and tests app-to-console login and reload in Chromium, landing signed-in links, Backroom membership restrictions, and the share account roster. Firebase preview channels can change, so the workflow records the deployment revision verified at link time.
+
+A frontend-only preview on the shared QA lane keeps its Firebase URL. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
+
 ## What Ditto can do
 
 - **Long-term memory** — conversations, files, and facts are retained across sessions instead of starting from scratch every time.
@@ -66,33 +74,31 @@ Ditto's backend is a Go 1.26 monolith in the [`backend`](https://github.com/ditt
 
 - [Bun](https://bun.sh/)
 - [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (`gcloud`)
-- [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`)
 - [Just](https://github.com/casey/just) command runner (optional)
-- Access to the `ditto-app-dev` GCP project and its Secret Manager env secret (for team members)
+- An Omniaura Google account with access to the dedicated local-QA config secret
 
 ### Setup
 
 ```bash
 # Authenticate with Google Cloud
-gcloud auth login
-gcloud auth application-default login
+gcloud auth login YOUR_NAME@omniaura.ai
 
 # Install dependencies
-bun install
+bun install --frozen-lockfile
 
-# Pull team env files from Secret Manager and refresh Firebase config
-just dev-setup
+# Pull the dedicated local-QA Firebase config from Secret Manager
+just setup-local-qa
 
 # Start the dev server
-just start
+just
 ```
 
 Without Just:
 
 ```bash
-bun install
-./scripts/setup-dev.sh
-bun run start
+bun install --frozen-lockfile
+./scripts/setup-local-qa.sh
+bun run vite --mode staging
 ```
 
 ### Useful commands
@@ -100,8 +106,8 @@ bun run start
 ```bash
 just start          # Vite dev server
 just build          # Production build
-just dev-setup      # Pull env files from GCP Secret Manager
-just show-firebase-config  # Display current Firebase keys and restrictions
+just setup-local-qa # Refresh local-QA Firebase config without printing the key
+just dev-setup      # Compatibility alias for local-QA config setup
 just lint           # oxlint
 just test           # vitest run
 just format         # oxfmt
@@ -118,6 +124,11 @@ bun test
 
 ### For external contributors
 
+See [local QA setup](docs/local-qa.md) for supported ports, Google popup
+sign-in, account selection and troubleshooting. Local-QA setup does not require
+Firebase CLI, API Keys admin access or Application Default Credentials. A local
+backend has its own bootstrap requirements.
+
 If you do not have access to the team's Firebase project:
 
 1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/).
@@ -132,7 +143,9 @@ Real security is enforced server-side, not by hiding client-side API keys.
 
 1. **Firebase Security Rules** are the primary enforcement layer for data access.
 2. **Firebase Auth** gates sign-in and identity.
-3. **API key restrictions** separate development (localhost-only) from production (`*.heyditto.ai`) keys.
+3. **API key restrictions** separate a development key (localhost referrers only) from the production key.
+   The production web key ships in every web build, including PWAs cached in the field, so it has
+   no referrer allowlist; it is restricted to the Firebase Auth, token and messaging APIs instead.
 4. **Domain / referrer checks** add friction but are bypassable, so they are treated as defense-in-depth only.
 
 Team members can refresh local env files from GCP Secret Manager:

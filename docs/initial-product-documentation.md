@@ -80,10 +80,10 @@
 
 ### Managing Your Memories
 
-1. Go to Settings → Memory tab
-2. Adjust settings for:
-   - Memory retention length
-   - Importing/exporting memories
+1. Open the Memories surface to browse, search and manage what Ditto remembers
+2. Short-term conversation context is automatic: it starts small in a new
+   session, grows with each turn, and rolls forward once it reaches the model's
+   window, with long threads compacted into a running summary
    - Deleting memories
 
 ## Working with Scripts

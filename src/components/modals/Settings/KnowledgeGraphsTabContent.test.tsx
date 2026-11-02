@@ -1,8 +1,8 @@
+import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { AppResponse } from "@/api/appStore"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
 // state, reset in beforeEach and configured per test before render.
@@ -86,7 +86,7 @@ vi.mock("lucide-solid", () => {
   }
 })
 
-vi.mock("sonner-solid", () => ({
+vi.mock("@/lib/toast", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
@@ -124,8 +124,6 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useAppStore", () => ({
-  useGraphs: () => pendingQuery(),
-  useCompanyGraphs: () => pendingQuery(),
   useGraphShares: () => pendingQuery(),
   useRenameGraphSlug: mutationStub,
   useRevokeGraphShare: mutationStub,
@@ -170,16 +168,12 @@ vi.mock("@/components/UsernameAutocomplete", () => ({
   ),
 }))
 
-vi.mock("@/components/modals/Settings/DedicatedGraphsSection", () => ({
-  default: () => null,
-}))
-
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
   GraphSharingPanel,
-  retainedOwnedGraphs,
 } from "@/components/modals/Settings/KnowledgeGraphsTabContent"
+import type { JSX } from "@solidjs/web"
 
 const renderPanel = (kg = "") => {
   const queryClient = new QueryClient({
@@ -192,56 +186,20 @@ const renderPanel = (kg = "") => {
   ))
 }
 
-describe("retainedOwnedGraphs", () => {
-  const graphs = [
-    { appID: "a", archived: false },
-    { appID: "b", archived: true },
-  ] as AppResponse[]
-
-  it("returns [] while pending without touching data", () => {
-    expect(retainedOwnedGraphs({ isPending: true, data: undefined })).toEqual(
-      []
-    )
-  })
-
-  it("filters archived graphs on success", () => {
-    expect(
-      retainedOwnedGraphs({ isPending: false, data: { graphs } }).map(
-        (g) => g.appID
-      )
-    ).toEqual(["a"])
-  })
-
-  it("keeps retained data when a background refetch fails (error status)", () => {
-    // TanStack retains .data on a failed refetch; isPending stays false.
-    expect(
-      retainedOwnedGraphs({ isPending: false, data: { graphs } }).map(
-        (g) => g.appID
-      )
-    ).toEqual(["a"])
-  })
-
-  it("returns [] on a cold error with no data", () => {
-    expect(retainedOwnedGraphs({ isPending: false, data: undefined })).toEqual(
-      []
-    )
-  })
-})
-
 describe("canEditVisibility", () => {
   it("blocks all writes until the sharing-settings read succeeds", () => {
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: false,
-        sharesSucceeded: true,
+        settingsReady: false,
+        sharesReady: true,
       })
     ).toBe(false)
     expect(
       canEditVisibility({
         kg: "app-1",
-        settingsSucceeded: false,
-        sharesSucceeded: true,
+        settingsReady: false,
+        sharesReady: true,
       })
     ).toBe(false)
   })
@@ -250,15 +208,15 @@ describe("canEditVisibility", () => {
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: true,
-        sharesSucceeded: false,
+        settingsReady: true,
+        sharesReady: false,
       })
     ).toBe(false)
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: true,
-        sharesSucceeded: true,
+        settingsReady: true,
+        sharesReady: true,
       })
     ).toBe(true)
   })
@@ -267,8 +225,8 @@ describe("canEditVisibility", () => {
     expect(
       canEditVisibility({
         kg: "app-1",
-        settingsSucceeded: true,
-        sharesSucceeded: false,
+        settingsReady: true,
+        sharesReady: false,
       })
     ).toBe(true)
   })
@@ -292,6 +250,7 @@ describe("GraphSharingPanel", () => {
       const radio = screen.getByRole("radio", { name })
       expect(radio).toBeDisabled()
       fireEvent.click(radio)
+      flush()
     }
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
@@ -305,8 +264,31 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
+  })
+
+  it("keeps retained settings usable after a background refetch error", () => {
+    state.settings = errorQuery<SharingSettings>({
+      publicSubscriptionsEnabled: false,
+      title: "Retained title",
+      description: "Retained description",
+    })
+    state.friendShares = errorQuery<FriendShare[]>([])
+
+    renderPanel("")
+
+    const publicRadio = screen.getByRole("radio", { name: "Public" })
+    expect(publicRadio).not.toBeDisabled()
+    fireEvent.click(publicRadio)
+    flush()
+
+    expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
+      publicSubscriptionsEnabled: true,
+      title: "Retained title",
+      description: "Retained description",
+    })
   })
 
   it("blocks the make-private flow (and any settings write) before friend shares load", () => {
@@ -324,6 +306,7 @@ describe("GraphSharingPanel", () => {
     const privateRadio = screen.getByRole("radio", { name: "Private" })
     expect(privateRadio).toBeDisabled()
     fireEvent.click(privateRadio)
+    flush()
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
     expect(mockRevokeFriendShareMutate).not.toHaveBeenCalled()
@@ -341,6 +324,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledTimes(1)
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
@@ -363,6 +347,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("")
 
     fireEvent.click(screen.getByRole("radio", { name: "Private" }))
+    flush()
 
     expect(mockShowConfirmationDialog).toHaveBeenCalledTimes(1)
     const options = mockShowConfirmationDialog.mock.calls[0][0]
@@ -387,6 +372,7 @@ describe("GraphSharingPanel", () => {
     renderPanel("app-1")
 
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
+    flush()
 
     expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
       publicSubscriptionsEnabled: true,

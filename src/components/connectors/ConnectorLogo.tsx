@@ -1,0 +1,195 @@
+import { MessageCircle } from "lucide-solid"
+import { Component, Show } from "solid-js"
+import grokSvg from "@lobehub/icons-static-svg/icons/grok.svg?raw"
+import codexSvg from "@lobehub/icons-static-svg/icons/codex.svg?raw"
+import claudeSvg from "@lobehub/icons-static-svg/icons/claude.svg?raw"
+import cursorSvg from "@lobehub/icons-static-svg/icons/cursor.svg?raw"
+import geminiSvg from "@lobehub/icons-static-svg/icons/gemini.svg?raw"
+import opencodeSvg from "@lobehub/icons-static-svg/icons/opencode.svg?raw"
+import antigravitySvg from "@lobehub/icons-static-svg/icons/antigravity.svg?raw"
+import openaiSvg from "@lobehub/icons-static-svg/icons/openai.svg?raw"
+import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
+import discordSvg from "./brand-icons/discord.svg?raw"
+import githubSvg from "./brand-icons/github.svg?raw"
+import googleMessagesSvg from "./brand-icons/googlemessages.svg?raw"
+import messengerSvg from "./brand-icons/messenger.svg?raw"
+import signalSvg from "./brand-icons/signal.svg?raw"
+import slackSvg from "./brand-icons/slack.svg?raw"
+import telegramSvg from "./brand-icons/telegram.svg?raw"
+import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import { cn } from "@/lib/utils"
+import type { JSX } from "@solidjs/web"
+
+// Brand logo map keyed by connector logoKey/provider id. The chat-app brand
+// glyphs are bundled locally (the @lobehub/icons-static-svg package ships AI
+// *model* brand logos — OpenAI, Gemini, Meta, etc. — not chat-app logos, so it
+// can't supply WhatsApp/Slack/Telegram/etc.). Add a new entry here to give a
+// provider its first-party logo; anything unmapped falls back to a lucide glyph.
+const BRAND_SVGS: Record<string, string> = {
+  telegram: telegramSvg,
+  // Monochrome by design: the Octocat path uses currentColor so it reads on
+  // both themes, unlike the full-color chat marks below.
+  github: githubSvg,
+  googlemessages: googleMessagesSvg,
+  whatsapp: whatsappSvg,
+  slack: slackSvg,
+  discord: discordSvg,
+  signal: signalSvg,
+  messenger: messengerSvg,
+  google: googleSvg,
+}
+
+const MCP_BRAND_SVGS: Record<string, string> = {
+  grok: grokSvg,
+  codex: codexSvg,
+  claude: claudeSvg,
+  cursor: cursorSvg,
+  gemini: geminiSvg,
+  opencode: opencodeSvg,
+  antigravity: antigravitySvg,
+  openai: openaiSvg,
+}
+
+const BRAND_IMAGES: Record<string, string> = {
+  groupme: "/assets/integrations/groupme.png",
+}
+
+function resolveBrandSvg(
+  key: string | undefined,
+  mcpClient = false
+): string | undefined {
+  if (!key) return undefined
+  const normalized = key.toLowerCase()
+  if (mcpClient && Object.hasOwn(MCP_BRAND_SVGS, normalized))
+    return MCP_BRAND_SVGS[normalized]
+  return Object.hasOwn(BRAND_SVGS, normalized)
+    ? BRAND_SVGS[normalized]
+    : undefined
+}
+
+/**
+ * Strip the vendored `role="img"` off a brand glyph before it is injected.
+ *
+ * Every file in `brand-icons/` ships with `role="img"` on its root `<svg>` and
+ * no title of its own — that is how brand sites publish them. Injected as-is
+ * the result is an unnamed image node (a WCAG 1.1.1 failure) nested inside the
+ * wrapper that already carries the real name, so assistive tech sees two
+ * images where the design has one.
+ *
+ * Normalising here rather than editing the seven asset files keeps the fix
+ * durable: re-vendoring a logo from its brand source cannot reintroduce the
+ * defect.
+ */
+export function presentationalSvg(markup: string): string {
+  return markup.replace(/<svg\b[^>]*>/i, (openTag) => {
+    const stripped = openTag.replace(/\srole=(["'])[^"']*\1/gi, "")
+    if (/\saria-hidden=/i.test(stripped)) return stripped
+    return stripped.replace(/\/?>$/, (end) => ` aria-hidden="true"${end}`)
+  })
+}
+
+interface ConnectorLogoProps {
+  /** Adjacent text already names the logo. */
+  decorative?: boolean
+  /** Only opted-in MCP contact surfaces enable client-specific marks. */
+  mcpClient?: boolean
+  /** Brand key: a connector's logoKey, falling back to its provider/id. */
+  logoKey?: string
+  provider?: string
+  /** Pixel size of the inner glyph (default 24). */
+  size?: number
+  /** Render inside a circular avatar with a subtle border + surface. */
+  avatar?: boolean
+  /** Avatar diameter when `avatar` is set (default size + 16). */
+  avatarSize?: number
+  class?: string
+  "aria-label"?: string
+}
+
+/**
+ * Renders a connector's brand logo. Given a provider/logoKey it draws the
+ * bundled brand SVG; unmapped providers fall back to a neutral lucide chat
+ * glyph so a newly-scaffolded server-side connector still renders cleanly.
+ * With `avatar`, wraps the glyph in a circular surface — this is how a
+ * connected chat-app agent shows its brand logo instead of the robot face.
+ */
+const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
+  const svg = (): string | undefined =>
+    resolveBrandSvg(props.logoKey, props.mcpClient) ??
+    resolveBrandSvg(props.provider, props.mcpClient)
+  const label = (): string =>
+    props["aria-label"] ?? `${props.provider ?? props.logoKey ?? "app"} logo`
+  const glyphSize = (): number => props.size ?? 24
+  const image = (): string | undefined => {
+    for (const value of [props.logoKey, props.provider]) {
+      const key = value?.trim().toLowerCase()
+      if (key && Object.hasOwn(BRAND_IMAGES, key)) return BRAND_IMAGES[key]
+    }
+    return undefined
+  }
+
+  // `named` is false when an ancestor already carries the image role and its
+  // label — the avatar wrapper below. Nesting a second named image inside the
+  // first describes one logo twice.
+  const glyph = (named: boolean): JSX.Element => (
+    <Show
+      when={svg()}
+      fallback={
+        <Show
+          when={image()}
+          fallback={
+            <MessageCircle
+              size={glyphSize()}
+              class="text-muted-foreground"
+              aria-hidden="true"
+            />
+          }
+        >
+          <img
+            src={image()}
+            width={glyphSize()}
+            height={glyphSize()}
+            alt={named ? label() : ""}
+            aria-hidden={named ? undefined : "true"}
+          />
+        </Show>
+      }
+    >
+      {(content) => (
+        <span
+          innerHTML={presentationalSvg(content())}
+          class={cn(
+            "inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full",
+            props.mcpClient && "shrink-0"
+          )}
+          style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
+          role={named ? "img" : undefined}
+          aria-label={named ? label() : undefined}
+          aria-hidden={named ? undefined : "true"}
+        />
+      )}
+    </Show>
+  )
+
+  return (
+    <Show when={props.avatar} fallback={<>{glyph(!props.decorative)}</>}>
+      <span
+        class={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background",
+          props.class
+        )}
+        style={{
+          width: `${props.avatarSize ?? glyphSize() + 16}px`,
+          height: `${props.avatarSize ?? glyphSize() + 16}px`,
+        }}
+        role={props.decorative ? undefined : "img"}
+        aria-label={props.decorative ? undefined : label()}
+        aria-hidden={props.decorative ? "true" : undefined}
+      >
+        {glyph(false)}
+      </span>
+    </Show>
+  )
+}
+
+export default ConnectorLogo

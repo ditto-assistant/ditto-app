@@ -16,6 +16,16 @@ export const SubjectMemoryPreviewSchema = z.object({
 })
 export type SubjectMemoryPreview = z.infer<typeof SubjectMemoryPreviewSchema>
 
+export const SubjectFilePreviewSchema = z.object({
+  artifactId: z.string(),
+  agentId: z.string().default(""),
+  path: z.string().default(""),
+  title: z.string().optional().default(""),
+  fileType: z.string().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+export type SubjectFilePreview = z.infer<typeof SubjectFilePreviewSchema>
+
 export const SubjectWithMemoriesSchema = z.object({
   subject: z.object({
     id: z.string(),
@@ -23,6 +33,11 @@ export const SubjectWithMemoriesSchema = z.object({
     description: z.string().optional().default(""),
   }),
   memories: z.array(SubjectMemoryPreviewSchema).default([]),
+  // Files that produced this subject. A subject extracted only from a document
+  // has no memory pairs at all, so without this the viewer says "0 memories"
+  // and gives no hint where the subject actually came from.
+  // Defaulted so an older backend (no `files` key) still parses.
+  files: z.array(SubjectFilePreviewSchema).default([]),
 })
 export type SubjectWithMemories = z.infer<typeof SubjectWithMemoriesSchema>
 

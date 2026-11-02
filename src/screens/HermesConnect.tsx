@@ -1,4 +1,5 @@
 import { Component } from "solid-js"
+import { msg } from "@/i18n"
 import ConnectShell, { ConnectBrand } from "@/screens/connect/ConnectShell"
 
 // Two-step CLI: add the custom tap, then install the skill from it.
@@ -18,26 +19,27 @@ Verify with: npx -y @heyditto/cli status`
 
 const HERMES_BRAND: ConnectBrand = {
   trackEvent: "connect_hermes",
-  heroTitle: "Ditto for Hermes Agent",
-  heroTagline:
-    "Hermes signs itself up — no API key to create or paste. You just claim the account.",
+  heroTitle: msg("Ditto for Hermes Agent"),
+  heroTagline: msg(
+    "Hermes signs itself up — no API key to create or paste. You just claim the account."
+  ),
   agentName: "Hermes",
   installCli: INSTALL_CLI,
   installPrompt: INSTALL_PROMPT,
   links: [
     {
       href: "https://github.com/ditto-assistant/ditto-hermes",
-      label: "Ditto skill repo",
+      label: msg("Ditto skill repo"),
       context: "skill",
     },
     {
       href: "https://hermes-agent.nousresearch.com/docs",
-      label: "Hermes Agent docs",
+      label: msg("Hermes Agent docs"),
       context: "hermes_docs",
     },
     {
       href: "https://heyditto.ai/docs/hermes-agent",
-      label: "Setup guide",
+      label: msg("Setup guide"),
       context: "setup_guide",
     },
   ],

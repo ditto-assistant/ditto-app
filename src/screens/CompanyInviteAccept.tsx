@@ -1,12 +1,15 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { useNavigate, useParams } from "@solidjs/router"
 import { Building2, CheckCircle, Loader2, XCircle } from "lucide-solid"
-import { createMemo, createResource, Match, Show, Switch } from "solid-js"
+import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
+import { ActingAccountChooser } from "@/components/ActingAccountChooser"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
+import { msg, T, useT, Var } from "@/i18n"
+import { queryData } from "@/lib/queryData"
 import { getErrorMessage } from "@/types/errors"
 
 // CompanyInviteAccept is the standalone landing page for a shareable company
@@ -16,29 +19,32 @@ import { getErrorMessage } from "@/types/errors"
 // reads this token to show "Create an account to join {company}". On arrival the
 // signed-in caller redeems the token and joins the company.
 export default function CompanyInviteAccept() {
+  const t = useT()
   const params = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const token = () => params.token ?? ""
+  const [accountChangePending, setAccountChangePending] = createSignal(false)
 
   // Public lookup of the company name (works even before membership) so the page
   // can say which company the user is joining.
-  const [info] = createResource(token, async (t) => {
-    if (!t) return null
-    const r = await getCompanyInviteLinkInfo(t)
-    return r.ok ?? null
-  })
-  // Loading-safe accessor: reading info() while the resource is loading would
-  // suspend the whole screen at the per-route <Suspense> in FullApp. Checking
-  // info.loading first (a plain reactive boolean) skips the suspending read and
-  // lets the card render immediately with its designed loading-time values.
-  const inviteInfo = () => (info.loading ? undefined : info())
+  const info = useQuery(() => ({
+    queryKey: ["company-invite-info", token()],
+    queryFn: async () => {
+      const r = await getCompanyInviteLinkInfo(token())
+      return r.ok ?? null
+    },
+    enabled: !!token(),
+    retry: false,
+  }))
+  const inviteInfo = () => queryData(info)
   const companyLabel = createMemo(() => {
     const i = inviteInfo()
-    if (!i) return "this company"
+    if (!i) return t(msg("this company"))
     return (
-      i.companyName || (i.companySlug ? `@${i.companySlug}` : "this company")
+      i.companyName ||
+      (i.companySlug ? `@${i.companySlug}` : t(msg("this company")))
     )
   })
 
@@ -48,8 +54,8 @@ export default function CompanyInviteAccept() {
   const companies = useCompanies()
   const existingMembership = createMemo(() => {
     const slug = inviteInfo()?.companySlug?.toLowerCase()
-    if (!slug || companies.isLoading || companies.isPending) return undefined
-    return (companies.data?.companies ?? []).find(
+    if (!slug || companies.isPending) return undefined
+    return (queryData(companies)?.companies ?? []).find(
       (c) => c.slug.toLowerCase() === slug
     )
   })
@@ -62,9 +68,17 @@ export default function CompanyInviteAccept() {
   const redeem = useRedeemCompanyInviteLink()
 
   const join = async () => {
-    if (!user()?.uid) return
+    if (
+      !user()?.uid ||
+      info.isPending ||
+      companies.isPending ||
+      accountChangePending()
+    ) {
+      return
+    }
+    const inviteToken = token()
     try {
-      const res = await redeem.mutateAsync(token())
+      const res = await redeem.mutate(inviteToken)
       // Joining changes membership + accessible graphs; the hook invalidates the
       // relevant queries. Land the user in the app, on the new company graph when
       // we know its handle.
@@ -82,10 +96,20 @@ export default function CompanyInviteAccept() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <Building2 class="h-5 w-5" />
-            Join {companyLabel()}
+            <T>
+              Join <Var>{companyLabel()}</Var>
+            </T>
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <ActingAccountChooser
+            id="company-invite"
+            heading={<T>Joining as</T>}
+            disabled={redeem.isPending}
+            onBeforeSwitch={() => redeem.reset()}
+            onPendingChange={setAccountChangePending}
+          />
+
           <Switch>
             <Match when={redeem.isError}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
@@ -94,7 +118,7 @@ export default function CompanyInviteAccept() {
                   {getErrorMessage(redeem.error)}
                 </p>
                 <Button variant="outline" onClick={() => navigate("/")}>
-                  Back to Ditto
+                  <T>Back to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -103,10 +127,30 @@ export default function CompanyInviteAccept() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  You're in. Welcome to{" "}
+                  <T>You're in. Welcome to</T>{" "}
                   <span class="font-medium">{companyLabel()}</span>.
                 </p>
-                <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+                <Button onClick={() => navigate("/")}>
+                  <T>Go to Ditto</T>
+                </Button>
+              </div>
+            </Match>
+
+            <Match
+              when={
+                !redeem.isError &&
+                !redeem.isSuccess &&
+                (info.isPending ||
+                  companies.isPending ||
+                  accountChangePending())
+              }
+            >
+              <div
+                class="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
+                role="status"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <T>Checking invitation and account</T>
               </div>
             </Match>
 
@@ -122,18 +166,22 @@ export default function CompanyInviteAccept() {
                   when={isOwner()}
                   fallback={
                     <p class="text-sm">
-                      You've already joined{" "}
+                      <T>You've already joined</T>{" "}
                       <span class="font-medium">{companyLabel()}</span>.
                     </p>
                   }
                 >
                   <p class="text-sm">
-                    You're the owner of{" "}
-                    <span class="font-medium">{companyLabel()}</span>. This is
-                    your own invite link.
+                    <T>You're the owner of</T>{" "}
+                    <span class="font-medium">{companyLabel()}</span>
+                    <T>. This is your own invite link.</T>
                   </p>
                 </Show>
-                <Button onClick={openCompany}>Open {companyLabel()}</Button>
+                <Button onClick={openCompany}>
+                  <T>
+                    Open <Var>{companyLabel()}</Var>
+                  </T>
+                </Button>
               </div>
             </Match>
 
@@ -148,29 +196,36 @@ export default function CompanyInviteAccept() {
                   <div class="flex flex-col items-center gap-3 py-4 text-center">
                     <XCircle class="h-10 w-10 text-destructive" />
                     <p class="text-sm text-muted-foreground">
-                      This invite link is no longer active. Ask a company
-                      manager for a new one.
+                      <T>
+                        This invite link is no longer active. Ask a company
+                        manager for a new one.
+                      </T>
                     </p>
                     <Button variant="outline" onClick={() => navigate("/")}>
-                      Back to Ditto
+                      <T>Back to Ditto</T>
                     </Button>
                   </div>
                 }
               >
                 <p class="text-sm text-muted-foreground">
-                  You've been invited to join{" "}
-                  <span class="font-medium">{companyLabel()}</span> on Ditto.
-                  Joining lets you co-manage the company's shared workspaces.
+                  <T>You've been invited to join</T>{" "}
+                  <span class="font-medium">{companyLabel()}</span>{" "}
+                  <T>
+                    on Ditto. Joining lets you co-manage the company's shared
+                    workspaces.
+                  </T>
                 </p>
                 <Button
-                  class="w-full"
+                  class="min-h-11 w-full"
                   disabled={redeem.isPending}
                   onClick={join}
                 >
                   <Show when={redeem.isPending}>
                     <Loader2 class="mr-2 h-4 w-4 animate-spin" />
                   </Show>
-                  Join {companyLabel()}
+                  <T>
+                    Join <Var>{companyLabel()}</Var>
+                  </T>
                 </Button>
               </Show>
             </Match>

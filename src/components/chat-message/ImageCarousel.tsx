@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight } from "lucide-solid"
-import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
+import { ChevronLeft, ChevronRight } from "@/components/shell/AppIcons"
+import { Component, createSignal, For, onCleanup, onSettled } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -10,10 +11,13 @@ import {
 interface ImageCarouselProps {
   images: ContentV2[]
   keyPrefix: string
-  onImageClick: (url: string) => void
+  /** Receives the part, not just its URL: an image backed by an artifact
+   * opens the file previewer, a plain one opens the zoom lightbox. */
+  onImageClick: (image: ContentV2) => void
 }
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
+  const t = useT()
   const [currentIndex, setCurrentIndex] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
@@ -57,7 +61,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     containerRef?.addEventListener("scroll", handleScroll, { passive: true })
   })
 
@@ -69,9 +73,11 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
     <div
       class="relative group w-72 max-w-full overflow-hidden sm:w-[28rem]"
       onKeyDown={handleKeyDown}
-      tabIndex={0}
+      tabindex={0}
       role="region"
-      aria-label={`Image carousel with ${props.images.length} images`}
+      aria-label={t(msg("Image carousel with {{count}} images"), {
+        count: props.images.length,
+      })}
     >
       {/* Carousel Container */}
       <div
@@ -93,17 +99,26 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           {(image, index) => (
             <div
               class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1"
-              aria-label={`Image ${index() + 1} of ${props.images.length}`}
+              aria-label={t(msg("Image {{index}} of {{count}}"), {
+                index: index() + 1,
+                count: props.images.length,
+              })}
             >
               <img
                 src={image.content}
-                alt={image.alt || `${props.keyPrefix} image ${index() + 1}`}
+                alt={
+                  image.alt ||
+                  t(msg("{{prefix}} image {{index}}"), {
+                    prefix: props.keyPrefix,
+                    index: index() + 1,
+                  })
+                }
                 loading="lazy"
                 draggable={false}
                 class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                 onClick={(e) => {
                   e.stopPropagation()
-                  props.onImageClick(image.content)
+                  props.onImageClick(image)
                 }}
               />
             </div>
@@ -124,7 +139,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         )}
         onClick={() => scrollToIndex(currentIndex() - 1)}
         disabled={currentIndex() === 0}
-        aria-label="Previous image"
+        aria-label={t(msg("Previous image"))}
       >
         <ChevronLeft class="w-4 h-4" />
       </button>
@@ -141,7 +156,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         )}
         onClick={() => scrollToIndex(currentIndex() + 1)}
         disabled={currentIndex() === props.images.length - 1}
-        aria-label="Next image"
+        aria-label={t(msg("Next image"))}
       >
         <ChevronRight class="w-4 h-4" />
       </button>

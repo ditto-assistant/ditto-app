@@ -1,23 +1,16 @@
 import { spawnSync } from "node:child_process"
 
-const supportedAliases = [
-  "prod",
-  "production",
-  "staging",
-  "staging-1",
-  "staging-2",
-  "staging-3",
-  "staging-4",
-  "staging-5",
-  "staging-6",
-  "staging-7",
-  "staging-8",
-]
+import { backendAliases } from "./preview-backend"
+
+const supportedAliases = [...backendAliases]
 
 const alias = process.argv[2] ?? "prod"
 const normalizedAlias = alias.trim().toLowerCase()
 
-if (!supportedAliases.includes(normalizedAlias)) {
+if (
+  !supportedAliases.includes(normalizedAlias) &&
+  !/^https:\/\/(pr|be)-[1-9][0-9]*-api\.heyditto\.ai$/.test(normalizedAlias)
+) {
   console.error(`Unsupported Ditto backend alias: ${alias}`)
   console.error(`Supported aliases: ${supportedAliases.join(", ")}`)
   process.exit(1)

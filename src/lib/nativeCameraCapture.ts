@@ -1,6 +1,7 @@
 import {
   Camera,
   CameraDirection,
+  CameraErrorCode,
   EncodingType,
   type MediaResult,
 } from "@capacitor/camera"
@@ -50,10 +51,36 @@ async function fullResolutionDataUrl(result: MediaResult): Promise<string> {
   throw new Error("Native camera did not return image data.")
 }
 
+async function ensureCameraPermission(): Promise<void> {
+  const current = await Camera.checkPermissions()
+  if (current.camera === "granted") return
+
+  if (
+    current.camera === "prompt" ||
+    current.camera === "prompt-with-rationale"
+  ) {
+    const requested = await Camera.requestPermissions({
+      permissions: ["camera"],
+    })
+    if (requested.camera === "granted") return
+  }
+
+  const info = classifyCameraError(
+    {
+      code: CameraErrorCode.CameraPermissionDenied,
+      message: "Camera permission denied",
+    },
+    { isNative: true }
+  )
+  throw new CameraCaptureError(info)
+}
+
 export async function captureNativeCameraPhoto(): Promise<string | null> {
   if (!isNativePlatform()) return null
 
   try {
+    await ensureCameraPermission()
+
     const result = await Camera.takePhoto({
       quality: 90,
       targetWidth: 1920,
@@ -69,6 +96,8 @@ export async function captureNativeCameraPhoto(): Promise<string | null> {
 
     return await fullResolutionDataUrl(result)
   } catch (error) {
+    if (error instanceof CameraCaptureError) throw error
+
     const info = classifyCameraError(error, { isNative: true })
     if (info.reason === "cancelled") return null
     throw new CameraCaptureError(info, error)

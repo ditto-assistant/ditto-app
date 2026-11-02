@@ -1,3 +1,4 @@
+import { queryData } from "@/lib/queryData"
 import { useInfiniteQuery, useQueryClient } from "@tanstack/solid-query"
 import { createEffect } from "solid-js"
 import { getTopSubjects } from "@/api/kg"
@@ -61,10 +62,14 @@ export function useTopSubjects(): TopSubjectsResult {
           totalCount: 0,
         }
       }
+      const kg = activeKgID()
+      if (kg === undefined) {
+        return { results: [] as Subject[], nextOffset: null, totalCount: 0 }
+      }
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: activeKgID(),
+        kg,
       })
       const subjects = result.results ?? []
       return {
@@ -76,7 +81,7 @@ export function useTopSubjects(): TopSubjectsResult {
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
     refetchOnMount: "always",
@@ -86,17 +91,20 @@ export function useTopSubjects(): TopSubjectsResult {
 
   // Listen for memory updates (deletions) and invalidate subjects query
   // When memories are deleted, orphaned subjects are cleaned up, so we need to refresh
-  createEffect(() => {
-    const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({
-        queryKey: ["top-subjects", user()?.uid],
-      })
-    }
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      const handleMemoryUpdate = () => {
+        queryClient.invalidateQueries({
+          queryKey: ["top-subjects", uid],
+        })
+      }
 
-    if (user()?.uid) {
-      return onMemoryUpdated(handleMemoryUpdate)
+      if (uid) {
+        return onMemoryUpdated(handleMemoryUpdate)
+      }
     }
-  })
+  )
 
   const updateSubjectInCache = (
     subjectId: string,
@@ -137,18 +145,19 @@ export function useTopSubjects(): TopSubjectsResult {
     subjects: () =>
       query.isPending
         ? []
-        : (query.data?.pages.flatMap((page) => page.results) ?? []),
+        : (queryData(query)?.pages.flatMap((page) => page.results) ?? []),
     // Just the first page (top 15) for AI context
     topSubjects: () =>
-      query.isPending ? [] : (query.data?.pages[0]?.results ?? []),
+      query.isPending ? [] : (queryData(query)?.pages[0]?.results ?? []),
     // Total count from API metadata (falls back to loaded count)
     totalCount: () =>
       query.isPending
         ? 0
-        : (query.data?.pages[0]?.totalCount ??
-          query.data?.pages.flatMap((p) => p.results).length ??
+        : (queryData(query)?.pages[0]?.totalCount ??
+          queryData(query)?.pages.flatMap((p) => p.results).length ??
           0),
-    isLoading: () => query.isLoading,
+    isLoading: () =>
+      query.isPending && !!user()?.uid && activeKgID() !== undefined,
     isPending: () => query.isPending,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,

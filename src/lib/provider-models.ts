@@ -5,7 +5,7 @@ import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
-  provider: "openai" | "anthropic" | "chutes" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
@@ -28,7 +28,7 @@ export function providerModelToLLMModel(
     characterClass: provider,
     personality: "Direct",
     specialAbility: `Routes directly through ${label}`,
-    strengths: `Native ${label} routing — billed in Ditto tokens, or charged to your ${label} account with your own key`,
+    strengths: `Native ${label} routing — billed in Ditto credits, or charged to your ${label} account with your own key`,
     weaknesses: `Availability and limits depend on ${label}`,
     avatarStyle: "default",
     minimumTier: 0,
@@ -39,6 +39,7 @@ export function providerModelToLLMModel(
     ),
     isDateTagged: false,
     isDisabled: false,
+    inputModalities: model.inputModalities,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
     attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
@@ -54,7 +55,9 @@ export function providerModelToLLMModel(
       model.reasoning?.supportedEfforts
     ),
     zeroDataRetentionSupported:
-      provider === "chutes" ? true : model.zeroDataRetentionSupported,
+      provider === "chutes" || provider === "engy"
+        ? true
+        : model.zeroDataRetentionSupported,
     recommended: model.recommended,
     releaseTimestamp: model.created,
     contextLength: model.contextLength,
@@ -62,7 +65,7 @@ export function providerModelToLLMModel(
 }
 
 function providerLabel(
-  provider: "openai" | "anthropic" | "chutes" | "google-ai"
+  provider: "openai" | "anthropic" | "chutes" | "engy" | "google-ai"
 ) {
   switch (provider) {
     case "openai":
@@ -71,6 +74,8 @@ function providerLabel(
       return "Anthropic"
     case "chutes":
       return "Chutes"
+    case "engy":
+      return "Engy"
     case "google-ai":
       return "Google AI Studio"
   }

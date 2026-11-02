@@ -5,13 +5,14 @@ import {
   createSignal,
   For,
   Match,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
@@ -74,6 +75,7 @@ const InstallCard: Component<{
   installCli: string
   installPrompt: string
 }> = (props) => {
+  const t = useT()
   // Prompt-first: pasting the prompt into the agent is the seamless path —
   // the agent handles install + signup itself. The raw CLI is the fallback.
   const [tab, setTab] = createSignal<"cli" | "prompt">("prompt")
@@ -91,16 +93,18 @@ const InstallCard: Component<{
     <Card>
       <CardHeader>
         <div class="flex items-center justify-between gap-3">
-          <CardTitle class="text-base">Install the skill</CardTitle>
+          <CardTitle class="text-base">
+            <T>Install the skill</T>
+          </CardTitle>
           <div
             role="tablist"
-            aria-label="Install method"
+            aria-label={t(msg("Install method"))}
             class="inline-flex rounded-md border bg-background p-0.5 text-xs"
           >
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "prompt"}
+              aria-selected={tab() === "prompt" ? "true" : "false"}
               onClick={() => handleTabChange("prompt")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -109,12 +113,12 @@ const InstallCard: Component<{
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              Prompt
+              <T>Prompt</T>
             </button>
             <button
               type="button"
               role="tab"
-              aria-selected={tab() === "cli"}
+              aria-selected={tab() === "cli" ? "true" : "false"}
               onClick={() => handleTabChange("cli")}
               class={cn(
                 "rounded-sm px-2.5 py-1 font-mono uppercase tracking-wide transition-colors",
@@ -123,7 +127,7 @@ const InstallCard: Component<{
                   : "text-muted-foreground hover:text-foreground"
               )}
             >
-              CLI
+              <T>CLI</T>
             </button>
           </div>
         </div>
@@ -133,13 +137,13 @@ const InstallCard: Component<{
           <Match when={tab() === "cli"}>
             <CopyableCode
               value={props.installCli}
-              ariaLabel="Copy install command"
+              ariaLabel={t(msg("Copy install command"))}
             />
           </Match>
           <Match when={tab() === "prompt"}>
             <CopyableCode
               value={props.installPrompt}
-              ariaLabel="Copy install prompt"
+              ariaLabel={t(msg("Copy install prompt"))}
             />
           </Match>
         </Switch>
@@ -153,31 +157,35 @@ const FooterLink: Component<{
   label: string
   context: string
   trackEvent: string
-}> = (props) => (
-  <a
-    href={props.href}
-    target="_blank"
-    rel="noopener noreferrer"
-    class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm hover:bg-muted transition-colors"
-    onClick={() =>
-      track(props.trackEvent, {
-        action: "navigate",
-        context: props.context,
-      })
-    }
-  >
-    <span>{props.label}</span>
-    <ExternalLink class="h-3.5 w-3.5 text-muted-foreground" />
-  </a>
-)
+}> = (props) => {
+  const t = useT()
+  return (
+    <a
+      href={props.href}
+      target="_blank"
+      rel="noopener noreferrer"
+      class="flex items-center justify-between gap-3 rounded-md border bg-background/60 px-3 py-2 text-sm hover:bg-muted transition-colors"
+      onClick={() =>
+        track(props.trackEvent, {
+          action: "navigate",
+          context: props.context,
+        })
+      }
+    >
+      <span>{t(props.label)}</span>
+      <ExternalLink class="h-3.5 w-3.5 text-muted-foreground" />
+    </a>
+  )
+}
 
 // Public page — no sign-in required. The agent creates its own Ditto account
 // (agent-native signup) and hands the human a claim link, so there is no API
 // key to fetch from here.
 const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
+  const t = useT()
   const [searchParams] = useSearchParams<{ source?: string }>()
 
-  onMount(() => {
+  onSettled(() => {
     track(props.brand.trackEvent, {
       action: "view",
       source: searchParams.source ?? "direct",
@@ -204,19 +212,19 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
         onClick={handleBackToDitto}
       >
         <ArrowLeft class="h-4 w-4" />
-        Back to Ditto
+        <T>Back to Ditto</T>
       </Button>
 
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-14 w-14 rounded-xl" />
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">
-              {props.brand.heroTitle}
+              {t(props.brand.heroTitle)}
             </h1>
             <p class="text-sm text-muted-foreground">
-              {props.brand.heroTagline}
+              {t(props.brand.heroTagline)}
             </p>
           </div>
         </header>
@@ -231,23 +239,29 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
         {/* What happens next */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-base">What happens next</CardTitle>
+            <CardTitle class="text-base">
+              <T>What happens next</T>
+            </CardTitle>
           </CardHeader>
           <CardContent>
             <ol class="space-y-2 text-sm text-muted-foreground">
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">1.</span>
-                {props.brand.agentName} installs the skill and creates its own
-                Ditto account, so there's no API key to copy.
+                <T>
+                  <Var>{props.brand.agentName}</Var> installs the skill and
+                  creates its own Ditto account, so there's no API key to copy.
+                </T>
               </li>
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">2.</span>
-                It sends you a claim link when it's done.
+                <T>It sends you a claim link when it's done.</T>
               </li>
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">3.</span>
-                Open the link and sign in. The account and every memory it saved
-                become yours.
+                <T>
+                  Open the link and sign in. The account and every memory it
+                  saved become yours.
+                </T>
               </li>
             </ol>
           </CardContent>
@@ -256,7 +270,9 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
         {/* Helpful links */}
         <Card>
           <CardHeader>
-            <CardTitle class="text-base">Learn more</CardTitle>
+            <CardTitle class="text-base">
+              <T>Learn more</T>
+            </CardTitle>
           </CardHeader>
           <CardContent class="space-y-2">
             <For each={props.brand.links}>

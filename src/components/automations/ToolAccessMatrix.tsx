@@ -1,15 +1,33 @@
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { AutomationTool } from "@/api/automations"
 import { Input } from "@/components/ui/input"
+import { msg, T, useT, Var } from "@/i18n"
 
-const TOOL_GROUP_ORDER = ["built-in", "settings", "google", "mcp", "other"]
+const TOOL_GROUP_ORDER = [
+  "built-in",
+  "settings",
+  "google",
+  "github",
+  "app",
+  "composio",
+  "mcp",
+  "other",
+]
 const TOOL_GROUP_LABELS: Record<string, string> = {
-  "built-in": "Memory & web",
-  settings: "App settings",
-  google: "Google Workspace",
-  mcp: "Connected MCP servers",
-  other: "Other",
+  "built-in": msg("Memory & web"),
+  settings: msg("App settings"),
+  google: msg("Google Workspace"),
+  github: msg("GitHub"),
+  app: msg("Connected apps"),
+  composio: msg("Connected apps"),
+  mcp: msg("Connected MCP servers"),
+  other: msg("Other"),
 }
+
+const humanizeGroup = (group: string) =>
+  group
+    .replaceAll(/[-_]+/g, " ")
+    .replace(/^./, (letter) => letter.toUpperCase())
 
 const parseCsv = (v: string) =>
   v
@@ -43,6 +61,7 @@ export const ToolAccessMatrix: Component<{
   // leave this off and keep the classic empty = unrestricted-but-shown-unchecked.
   allByDefault?: boolean
 }> = (props) => {
+  const t = useT()
   const showAllow = () => props.showAllow !== false
   const allByDefault = () => props.allByDefault === true
   const [query, setQuery] = createSignal("")
@@ -60,7 +79,7 @@ export const ToolAccessMatrix: Component<{
 
   // Selected-but-uncatalogued names, kept stable so the list doesn't regenerate
   // while toggling catalog tools.
-  const extraTools = createMemo<AutomationTool[]>((prev) => {
+  const extraTools = createMemo<AutomationTool[]>((prev = []) => {
     const known = new Set(props.catalog.map((t) => t.name))
     const names = [
       ...new Set([...parseCsv(props.allowed), ...parseCsv(props.autoApprove)]),
@@ -78,7 +97,7 @@ export const ToolAccessMatrix: Component<{
       group: "other",
       requiresApproval: true,
     }))
-  }, [] as AutomationTool[])
+  })
 
   const allTools = createMemo<AutomationTool[]>(() => [
     ...props.catalog,
@@ -99,17 +118,26 @@ export const ToolAccessMatrix: Component<{
         !t.name.toLowerCase().includes(q)
       )
         continue
-      const g = TOOL_GROUP_LABELS[t.group] ? t.group : "other"
+      const g = t.group || "other"
       const arr = byGroup.get(g) ?? []
       arr.push(t)
       byGroup.set(g, arr)
     }
     const ordered: { group: string; label: string; tools: AutomationTool[] }[] =
       []
-    for (const g of TOOL_GROUP_ORDER) {
-      const tools = byGroup.get(g)
-      if (tools?.length)
-        ordered.push({ group: g, label: TOOL_GROUP_LABELS[g], tools })
+    const rank = (group: string) => {
+      const index = TOOL_GROUP_ORDER.indexOf(group)
+      return index < 0 ? TOOL_GROUP_ORDER.length : index
+    }
+    for (const [g, tools] of [...byGroup.entries()].sort(
+      ([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)
+    )) {
+      if (tools.length)
+        ordered.push({
+          group: g,
+          label: TOOL_GROUP_LABELS[g] ?? humanizeGroup(g),
+          tools,
+        })
     }
     return ordered
   })
@@ -167,33 +195,46 @@ export const ToolAccessMatrix: Component<{
                 <span class="font-medium text-foreground">
                   {allowedSet().size}
                 </span>{" "}
-                allowed
+                <T>allowed</T>
               </span>
             }
           >
-            <span class="font-medium text-foreground">All tools allowed</span>
+            <span class="font-medium text-foreground">
+              <T>All tools allowed</T>
+            </span>
           </Show>
           <Show when={autoSet().size > 0}>
-            <span class="text-amber-500">{autoSet().size} auto-run</span>
+            <span class="text-amber-500">
+              <T>
+                <Var>{autoSet().size}</Var> auto-run
+              </T>
+            </span>
           </Show>
           <span>
-            Click a tool to include it;{" "}
-            <span class="font-medium">Auto-run</span> lets an approval-gated
-            tool run without asking.
+            <T>Click a tool to include it;</T>{" "}
+            <span class="font-medium">
+              <T>Auto-run</T>
+            </span>{" "}
+            <T>lets an approval-gated tool run without asking.</T>
           </span>
         </div>
       </Show>
 
       <Input
-        placeholder="Filter tools…"
+        placeholder={t(msg("Filter tools…"))}
+        aria-label={t(msg("Filter tools"))}
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
       />
       <Show when={props.error}>
-        <p class="text-xs text-destructive">Couldn't load tools.</p>
+        <p class="text-xs text-destructive">
+          <T>Couldn't load tools.</T>
+        </p>
       </Show>
       <Show when={props.loading && !props.error}>
-        <p class="text-xs text-muted-foreground">Loading your tools…</p>
+        <p class="text-xs text-muted-foreground">
+          <T>Loading your tools…</T>
+        </p>
       </Show>
 
       <div class="flex max-h-80 flex-col gap-3 overflow-y-auto">
@@ -201,17 +242,17 @@ export const ToolAccessMatrix: Component<{
           {(grp) => (
             <div class="flex flex-col gap-1">
               <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                {grp.label}
+                {t(grp.label)}
               </p>
               <div class="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
                 <For each={grp.tools}>
-                  {(t) => {
+                  {(tool) => {
                     const effAllowed = () =>
-                      !restricted() || allowedSet().has(t.name)
+                      !restricted() || allowedSet().has(tool.name)
                     return (
                       <div
                         class="flex cursor-pointer items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40"
-                        onClick={() => togglePrimary(t.name)}
+                        onClick={() => togglePrimary(tool.name)}
                       >
                         <div class="flex min-w-0 flex-1 items-center gap-2">
                           <Show when={showAllow()}>
@@ -221,38 +262,52 @@ export const ToolAccessMatrix: Component<{
                               checked={
                                 allByDefault()
                                   ? effAllowed()
-                                  : allowedSet().has(t.name)
+                                  : allowedSet().has(tool.name)
                               }
+                              aria-label={t(msg("Allow {{tool}}"), {
+                                tool: tool.label,
+                              })}
                               onClick={stop}
-                              onChange={() => toggleAllowed(t.name)}
-                              title="Allow this tool"
+                              onChange={() => toggleAllowed(tool.name)}
+                              title={t(msg("Allow {{tool}}"), {
+                                tool: tool.label,
+                              })}
                             />
                           </Show>
                           <span
                             class="min-w-0 flex-1 truncate text-sm"
-                            title={`${t.label} — ${t.name}`}
+                            title={`${tool.label} — ${tool.name}`}
                           >
-                            {t.label}
+                            {tool.label}
                           </span>
                         </div>
-                        <Show when={needsApproval(t)}>
+                        <Show when={needsApproval(tool)}>
                           <label
-                            class="flex shrink-0 cursor-pointer items-center gap-1 text-[11px]"
-                            classList={{ "opacity-40": !effAllowed() }}
+                            class={[
+                              "flex shrink-0 cursor-pointer items-center gap-1 text-[11px]",
+                              { "opacity-40": !effAllowed() },
+                            ]}
                             onClick={stop}
                             title={
                               effAllowed()
-                                ? "Run this tool automatically without asking"
-                                : "Allow this tool first to auto-run it"
+                                ? t(
+                                    msg(
+                                      "Run this tool automatically without asking"
+                                    )
+                                  )
+                                : t(msg("Allow this tool first to auto-run it"))
                             }
                           >
                             <input
                               type="checkbox"
                               class="h-3.5 w-3.5 rounded border-input accent-amber-500"
-                              checked={autoSet().has(t.name)}
-                              onChange={() => toggleAuto(t.name)}
+                              checked={autoSet().has(tool.name)}
+                              aria-label={t(msg("Auto-run {{tool}}"), {
+                                tool: tool.label,
+                              })}
+                              onChange={() => toggleAuto(tool.name)}
                             />
-                            Auto-run
+                            <T>Auto-run</T>
                           </label>
                         </Show>
                       </div>
@@ -265,7 +320,7 @@ export const ToolAccessMatrix: Component<{
         </For>
         <Show when={groups().length === 0}>
           <p class="text-xs text-muted-foreground">
-            No tools match your filter.
+            <T>No tools match your filter.</T>
           </p>
         </Show>
       </div>

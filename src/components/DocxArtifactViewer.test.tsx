@@ -5,23 +5,41 @@ import { createSignal } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 
-const updateBinary = vi.hoisted(() => vi.fn())
 const fetchContent = vi.hoisted(() => vi.fn())
 const downloadBlob = vi.hoisted(() => vi.fn())
+const feedback = vi.hoisted(() => ({ loading: vi.fn(), dismiss: vi.fn() }))
+vi.mock("@/lib/toast", () => ({ toast: feedback }))
 const activeKG = vi.hoisted(() => ({ value: "" }))
 const renderPreview = vi.hoisted(() =>
-  vi.fn(async (_data: Blob, container: HTMLElement) => {
-    const page = document.createElement("section")
-    page.className = "docx"
-    page.textContent = "Original text"
-    container.append(page)
-  })
+  vi.fn(
+    async (
+      _data: Blob,
+      container: HTMLElement,
+      styleContainer: HTMLElement
+    ) => {
+      const style = document.createElement("style")
+      style.textContent = [
+        "p.docx_heading1 span { color: #ff0000; font-size: 16pt; }",
+        "p.docx_heading1 span { color: #365f91; font-size: 14pt; }",
+      ].join("\n")
+      styleContainer.append(style)
+      const page = document.createElement("section")
+      page.className = "docx"
+      const heading = document.createElement("p")
+      heading.className = "docx_heading1"
+      const text = document.createElement("span")
+      text.textContent = "Red heading"
+      heading.append(text)
+      page.append(heading)
+      container.append(page)
+    }
+  )
 )
-vi.mock("docx-preview", () => ({ renderAsync: renderPreview }))
+const defaultRenderPreview = renderPreview.getMockImplementation()!
+vi.mock("@/lib/docxPreview", () => ({ renderDocxPreview: renderPreview }))
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   fetchAgentArtifactContent: fetchContent,
-  updateAgentArtifactBinary: updateBinary,
 }))
 vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob }))
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -35,6 +53,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 import DocxArtifactViewer, {
   DOCX_PREVIEW_OPTIONS,
+  getDocxPreviewLinkedParagraphStyleOverrides,
   normalizeDocxPreviewListMarkerCSS,
 } from "./DocxArtifactViewer"
 
@@ -78,7 +97,6 @@ const artifact: AgentArtifact = {
 }
 
 beforeEach(() => {
-  updateBinary.mockReset()
   activeKG.value = ""
   fetchContent.mockReset()
   fetchContent.mockResolvedValue(
@@ -91,8 +109,9 @@ beforeEach(() => {
     })
   )
   downloadBlob.mockReset()
-  updateBinary.mockResolvedValue({ ...artifact, revision: 4 })
-  renderPreview.mockClear()
+  feedback.loading.mockReset().mockReturnValue("word-preview-refresh")
+  feedback.dismiss.mockReset()
+  renderPreview.mockReset().mockImplementation(defaultRenderPreview)
   vi.stubGlobal(
     "fetch",
     vi.fn(() =>
@@ -128,72 +147,217 @@ describe("DocxArtifactViewer", () => {
     expect(normalizeDocxPreviewListMarkerCSS(css)).toBe(css)
   })
 
-  it("loads locally and saves a package-preserving paragraph edit", async () => {
+  it("restores paragraph run formatting after stale linked character styles", () => {
+    const css = [
+      "p.docx_heading1 span { color: #FF0000; font-size: 16pt; }",
+      "p.docx_heading1 span { color: #365F91; font-size: 14pt; }",
+      "span.docx_heading1char { color: #365F91; font-size: 14pt; }",
+      "span.docx_heading1char { color: #FF0000; font-size: 16pt; }",
+    ].join("\n")
+
+    const overrides = getDocxPreviewLinkedParagraphStyleOverrides(css)
+
+    expect(overrides).toContain("p.docx_heading1 span")
+    expect(overrides).toContain("color: #FF0000")
+    expect(overrides).toContain("font-size: 16pt")
+    expect(overrides).not.toContain("#365F91")
+  })
+
+  it("does not add overrides for ordinary single style rules", () => {
+    expect(
+      getDocxPreviewLinkedParagraphStyleOverrides(
+        "p.docx_body span { color: #222222; }"
+      )
+    ).toBe("")
+  })
+
+  it("always renders the paginated Word preview, including editable documents", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
-    await waitFor(() => expect(editButton).toBeEnabled())
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
     expect(fetchContent).toHaveBeenCalledWith("main", "docx-1", {
       kg: "",
       signal: expect.any(AbortSignal),
     })
     expect(globalThis.fetch).not.toHaveBeenCalled()
-    const preview = screen.getByTitle("Local Word document preview")
     expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
-    expect(preview.getAttribute("srcdoc")).toContain("connect-src 'none'")
+    await waitFor(() =>
+      expect(
+        getComputedStyle(
+          preview.contentDocument!.querySelector(
+            "p.docx_heading1 span"
+          ) as HTMLElement
+        ).color
+      ).toBe("rgb(255, 0, 0)")
+    )
+    expect(
+      screen.queryByRole("button", { name: "Edit paragraph" })
+    ).not.toBeInTheDocument()
     expect(DOCX_PREVIEW_OPTIONS.useBase64URL).toBe(false)
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
-    })
-    editor.textContent = "Updated text"
-    fireEvent.input(editor)
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
-    expect(updateBinary.mock.calls[0][0]).toMatchObject({
-      artifactId: "docx-1",
-      baseRevision: 3,
-    })
-    expect(updateBinary.mock.calls[0][0].contentBase64).toMatch(/^UEs/)
     fireEvent.click(
       screen.getByRole("button", { name: "Download Word document" })
     )
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), "test.docx")
   })
 
-  it("keeps local edits and offers reload on a revision conflict", async () => {
-    updateBinary.mockRejectedValueOnce(new DittoHTTPError(409, "conflict"))
-    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
-    await waitFor(() => expect(editButton).toBeEnabled())
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
-    })
-    editor.textContent = "Keep this draft"
-    fireEvent.input(editor)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    expect(
-      await screen.findByText(/newer version was saved elsewhere/i)
-    ).toBeVisible()
-    expect(screen.getByText("Keep this draft")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Reload newer version" })
-    ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload newer version" })
+  it("keeps the last good preview mounted while a newer revision loads", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+
+    let resolveRefresh!: (response: Response) => void
+    fetchContent.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        resolveRefresh = resolve
+      })
     )
-    expect(screen.getByText("Keep this draft")).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: /confirm reload and discard edits/i })
-    ).toBeInTheDocument()
+    setCurrent({ ...artifact, revision: 4 })
+
+    await waitFor(() =>
+      expect(feedback.loading).toHaveBeenCalledWith("Updating Word preview", {
+        description: "test.docx",
+        retention: "transient",
+        duration: Infinity,
+        dismissible: false,
+      })
+    )
+    expect(screen.queryByText("Updating Word preview")).toBeNull()
+    expect(screen.getByTitle("Local Word document preview")).toBe(preview)
+    expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+
+    resolveRefresh(
+      new Response(bytes.slice().buffer, {
+        status: 200,
+        headers: {
+          "content-type": artifact.contentType,
+          "x-artifact-revision": "4",
+        },
+      })
+    )
+    await waitFor(() =>
+      expect(feedback.dismiss).toHaveBeenCalledWith("word-preview-refresh")
+    )
+    expect(screen.getByTitle("Local Word document preview")).toBe(preview)
+  })
+
+  it("dismisses refresh feedback when the Word viewer closes", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    const view = render(() => <DocxArtifactViewer artifact={current()} />)
+    await screen.findByTitle("Local Word document preview")
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    expect(feedback.loading).not.toHaveBeenCalled()
+    fetchContent.mockImplementationOnce(
+      (
+        _agentId: string,
+        _artifactId: string,
+        options: { signal: AbortSignal }
+      ) =>
+        new Promise((_resolve, reject) => {
+          options.signal.addEventListener("abort", () =>
+            reject(new DOMException("cancelled", "AbortError"))
+          )
+        })
+    )
+    setCurrent({ ...artifact, revision: 4 })
+    await waitFor(() => expect(feedback.loading).toHaveBeenCalledOnce())
+    view.unmount()
+    expect(feedback.dismiss).toHaveBeenCalledWith("word-preview-refresh")
+  })
+
+  it("swaps a completed DOCX render without clearing the visible revision", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() =>
+      expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+    )
+
+    let replacementStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      replacementStarted = resolve
+    })
+    let finishReplacement!: () => void
+    const replacementGate = new Promise<void>((resolve) => {
+      finishReplacement = resolve
+    })
+    // A late iframe load may request the same revision again. Every render
+    // of the replacement must stay gated and produce that revision's bytes.
+    renderPreview.mockImplementation(
+      async (_data: Blob, container: HTMLElement) => {
+        replacementStarted()
+        await replacementGate
+        const page = document.createElement("section")
+        page.className = "docx"
+        page.textContent = "Replacement revision"
+        container.append(page)
+      }
+    )
+    fetchContent.mockResolvedValueOnce(
+      new Response(bytes.slice().buffer, {
+        status: 200,
+        headers: {
+          "content-type": artifact.contentType,
+          "x-artifact-revision": "4",
+        },
+      })
+    )
+
+    setCurrent({ ...artifact, revision: 4 })
+    await started
+    expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+    expect(preview.contentDocument?.body).not.toHaveTextContent(
+      "Replacement revision"
+    )
+
+    finishReplacement()
+    await waitFor(() =>
+      expect(preview.contentDocument?.body).toHaveTextContent(
+        "Replacement revision"
+      )
+    )
+  })
+
+  it("passes selected rendered text into the file prompt context", async () => {
+    const onSelectionChange = vi.fn()
+    render(() => (
+      <DocxArtifactViewer
+        artifact={artifact}
+        canEdit={true}
+        onSelectionChange={onSelectionChange}
+      />
+    ))
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    const frameDocument = preview.contentDocument!
+    vi.spyOn(frameDocument, "getSelection").mockReturnValue({
+      toString: () => "Red heading",
+    } as Selection)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    frameDocument.dispatchEvent(
+      new frameDocument.defaultView!.Event("selectionchange")
+    )
+    await waitFor(() =>
+      expect(onSelectionChange).toHaveBeenLastCalledWith("Red heading")
+    )
   })
 
   it("keeps editing unavailable in a read-only graph", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={false} />)
+    const preview = await screen.findByTitle("Local Word document preview")
+    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
+    expect(preview.getAttribute("srcdoc")).toContain("connect-src 'none'")
     expect(
-      await screen.findByRole("button", { name: "Edit text" })
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Edit paragraph" })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -262,8 +426,7 @@ describe("DocxArtifactViewer", () => {
     expect(fetchContent.mock.calls[1][1]).toBe("docx-2")
   })
 
-  it("keeps a dirty source scoped to its original KG until confirmed reload", async () => {
-    updateBinary.mockRejectedValueOnce(new DittoHTTPError(409, "conflict"))
+  it("reloads the exact preview in the newly selected graph", async () => {
     const other = {
       ...artifact,
       id: "docx-2",
@@ -271,57 +434,14 @@ describe("DocxArtifactViewer", () => {
     }
     const [current, setCurrent] = createSignal(artifact)
     render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
-    await waitFor(() => expect(editButton).toBeEnabled())
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
-    })
-    editor.textContent = "Keep original graph draft"
-    fireEvent.input(editor)
-
+    await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(1))
     activeKG.value = "company-b"
     setCurrent(other)
-    await screen.findByText(/newer version was saved elsewhere/i)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
-    expect(updateBinary.mock.calls[0][0]).toMatchObject({
-      artifactId: "docx-1",
-      kg: "",
-    })
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload newer version" })
-    )
-    fetchContent.mockResolvedValueOnce(
-      new Response(bytes.slice().buffer, {
-        status: 200,
-        headers: {
-          "content-type": artifact.contentType,
-          "x-artifact-revision": "4",
-        },
-      })
-    )
-    fireEvent.click(
-      screen.getByRole("button", { name: /confirm reload and discard edits/i })
-    )
     await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(2))
     expect(fetchContent.mock.calls[1]).toEqual([
       "main",
       "docx-2",
       { kg: "company-b", signal: expect.any(AbortSignal) },
     ])
-    const reloadedEditor = await screen.findByRole("textbox", {
-      name: "Editable Word paragraph",
-    })
-    reloadedEditor.textContent = "Edit authoritative revision"
-    fireEvent.input(reloadedEditor)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(2))
-    expect(updateBinary.mock.calls[1][0]).toMatchObject({
-      artifactId: "docx-2",
-      baseRevision: 4,
-      kg: "company-b",
-    })
   })
 })

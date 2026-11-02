@@ -1,7 +1,13 @@
 import { z } from "zod"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import type { PromptContextMention } from "@/api/LLM"
 import { getAPIBaseURL } from "@/lib/apiBase"
-import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
+import {
+  fetchDittoAPIOrThrow,
+  parseDittoErrorResponse,
+} from "@/lib/fetchDittoAPI"
+import { AuthRequiredError, DittoHTTPError } from "@/types/errors"
 
 // --- Schemas ---
 
@@ -18,6 +24,11 @@ export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Agent/session workspace that requested the task and owns its outputs.
+  agentId: z.string().optional(),
+  // Persisted canonical execution scope. Personal Main is the explicit empty
+  // string sentinel; company/group jobs carry their exact non-empty KG.
+  kgId: z.string(),
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
@@ -36,6 +47,27 @@ export const AgentJobSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
   repoUrl: z.string().nullable().optional(),
+  // Every repository the task works in (multi-repository tasks), and the
+  // project it belongs to. Absent on backends that predate them.
+  repoUrls: z.array(z.string()).nullish(),
+  projectId: z.string().nullish(),
+  workflowId: z.string().nullish(),
+  subjobLabel: z.string().nullish(),
+  workflowSource: z
+    .object({
+      recipeId: z.string(),
+      recipeName: z.string(),
+      runId: z.string(),
+      stepId: z.string(),
+      stepName: z.string(),
+    })
+    .nullish(),
+  // A Router code task is a chat thread: its transcript is recorded into this
+  // thread (owned by the space's Ditto Code endpoint agent, `agentId`), and
+  // follow-ups continue it. Absent for tasks that predate Router code tasks.
+  threadId: z.string().nullish(),
+  sessionId: z.string().nullish(),
+  parentJobId: z.string().nullish(),
   output: z.string().nullable().optional(),
   errorMessage: z.string().nullable().optional(),
   errorCode: z.string().nullable().optional(),
@@ -45,6 +77,26 @@ export const AgentJobSchema = z.object({
   totalTokens: z.number(),
   estimatedCostMillicents: z.number(),
   runtimeSeconds: z.number(),
+  recovery: z
+    .object({
+      savedAt: z.string().optional(),
+      sessionReady: z.boolean().optional(),
+      errorAt: z.string().optional(),
+    })
+    .passthrough()
+    .nullish(),
+  canResume: z.boolean().optional(),
+  recoveryIssue: z.string().optional(),
+  taskUsage: z
+    .object({
+      modelCalls: z.number(),
+      inputTokens: z.number(),
+      outputTokens: z.number(),
+      billedDittoTokens: z.number(),
+      runtimeSeconds: z.number(),
+      usageUnknown: z.boolean(),
+    })
+    .optional(),
   // Bounded auto-relaunch budget. attempt starts at 1; attempt > 1 means the
   // reconciler retried a startup failure. Optional/defaulted so older API
   // responses (pre-durability) still parse.
@@ -100,6 +152,8 @@ export type AgentJobScope = z.infer<typeof AgentJobScopeSchema>
 
 export interface CreateDocxEditProposalInput {
   prompt: string
+  agentId: string
+  jobId?: string
   title?: string
   artifactId: string
   path: string
@@ -133,6 +187,9 @@ export const AgentJobEventsResponseSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
 })
+export type AgentJobEventsResponse = z.infer<
+  typeof AgentJobEventsResponseSchema
+>
 
 // One row of the run's file manifest: every file a run produced and what
 // happened to it. `persisted` files also appear in `artifacts`; the others
@@ -218,6 +275,16 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // Every repository the task works in (Code mode's workspace). Backends that
+  // predate multi-repo tasks read only repoUrl and the prompt.
+  repoUrls?: string[]
+  // The project the task belongs to; the backend resolves one from the
+  // repositories when this is omitted.
+  projectId?: string
+  // Continue an existing Router code task on its thread.
+  threadId?: string
+  // Structured @mentions, the same wire shape a chat message carries.
+  contextMentions?: PromptContextMention[]
   // Execution harness (#1962); omitted = user default → ditto-code.
   harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server
@@ -233,12 +300,44 @@ export interface CreateAgentJobPayload {
  */
 export async function createAgentJob(
   userId: string,
-  payload: CreateAgentJobPayload
+  payload: CreateAgentJobPayload,
+  options: { timeoutMs?: number } = {}
 ): Promise<AgentJob> {
   return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs`,
     AgentJobSchema,
-    { method: "POST", body: payload }
+    {
+      method: "POST",
+      body: payload,
+      // AbortSignal.timeout is missing from older WebViews; there the start
+      // stays unbounded rather than failing before it is sent.
+      signal:
+        options.timeoutMs === undefined ||
+        typeof AbortSignal.timeout !== "function"
+          ? undefined
+          : AbortSignal.timeout(options.timeoutMs),
+    }
+  )
+}
+
+/**
+ * How long a start waits for the server's answer. The backend answers within
+ * about 20 seconds with the job, even while it is still handing the run off
+ * (backend#2929); a request still open well past that is stuck in transit,
+ * and the task may already exist.
+ */
+export const AGENT_JOB_START_TIMEOUT_MS = 45_000
+
+/**
+ * The start request timed out. The task may have been created, so the caller
+ * points at the task list rather than offering to start it again.
+ */
+export function isAgentJobStartTimeout(error: unknown): boolean {
+  // By name: AbortSignal.timeout's DOMException may come from another realm.
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "TimeoutError"
   )
 }
 
@@ -294,16 +393,33 @@ export async function pauseAgentJob(
   )
 }
 
-/** resumeAgentJob resumes a paused agent. */
-export async function resumeAgentJob(
+/** Resume an interrupted Code task from its durable session. */
+export async function resumeCodeTask(
   userId: string,
-  jobId: string
-): Promise<void> {
-  await fetchDittoAPIOrThrow(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
-    z.object({ status: z.string() }),
+  jobId: string,
+  kg?: string
+): Promise<AgentJob> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume${kg ? `?kg=${encodeURIComponent(kg)}` : ""}`,
+    AgentJobSchema,
     { method: "POST" }
   )
+}
+
+/** Download the authenticated recovery archive, including interrupted work. */
+export async function downloadTaskRecovery(job: AgentJob): Promise<Blob> {
+  const { getAuth } = await import("firebase/auth")
+  const user = getAuth().currentUser
+  if (!user) throw new AuthRequiredError()
+  if (!job.workspaceArchiveUrl)
+    throw new DittoHTTPError(404, "Saved work is unavailable.")
+  const response = await fetchWithDittoHeadersForUser(
+    user,
+    `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(user.uid)}/agent/jobs/${encodeURIComponent(job.id)}/workspace/download${job.kgId ? `?kg=${encodeURIComponent(job.kgId)}` : ""}`
+  )
+  if (!response.ok)
+    throw parseDittoErrorResponse(response, await response.text())
+  return response.blob()
 }
 
 export const ApproveAgentJobResponseSchema = z.object({
@@ -360,16 +476,17 @@ export async function getAgentJobScope(userId: string, jobId: string) {
 export async function listAgentJobEvents(
   userId: string,
   jobId: string,
-  since?: number
-): Promise<AgentJobEvent[]> {
+  since = 0,
+  kgID = ""
+): Promise<AgentJobEventsResponse> {
   const params = new URLSearchParams()
-  if (since !== undefined) params.set("since", String(since))
+  if (since > 0) params.set("since", String(since))
+  if (kgID) params.set("kg", kgID)
   const qs = params.toString()
-  const res = await fetchDittoAPIOrThrow(
+  return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/events${qs ? `?${qs}` : ""}`,
     AgentJobEventsResponseSchema
   )
-  return res.events
 }
 
 /**
@@ -408,13 +525,10 @@ export async function deleteAgentApp(
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) return
-  const token = await user.getIdToken()
-  await fetch(
+  await fetchWithDittoHeadersForUser(
+    user,
     `${getAPIBaseURL()}/api/v2/users/${encodeURIComponent(userId)}/agent/apps/${encodeURIComponent(serviceName)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }
+    { method: "DELETE" }
   )
 }
 
@@ -425,13 +539,10 @@ export async function deleteAgentSnapshot(
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) return
-  const token = await user.getIdToken()
-  const resp = await fetch(
+  const resp = await fetchWithDittoHeadersForUser(
+    user,
     `${getAPIBaseURL()}/api/v2/users/${userId}/agent/snapshots/${encodeURIComponent(projectDir)}`,
-    {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }
+    { method: "DELETE" }
   )
   if (!resp.ok) {
     const body = await resp.text().catch(() => "")
@@ -447,20 +558,18 @@ export interface RedeployResult {
 
 export async function redeployAgentApp(
   userId: string,
-  projectDir: string
+  projectDir: string,
+  kgID: string
 ): Promise<RedeployResult> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) throw new Error("Not authenticated")
-  const token = await user.getIdToken()
-  const resp = await fetch(
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+  const resp = await fetchWithDittoHeadersForUser(
+    user,
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
     {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
+      headers: { "Content-Type": "application/json" },
     }
   )
   if (!resp.ok) {
@@ -468,4 +577,16 @@ export async function redeployAgentApp(
     throw new Error(`Redeploy failed (${resp.status}): ${body}`)
   }
   return resp.json()
+}
+
+/** Legacy pause control remains compatible with pre-Router runners. */
+export async function resumeAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
 }

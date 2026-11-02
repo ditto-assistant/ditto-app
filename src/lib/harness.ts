@@ -30,6 +30,14 @@ export interface HarnessOption {
    * "Get a key" docs link next to the Configure action). null for Ditto Code.
    */
   keyDocsUrl: string | null
+  /**
+   * Human-friendly text for the "billing:" field on an approval card. A BYO
+   * harness runs on the user's own connected account, so the platform
+   * billingMode (`ditto_tokens`, …) is misleading — we show e.g. "Your
+   * Anthropic key" instead (#2098). null for the platform default (Ditto
+   * Code), where the job's humanized billingMode is shown instead.
+   */
+  billingLabel: string | null
 }
 
 export const HARNESSES: HarnessOption[] = [
@@ -39,6 +47,7 @@ export const HARNESSES: HarnessOption[] = [
     description: "Included with Ditto — no account needed",
     keyProvider: null,
     keyDocsUrl: null,
+    billingLabel: null,
   },
   {
     id: HARNESS_CLAUDE_CODE,
@@ -46,6 +55,7 @@ export const HARNESSES: HarnessOption[] = [
     description: "Runs on your Anthropic account",
     keyProvider: "claude",
     keyDocsUrl: "https://console.anthropic.com/settings/keys",
+    billingLabel: "Your Anthropic key",
   },
   {
     id: HARNESS_CODEX,
@@ -53,6 +63,7 @@ export const HARNESSES: HarnessOption[] = [
     description: "Runs on your OpenAI account",
     keyProvider: "openai",
     keyDocsUrl: "https://platform.openai.com/api-keys",
+    billingLabel: "Your OpenAI key",
   },
   {
     id: HARNESS_CURSOR,
@@ -60,6 +71,7 @@ export const HARNESSES: HarnessOption[] = [
     description: "Runs on your Cursor account",
     keyProvider: "cursor",
     keyDocsUrl: "https://cursor.com/settings",
+    billingLabel: "Your Cursor account",
   },
   {
     id: HARNESS_ANTIGRAVITY,
@@ -67,6 +79,7 @@ export const HARNESSES: HarnessOption[] = [
     description: "Google's agent — runs on your Google AI Studio key",
     keyProvider: "google-ai",
     keyDocsUrl: "https://aistudio.google.com/apikey",
+    billingLabel: "Your Google key",
   },
 ]
 
@@ -84,4 +97,32 @@ export function harnessLabel(id: string | undefined | null): string {
 /** True when the harness needs a connected BYO account. */
 export function harnessNeedsKey(id: string | undefined | null): boolean {
   return harnessOption(id).keyProvider !== null
+}
+
+// Human-friendly labels for the raw agent-job billingMode values the backend
+// emits. Keep in sync with the backend agentjobs billing modes + the picker in
+// NewAgentModal ("Ditto credits" / "BYOK OpenRouter").
+const BILLING_MODE_LABELS: Record<string, string> = {
+  ditto_tokens: "Ditto credits",
+  byok_openrouter: "Your OpenRouter key",
+}
+
+/** Humanize a raw billingMode value; falls back to the raw value, "" if empty. */
+export function billingModeLabel(mode: string | undefined | null): string {
+  if (!mode) return ""
+  return BILLING_MODE_LABELS[mode] ?? mode
+}
+
+/**
+ * billingLabelForHarness resolves the "billing:" text shown on an approval
+ * card. A BYO harness runs on the user's own connected account, so its own
+ * billingLabel wins ("Your Anthropic key"); Ditto Code — or an unknown/absent
+ * harness — falls back to the humanized billingMode (#2098).
+ */
+export function billingLabelForHarness(
+  harnessId: string | undefined | null,
+  billingMode: string | undefined | null
+): string {
+  const option = harnessOption(harnessId)
+  return option.billingLabel ?? billingModeLabel(billingMode)
 }

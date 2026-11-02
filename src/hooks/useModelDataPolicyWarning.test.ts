@@ -1,6 +1,23 @@
-import { describe, expect, it } from "vitest"
+import { createRoot } from "solid-js"
+import { describe, expect, it, vi } from "vitest"
 import { LLMModel } from "@/api/services"
-import { shouldWarnForModelDataPolicy } from "./useModelDataPolicyWarning"
+import {
+  shouldWarnForModelDataPolicy,
+  useModelDataPolicyWarning,
+} from "./useModelDataPolicyWarning"
+
+const confirm = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
+}))
+vi.mock("@/hooks/useModelCuration", () => ({
+  useUserAcknowledgements: () => ({
+    isLoading: false,
+    isPending: false,
+    data: { acknowledgements: [] },
+  }),
+  useSaveUserAcknowledgement: () => ({ mutate: vi.fn() }),
+}))
 
 const baseModel: LLMModel = {
   name: "openai/gpt-oss-120b" as LLMModel["name"],
@@ -74,5 +91,33 @@ describe("shouldWarnForModelDataPolicy", () => {
         zeroDataRetentionSupported: undefined,
       })
     ).toBe(false)
+  })
+})
+
+describe("useModelDataPolicyWarning", () => {
+  // Model selection is a click handler, which has no reactive owner. The
+  // warning's content (an icon, a checkbox handler) must not be built there:
+  // production Solid throws where dev Solid only warns (DITTO-1936).
+  it("asks before selecting from an ownerless click", () => {
+    let dispose!: () => void
+    const warning = createRoot((cleanup) => {
+      dispose = cleanup
+      return useModelDataPolicyWarning()
+    })
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
+    const onConfirm = vi.fn()
+    warning.maybeWarnBeforeModelSelect(
+      { ...baseModel, zeroDataRetentionSupported: false },
+      onConfirm
+    )
+    const ownerless = warn.mock.calls.filter((args) =>
+      args.some((arg) => String(arg).includes("NO_OWNER"))
+    )
+    warn.mockRestore()
+    dispose()
+    expect(ownerless).toEqual([])
+    expect(onConfirm).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledOnce()
+    expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
   })
 })

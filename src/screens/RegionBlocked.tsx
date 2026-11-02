@@ -2,7 +2,8 @@ import { Globe, Mail } from "lucide-solid"
 import { Component } from "solid-js"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
+import { T } from "@/i18n"
 
 /**
  * Full-page component shown when the user is in a Tier 1 blocked region.
@@ -22,27 +23,33 @@ const RegionBlocked: Component = () => {
           </div>
 
           {/* Logo */}
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-16 w-16 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-16 w-16 rounded-xl" />
 
           {/* Title */}
           <div class="space-y-2">
             <h1 class="text-3xl font-bold text-foreground">
-              Ditto is Not Available in Your Region
+              <T>Ditto is Not Available in Your Region</T>
             </h1>
             <p class="text-lg text-muted-foreground max-w-md">
-              Due to regulatory restrictions, Ditto is currently unavailable in
-              your region.
+              <T>
+                Due to regulatory restrictions, Ditto is currently unavailable
+                in your region.
+              </T>
             </p>
           </div>
 
           {/* Reasons */}
           <div class="bg-muted/50 px-6 py-4 rounded-md border w-full max-w-md text-left">
             <p class="text-sm text-muted-foreground mb-2">
-              This may be due to:
+              <T>This may be due to:</T>
             </p>
             <ul class="text-sm text-foreground space-y-1 list-disc list-inside">
-              <li>International sanctions regulations</li>
-              <li>AI provider service restrictions in your area</li>
+              <li>
+                <T>International sanctions regulations</T>
+              </li>
+              <li>
+                <T>AI provider service restrictions in your area</T>
+              </li>
             </ul>
           </div>
 
@@ -51,7 +58,9 @@ const RegionBlocked: Component = () => {
           {/* Contact */}
           <div class="space-y-4 w-full max-w-md">
             <p class="text-sm text-muted-foreground">
-              If you believe this is an error, please contact us for support:
+              <T>
+                If you believe this is an error, please contact us for support:
+              </T>
             </p>
             <div class="flex flex-col gap-3">
               <a
@@ -68,7 +77,10 @@ const RegionBlocked: Component = () => {
 
           {/* Footer */}
           <p class="text-xs text-muted-foreground/60 pt-2">
-            We're working to expand availability to more regions in the future.
+            <T>
+              We're working to expand availability to more regions in the
+              future.
+            </T>
           </p>
         </div>
       </Card>

@@ -2,10 +2,11 @@ import { Capacitor } from "@capacitor/core"
 import { InAppBrowser } from "@capacitor/inappbrowser"
 import { useNavigate } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, onMount, Show } from "solid-js"
-import { toast } from "sonner-solid"
+import { createSignal, onSettled, Show } from "solid-js"
+import { toast } from "@/lib/toast"
 import { exchangeGoogleCode } from "@/api/apps"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, T, useT } from "@/i18n"
 import {
   consumeGoogleNativeOAuthPendingFlow,
   createGoogleNativeCallbackURL,
@@ -19,7 +20,10 @@ import {
  * callbacks finish the stored app flow or hand off to the custom URL scheme.
  */
 export default function GoogleOAuthCallback() {
-  const [message, setMessage] = createSignal("Connecting Google account...")
+  const t = useT()
+  const [message, setMessage] = createSignal(
+    t(msg("Connecting Google account..."))
+  )
   const [nativeReturnURL, setNativeReturnURL] = createSignal<string | null>(
     null
   )
@@ -45,17 +49,19 @@ export default function GoogleOAuthCallback() {
     const pendingFlow = consumeGoogleNativeOAuthPendingFlow()
     if (!pendingFlow) return false
 
-    setMessage("Finishing Google connection...")
+    setMessage(t(msg("Finishing Google connection...")))
 
     if (callback.error) {
-      toast.error(`Google sign-in failed: ${callback.error}`)
+      toast.error(
+        t(msg("Google sign-in failed: {{error}}"), { error: callback.error })
+      )
       await closeNativeBrowser()
       returnToAppsSettings()
       return true
     }
 
     if (!callback.code) {
-      toast.error("Google sign-in failed: missing authorization code")
+      toast.error(t(msg("Google sign-in failed: missing authorization code")))
       await closeNativeBrowser()
       returnToAppsSettings()
       return true
@@ -72,10 +78,12 @@ export default function GoogleOAuthCallback() {
       queryClient.invalidateQueries({
         queryKey: ["google-status", activeUserId ?? pendingFlow.userId],
       })
-      toast.success("Google account connected!")
+      toast.success(t(msg("Google account connected!")))
     } catch (err) {
       toast.error(
-        err instanceof Error ? err.message : "Failed to connect Google account"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to connect Google account"))
       )
     }
 
@@ -84,7 +92,7 @@ export default function GoogleOAuthCallback() {
     return true
   }
 
-  onMount(() => {
+  onSettled(() => {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const error = params.get("error")
@@ -97,7 +105,7 @@ export default function GoogleOAuthCallback() {
         { type: GOOGLE_OAUTH_CALLBACK_MESSAGE_TYPE, code, error, state },
         window.location.origin
       )
-      setMessage("Returning to Ditto...")
+      setMessage(t(msg("Returning to Ditto...")))
       window.close()
       return
     }
@@ -105,7 +113,7 @@ export default function GoogleOAuthCallback() {
     if (Capacitor.isNativePlatform()) {
       void completeNativeCallbackInApp().then((handled) => {
         if (!handled) {
-          setMessage("Returning to Ditto...")
+          setMessage(t(msg("Returning to Ditto...")))
           returnToAppsSettings()
         }
       })
@@ -114,11 +122,11 @@ export default function GoogleOAuthCallback() {
 
     const nativeURL = createGoogleNativeCallbackURL(window.location.search)
     setNativeReturnURL(nativeURL)
-    setMessage("Returning to Ditto...")
+    setMessage(t(msg("Returning to Ditto...")))
     window.location.replace(nativeURL)
 
     window.setTimeout(() => {
-      setMessage("Return to Ditto to finish connecting Google.")
+      setMessage(t(msg("Return to Ditto to finish connecting Google.")))
     }, 1000)
   })
 
@@ -132,7 +140,7 @@ export default function GoogleOAuthCallback() {
               class="inline-flex min-h-11 items-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
               href={url()}
             >
-              Continue
+              <T>Continue</T>
             </a>
           )}
         </Show>

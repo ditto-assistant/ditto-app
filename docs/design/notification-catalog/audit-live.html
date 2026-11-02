@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ditto notification audit · ready</title>
+    <style>
+      :root {
+        color-scheme: light;
+        font:
+          14px/1.5 system-ui,
+          sans-serif;
+        color: #202226;
+        background: #f4f4f2;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        padding: 24px;
+        max-width: 1552px;
+        margin: auto;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 26px;
+        line-height: 1.2;
+      }
+      h2 {
+        font-size: 17px;
+        margin: 0 0 8px;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      a {
+        color: #254c78;
+        text-underline-offset: 3px;
+      }
+      .muted {
+        color: #5d6065;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        align-items: end;
+        margin: 20px 0;
+      }
+      label {
+        display: grid;
+        gap: 5px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      button,
+      select {
+        min-height: 44px;
+        font: inherit;
+        color: inherit;
+        background: white;
+        border: 1px solid #cdd0d1;
+        border-radius: 8px;
+        padding: 10px 14px;
+      }
+      button {
+        cursor: pointer;
+      }
+      button.primary {
+        background: #202226;
+        color: white;
+        border-color: #202226;
+      }
+      button:disabled,
+      select:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid #3779c1;
+        outline-offset: 3px;
+      }
+      .status {
+        background: white;
+        border: 1px solid #d6d8d9;
+        border-radius: 10px;
+        padding: 16px;
+        margin-bottom: 16px;
+      }
+      #current {
+        font-weight: 600;
+        overflow-wrap: anywhere;
+      }
+      #progress {
+        display: block;
+        width: 100%;
+        height: 8px;
+        accent-color: #35373a;
+        margin: 12px 0;
+      }
+      .metrics {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 24px;
+        font-variant-numeric: tabular-nums;
+      }
+      .frame-scroll {
+        width: 100%;
+        overflow: auto;
+        border: 1px solid #d6d8d9;
+        background: #e9ebed;
+        margin-bottom: 20px;
+      }
+      iframe {
+        display: block;
+        width: 390px;
+        height: 844px;
+        border: 0;
+        background: white;
+        max-width: none;
+      }
+      #frame-label {
+        margin-bottom: 6px;
+        font-weight: 600;
+      }
+      .results {
+        background: white;
+        border: 1px solid #d6d8d9;
+        border-radius: 10px;
+        padding: 16px;
+        margin-top: 16px;
+      }
+      #failures {
+        padding-left: 22px;
+      }
+      #failures li {
+        margin: 10px 0;
+        overflow-wrap: anywhere;
+      }
+      #failures button {
+        margin-left: 8px;
+        min-height: 36px;
+        padding: 5px 9px;
+        font-size: 12px;
+      }
+      #recent,
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font:
+          12px/1.5 ui-monospace,
+          monospace;
+      }
+      pre {
+        max-height: 500px;
+        overflow: auto;
+        padding: 12px;
+        background: #f4f4f2;
+      }
+      summary {
+        cursor: pointer;
+        padding-block: 12px;
+      }
+      @media (max-width: 600px) {
+        main {
+          padding: 16px 12px;
+        }
+        h1 {
+          font-size: 23px;
+        }
+        .controls > label {
+          width: 100%;
+        }
+      }
+    </style>
+    <script defer src="replay-data.js"></script>
+    <script defer src="review-cases.js"></script>
+    <script defer src="audit-live.js"></script>
+  </head>
+  <body>
+    <main>
+      <p><a href="mobile-live.html">Live notification review</a></p>
+      <h1>Notification renderer audit</h1>
+      <p class="muted">
+        Every sample renders inside the current Ditto simulator through its real
+        notification and dialog hosts. This checks presentation and selected
+        local lifecycles; it does not execute source callbacks or verify backend
+        delivery.
+      </p>
+      <p id="inventory">Loading the source inventory…</p>
+      <div class="controls">
+        <label
+          >Configuration<select id="configuration">
+            <option value="390-light">390px mobile · light</option>
+            <option value="390-dark">390px mobile · dark</option>
+            <option value="415-light">415px mobile · light</option>
+            <option value="415-dark">415px mobile · dark</option>
+            <option value="1440-light">1440px desktop · light</option>
+            <option value="1440-dark">1440px desktop · dark</option>
+          </select></label
+        >
+        <label
+          >Selected run<select id="scope">
+            <option value="both">Source entries + named states</option>
+            <option value="source">All source entries</option>
+            <option value="states">All named states</option>
+          </select></label
+        >
+        <button id="run-selected">Run selected</button>
+        <button id="run-all" class="primary">Run full matrix</button>
+        <button id="stop" disabled>Stop</button>
+        <button id="download" disabled>Download results</button>
+      </div>
+      <p class="muted">
+        Full matrix: every source entry at 390px in light and dark; every named
+        state at 390px, 415px, and 1440px in both themes. Each sample gets two
+        animation frames and at least 180ms to settle. Named states also await
+        their preparation. No sample limit is applied.
+      </p>
+      <section class="status" aria-labelledby="status-heading">
+        <h2 id="status-heading">Ready to run</h2>
+        <p id="current" role="status">Choose a run.</p>
+        <progress
+          id="progress"
+          value="0"
+          max="1"
+          aria-label="Completed audit samples"
+        ></progress>
+        <div class="metrics">
+          <span id="completed">Completed: 0 / 0</span
+          ><span id="passed">Passed: 0</span><span id="failed">Failed: 0</span
+          ><span id="remaining">Unexecuted: 0</span
+          ><span id="elapsed">Elapsed: 0s</span>
+        </div>
+        <p id="coverage" class="muted"></p>
+      </section>
+      <p id="frame-label">Real Ditto app · 390px × 844px</p>
+      <div class="frame-scroll">
+        <iframe
+          id="ditto"
+          title="Actual Ditto notification renderer"
+          loading="eager"
+        ></iframe>
+      </div>
+      <section class="results" aria-labelledby="failures-heading">
+        <h2 id="failures-heading">Failures</h2>
+        <p id="failure-summary">No run yet.</p>
+        <ol id="failures"></ol>
+      </section>
+      <section class="results" aria-labelledby="recent-heading">
+        <h2 id="recent-heading">Recent samples</h2>
+        <div id="recent">No samples yet.</div>
+        <details id="result-details">
+          <summary>Complete result JSON</summary>
+          <pre id="result-json" tabindex="0">{}</pre>
+        </details>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,8 +1,20 @@
-import { Check, Loader2, Play, Workflow, X } from "lucide-solid"
+import {
+  ArrowRight,
+  Check,
+  Loader2,
+  Play,
+  Workflow,
+  X,
+} from "@/components/shell/AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
+import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useRunRecipeNow } from "@/hooks/useRecipes"
+import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import { humanizeStepSummary } from "@/components/recipes/recipeLabels"
+import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
+import { msg, T, useT } from "@/i18n"
 
 /**
  * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
@@ -15,8 +27,15 @@ export const RecipeRunProposalSchema = z.object({
   status: z.string(),
   recipeId: z.string(),
   recipeName: z.string(),
+  // Empty string is an explicit Personal Main scope. Missing legacy scope must
+  // remain distinguishable and fail closed rather than silently becoming Main.
+  kgId: z.string().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   context: z.unknown().optional(),
+  // Set when the run was started with the card: the user picked the workflow
+  // in the composer, which is their go-ahead. The card then follows that run
+  // from the start, and again after a reload.
+  runId: z.string().optional(),
 })
 
 export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
@@ -42,26 +61,50 @@ const STARTED_PROPOSAL_STATUSES = new Set([
 export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
 }> = (props) => {
-  const runNow = useRunRecipeNow()
+  const t = useT()
+  // Quiet: this card confirms the start itself, with a link to the run. The
+  // hook's own toast would say "Run started" a second time.
+  const runNow = useRunRecipeNow({ quiet: true })
   const [state, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
   >(
     STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
   )
   const [errorMsg, setErrorMsg] = createSignal("")
+  // The run this card started, so "Open run" can land on its live view. A card
+  // restored from history started a run in an earlier session and has no id;
+  // it opens the workflow's page, where that run is listed.
+  const [runId, setRunId] = createSignal(props.proposal.runId ?? "")
+  // Started by picking it in the composer: the card is the run, so it leads
+  // with the run and leaves out the steps and the "started" line.
+  const startedWithCard = () => !!props.proposal.runId
+  const openRun = () =>
+    openWorkflowTarget({
+      recipeId: props.proposal.recipeId,
+      runId: runId() || undefined,
+    })
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
   const onRun = async () => {
+    if (props.proposal.kgId === undefined) {
+      setState("error")
+      setErrorMsg(t(msg("This legacy proposal has no verified workspace.")))
+      return
+    }
     setState("running")
     try {
-      await runNow.mutateAsync({
+      const run = await runNow.mutate({
         id: props.proposal.recipeId,
-        context: props.proposal.context,
+        kgId: props.proposal.kgId,
+        inputs: props.proposal.context,
       })
+      setRunId(run.id)
       setState("started")
-    } catch (e) {
+    } catch {
+      // The hook already showed the error (with its reference and fix) through
+      // notifyError; the card only needs to say it did not start.
       setState("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to start run")
+      setErrorMsg(t(msg("The run didn't start.")))
     }
   }
 
@@ -71,15 +114,19 @@ export const RecipeRunProposalCard: Component<{
         <Workflow size={18} class="mt-0.5 text-muted-foreground" />
         <div class="min-w-0 flex-1">
           <p class="text-xs uppercase tracking-wide text-muted-foreground">
-            Run recipe
+            <Show when={startedWithCard()} fallback={<T>Run workflow</T>}>
+              <T>Workflow</T>
+            </Show>
           </p>
           <h3 class="font-medium">{props.proposal.recipeName}</h3>
 
-          <Show when={summary().length > 0}>
+          <Show when={summary().length > 0 && !startedWithCard()}>
             <ol class="mt-2 flex flex-col gap-0.5">
               <For each={summary()}>
                 {(line) => (
-                  <li class="text-sm text-muted-foreground">{line}</li>
+                  <li class="text-sm text-muted-foreground">
+                    {humanizeStepSummary(line, t, showTechnicalDetails())}
+                  </li>
                 )}
               </For>
             </ol>
@@ -91,16 +138,31 @@ export const RecipeRunProposalCard: Component<{
             </p>
           </Show>
 
-          <div class="mt-3 flex gap-2" aria-live="polite">
+          <div
+            class={["mt-3 flex gap-2", { hidden: startedWithCard() }]}
+            aria-live="polite"
+          >
             <Show
               when={state() !== "started" && state() !== "cancelled"}
               fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  {state() === "started"
-                    ? "Run started — see it in Settings → Recipes"
-                    : "Dismissed"}
-                </span>
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "started" ? (
+                      <T>Run started</T>
+                    ) : (
+                      <T>Dismissed</T>
+                    )}
+                  </span>
+                  {/* A card restored from history has no run id: it opens
+                      the workflow, where that run is listed. A live one
+                      follows its run inline below. */}
+                  <Show when={state() === "started" && !runId()}>
+                    <Button size="sm" variant="outline" onClick={openRun}>
+                      <T>Open workflow</T> <ArrowRight size={14} />
+                    </Button>
+                  </Show>
+                </div>
               }
             >
               <Button
@@ -112,11 +174,11 @@ export const RecipeRunProposalCard: Component<{
                   when={state() === "running"}
                   fallback={
                     <>
-                      <Play size={14} /> Run now
+                      <Play size={14} /> <T>Run now</T>
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> Starting…
+                  <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
                 </Show>
               </Button>
               <Button
@@ -125,10 +187,19 @@ export const RecipeRunProposalCard: Component<{
                 onClick={() => setState("cancelled")}
                 disabled={state() === "running"}
               >
-                <X size={14} /> Dismiss
+                <X size={14} /> <T>Dismiss</T>
               </Button>
             </Show>
           </div>
+
+          <Show when={runId()}>
+            {(id) => (
+              <InlineRunStatus
+                recipeId={props.proposal.recipeId}
+                runId={id()}
+              />
+            )}
+          </Show>
         </div>
       </div>
     </div>

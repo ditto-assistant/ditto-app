@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Code tasks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clear guidance when a task takes too long to start",
+          "description": "If Ditto doesn’t receive confirmation that a Code task started, it explains what happened and points you to your task list to check its status. Ditto won’t dispatch that same request again automatically after a timeout."
+        }
+      ]
+    }
+  ]
+}

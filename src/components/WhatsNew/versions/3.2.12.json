@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Gesture feedback works on mobile devices",
+          "description": "Supported gestures in connected chats now provide haptic feedback on iOS and Android. On the web, vibration feedback continues to work where the browser supports it."
+        }
+      ]
+    }
+  ]
+}

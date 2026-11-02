@@ -1,3 +1,4 @@
+import { flush } from "solid-js"
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { useInsightReport } from "./useInsightReport"
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => {
       refetch: vi.fn(),
     },
     queryClient: {
+      getQueryData: vi.fn(),
       setQueryData: vi.fn(),
       invalidateQueries: vi.fn(),
     },
@@ -57,7 +59,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => "kg-1",
+  useActiveGraphKgID: () => () => "kg-1",
 }))
 
 vi.mock("@/api/insights", () => ({
@@ -102,7 +104,9 @@ describe("useInsightReport", () => {
 
     const report = renderReport()
 
+    flush()
     expect(report().report()).toBeNull()
+    flush()
     expect(report().isLoading()).toBe(true)
   })
 })

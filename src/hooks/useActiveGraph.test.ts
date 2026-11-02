@@ -1,0 +1,271 @@
+import { renderHook } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  activeGraphTargetMatches,
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "./useActiveGraph"
+
+const mocks = vi.hoisted(() => ({
+  alias: "main",
+  setAlias: vi.fn(),
+  query: {
+    isSuccess: true,
+    isRefetchError: false,
+    isLoading: false,
+    isPending: false,
+    data: { knowledgeGraphs: [] as Record<string, unknown>[] },
+  },
+  resolvedQuery: {
+    isLoading: false,
+    isPending: false,
+    isSuccess: false,
+    data: undefined as Record<string, unknown> | undefined,
+  },
+}))
+
+vi.mock("@/hooks/activeGraphParam", () => ({
+  activeGraphAlias: () => mocks.alias,
+  canonicalizeActiveGraphAlias: mocks.setAlias,
+  graphAliasMatches: (candidate: string, requested: string) =>
+    candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
+}))
+
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => mocks.query,
+  findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
+    list.find(
+      (graph) =>
+        String(graph.alias).replace(/^@/, "") === alias.replace(/^@/, "")
+    ),
+  useResolvedAccessibleKnowledgeGraphAlias: () => mocks.resolvedQuery,
+}))
+
+describe("useActiveGraphState", () => {
+  beforeEach(() => {
+    mocks.alias = "main"
+    mocks.query.isLoading = false
+    mocks.query.isPending = false
+    mocks.query.data = { knowledgeGraphs: [] }
+    mocks.resolvedQuery.isLoading = false
+    mocks.resolvedQuery.isPending = false
+    mocks.resolvedQuery.isSuccess = false
+    mocks.resolvedQuery.data = undefined
+    mocks.setAlias.mockReset()
+  })
+
+  it("keeps personal main authoritative even while graph discovery is pending", () => {
+    mocks.query.isPending = true
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toEqual({
+      alias: "main",
+      kgID: "",
+      status: "main",
+      label: "Main Memory",
+      canWrite: true,
+      ready: true,
+    })
+  })
+
+  it("does not reinterpret a pending non-main alias as personal main", () => {
+    mocks.alias = "team-space"
+    mocks.query.isPending = true
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toMatchObject({
+      alias: "team-space",
+      kgID: "",
+      status: "loading",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it.each([false, true])(
+    "preserves a custom Main Space name (company main=%s)",
+    (isCompanyMain) => {
+      mocks.alias = "custom-space"
+      mocks.query.data = {
+        knowledgeGraphs: [
+          {
+            alias: "custom-space",
+            kgID: "app_custom_owner",
+            isMain: false,
+            isCompanyMain,
+            name: "Main Space",
+            canWrite: true,
+          },
+        ],
+      }
+      const { result } = renderHook(useActiveGraphState)
+
+      expect(result()).toMatchObject({
+        alias: "custom-space",
+        kgID: "app_custom_owner",
+        status: "resolved",
+        label: "Main Space",
+      })
+    }
+  )
+
+  it("exposes no readable KG while a non-main alias is loading", () => {
+    mocks.alias = "team-space"
+    mocks.query.isPending = true
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBeUndefined()
+  })
+
+  it("keeps a stale non-main alias unavailable instead of falling back", () => {
+    mocks.alias = "removed-space"
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toMatchObject({
+      alias: "removed-space",
+      kgID: "",
+      status: "missing",
+      label: "Unavailable Space",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it("exposes no readable KG for an inaccessible or deleted alias", () => {
+    mocks.alias = "removed-space"
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBeUndefined()
+  })
+
+  it("maps only explicit Personal Main to the empty KG sentinel", () => {
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBe("")
+  })
+
+  it("resolves normalized aliases to an exact concrete write target", () => {
+    mocks.alias = "team-space"
+    mocks.query.data = {
+      knowledgeGraphs: [
+        {
+          alias: "@team-space",
+          kgID: "app_team_owner",
+          name: "Team Space",
+          canWrite: true,
+          companyID: "company-id",
+          companySlug: "omniaura",
+          companyName: "Omniaura",
+        },
+      ],
+    }
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toEqual({
+      alias: "team-space",
+      kgID: "app_team_owner",
+      status: "resolved",
+      label: "Team Space",
+      canWrite: true,
+      ready: true,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      companyName: "Omniaura",
+    })
+
+    const target = writableActiveGraphTarget(result())
+    expect(target).toMatchObject({
+      kgID: "app_team_owner",
+      companyID: "company-id",
+      companySlug: "omniaura",
+    })
+  })
+
+  it("keeps a redirected company path pending until the resolver answers", () => {
+    mocks.alias = "omniaura/old-engineering"
+    mocks.resolvedQuery.isPending = true
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toMatchObject({
+      alias: "omniaura/old-engineering",
+      status: "loading",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it("resolves a redirected company path without changing its durable KG", () => {
+    mocks.alias = "omniaura/old-engineering"
+    mocks.resolvedQuery.isSuccess = true
+    mocks.resolvedQuery.data = {
+      alias: "omniaura/engineering",
+      kgID: "app_engineering_company-owner",
+      name: "Engineering",
+      canWrite: true,
+    }
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toEqual({
+      alias: "omniaura/old-engineering",
+      kgID: "app_engineering_company-owner",
+      status: "resolved",
+      label: "Engineering",
+      canWrite: true,
+      ready: true,
+    })
+    expect(mocks.setAlias).toHaveBeenCalledWith(
+      "omniaura/engineering",
+      "omniaura/old-engineering"
+    )
+  })
+
+  it("refuses unresolved, invalid, and read-only artifact write targets", () => {
+    for (const graph of [
+      {
+        alias: "slow",
+        kgID: "",
+        status: "loading" as const,
+        label: "Loading Space…",
+        canWrite: false,
+        ready: false,
+      },
+      {
+        alias: "missing",
+        kgID: "",
+        status: "missing" as const,
+        label: "Unavailable Space",
+        canWrite: false,
+        ready: false,
+      },
+      {
+        alias: "shared",
+        kgID: "app_shared_owner",
+        status: "resolved" as const,
+        label: "Shared",
+        canWrite: false,
+        ready: true,
+      },
+    ]) {
+      expect(writableActiveGraphTarget(graph)).toBeNull()
+    }
+  })
+
+  it("detects a workspace switch after an artifact write target is captured", () => {
+    const target = {
+      alias: "space-a",
+      kgID: "app_a_owner",
+      label: "Space A",
+    }
+    expect(
+      activeGraphTargetMatches(target, {
+        alias: "space-b",
+        kgID: "app_b_owner",
+        status: "resolved",
+        label: "Space B",
+        canWrite: true,
+        ready: true,
+      })
+    ).toBe(false)
+  })
+})

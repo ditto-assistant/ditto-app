@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { TestRouter } from "@/test/renderWithRouter"
 import {
   cleanup,
   fireEvent,
@@ -7,7 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Route, Router } from "@solidjs/router"
+
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
@@ -19,7 +20,12 @@ import {
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => null,
+    user: () => ({
+      uid: "routing-test-user",
+      emailVerified: true,
+      providerData: [],
+    }),
+    isLoading: () => false,
     accountScopedStateVersion: () => 0,
   }),
 }))
@@ -33,13 +39,14 @@ vi.mock("@/lib/fetch", () => ({
 }))
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: vi.fn(),
+  fetchDittoAPIOrThrow: vi.fn(() => new Promise(() => {})),
 }))
 
 describe("graph switch routing", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    delete window.__dittoInitialViewHydrated
     window.history.replaceState(
       {},
       "",
@@ -76,16 +83,18 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route
-              path="*"
-              component={() => (
-                <GraphParamProvider>
-                  <Harness />
-                </GraphParamProvider>
-              )}
-            />
-          </Router>
+          <TestRouter
+            routes={[
+              {
+                path: "*",
+                component: () => (
+                  <GraphParamProvider>
+                    <Harness />
+                  </GraphParamProvider>
+                ),
+              },
+            ]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))
@@ -97,14 +106,85 @@ describe("graph switch routing", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Switch to main" }))
 
-    // The reset must happen in the same event as the graph navigation. If the
-    // stale id survives until router effects run, ViewUrlSync can reflect it
-    // back into `/chat/:threadId` before the new pathname hydrates.
-    expect(activeThreadId?.()).toBeNull()
+    // Router navigation may commit asynchronously. Graph projection and the
+    // destination selection must agree as soon as the new graph is applied.
     await waitFor(() => expect(activeGraphAlias()).toBe("main"))
+    expect(activeThreadId?.()).toBeNull()
     expect(window.location.pathname).toBe("/chat")
     expect(window.location.search).toBe("")
   })
+
+  it.each([false, true])(
+    "keeps graph and thread intact while guarded switch waits (%s)",
+    async (allowed) => {
+      let activeThreadId: (() => string | null) | undefined
+
+      const Harness = () => {
+        activeThreadId = useThreads().activeThreadId
+        return (
+          <>
+            <ViewUrlSync />
+            <button type="button" onClick={() => setActiveGraphAlias("main")}>
+              Switch to main
+            </button>
+          </>
+        )
+      }
+
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <ThreadProvider>
+            <TestRouter
+              routes={[
+                {
+                  path: "*",
+                  component: () => (
+                    <GraphParamProvider>
+                      <Harness />
+                    </GraphParamProvider>
+                  ),
+                },
+              ]}
+            />
+          </ThreadProvider>
+        </QueryClientProvider>
+      ))
+
+      await waitFor(() => {
+        expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+        expect(activeThreadId?.()).toBe("external:feedback-triage-946a6b9b")
+      })
+
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      try {
+        fireEvent.click(screen.getByRole("button", { name: "Switch to main" }))
+        expect(activeThreadId?.()).toBe("external:feedback-triage-946a6b9b")
+        expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+        expect(window.location.pathname).toContain("external")
+        resolve(allowed)
+        await pending
+        if (allowed) {
+          await waitFor(() => expect(activeGraphAlias()).toBe("main"))
+          expect(activeThreadId?.()).toBeNull()
+          expect(window.location.pathname).toBe("/chat")
+        } else {
+          expect(activeThreadId?.()).toBe("external:feedback-triage-946a6b9b")
+          expect(activeGraphAlias()).toBe("omniaura/feedback-triager-51e1d2")
+        }
+      } finally {
+        unregister()
+      }
+    }
+  )
 
   it("redirects the legacy Graphs settings path to Groups", async () => {
     window.history.replaceState({}, "", "/settings/graphs?graph=main")
@@ -112,16 +192,14 @@ describe("graph switch routing", () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <ThreadProvider>
-          <Router>
-            <Route path="*" component={() => <ViewUrlSync />} />
-          </Router>
+          <TestRouter
+            routes={[{ path: "*", component: () => <ViewUrlSync /> }]}
+          />
         </ThreadProvider>
       </QueryClientProvider>
     ))
 
-    await waitFor(() =>
-      expect(window.location.pathname).toBe("/settings/groups")
-    )
+    await waitFor(() => expect(window.location.pathname).toBe("/ai/groups"))
     expect(window.location.search).toBe("?graph=main")
   })
 })

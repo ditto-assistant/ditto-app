@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /**
@@ -51,7 +52,7 @@ const ModelPickRow: Component<{
         <Show when={props.model.recommended}>
           <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
             <Star class="h-2.5 w-2.5" />
-            Recommended
+            <T>Recommended</T>
           </span>
         </Show>
         <Show when={props.selected}>
@@ -83,6 +84,7 @@ export const ModelPicker: Component<{
   // still offered when a model is pinned.
   hideSelectedSummary?: boolean
 }> = (props) => {
+  const t = useT()
   const models = useModelsSync()
   const [search, setSearch] = createSignal("")
 
@@ -125,19 +127,21 @@ export const ModelPicker: Component<{
           <Show when={props.value}>
             <button
               type="button"
-              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary underline hover:decoration-2"
               onClick={() => props.onSelect("")}
             >
-              <RotateCcw class="h-3.5 w-3.5" /> Reset to default
+              <RotateCcw class="h-3.5 w-3.5" /> <T>Reset to default</T>
             </button>
           </Show>
         }
       >
         <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
           <div class="min-w-0">
-            <div class="text-xs text-muted-foreground">Selected model</div>
+            <div class="text-xs text-muted-foreground">
+              <T>Selected model</T>
+            </div>
             <div class="truncate font-mono text-sm text-foreground">
-              {props.value || props.defaultLabel || "Default"}
+              {props.value || props.defaultLabel || t(msg("Default"))}
             </div>
             <Show when={selectedModel()}>
               <div class="text-xs text-muted-foreground">
@@ -153,7 +157,7 @@ export const ModelPicker: Component<{
               onClick={() => props.onSelect("")}
             >
               <RotateCcw class="mr-1.5 h-3.5 w-3.5" />
-              Default
+              <T>Default</T>
             </Button>
           </Show>
         </div>
@@ -164,7 +168,8 @@ export const ModelPicker: Component<{
         <Input
           value={search()}
           onInput={(e) => setSearch(e.currentTarget.value)}
-          placeholder="Search models…"
+          placeholder={t(msg("Search models…"))}
+          aria-label={t(msg("Search models"))}
           class="pl-9"
         />
       </div>
@@ -172,8 +177,12 @@ export const ModelPicker: Component<{
       <Switch>
         <Match when={models.isError() && models.allModels().length === 0}>
           <ErrorState
-            title="Failed to load models"
-            message="Could not load the model catalog. Check your connection and try again."
+            title={t(msg("Failed to load models"))}
+            message={t(
+              msg(
+                "Could not load the model catalog. Check your connection and try again."
+              )
+            )}
             onRetry={() => models.refetch()}
             class="py-4"
           />
@@ -181,7 +190,7 @@ export const ModelPicker: Component<{
         <Match when={models.isLoading()}>
           <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            Loading models…
+            <T>Loading models…</T>
           </div>
         </Match>
         <Match when={true}>

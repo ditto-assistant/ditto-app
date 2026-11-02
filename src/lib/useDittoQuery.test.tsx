@@ -10,7 +10,7 @@
 // stack; only firebase auth, useAuth, and global fetch are mocked.
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
@@ -30,10 +30,8 @@ const mocks = vi.hoisted(() => {
   return {
     auth,
     mockFetch,
-    // useAuth()'s user — kept separate from firebase's currentUser so the
-    // authenticated test can prove the builder still resolves the uid from
-    // the fetch layer (firebase), not from a premature resolution in the hook.
-    authHookUser: null as { uid: string } | null,
+    authHookUser: null as MockUser | null,
+    authHookUserAccessor: () => mocks.authHookUser,
   }
 })
 
@@ -52,18 +50,21 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => mocks.authHookUser }),
+  useAuth: () => ({ user: mocks.authHookUserAccessor }),
 }))
 
 globalThis.fetch = mocks.mockFetch as unknown as typeof fetch
 
+import { queryData } from "./queryData"
 import { useDittoQuery } from "./useDittoQuery"
+import { invalidateBillingQueries } from "./invalidateBillingQueries"
 
 const ConsentSchema = z.object({
   consentRequest: z.object({ consentID: z.string() }),
 })
 
 const UserSchema = z.object({ uid: z.string() })
+const GraphSchema = z.object({ graph: z.string() })
 
 let queryClient: QueryClient
 
@@ -101,6 +102,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.auth.currentUser = null
   mocks.authHookUser = null
+  mocks.authHookUserAccessor = () => mocks.authHookUser
   // Signed-out default: waitForAuthReady falls through to onAuthStateChanged.
   mocks.auth.onAuthStateChanged = vi.fn(
     (callback: (user: MockUser | null) => void) => {
@@ -149,7 +151,7 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     await waitFor(() => {
       expect(query.isSuccess).toBe(true)
     })
-    expect(query.data?.consentRequest.consentID).toBe("consent-123")
+    expect(queryData(query)?.consentRequest.consentID).toBe("consent-123")
     expect(query.isError).toBe(false)
 
     expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
@@ -177,13 +179,13 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
     const query = renderQueryHook(() => useConsentQuery(consentId))
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-a")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-a")
     })
 
     setConsentId("consent-b")
 
     await waitFor(() => {
-      expect(query.data?.consentRequest.consentID).toBe("consent-b")
+      expect(queryData(query)?.consentRequest.consentID).toBe("consent-b")
     })
     expect(requestedUrls()).toEqual([
       "http://localhost:3400/api/v5/consent-requests/consent-a",
@@ -195,19 +197,86 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
 })
 
 describe("useDittoQuery authenticated function URL (requiresAuth default)", () => {
-  it("still resolves through the fetch layer's user-ID builder, unchanged", async () => {
-    // Distinct uids on purpose: the query key uses useAuth()'s uid, but the
-    // URL must be built from firebase's currentUser inside the fetch layer.
-    // If useDittoQuery wrongly pre-resolved the builder, the URL would carry
-    // the useAuth uid (or "") instead of the firebase uid.
-    mocks.authHookUser = { uid: "authhook-uid" }
-    mocks.auth.currentUser = {
-      uid: "firebase-uid",
+  it("does not suspend an already-rendered user query when Firebase publishes a new object for the same uid", async () => {
+    const firstUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-one"),
+    }
+    const refreshedUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-two"),
+    }
+    const [authUser, setAuthUser] = createSignal<MockUser | null>(firstUser)
+    mocks.authHookUserAccessor = authUser
+    mocks.auth.currentUser = firstUser
+    mocks.mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ uid: "same-user" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+
+    let fallbackMounts = 0
+    const SettingsAccountShell = () => {
+      const query = useDittoQuery({
+        queryKey: "user",
+        url: (userId) => `/api/v2/users/${userId}`,
+        schema: UserSchema,
+        staleTime: 30_000,
+        placeholderData: (previousData) => previousData,
+      })
+      return (
+        <Loading
+          fallback={
+            <span ref={() => (fallbackMounts += 1)}>settings loading</span>
+          }
+        >
+          <Show when={!query.isPending}>
+            <span data-testid="account-uid">{query.data?.uid}</span>
+          </Show>
+        </Loading>
+      )
+    }
+
+    const screen = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <SettingsAccountShell />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    const initialFallbackMounts = fallbackMounts
+
+    // Firebase can publish a fresh User instance during a token/session refresh
+    // without changing uid. The cache key and URL stay identical, so this must
+    // not make AccountTabContent's guarded data read suspend its Settings shell.
+    setAuthUser(refreshedUser)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    expect(fallbackMounts).toBe(initialFallbackMounts)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("captures the same authenticated principal for the cache key and URL", async () => {
+    mocks.authHookUser = {
+      uid: "authhook-uid",
       email: "user@test.com",
       getIdToken: vi.fn().mockResolvedValue("token-abc"),
     }
+    // A stale Firebase singleton must not redirect a query captured for the
+    // hook's authenticated account.
+    mocks.auth.currentUser = {
+      uid: "stale-firebase-uid",
+      email: "stale@test.com",
+      getIdToken: vi.fn().mockResolvedValue("stale-token"),
+    }
     mocks.mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ uid: "firebase-uid" }), {
+      new Response(JSON.stringify({ uid: "authhook-uid" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })
@@ -225,11 +294,106 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
       expect(query.isSuccess).toBe(true)
     })
     expect(requestedUrls()).toEqual([
-      "http://localhost:3400/api/v2/users/firebase-uid",
+      "http://localhost:3400/api/v2/users/authhook-uid",
     ])
     expect(requestHeaders(0).get("Authorization")).toBe("Bearer token-abc")
     expect(requestHeaders(0).get("X-Email")).toBe("user@test.com")
     // Authenticated key still gets the useAuth uid appended.
     expect(cacheKeys()).toContainEqual(["user", "authhook-uid"])
   })
+
+  it("keeps delayed A→B→A graph requests under their matching cache keys", async () => {
+    const tokenResolvers: Array<(token: string) => void> = []
+    const getIdToken = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          tokenResolvers.push(resolve)
+        })
+    )
+    mocks.authHookUser = {
+      uid: "user-1",
+      email: "user@test.com",
+      getIdToken,
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch.mockImplementation((url: string) => {
+      const graph = url.split("/").pop()
+      return Promise.resolve(
+        new Response(JSON.stringify({ graph }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    })
+
+    const [graph, setGraph] = createSignal("graph-a")
+    const useGraphQuery = (selectedGraph: () => string) =>
+      useDittoQuery({
+        queryKey: () => ["graph", selectedGraph()],
+        url: (userId) => `/api/v5/users/${userId}/graphs/${selectedGraph()}`,
+        schema: GraphSchema,
+      })
+    // Keep an observer on A while the interactive observer moves to B so the
+    // delayed A request is not cancelled merely because its view switched.
+    renderQueryHook(() => ({
+      active: useGraphQuery(graph),
+      pinnedA: useGraphQuery(() => "graph-a"),
+    }))
+
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledTimes(1))
+    setGraph("graph-b")
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledTimes(2))
+
+    // Finish A while the live signal points at B. A delayed URL builder would
+    // now fetch graph-b and poison graph-a's cache entry.
+    tokenResolvers[0]?.("token-a")
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["graph", "graph-a", "user-1"])).toEqual({
+        graph: "graph-a",
+      })
+    })
+
+    setGraph("graph-a")
+    tokenResolvers[1]?.("token-b")
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["graph", "graph-a", "user-1"])).toEqual({
+        graph: "graph-a",
+      })
+    })
+
+    expect(requestedUrls()[0]).toBe(
+      "http://localhost:3400/api/v5/users/user-1/graphs/graph-a"
+    )
+    expect(
+      queryClient.getQueryData(["graph", "graph-b", "user-1"])
+    ).toBeUndefined()
+  })
 })
+
+it.each(["orgSpendControls", "companyCredits"])(
+  "UID-scopes and invalidates authenticated %s org queries",
+  async (family) => {
+    mocks.authHookUser = { uid: "actor", email: null, getIdToken: vi.fn() }
+    renderQueryHook(() =>
+      useDittoQuery({
+        queryKey: () => [family, "org-1"],
+        url: "/api/v5/companies/org-1/billing",
+        schema: z.unknown(),
+        enabled: false,
+      })
+    )
+    expect(cacheKeys()).toContainEqual([family, "org-1", "actor"])
+    expect(cacheKeys()).not.toContainEqual([family, "org-1"])
+    if (family === "companyCredits") {
+      // Org ledgers refresh only for the orgs a billing action names.
+      await invalidateBillingQueries(queryClient, "actor", ["org-2"])
+      expect(
+        queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+      ).toBe(false)
+    }
+    await invalidateBillingQueries(queryClient, "actor", ["org-1"])
+    expect(
+      queryClient.getQueryState([family, "org-1", "actor"])?.isInvalidated
+    ).toBe(true)
+  }
+)
