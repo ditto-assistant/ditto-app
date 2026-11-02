@@ -1,5 +1,14 @@
 import { Bot, Brain, Loader2, Plug } from "lucide-solid"
-import { createSignal, flush, For, Match, Show, Switch } from "solid-js"
+import {
+  createSignal,
+  flush,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
+import { Portal } from "@solidjs/web"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { CHAT_ONBOARDING_STEP } from "@/api/onboardingProfile"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
@@ -34,7 +43,7 @@ type Point = {
   icon: (props: { class?: string }) => JSX.Element
   title: ReturnType<typeof msg>
   body: ReturnType<typeof msg>
-  /** The one-line body chat-first onboarding shows, so it fits a phone. */
+  /** The one-line body the chat-first welcome shows. */
   short?: ReturnType<typeof msg>
 }
 
@@ -81,11 +90,12 @@ const TERMS_OF_SERVICE_URL = "https://heyditto.ai/terms"
  * works until it is given. Without pending consent, closing it any way
  * (Escape, the ×, either button) counts as seen.
  *
- * Chat-first onboarding keeps a short overview but takes the consent as one
- * clickwrap line on the button itself ("Agree and continue"), so nothing is
- * below the fold and there is no box to tick (DITTO-2144). The AI processing
- * notice stays one tap away; email choices keep their defaults and live in
- * Settings.
+ * Chat-first onboarding (DITTO-2144) is a full-screen welcome instead, with
+ * nothing behind it: a short overview and one "Agree and continue" whose
+ * clickwrap line carries the consent, so there is no box to tick. The AI
+ * processing notice stays one tap away; email choices keep their defaults and
+ * live in Settings. The overview and Connect apps then continue in Ditto's
+ * chat.
  */
 export default function WelcomeModal(props: {
   open: boolean
@@ -166,325 +176,358 @@ export default function WelcomeModal(props: {
     props.onDone(choice)
   }
 
+  // The full-screen welcome covers the whole app, so the app behind it is
+  // taken out of the tab order and the accessibility tree while it shows.
+  const coverApp = () => {
+    const root = document.getElementById("root")
+    if (!root) return
+    root.setAttribute("inert", "")
+    return () => root.removeAttribute("inert")
+  }
+
   return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(open) => {
-        // Consent cannot be dismissed past; everything else counts as seen.
-        if (!open && !props.needsTerms) props.onDone("chat")
-      }}
-    >
-      <DialogContent
-        class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]"
-        hideCloseButton={props.needsTerms}
-        data-testid="welcome-modal"
-        onOpenAutoFocus={(event) => {
-          // Start at the top, on the heading: focusing the first control (the
-          // consent box) scrolled a phone straight past the overview.
-          event.preventDefault()
-          title?.focus({ preventScroll: true })
-        }}
-        style={{
-          "max-height":
-            "calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)",
-        }}
-      >
-        <div
-          class={cn(
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 sm:px-8",
-            props.chat ? "pt-6 pb-2" : "pt-7 pb-4 sm:pt-9"
-          )}
-          style={{ "-webkit-overflow-scrolling": "touch" }}
-        >
-          <DialogHeader class="items-center text-center sm:text-center">
-            <span class="welcome-modal-mark" role="img" aria-label="Ditto" />
-            <DialogTitle
-              ref={(element: HTMLElement) => (title = element)}
-              tabIndex={-1}
-              class="mt-3 text-2xl font-semibold tracking-tight focus:outline-none"
+    <Show
+      when={!props.chat}
+      fallback={
+        <Show when={props.open}>
+          <Portal>
+            <ChatWelcomeScreen
+              onMount={(element) => {
+                title = element
+                element.focus({ preventScroll: true })
+              }}
+              coverApp={coverApp}
             >
-              <T>Meet Ditto</T>
-            </DialogTitle>
-            <DialogDescription class="max-w-sm text-center text-sm leading-6">
-              <Show
-                when={props.chat}
-                fallback={
-                  <T>
-                    One assistant that remembers you, works with your other
-                    agents and plugs into the apps you use.
-                  </T>
-                }
-              >
-                <T>
-                  One assistant that remembers you and works in the apps you
-                  use.
-                </T>
-              </Show>
-            </DialogDescription>
-          </DialogHeader>
-
-          <ul
-            class={props.chat ? "mt-6 space-y-4" : "mt-7 space-y-5"}
-            role="list"
-          >
-            <For
-              each={
-                // First run is about Ditto and the apps; agents come later.
-                props.chat
-                  ? POINTS.filter((point) => point.id !== "agents")
-                  : POINTS
-              }
-            >
-              {(point) => (
-                <li class="flex gap-4">
-                  <span
-                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
-                    aria-hidden="true"
-                  >
-                    <point.icon class="h-5 w-5 text-foreground" />
-                  </span>
-                  <span class="min-w-0">
-                    <span class="block text-sm font-semibold">
-                      {t(point.title)}
-                    </span>
-                    <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
-                      {t((props.chat && point.short) || point.body)}
-                    </span>
-                    <Show when={point.id === "apps" && !props.chat}>
-                      <span class="mt-2 flex gap-1.5" aria-hidden="true">
-                        <For each={APP_LOGOS}>
-                          {(provider) => (
-                            <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
-                              <ConnectorLogo
-                                provider={provider}
-                                size={14}
-                                decorative
-                              />
-                            </span>
-                          )}
-                        </For>
-                      </span>
-                    </Show>
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-
-          <Show when={clickwrap() && openPanel() === "ai"}>
-            <div
-              id="welcome-ai-details"
-              class="mt-6 rounded-xl border border-border p-4"
-            >
-              <AIDataConsentDetails error={terms.saveError()} />
-            </div>
-          </Show>
-
-          <Show when={props.needsTerms && !clickwrap()}>
-            <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
-              <label
-                ref={(element: HTMLLabelElement) => (consentLabel = element)}
-                for="welcome-consent"
-                class={cn(
-                  "flex cursor-pointer gap-3 rounded-xl border border-border p-3.5 text-[13px] leading-5 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30",
-                  nudged() &&
-                    !agreed() &&
-                    "border-foreground ring-2 ring-ring ring-offset-2 ring-offset-background"
-                )}
-              >
-                <input
-                  ref={(element: HTMLInputElement) => (consentBox = element)}
-                  id="welcome-consent"
-                  aria-describedby="welcome-consent-status"
-                  type="checkbox"
-                  checked={agreed()}
-                  onChange={(event) => {
-                    terms.setSaveError(null)
-                    setNudged(false)
-                    setAgreed(event.currentTarget.checked)
-                  }}
-                  disabled={terms.loading() || terms.saving()}
-                  class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                />
-                <span>
-                  <T>
-                    I agree to the Terms of Service and consent to Ditto sending
-                    my messages, uploads, voice data, and relevant app context
-                    to Ditto and selected AI providers to provide the service,
-                    as described here.
-                  </T>{" "}
-                  <a
-                    href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="font-medium text-foreground underline underline-offset-4"
-                  >
-                    <T>Privacy Policy</T>
-                  </a>
-                  <span class="mt-1 block text-muted-foreground">
-                    <T>Continuing also confirms you're 18 or older.</T>
-                  </span>
-                </span>
-              </label>
-              <Disclosure
-                id="welcome-full-terms"
-                label={<T>Read the full Terms of Service</T>}
-                open={openPanel() === "terms"}
-                onToggle={() => toggle("terms")}
-              >
-                <Show
-                  when={!terms.loading() && !terms.tos.error}
-                  fallback={
-                    <p class="p-4 text-sm text-muted-foreground">
-                      <Show
-                        when={terms.tos.error}
-                        fallback={<T>Loading the Terms of Service…</T>}
+              <ul class="mt-8 w-full space-y-4 text-left" role="list">
+                <For each={POINTS.filter((point) => point.id !== "agents")}>
+                  {(point) => (
+                    <li class="flex gap-4">
+                      <span
+                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
+                        aria-hidden="true"
                       >
-                        <T>
-                          The Terms of Service couldn't load. Check your
-                          connection and try again.
-                        </T>
-                      </Show>
-                    </p>
-                  }
+                        <point.icon class="h-5 w-5 text-foreground" />
+                      </span>
+                      <span class="min-w-0">
+                        <span class="block text-sm font-semibold">
+                          {t(point.title)}
+                        </span>
+                        <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
+                          {t(point.short ?? point.body)}
+                        </span>
+                      </span>
+                    </li>
+                  )}
+                </For>
+              </ul>
+              <Show when={openPanel() === "ai"}>
+                <div
+                  id="welcome-ai-details"
+                  class="mt-6 w-full rounded-xl border border-border p-4 text-left"
                 >
-                  <div class="max-h-[min(40vh,22rem)] overflow-y-auto p-4 custom-scrollbar">
-                    <MarkdownRenderer class="prose prose-sm dark:prose-invert max-w-none">
-                      {terms.tos.tos?.content ?? ""}
-                    </MarkdownRenderer>
-                  </div>
-                </Show>
-              </Disclosure>
-              <Disclosure
-                id="welcome-ai-details"
-                label={<T>What gets sent to AI providers</T>}
-                open={openPanel() === "ai"}
-                onToggle={() => toggle("ai")}
-              >
-                <div class="p-4">
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
-              </Disclosure>
-              {/* Shown once the Terms status says this is a first acceptance; an
-                  account re-accepting cannot record signup choices. */}
-              <Show when={terms.tos.status && !updateOnly()}>
-                <Disclosure
-                  id="welcome-email-choices"
-                  label={<T>Emails from Ditto</T>}
-                  open={openPanel() === "email"}
-                  onToggle={() => toggle("email")}
-                >
-                  <div class="px-4 pb-4">
-                    <SignupEmailChoices
-                      value={emailChoices()}
-                      onChange={setEmailChoices}
-                      disabled={terms.loading() || terms.saving()}
-                    />
-                  </div>
-                </Disclosure>
               </Show>
-            </div>
-          </Show>
-        </div>
-
-        <DialogFooter
-          class={cn(
-            "shrink-0 flex-col gap-2 border-t bg-background px-5 pt-3 sm:flex-col sm:px-8"
-          )}
-          style={{
-            "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
-          }}
-        >
-          {/* Clickwrap: the agreement sits on the button it applies to, so
-              it is always on screen and never behind a scroll. */}
-          <Show when={clickwrap()}>
-            <p
-              class="text-center text-xs leading-5 text-muted-foreground"
-              data-testid="welcome-modal-clickwrap"
-            >
-              <T>
-                By continuing, you agree to the{" "}
-                <a
-                  href={TERMS_OF_SERVICE_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="font-medium text-foreground underline underline-offset-4"
+              <div class="mt-10 flex w-full flex-col gap-3">
+                {/* No box to point at: the status line only appears for a
+                    save in progress or one that failed. */}
+                <Show
+                  when={
+                    props.needsTerms &&
+                    (terms.loading() || terms.saving() || !!terms.saveError())
+                  }
                 >
-                  Terms of Service
-                </a>{" "}
-                and{" "}
-                <a
-                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="font-medium text-foreground underline underline-offset-4"
-                >
-                  Privacy Policy
-                </a>
-                , confirm you're 18 or older, and consent to Ditto sending your
-                messages, uploads, voice data and relevant app context to
-                selected AI providers to provide the service.
-              </T>{" "}
-              <button
-                type="button"
-                class="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-expanded={openPanel() === "ai" ? "true" : "false"}
-                aria-controls="welcome-ai-details"
-                onClick={() => toggle("ai")}
-              >
-                <T>What gets sent to AI providers</T>
-              </button>
-            </p>
-          </Show>
-          {/* With clickwrap there is no box to point at: the status line only
-              appears for a save in progress or one that failed. */}
-          <Show
-            when={
-              props.needsTerms &&
-              (!clickwrap() ||
-                terms.loading() ||
-                terms.saving() ||
-                !!terms.saveError())
-            }
-          >
-            <ConsentStatus
-              agreed={agreed() || clickwrap()}
-              nudged={nudged()}
-              loading={terms.loading()}
-              saving={terms.saving()}
-              error={terms.saveError()}
-              onShowConsent={showConsent}
-              onRetry={() => void choose(lastChoice())}
-            />
-          </Show>
-          <Show
-            when={!props.chat}
-            fallback={
-              <Button
-                type="button"
-                size="lg"
-                class="w-full aria-disabled:opacity-60"
-                disabled={busy()}
-                aria-disabled={needsAgreement() ? "true" : undefined}
-                aria-describedby={
-                  props.needsTerms ? "welcome-consent-status" : undefined
-                }
-                data-testid="welcome-continue"
-                aria-busy={pressed("chat") ? "true" : "false"}
-                onClick={() => void choose("chat")}
-              >
-                <Show when={pressed("chat")}>
-                  <Loader2
-                    class="mr-2 h-4 w-4 animate-spin"
-                    aria-hidden="true"
+                  <ConsentStatus
+                    agreed
+                    nudged={false}
+                    loading={terms.loading()}
+                    saving={terms.saving()}
+                    error={terms.saveError()}
+                    onShowConsent={showConsent}
+                    onRetry={() => void choose(lastChoice())}
                   />
                 </Show>
-                <Show when={clickwrap()} fallback={<T>Continue</T>}>
-                  <T>Agree and continue</T>
+                <Button
+                  type="button"
+                  size="lg"
+                  class="w-full"
+                  disabled={busy()}
+                  data-testid="welcome-continue"
+                  aria-busy={pressed("chat") ? "true" : "false"}
+                  onClick={() => void choose("chat")}
+                >
+                  <Show when={pressed("chat")}>
+                    <Loader2
+                      class="mr-2 h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  </Show>
+                  <Show when={clickwrap()} fallback={<T>Continue</T>}>
+                    <T>Agree and continue</T>
+                  </Show>
+                </Button>
+                {/* Clickwrap: the agreement sits right under the button it
+                    applies to. */}
+                <Show when={clickwrap()}>
+                  <p
+                    class="text-center text-xs leading-5 text-muted-foreground"
+                    data-testid="welcome-modal-clickwrap"
+                  >
+                    <T>
+                      By continuing, you agree to the{" "}
+                      <a
+                        href={TERMS_OF_SERVICE_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="font-medium text-foreground underline underline-offset-4"
+                      >
+                        Terms of Service
+                      </a>{" "}
+                      and{" "}
+                      <a
+                        href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="font-medium text-foreground underline underline-offset-4"
+                      >
+                        Privacy Policy
+                      </a>
+                      , confirm you're 18 or older, and consent to Ditto sending
+                      your messages, uploads, voice data and relevant app
+                      context to selected AI providers to provide the service.
+                    </T>{" "}
+                    <button
+                      type="button"
+                      class="font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-expanded={openPanel() === "ai" ? "true" : "false"}
+                      aria-controls="welcome-ai-details"
+                      onClick={() => toggle("ai")}
+                    >
+                      <T>What gets sent to AI providers</T>
+                    </button>
+                  </p>
+                  <button
+                    type="button"
+                    class="mx-auto min-h-10 rounded-md px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    disabled={terms.saving()}
+                    onClick={terms.decline}
+                  >
+                    <T>Decline and sign out</T>
+                  </button>
                 </Show>
-              </Button>
-            }
+              </div>
+            </ChatWelcomeScreen>
+          </Portal>
+        </Show>
+      }
+    >
+      <Dialog
+        open={props.open}
+        onOpenChange={(open) => {
+          // Consent cannot be dismissed past; everything else counts as seen.
+          if (!open && !props.needsTerms) props.onDone("chat")
+        }}
+      >
+        <DialogContent
+          class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[520px]"
+          hideCloseButton={props.needsTerms}
+          data-testid="welcome-modal"
+          onOpenAutoFocus={(event) => {
+            // Start at the top, on the heading: focusing the first control (the
+            // consent box) scrolled a phone straight past the overview.
+            event.preventDefault()
+            title?.focus({ preventScroll: true })
+          }}
+          style={{
+            "max-height":
+              "calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 1.5rem)",
+          }}
+        >
+          <div
+            class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-7 pb-4 sm:px-8 sm:pt-9"
+            style={{ "-webkit-overflow-scrolling": "touch" }}
           >
+            <DialogHeader class="items-center text-center sm:text-center">
+              <span class="welcome-modal-mark" role="img" aria-label="Ditto" />
+              <DialogTitle
+                ref={(element: HTMLElement) => (title = element)}
+                tabIndex={-1}
+                class="mt-3 text-2xl font-semibold tracking-tight focus:outline-none"
+              >
+                <T>Meet Ditto</T>
+              </DialogTitle>
+              <DialogDescription class="max-w-sm text-center text-sm leading-6">
+                <T>
+                  One assistant that remembers you, works with your other agents
+                  and plugs into the apps you use.
+                </T>
+              </DialogDescription>
+            </DialogHeader>
+
+            <ul class="mt-7 space-y-5" role="list">
+              <For each={POINTS}>
+                {(point) => (
+                  <li class="flex gap-4">
+                    <span
+                      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40"
+                      aria-hidden="true"
+                    >
+                      <point.icon class="h-5 w-5 text-foreground" />
+                    </span>
+                    <span class="min-w-0">
+                      <span class="block text-sm font-semibold">
+                        {t(point.title)}
+                      </span>
+                      <span class="mt-0.5 block text-sm leading-6 text-muted-foreground">
+                        {t(point.body)}
+                      </span>
+                      <Show when={point.id === "apps"}>
+                        <span class="mt-2 flex gap-1.5" aria-hidden="true">
+                          <For each={APP_LOGOS}>
+                            {(provider) => (
+                              <span class="flex h-7 w-7 items-center justify-center rounded-lg border border-border bg-background">
+                                <ConnectorLogo
+                                  provider={provider}
+                                  size={14}
+                                  decorative
+                                />
+                              </span>
+                            )}
+                          </For>
+                        </span>
+                      </Show>
+                    </span>
+                  </li>
+                )}
+              </For>
+            </ul>
+
+            <Show when={props.needsTerms}>
+              <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
+                <label
+                  ref={(element: HTMLLabelElement) => (consentLabel = element)}
+                  for="welcome-consent"
+                  class={cn(
+                    "flex cursor-pointer gap-3 rounded-xl border border-border p-3.5 text-[13px] leading-5 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30",
+                    nudged() &&
+                      !agreed() &&
+                      "border-foreground ring-2 ring-ring ring-offset-2 ring-offset-background"
+                  )}
+                >
+                  <input
+                    ref={(element: HTMLInputElement) => (consentBox = element)}
+                    id="welcome-consent"
+                    aria-describedby="welcome-consent-status"
+                    type="checkbox"
+                    checked={agreed()}
+                    onChange={(event) => {
+                      terms.setSaveError(null)
+                      setNudged(false)
+                      setAgreed(event.currentTarget.checked)
+                    }}
+                    disabled={terms.loading() || terms.saving()}
+                    class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                  />
+                  <span>
+                    <T>
+                      I agree to the Terms of Service and consent to Ditto
+                      sending my messages, uploads, voice data, and relevant app
+                      context to Ditto and selected AI providers to provide the
+                      service, as described here.
+                    </T>{" "}
+                    <a
+                      href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-medium text-foreground underline underline-offset-4"
+                    >
+                      <T>Privacy Policy</T>
+                    </a>
+                    <span class="mt-1 block text-muted-foreground">
+                      <T>Continuing also confirms you're 18 or older.</T>
+                    </span>
+                  </span>
+                </label>
+                <Disclosure
+                  id="welcome-full-terms"
+                  label={<T>Read the full Terms of Service</T>}
+                  open={openPanel() === "terms"}
+                  onToggle={() => toggle("terms")}
+                >
+                  <Show
+                    when={!terms.loading() && !terms.tos.error}
+                    fallback={
+                      <p class="p-4 text-sm text-muted-foreground">
+                        <Show
+                          when={terms.tos.error}
+                          fallback={<T>Loading the Terms of Service…</T>}
+                        >
+                          <T>
+                            The Terms of Service couldn't load. Check your
+                            connection and try again.
+                          </T>
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <div class="max-h-[min(40vh,22rem)] overflow-y-auto p-4 custom-scrollbar">
+                      <MarkdownRenderer class="prose prose-sm dark:prose-invert max-w-none">
+                        {terms.tos.tos?.content ?? ""}
+                      </MarkdownRenderer>
+                    </div>
+                  </Show>
+                </Disclosure>
+                <Disclosure
+                  id="welcome-ai-details"
+                  label={<T>What gets sent to AI providers</T>}
+                  open={openPanel() === "ai"}
+                  onToggle={() => toggle("ai")}
+                >
+                  <div class="p-4">
+                    <AIDataConsentDetails error={terms.saveError()} />
+                  </div>
+                </Disclosure>
+                {/* Shown once the Terms status says this is a first acceptance; an
+                  account re-accepting cannot record signup choices. */}
+                <Show when={terms.tos.status && !updateOnly()}>
+                  <Disclosure
+                    id="welcome-email-choices"
+                    label={<T>Emails from Ditto</T>}
+                    open={openPanel() === "email"}
+                    onToggle={() => toggle("email")}
+                  >
+                    <div class="px-4 pb-4">
+                      <SignupEmailChoices
+                        value={emailChoices()}
+                        onChange={setEmailChoices}
+                        disabled={terms.loading() || terms.saving()}
+                      />
+                    </div>
+                  </Disclosure>
+                </Show>
+              </div>
+            </Show>
+          </div>
+
+          <DialogFooter
+            class={cn(
+              "shrink-0 flex-col gap-2 border-t bg-background px-5 pt-3 sm:flex-col sm:px-8"
+            )}
+            style={{
+              "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
+            }}
+          >
+            <Show when={props.needsTerms}>
+              <ConsentStatus
+                agreed={agreed()}
+                nudged={nudged()}
+                loading={terms.loading()}
+                saving={terms.saving()}
+                error={terms.saveError()}
+                onShowConsent={showConsent}
+                onRetry={() => void choose(lastChoice())}
+              />
+            </Show>
             <Button
               type="button"
               size="lg"
@@ -522,20 +565,68 @@ export default function WelcomeModal(props: {
               </Show>
               <T>Start chatting</T>
             </Button>
-          </Show>
-          <Show when={props.needsTerms}>
-            <button
-              type="button"
-              class="mx-auto min-h-10 rounded-md px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              disabled={terms.saving()}
-              onClick={terms.decline}
-            >
-              <T>Decline and sign out</T>
-            </button>
-          </Show>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            <Show when={props.needsTerms}>
+              <button
+                type="button"
+                class="mx-auto min-h-10 rounded-md px-3 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={terms.saving()}
+                onClick={terms.decline}
+              >
+                <T>Decline and sign out</T>
+              </button>
+            </Show>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Show>
+  )
+}
+
+/**
+ * The chat-first welcome's page: the whole screen, nothing of the app behind
+ * it, its content centred in one narrow column that scrolls on a short
+ * screen. It is a modal page, so it takes focus and covers the app for
+ * assistive technology while it shows.
+ */
+function ChatWelcomeScreen(props: {
+  onMount: (title: HTMLElement) => void
+  coverApp: () => (() => void) | undefined
+  children: JSX.Element
+}) {
+  let title: HTMLElement | undefined
+  onSettled(() => {
+    if (title) props.onMount(title)
+    return props.coverApp()
+  })
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="welcome-title"
+      class="fixed inset-0 z-[400] flex overflow-y-auto overscroll-contain bg-background text-foreground"
+      data-testid="welcome-modal"
+      data-layout="screen"
+      style={{
+        "padding-top": "env(safe-area-inset-top, 0px)",
+        "padding-bottom": "env(safe-area-inset-bottom, 0px)",
+      }}
+    >
+      <div class="m-auto flex w-full max-w-sm flex-col items-center px-6 py-10 text-center">
+        <span class="welcome-modal-mark" role="img" aria-label="Ditto" />
+        <h1
+          id="welcome-title"
+          ref={(element: HTMLHeadingElement) => (title = element)}
+          tabindex={-1}
+          class="mt-4 text-3xl font-semibold tracking-tight focus:outline-none"
+        >
+          <T>Meet Ditto</T>
+        </h1>
+        <p class="mt-2 text-sm leading-6 text-muted-foreground">
+          <T>One assistant that remembers you and works in the apps you use.</T>
+        </p>
+        {props.children}
+      </div>
+    </div>
   )
 }
 

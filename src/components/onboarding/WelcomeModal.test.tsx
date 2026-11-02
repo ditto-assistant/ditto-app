@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import WelcomeModal from "./WelcomeModal"
 
@@ -73,6 +74,11 @@ describe("WelcomeModal", () => {
     expect(
       screen.getByRole("heading", { name: "Meet Ditto" })
     ).toBeInTheDocument()
+    // A page of its own, not a dialog boxed into the chat panel.
+    expect(screen.getByTestId("welcome-modal")).toHaveAttribute(
+      "data-layout",
+      "screen"
+    )
     expect(screen.getByText("Ditto is your main agent")).toBeInTheDocument()
     expect(screen.getByText("Connect your apps")).toBeInTheDocument()
     expect(screen.queryByText("Add agents for the rest")).toBeNull()
@@ -99,6 +105,21 @@ describe("WelcomeModal", () => {
     await fireEvent.click(next)
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("chat"))
     expect(terms.accept).toHaveBeenCalledTimes(1)
+  })
+
+  it("covers the app behind the full-screen welcome until it closes", async () => {
+    const root = document.createElement("div")
+    root.id = "root"
+    document.body.append(root)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <WelcomeModal open={open()} needsTerms chat onDone={vi.fn()} />
+    ))
+
+    await waitFor(() => expect(root).toHaveAttribute("inert"))
+    setOpen(false)
+    await waitFor(() => expect(root).not.toHaveAttribute("inert"))
+    root.remove()
   })
 
   it("is the overview and a plain Continue when nothing is owed", () => {
