@@ -329,7 +329,7 @@ describe("OAuth multi-agent consent UI", () => {
         await screen.findByText(/Memories are organized automatically/)
       ).toBeVisible()
       expect(screen.getByTestId("oauth-client-hosts")).toHaveTextContent(
-        "Client hosted at chatgpt.com · returns you to 127.0.0.1:62440"
+        "Client hosted at chatgpt.com"
       )
       expect(screen.queryByText("Connect agents")).toBeNull()
       await clickContinue()
@@ -823,6 +823,15 @@ describe("OAuth spending consent UI", () => {
     expect(
       urlClientHosts("https://evil.example/client.json", "cursor://cb")
     ).toEqual({ client: "evil.example", redirect: "" })
+    for (const loopback of [
+      "http://127.0.0.1:62440/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(
+        urlClientHosts("https://tool.example/client.json", loopback)
+      ).toEqual({ client: "tool.example", redirect: "" })
+    }
     expect(urlClientHosts("ditto-9588e2526f", "https://a.example/cb")).toBe(
       null
     )

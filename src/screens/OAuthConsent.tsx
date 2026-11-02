@@ -127,6 +127,17 @@ export function skipsConsent(
   )
 }
 
+/** A loopback redirect (a native app's local listener) names a port on this machine, not the app. */
+function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "")
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "[::1]" ||
+    /^127\./.test(host)
+  )
+}
+
 /**
  * For a client identified by a metadata URL, whoever hosts that document sets
  * the client and its redirect, so the consent screen names both hosts.
@@ -136,11 +147,13 @@ export function urlClientHosts(
   redirectUri?: string
 ): { client: string; redirect: string } | null {
   if (!/^https?:\/\//i.test(id)) return null
-  // Only a web URL has a host worth naming; cursor://cb is a native handoff.
+  // Only a web URL has a host worth naming: cursor://cb is a native handoff,
+  // and a loopback listener is this machine.
   const host = (value?: string) => {
     try {
       const url = new URL(value ?? "")
-      return url.protocol === "https:" || url.protocol === "http:"
+      return (url.protocol === "https:" || url.protocol === "http:") &&
+        !isLoopbackHost(url.hostname)
         ? url.host
         : ""
     } catch {
@@ -195,16 +208,11 @@ export function oauthClientDisplayName(
   // the client has no registered client_name.
   try {
     const url = new URL(redirectUri ?? "")
-    const host = url.hostname.toLowerCase().replace(/\.$/, "")
-    // A loopback redirect (a native app's local listener) names a port on
-    // this machine, not the app.
-    const loopback =
-      host === "localhost" ||
-      host.endsWith(".localhost") ||
-      host === "[::1]" ||
-      /^127\./.test(host)
-    if ((url.protocol === "https:" || url.protocol === "http:") && !loopback) {
-      return host
+    if (
+      (url.protocol === "https:" || url.protocol === "http:") &&
+      !isLoopbackHost(url.hostname)
+    ) {
+      return url.hostname.toLowerCase().replace(/\.$/, "")
     }
   } catch {
     // Not a URL: fall through to the id.
