@@ -13,7 +13,7 @@ export async function runConnectorSendRecovery(page: Page) {
     window.__dittoSimulator!.clearComposerDrafts()
     window.__dittoSimulator!.openThread(id)
   }, sessionID)
-  const surface = page.getByTestId("v2-connector-chat")
+  const surface = page.getByTestId("connector-chat")
   const field = surface.locator("textarea")
   await field.waitFor({ state: "visible" })
   await page.clock.install()
@@ -48,6 +48,17 @@ export async function runConnectorSendRecovery(page: Page) {
     const recovery = surface.getByTestId("connector-send-recovery")
     await recovery.waitFor({ state: "visible", timeout: 5_000 })
     assert.equal(
+      await page.getByText("Couldn't send message", { exact: true }).count(),
+      0,
+      "inline recovery must not also show a global error toast"
+    )
+    if (process.env.CONNECTOR_RECOVERY_SCREENSHOT) {
+      await page.screenshot({
+        path: process.env.CONNECTOR_RECOVERY_SCREENSHOT,
+        fullPage: true,
+      })
+    }
+    assert.equal(
       await field.inputValue(),
       text,
       "timeout must retain the draft"
@@ -74,7 +85,7 @@ export async function runConnectorSendRecovery(page: Page) {
         !document.querySelector('[data-testid="connector-send-recovery"]') &&
         (
           document.querySelector(
-            '[data-testid="v2-connector-composer"] textarea'
+            '[data-testid="connector-composer"] textarea'
           ) as HTMLTextAreaElement
         )?.value === ""
     )
@@ -93,14 +104,38 @@ export async function runConnectorSendRecovery(page: Page) {
       navigationCount,
       "recovery must not reload"
     )
+    // Installed PWAs can receive a stale offline hint while requests still
+    // work. It must not silently pause/queue the next provider send.
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")))
+    const hintedText = `${text}-stale-offline`
+    await field.fill(hintedText)
+    await field.press("Enter")
+    await page.waitForFunction(
+      () =>
+        (
+          document.querySelector(
+            '[data-testid="connector-composer"] textarea'
+          ) as HTMLTextAreaElement
+        )?.value === ""
+    )
+    assert.equal(
+      await surface
+        .locator('[data-message-id]:not([data-message-id=""])')
+        .filter({ hasText: hintedText })
+        .count(),
+      1,
+      "a stale offline hint must not queue a working send"
+    )
     return {
       optimisticBeforeTimeout: 1,
       timeoutMs: 30_000,
       draftRetained: true,
       retryWithoutReload: true,
       confirmedRows: 1,
+      staleOfflineHintSent: true,
     }
   } finally {
+    await page.evaluate(() => window.dispatchEvent(new Event("online")))
     await page.evaluate(
       (matcher) => window.__dittoSimulator!.clearEndpointOverride(matcher),
       path

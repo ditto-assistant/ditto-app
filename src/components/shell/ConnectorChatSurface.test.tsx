@@ -1378,6 +1378,98 @@ describe("ConnectorChatSurface Ditto ChatFeed handoff", () => {
     expect(field().value).toBe("こんにちは")
   })
 
+  it("offers inline recovery after timeout and retries the persisted operation", () => {
+    const active = session()
+    render(() => <ConnectorChatSurface session={active} />)
+    type("Retain this reply")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    const action = mocks.threadOnSendError?.(
+      "Retain this reply",
+      active.id,
+      actionId,
+      [],
+      new DOMException("technical sentinel", "TimeoutError")
+    )
+    flush()
+    expect(action).toBe(false)
+    expect(screen.getByTestId("connector-send-recovery")).toHaveTextContent(
+      "Send not confirmed. Your draft is still here."
+    )
+    expect(screen.queryByText("technical sentinel")).toBeNull()
+    expect(field()).toHaveValue("Retain this reply")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(actionId)
+    mocks.threadOnSendSuccess?.({
+      text: "Retain this reply",
+      sessionID: active.id,
+      actionId,
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    expect(field()).toHaveValue("")
+  })
+
+  it.each([false, true])(
+    "accepts a late canonical receipt and preserves newer text=%s",
+    async (newer) => {
+      const active = session()
+      const [messages, setMessages] = createSignal([platformMessage])
+      mocks.messagesSource = messages
+      render(() => <ConnectorChatSurface session={active} />)
+      type("Late delivery")
+      submitViaEnter()
+      const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+      mocks.threadOnSendError?.("Late delivery", active.id, actionId, [])
+      flush()
+      expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+      if (newer) type("Keep this newer draft")
+      setMessages([
+        ...messages(),
+        {
+          ...platformMessage,
+          id: "late-row",
+          messageId: "late-message",
+          clientActionId: actionId,
+          text: "Late delivery",
+          isFromSelf: true,
+        },
+      ])
+      flush()
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+      expect(field()).toHaveValue(newer ? "Keep this newer draft" : "")
+      expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("hides recovery when the draft changes or the user edits a message", () => {
+    const active = session()
+    mocks.messages = [{ ...platformMessage, isFromSelf: true }]
+    render(() => <ConnectorChatSurface session={active} />)
+    type("Uncertain send")
+    submitViaEnter()
+    const actionId = mocks.threadSend.mock.calls[0][1].retryActionId
+    mocks.threadOnSendError?.("Uncertain send", active.id, actionId, [])
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    fireEvent.click(screen.getAllByTestId("action-more")[0])
+    flush()
+    fireEvent.click(screen.getByTestId("action-edit"))
+    flush()
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }))
+    flush()
+    expect(screen.getByTestId("connector-send-recovery")).toBeVisible()
+    type("Different intent")
+    expect(screen.queryByTestId("connector-send-recovery")).toBeNull()
+  })
+
   it("reuses the failed send id only for the unchanged restored draft", () => {
     const active = session()
     render(() => <ConnectorChatSurface session={active} />)

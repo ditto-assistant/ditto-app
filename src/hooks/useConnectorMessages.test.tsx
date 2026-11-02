@@ -17,6 +17,7 @@ import type { InfiniteData } from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessagesPage } from "@/api/connectors"
+import { toast } from "@/lib/toast"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
   publishChatSocketCapabilities,
@@ -92,7 +93,6 @@ import {
   beginConnectorReactionIntent,
   resetConnectorReactionReconciliationForTests,
 } from "@/lib/connectorReactionReconciliation"
-import { toast } from "@/lib/toast"
 import type { JSX } from "@solidjs/web"
 
 const emptyPage: ConnectorMessagesPage = {
@@ -296,9 +296,7 @@ describe("useConnectorMessages send", () => {
     onlineManager.setOnline(false)
     try {
       result.send("offline message")
-      await flush()
-      await flush()
-      expect(onSendError).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(onSendError).toHaveBeenCalledTimes(1))
       expect(result.isSending()).toBe(false)
     } finally {
       onlineManager.setOnline(true)
@@ -306,6 +304,23 @@ describe("useConnectorMessages send", () => {
       cleanup()
       queryClient.clear()
     }
+  })
+
+  it("lets inline recovery handle the failure without a duplicate toast", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: new Error("synthetic failure"),
+    })
+    vi.mocked(toast.error).mockClear()
+    const onSendError = vi.fn(() => false as const)
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "thread-A", { onSendError }),
+      { wrapper }
+    )
+    result.send("Retained draft")
+    await waitFor(() => expect(onSendError).toHaveBeenCalledOnce())
+    expect(toast.error).not.toHaveBeenCalled()
+    cleanup()
+    queryClient.clear()
   })
 
   it("targets the thread that was active at send time, not after a switch", async () => {
@@ -382,6 +397,10 @@ describe("useConnectorMessages send", () => {
         replyToMessageId: "",
         mentions: [],
       })
+    )
+    expect(toast.error).toHaveBeenLastCalledWith(
+      "Couldn't send message",
+      expect.objectContaining({ description: expect.any(String) })
     )
   })
 

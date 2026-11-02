@@ -384,7 +384,7 @@ export function useConnectorMessages(
       files: File[],
       error: unknown,
       composed: ConnectorSendArgs
-    ) => ConnectorSendErrorAction | undefined
+    ) => ConnectorSendErrorAction | false | undefined
     onSendSuccess?: (sent: ConnectorSendVariables) => void
   }
 ): UseConnectorMessagesResult {
@@ -608,8 +608,9 @@ export function useConnectorMessages(
       error,
       variables
     )
+    if (action === false) return
     const failure = toUserFacingError(error, t)
-    toast.error(t(msg("Send not confirmed. Your draft is still here.")), {
+    toast.error(t(msg("Couldn't send message")), {
       description: failure.message,
       duration: action ? 12_000 : undefined,
       action,
