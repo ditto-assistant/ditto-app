@@ -70,13 +70,28 @@ const timestampOrInfinity = (value: Date | string | undefined) => {
 const failedMessageTimestamp = (message: ChatSocketEvent) =>
   timestampOrInfinity(message.createdAt)
 
-const failedMessageKey = (message: ChatSocketEvent, index: number) =>
-  `failed:${
-    message.messageID ||
-    message.id ||
+/**
+ * The feed key of a turn's row. A turn is ONE row from send to finish: its
+ * pending, streaming, finished and failed phases all render under the key of
+ * the id it was first drawn with (see messageRenderKeys), so a phase change
+ * updates that row instead of removing it and adding another.
+ */
+export const turnRowKey = (id: string) => `memory:${messageRenderKey(id)}`
+
+/** A client-side id for a turn not yet saved as a pair. */
+const isSyntheticTurnID = (id: string) =>
+  id.startsWith("pending-") || id.startsWith("remote-")
+
+const failedMessageKey = (message: ChatSocketEvent, index: number) => {
+  // A failed command turn streamed as `remote-<turnID>`; its durable failure
+  // is the same turn, so it takes over that row rather than replacing it.
+  const turnID = message.messageID || message.id
+  if (turnID) return turnRowKey(`remote-${turnID}`)
+  return `failed:${
     message.clientMessageID ||
     `${message.sequence}:${message.createdAt || message.updatedAt}:${index}`
   }`
+}
 
 /**
  * Merge completed conversation pairs, durable failures and compaction markers
@@ -112,7 +127,7 @@ export function buildChatTimeline(
   const entries = [
     ...visibleMessages.map((message, index) => ({
       entry: {
-        key: `memory:${messageRenderKey(message.id)}`,
+        key: turnRowKey(message.id),
         kind: "memory" as const,
         message,
       },
@@ -142,14 +157,34 @@ export function buildChatTimeline(
     })),
   ]
 
-  const timeline = entries
-    .sort(
-      (a, b) =>
-        a.timestamp - b.timestamp ||
-        a.kindOrder - b.kindOrder ||
-        a.stableOrder - b.stableOrder
+  // One row per key. Two representations of one turn (a synthetic
+  // `pending-*`/`remote-*` row and its saved pair that the cache has not
+  // dropped yet) must not both claim a row: a repeated key would make the
+  // feed's <For> place one row in two slots. The row keeps the first slot in
+  // render order and shows the saved pair's data when both are present.
+  const slotByKey = new Map<string, number>()
+  const timeline: ChatTimelineEntry[] = []
+  for (const { entry } of entries.sort(
+    (a, b) =>
+      a.timestamp - b.timestamp ||
+      a.kindOrder - b.kindOrder ||
+      a.stableOrder - b.stableOrder
+  )) {
+    const slot = slotByKey.get(entry.key)
+    if (slot === undefined) {
+      slotByKey.set(entry.key, timeline.length)
+      timeline.push(entry)
+      continue
+    }
+    const kept = timeline[slot]!
+    if (
+      kept.kind === "memory" &&
+      entry.kind === "memory" &&
+      isSyntheticTurnID(kept.message.id) &&
+      !isSyntheticTurnID(entry.message.id)
     )
-    .map(({ entry }) => entry)
+      timeline[slot] = { ...kept, message: entry.message }
+  }
 
   // The history endpoint returns all passes, independently of message paging.
   // Keep one leading boundary, not a pile of markers for unloaded messages.

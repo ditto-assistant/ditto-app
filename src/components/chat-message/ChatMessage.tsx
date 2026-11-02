@@ -417,9 +417,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !props.inference &&
     !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
 
+  // A reply that is still pending already renders its parts renderer (empty),
+  // so its footer lives there from the first frame rather than moving in
+  // when the first part arrives.
   const usesRendererFooter = () =>
     !props.isUser &&
-    (props.outputParts?.length ?? 0) > 0 &&
+    ((props.outputParts?.length ?? 0) > 0 || !!props.isOptimistic) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&

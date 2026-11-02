@@ -39,6 +39,7 @@ import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { parseInferenceContext } from "@/lib/inferenceTrace"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { afterLayoutSettles } from "@/lib/afterLayoutSettles"
+import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
   finalizePendingPairOutput,
   insertPendingPair,
@@ -2493,6 +2494,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!existing?.some((message) => message.id === pendingMessageId)) return
     if (finalizedPairID && finalizedPairID !== pendingMessageId) {
       commandMessageAliases.set(finalizedPairID, pendingMessageId)
+      // The rename below lands in this same flush; the feed row must keep the
+      // key it was first drawn with, or the finished turn is rebuilt.
+      rememberMessageRenderKey(finalizedPairID, pendingMessageId)
     }
     pendingCommandMessages.set(
       commandScopeKey,
@@ -2912,7 +2916,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore((state) => {
       state.rollbackData = null
     })
-
   }
 
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
@@ -3757,6 +3760,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ) {
         retireRemoteStream(existing, sessionId, graphID)
       }
+      // A Router turn answering a queued command renders as its own
+      // `remote-<streamTurn>` row while the `remote-<queueTurn>` bubble is
+      // hidden. Both are the same turn: draw them in one row.
+      if (answeredQueueTurnID && answeredQueueTurnID !== stableRemoteID)
+        rememberMessageRenderKey(
+          `remote-${stableRemoteID}`,
+          `remote-${answeredQueueTurnID}`
+        )
       clearRemoteStreamingArgs(key)
       // A queued or command-scheduled turn never touches addOptimisticMessage,
       // so this is where those turns earn a fresh auto-open. Only on a NEW
@@ -4391,6 +4402,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
+    // reconcileConfirmedPair renames the row in this flush.
+    rememberMessageRenderKey(finalizedPairID, retired.pendingID)
     const receipt = { ...retired, pairID: finalizedPairID }
     const aliases = retiredPairStreams(receipt)
     const latest = latestRetiredBody(aliases)

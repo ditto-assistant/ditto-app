@@ -145,7 +145,7 @@ import {
   MAIN_SESSION_ID,
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
-import { buildChatTimeline } from "@/lib/chatTimeline"
+import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -815,11 +815,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  // A send from this device: reserve the viewport for the new turn and bring
-  // the reader to the latest message (one write, and none when already there).
+  // A send from this device: reserve the viewport for the new turn, bring the
+  // reader to the latest message (one write, and none when already there),
+  // and hold the prompt at the top while the reply grows below it (Lifted).
   const settleLocalSend = () => {
     setReserveLatestTurn(true)
     feedScroll?.toLatest({ reason: "send" })
+    feedScroll?.liftLatest()
   }
 
   // The pending id the last local send was settled for, so the late-mark
@@ -1518,19 +1520,26 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     chatDisplayMessages()
                   )}
                   renderPrivateMessage={(message) => (
-                    <MessageRow
-                      message={message}
+                    <TurnRow
+                      rowKey={turnRowKey(message.id)}
+                      memory={message}
                       streamingAssistant={streamingAssistant()}
-                      userAvatarSrc={userAvatarSrc()}
-                      resolveSender={resolveSenderTag()}
-                      actorUID={authUser()?.uid}
-                      kgID={activeKgID()}
-                      canModerate={canModerateActiveGraph()}
-                      genUIEnabled={genUIEnabled()}
-                      workflowFromChat={false}
-                      workflowSuggestions={false}
                       latestMessageId={chatDisplayMessages().at(-1)?.id}
-                    />
+                    >
+                      <MessageRow
+                        message={message}
+                        streamingAssistant={streamingAssistant()}
+                        userAvatarSrc={userAvatarSrc()}
+                        resolveSender={resolveSenderTag()}
+                        actorUID={authUser()?.uid}
+                        kgID={activeKgID()}
+                        canModerate={canModerateActiveGraph()}
+                        genUIEnabled={genUIEnabled()}
+                        workflowFromChat={false}
+                        workflowSuggestions={false}
+                        latestMessageId={chatDisplayMessages().at(-1)?.id}
+                      />
+                    </TurnRow>
                   )}
                 />
               </Show>
@@ -2231,12 +2240,6 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return parts
   })
 
-  // Read by the time-position bar. A feed restored from the persisted cache
-  // holds its timestamps as the strings they were saved as, not as Dates.
-  const messageTime = () => {
-    const time = new Date(props.message.timestamp).getTime()
-    return Number.isFinite(time) ? time : undefined
-  }
   // "Save as workflow" and the end-of-turn workflow suggestion: only on a
   // saved turn the signed-in person wrote, in a known conversation.
   // Behind their flags: with workflow_from_chat off there is no save action
@@ -2269,16 +2272,17 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       props.message.output
     )
 
+  // The reply is one ChatMessage from the first frame to the saved pair: the
+  // phase (streaming or finished) is a prop, not a different component, so
+  // finishing a reply updates it in place instead of swapping it out.
+  const showReply = () =>
+    isPending() ||
+    (props.message.output?.length ?? 0) > 0 ||
+    (props.message.seedMemories?.length ?? 0) > 0
+  const live = () => (isPending() ? props.streamingAssistant : null)
+
   return (
-    <div
-      class="message-pair"
-      data-message-id={props.message.id}
-      data-message-time={messageTime()}
-      data-streaming={isLiveStreaming() ? "true" : undefined}
-      data-latest-turn={
-        props.message.id === props.latestMessageId ? "" : undefined
-      }
-    >
+    <>
       <Show when={inferenceContext()}>
         {(context) => (
           <InferenceTraceTurn
@@ -2349,68 +2353,42 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           />
         </Show>
 
-        {/* Assistant message - streaming OR finalized */}
-        <Show
-          when={isPending()}
-          fallback={
-            <Show
-              when={
-                (props.message.output && props.message.output.length > 0) ||
-                (props.message.seedMemories &&
-                  props.message.seedMemories.length > 0)
-              }
-            >
-              {/* Finalized assistant response — uses memoized outputParts */}
-              <ChatMessage
-                outputParts={finalizedOutputParts()}
-                timestamp={props.message.timestamp}
-                isUser={false}
-                source={props.message.source}
-                inference={inferenceContext()}
-                feedbackType={props.message.feedbackType}
-                feedbackComment={props.message.feedbackComment}
-                authorUID={props.message.authorUID}
-                actorUID={props.actorUID}
-                kgID={props.kgID}
-                canModerate={props.canModerate}
-                genUIEnabled={props.genUIEnabled}
-                saveAsWorkflow={detailsSaveAsWorkflow()}
-                afterReply={
-                  <Show when={workflowSuggestion()}>
-                    {(offer) => (
-                      <WorkflowSuggestionChip
-                        source={offer().source}
-                        suggestion={offer().suggestion}
-                      />
-                    )}
-                  </Show>
-                }
-                menuProps={{
-                  id: props.message.id,
-                }}
-              />
-            </Show>
-          }
-        >
-          {/* Streaming assistant response - no spacer needed with normal column flow */}
+        {/* Assistant message: one instance whether streaming or finished. */}
+        <Show when={showReply()}>
           <ChatMessage
-            outputParts={props.streamingAssistant!.output}
-            streamingArgs={props.streamingAssistant!.streamingArgs}
-            pendingModerationText={
-              props.streamingAssistant!.pendingModerationText
-            }
+            outputParts={live()?.output ?? finalizedOutputParts()}
+            streamingArgs={live()?.streamingArgs}
+            pendingModerationText={live()?.pendingModerationText}
             timestamp={props.message.timestamp}
             isUser={false}
-            isOptimistic={true}
+            isOptimistic={isPending()}
             isStreaming={isLiveStreaming()}
-            imagePartial={props.streamingAssistant!.generatedImagePartial}
+            imagePartial={live()?.generatedImagePartial}
             // Ditto tuning the request shows only while the reply starts; a
             // finished reply keeps the details in its ⋯ menu instead.
-            autoDecision={props.streamingAssistant!.autoDecision}
+            autoDecision={live()?.autoDecision}
+            source={isPending() ? undefined : props.message.source}
+            inference={isPending() ? undefined : inferenceContext()}
+            feedbackType={isPending() ? undefined : props.message.feedbackType}
+            feedbackComment={
+              isPending() ? undefined : props.message.feedbackComment
+            }
+            authorUID={isPending() ? undefined : props.message.authorUID}
             actorUID={props.actorUID}
             kgID={props.kgID}
             canModerate={props.canModerate}
             genUIEnabled={props.genUIEnabled}
+            saveAsWorkflow={isPending() ? undefined : detailsSaveAsWorkflow()}
+            afterReply={
+              <Show when={!isPending() && workflowSuggestion()}>
+                {(offer) => (
+                  <WorkflowSuggestionChip
+                    source={offer().source}
+                    suggestion={offer().suggestion}
+                  />
+                )}
+              </Show>
+            }
             menuProps={{
               id: props.message.id,
             }}
@@ -2420,6 +2398,71 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           <InterruptedReplyNotice message={props.message} />
         </Show>
       </Show>
+    </>
+  )
+}
+
+// ----------------------------------------------------------------------------
+// TurnRow - The one element a turn renders into, from send to finish
+// ----------------------------------------------------------------------------
+
+/** Where a turn is in its life; a field on its row, never a different row. */
+export type TurnPhase = "pending" | "streaming" | "final" | "failed"
+
+interface TurnRowProps {
+  /** The timeline key: the id the turn was first drawn with. */
+  rowKey: string
+  memory?: Memory
+  failed?: ChatSocketEvent
+  streamingAssistant: StreamingAssistant | null
+  latestMessageId?: string
+  children: JSX.Element
+}
+
+/**
+ * A turn keeps this element while its id moves from `pending-*` or
+ * `remote-<turn>` to the saved pair id, and while it streams, finishes or
+ * fails. Rows are found by `data-message-id` (the current id); `data-turn-key`
+ * is the identity that does not change.
+ */
+const TurnRow: Component<TurnRowProps> = (props) => {
+  const messageId = () =>
+    props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
+  const isPending = () =>
+    !!props.memory &&
+    props.streamingAssistant?.pendingMessageId === props.memory.id
+  const phase = (): TurnPhase => {
+    if (props.failed) return "failed"
+    if (!isPending()) return "final"
+    if (props.streamingAssistant?.completed) return "final"
+    return (props.streamingAssistant?.output.length ?? 0) > 0
+      ? "streaming"
+      : "pending"
+  }
+  // Read by the time-position bar. A feed restored from the persisted cache
+  // holds its timestamps as the strings they were saved as, not as Dates.
+  const messageTime = () => {
+    if (!props.memory) return undefined
+    const time = new Date(props.memory.timestamp).getTime()
+    return Number.isFinite(time) ? time : undefined
+  }
+  return (
+    <div
+      class="message-pair"
+      data-message-id={messageId()}
+      data-turn-key={props.rowKey}
+      data-turn-phase={phase()}
+      data-message-time={messageTime()}
+      data-streaming={
+        isPending() && !props.streamingAssistant?.completed ? "true" : undefined
+      }
+      data-latest-turn={
+        props.memory && props.memory.id === props.latestMessageId
+          ? ""
+          : undefined
+      }
+    >
+      {props.children}
     </div>
   )
 }
@@ -2509,40 +2552,48 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
                 />
               )}
             </Show>
-            <Show when={memory()}>
-              {(message) => (
-                <MessageRow
-                  message={message()}
-                  inferencePresentation={inferencePresentation().get(
-                    message().id
+            <Show when={memory() || failedMessage()}>
+              <TurnRow
+                rowKey={entryKey}
+                memory={memory()}
+                failed={failedMessage()}
+                streamingAssistant={props.streamingAssistant}
+                latestMessageId={props.latestMessageId}
+              >
+                <Show when={memory()}>
+                  {(message) => (
+                    <MessageRow
+                      message={message()}
+                      inferencePresentation={inferencePresentation().get(
+                        message().id
+                      )}
+                      streamingAssistant={props.streamingAssistant}
+                      userAvatarSrc={props.userAvatarSrc}
+                      resolveSender={props.resolveSender}
+                      actorUID={props.actorUID}
+                      kgID={props.kgID}
+                      canModerate={props.canModerate}
+                      genUIEnabled={props.genUIEnabled}
+                      workflowFromChat={props.workflowFromChat}
+                      workflowSuggestions={props.workflowSuggestions}
+                      sessionId={props.sessionId}
+                      openSuggestionPairId={props.openSuggestionPairId}
+                      latestMessageId={props.latestMessageId}
+                    />
                   )}
-                  streamingAssistant={props.streamingAssistant}
-                  userAvatarSrc={props.userAvatarSrc}
-                  resolveSender={props.resolveSender}
-                  actorUID={props.actorUID}
-                  kgID={props.kgID}
-                  canModerate={props.canModerate}
-                  genUIEnabled={props.genUIEnabled}
-                  workflowFromChat={props.workflowFromChat}
-                  workflowSuggestions={props.workflowSuggestions}
-                  sessionId={props.sessionId}
-                  openSuggestionPairId={props.openSuggestionPairId}
-                  latestMessageId={props.latestMessageId}
-                />
-              )}
-            </Show>
-            <Show when={failedMessage()}>
-              {(message) => (
-                <div class="message-pair">
-                  <FailedChatPrompt
-                    message={message()}
-                    userAvatarSrc={props.userAvatarSrc}
-                    retryAvailable={props.retryAvailable}
-                    onRetry={() => props.onRetryFailed(message())}
-                    onDismiss={() => props.onDismissFailed(message())}
-                  />
-                </div>
-              )}
+                </Show>
+                <Show when={failedMessage()}>
+                  {(message) => (
+                    <FailedChatPrompt
+                      message={message()}
+                      userAvatarSrc={props.userAvatarSrc}
+                      retryAvailable={props.retryAvailable}
+                      onRetry={() => props.onRetryFailed(message())}
+                      onDismiss={() => props.onDismissFailed(message())}
+                    />
+                  )}
+                </Show>
+              </TurnRow>
             </Show>
           </>
         )

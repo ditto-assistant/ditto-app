@@ -1,4 +1,5 @@
 import { isLocalSessionID, localConnection } from "@/desktop/local-chat-state"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { useLocalConnectorMessages } from "@/desktop/local-chat-transport"
 /**
  * Native connector conversation view.
@@ -3332,7 +3333,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       // Reconciliation mutates its owned graph; never adopt query-cache objects.
       const privateItems = (props.privateMessages ?? []).map((memory) => ({
         kind: "private" as const,
-        id: JSON.stringify([props.session.id, "private", memory.id]),
+        // The id the turn was first drawn with, so a private turn keeps its
+        // row while it moves from `remote-<turn>` to its saved pair id.
+        id: JSON.stringify([
+          props.session.id,
+          "private",
+          messageRenderKey(memory.id),
+        ]),
         // Persisted query history can contain JSON timestamps before schema
         // coercion. Normalize at the timeline boundary, as ChatFeed does.
         sentAt:
@@ -3418,7 +3425,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     scrollToBottom()
     refreshScrollControl()
   }
-
 
   /**
    * When the reader last did something that could scroll this container.
@@ -4569,6 +4575,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           class="chat-jump-latest connector-jump-latest"
           data-testid="chat-jump-to-latest"
           aria-label={t(msg("Jump to the newest message"))}
+          // Keep focus (and the keyboard) in the composer: a press that blurs
+          // it collapses the focused dock under the pointer, the pill moves
+          // before the button is released, and the click never lands.
+          onMouseDown={(event) => event.preventDefault()}
           onClick={jumpToLatest}
         >
           <ChevronDown size={16} aria-hidden="true" />
