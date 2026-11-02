@@ -76,4 +76,13 @@ describe("plainText", () => {
       "It costs $5 and $10, or $5-$10 in bulk."
     )
   })
+  it("keeps literal private-use characters, inline code and escaped brackets", () => {
+    expect(plainText("a \uE0000\uE001 b")).toBe("a \uE0000\uE001 b")
+    expect(plainText("a \uE0000\uE001 and $x^2$")).toBe(
+      "a \uE0000\uE001 and x²"
+    )
+    expect(plainText("Use `$x_1$` here")).toBe("Use $x_1$ here")
+    expect(plainText("see \\[note\\] here")).toBe("see \\[note\\] here")
+    expect(plainText("\\[x = 1\\]")).toBe("x = 1")
+  })
 })

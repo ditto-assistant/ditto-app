@@ -867,6 +867,15 @@ describe("notificationPreviewText (DITTO-1792)", () => {
     ).toBe("Render this: 1/3 and e^(iπ)+1=0")
   })
 
+  it("never shows a code-only server body as its raw fence", () => {
+    expect(
+      notificationPreviewText({
+        serverKind: "turn_completed",
+        body: "```js\nconst a = 1\n```",
+      })
+    ).toBe("")
+  })
+
   it("leaves local toast copy exactly as written", () => {
     const body = "Line one\nLine **two** with $$x$$"
     expect(notificationPreviewText({ body })).toBe(body)

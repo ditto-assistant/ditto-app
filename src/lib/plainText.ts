@@ -8,15 +8,37 @@ import { MATH_SPAN, texToText } from "@/lib/mathText"
  * For places that show a preview of a result (a step row, a toast) rather
  * than the result itself.
  */
+/** `\[` and `\(` are also Markdown escapes: `\[note\]` is a literal bracket. */
+const LOOKS_LIKE_TEX = /[\\^_=<>+]|\d/
+
+/** A private-use character the text does not contain, to mark set-aside spans. */
+function unusedMark(text: string): string {
+  for (let code = 0xe000; code <= 0xf8ff; code++) {
+    const mark = String.fromCharCode(code)
+    if (!text.includes(mark)) return mark
+  }
+  return "\u0000"
+}
+
 export function plainText(markdown: string, max = 140): string {
-  // Math is set aside before the markdown passes, which would otherwise eat
-  // its `_` subscripts and `*` products, and read back as text at the end.
-  const math: string[] = []
+  // Inline code and math are set aside before the markdown passes, which
+  // would otherwise eat a formula's `_` subscripts and `*` products or turn
+  // `$x$` inside code into math, and are read back at the end. The marker is
+  // a character the input does not contain, so no user text can collide.
+  const mark = unusedMark(markdown)
+  const kept: string[] = []
+  const keep = (text: string) => {
+    kept.push(text)
+    return `${mark}${kept.length - 1}${mark}`
+  }
   const plain = markdown
     .replace(/```[\s\S]*?(?:```|$)/g, " ")
-    .replace(MATH_SPAN, (_, display, bracket, paren, inline) => {
-      math.push(texToText(display ?? bracket ?? paren ?? inline ?? ""))
-      return `\uE000${math.length - 1}\uE001`
+    .replace(/`([^`\n]+)`/g, (_, code: string) => keep(code))
+    .replace(MATH_SPAN, (span, display, bracket, paren, inline) => {
+      const tex: string = display ?? bracket ?? paren ?? inline ?? ""
+      if ((bracket ?? paren) !== undefined && !LOOKS_LIKE_TEX.test(tex))
+        return span
+      return keep(texToText(tex))
     })
     // A link's destination may hold one pair of parentheses (a wiki URL).
     .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, "$1")
@@ -34,7 +56,10 @@ export function plainText(markdown: string, max = 140): string {
     // Underscores only where they mark emphasis, at the edge of a word: the
     // ones inside a name (my_var_name) are part of it.
     .replace(/(^|[^\p{L}\p{N}])_+|_+(?=[^\p{L}\p{N}]|$)/gu, "$1")
-    .replace(/\uE000(\d+)\uE001/g, (_, i: string) => math[Number(i)] ?? "")
+    .replace(
+      new RegExp(`${mark}(\\d+)${mark}`, "g"),
+      (_, i: string) => kept[Number(i)] ?? ""
+    )
     .replace(/\s+/g, " ")
     .trim()
   if (plain.length <= max) return plain

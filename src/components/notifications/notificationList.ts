@@ -66,7 +66,15 @@ export function notificationPreviewText(
   // Only server rows quote a message. Local toast copy is written for its
   // surface and may break lines on purpose.
   if (!entry.serverKind) return entry.body
-  return plainText(entry.body, 280) || entry.body.trim()
+  // A code-only body flattens to nothing; never fall back to its raw fence.
+  return (
+    plainText(entry.body, 280) ||
+    entry.body
+      .replace(/```[\s\S]*?(?:```|$)/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 280)
+  )
 }
 
 export function kindFromServerKind(kind: string): NotificationKind {
