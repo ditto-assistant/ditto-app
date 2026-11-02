@@ -224,11 +224,9 @@ async function main() {
   const failures: string[] = []
   try {
     await signIn(page)
-    const build = await page.evaluate(async () => {
-      const response = await fetch("/version.json").catch(() => null)
-      return response?.ok ? (await response.text()).slice(0, 200) : null
-    })
-    console.log(`signed in; preview build ${build ?? "(no version.json)"}`)
+    // A Firebase preview serves index.html for unknown paths, so the build
+    // is identified from the PR's Deploy Preview check, not from the page.
+    console.log("signed in")
     // The account's main chat; every check finds its turn by the prompt.
     const results = []
     for (const turn of TURNS) {
