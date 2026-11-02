@@ -467,6 +467,9 @@ function StudioAccount(props: {
   const appearance = useAppearance()
   const { signOut } = useAuth()
   const startFeedbackReport = useStartFeedbackReport()
+  // Closing the menu returns focus to its trigger, which would pull it back
+  // out of the composer the report starts in.
+  let focusingComposer = false
   const dark = () => appearance.effectiveTheme() === "dark"
   const go = (action: () => void) => {
     action()
@@ -494,7 +497,14 @@ function StudioAccount(props: {
         </span>
         <BrandIcon name="down" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="floating-menu portal-scope studio-account-menu">
+      <DropdownMenuContent
+        class="floating-menu portal-scope studio-account-menu"
+        onCloseAutoFocus={(event: Event) => {
+          if (!focusingComposer) return
+          focusingComposer = false
+          event.preventDefault()
+        }}
+      >
         <div class="studio-account-menu-identity">
           <strong>{identity.name()}</strong>
           <small>{identity.detail()}</small>
@@ -525,7 +535,12 @@ function StudioAccount(props: {
         </DropdownMenuItem>
         {/* Always reachable feedback (DITTO-1994): the same chat-drafted
             report as Settings ▸ Feedback, reviewed before it is sent. */}
-        <DropdownMenuItem onSelect={() => go(startFeedbackReport)}>
+        <DropdownMenuItem
+          onSelect={() => {
+            focusingComposer = true
+            go(startFeedbackReport)
+          }}
+        >
           <Megaphone size={16} aria-hidden="true" />
           <T>Send feedback</T>
         </DropdownMenuItem>
