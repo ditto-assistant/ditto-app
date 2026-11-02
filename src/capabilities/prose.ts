@@ -1508,7 +1508,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "mention a github repo",
     ],
     howTo: [
-      "Connect an app, MCP server, or GitHub account in Connections first",
+      "Connect an app, MCP server, or GitHub account in Customize first",
       "Type @ in the message box and pick the source you want Ditto to prioritize",
     ],
     keywords: [
