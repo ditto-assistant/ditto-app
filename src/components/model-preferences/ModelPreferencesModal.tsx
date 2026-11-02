@@ -270,12 +270,9 @@ const ManualModelPreferences: Component<{
     providerKeysRevealPending() ||
     !!harnessSetupFor(setupAuth.user()?.uid, setupKgID())
   const [setupOpen, setSetupOpen] = createSignal(untrack(keysWanted))
-  createEffect(
-    keysWanted,
-    (wanted) => {
-      if (wanted) setSetupOpen(true)
-    }
-  )
+  createEffect(keysWanted, (wanted) => {
+    if (wanted) setSetupOpen(true)
+  })
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const [keysOpen, setKeysOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
