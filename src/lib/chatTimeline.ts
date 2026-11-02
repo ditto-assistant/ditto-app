@@ -234,7 +234,7 @@ function withFoldedThreads(
         ? entry.at.getTime()
         : rowTimestamp(entry)
     if (Number.isFinite(at)) {
-      while (next < pending.length && rowTimestamp(pending[next]) < at) {
+      while (next < pending.length && rowTimestamp(pending[next]) <= at) {
         result.push(pending[next])
         next += 1
       }

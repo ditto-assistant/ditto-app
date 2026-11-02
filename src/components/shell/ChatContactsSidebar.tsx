@@ -834,6 +834,12 @@ export default function ChatContactsSidebar(props: {
     shellNavigation.setContactContext?.(null)
     const agentId = contact.resourceAgentId
     if (!agentId) return
+    // One chat per agent under fold_threads (DITTO-2110): open it instead.
+    if (threadsFolded()) {
+      openConversation(null, contact)
+      props.onNavigate?.()
+      return
+    }
     surfaces.openNewChat({ agentId, agentName: contact.name })
     props.onNavigate?.()
   }
@@ -938,7 +944,7 @@ export default function ChatContactsSidebar(props: {
             >
               <MessageCircle size={18} />
               <span>
-                {profileProps.contact.resourceAgentId
+                {profileProps.contact.resourceAgentId && !threadsFolded()
                   ? "New chat"
                   : "Open chat"}
               </span>

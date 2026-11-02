@@ -3,6 +3,7 @@ import { type Component } from "solid-js"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatDayLabel } from "@/lib/chatTimeDistance"
 import type { FoldedThreadMarker } from "@/lib/foldedThreads"
+import { useChatClock } from "./ChatDayDivider"
 
 interface FoldedThreadPillProps {
   thread: FoldedThreadMarker
@@ -18,10 +19,10 @@ interface FoldedThreadPillProps {
 export const FoldedThreadPill: Component<FoldedThreadPillProps> = (props) => {
   const t = useT()
   const { locale } = useAppLocale()
-  // A chat day label for a past day does not change while the pill is shown,
-  // so the time it was drawn at is enough of a clock.
+  // The divider's clock, so "Today" becomes "Yesterday" past midnight.
+  const now = useChatClock()
   const day = () =>
-    formatChatDayLabel(props.thread.at.getTime(), Date.now(), t, locale())
+    formatChatDayLabel(props.thread.at.getTime(), now(), t, locale())
   const label = () =>
     t(msg("Open the chat “{{title}}” from {{day}}"), {
       title: props.thread.title || t(msg("Untitled chat")),

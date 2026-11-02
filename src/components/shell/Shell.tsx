@@ -680,6 +680,8 @@ export default function Shell(props: ShellProps) {
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
     () => {
+      // One chat per agent under fold_threads (DITTO-2110).
+      if (threadsFolded()) return
       track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
       shellSurfaces.openNewChat()
     },

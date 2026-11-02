@@ -204,15 +204,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   )
 
   const recent = createMemo(() =>
-    recentThreadsByAgent(
-      threads
-        .sessions()
-        .filter((session) => session.pinned || !sections.sectionOf(session.id)),
-      agents(),
-      Date.now(),
-      (agent) =>
-        agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
-    )
+    threadsFolded()
+      ? new Map<string, Session[]>()
+      : recentThreadsByAgent(
+          threads
+            .sessions()
+            .filter(
+              (session) => session.pinned || !sections.sectionOf(session.id)
+            ),
+          agents(),
+          Date.now(),
+          (agent) =>
+            agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
+        )
   )
   // Folded threads (DITTO-2110) live as pills in each agent's main chat, so
   // the pane lists agents only.
@@ -819,9 +823,12 @@ function BotThreads(props: {
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
+  // An agent's history is its main chat's pills under fold_threads
+  // (DITTO-2110); an app's chats and a coding client's live sessions stay.
   const rows = createMemo(() =>
     lane
       .sessions()
+      .filter(() => !(threadsFolded() && agent()))
       .filter(
         (session) =>
           session.status !== "archived" &&

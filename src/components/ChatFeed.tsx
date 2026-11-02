@@ -1242,7 +1242,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (active === null || active === MAIN_SESSION_ID)
       return (
         sidebarAgents().find((candidate) => candidate.kind === "main")?.id ??
-        MAIN_SESSION_ID
+        // Personal Main is "main"; a Space's waits for its agent to load.
+        (activeKgID() ? "" : MAIN_SESSION_ID)
       )
     const agent = sidebarAgents().find(
       (candidate) =>
@@ -1284,6 +1285,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     })
     surfaceCoordinator.openThread(threadId)
   }
+  // Leaving the opened chat any other way forgets where it was opened from.
+  createEffect(activeThreadId, (current, previous) => {
+    const origin = openedFromPill()
+    if (origin && previous !== undefined && current !== origin.threadId)
+      setOpenedFromPill(null)
+  })
+  // The empty state waits for the pills lookup, or it flashes before them.
+  const foldedLookupPending = () =>
+    foldThreadsEnabled() &&
+    mainSurface() === "chat" &&
+    activeKgID() !== undefined &&
+    foldedAgentID() !== "" &&
+    agentAllThreads.isPending
   const foldedThreadOrigin = createMemo(() => {
     const origin = openedFromPill()
     return foldThreadsEnabled() &&
@@ -2126,6 +2140,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         when={
                           !hasContent() &&
                           foldedThreads().length === 0 &&
+                          !foldedLookupPending() &&
                           activeThreadId()
                         }
                       >
@@ -2136,6 +2151,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                         when={
                           !hasContent() &&
                           foldedThreads().length === 0 &&
+                          !foldedLookupPending() &&
                           chatDisplayMessages().length === 0
                         }
                       >
