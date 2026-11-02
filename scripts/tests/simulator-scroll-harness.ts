@@ -16,6 +16,10 @@ import { runDesktopSettingsSidebar } from "./simulator-settings-sidebar"
 import { runSidebarCreateActions } from "./simulator-sidebar-create-actions"
 import { runMobileCompactionDrawer } from "./simulator-mobile-compaction-drawer"
 import { runComposerOverlayFeedHeight } from "./simulator-composer-overlay-feed-height"
+import {
+  prepareComposerSendMachines,
+  runComposerSendMachines,
+} from "./simulator-composer-send-machines"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
@@ -2266,6 +2270,21 @@ async function main() {
         android: true,
         pwa: true,
         run: () => runComposerOverlayFeedHeight(page, viewport.id),
+      },
+      {
+        id: "composer-send-has-no-idle-frame-and-ime-clear-sticks",
+        prepare: () => prepareComposerSendMachines(page),
+        run: () => runComposerSendMachines(page, viewport.id),
+      },
+      {
+        id: "v2-android-composer-send-has-no-idle-frame-and-ime-clear-sticks",
+        android: true,
+        pwa: true,
+        prepare: () => prepareComposerSendMachines(page),
+        run: async () =>
+          viewport.id === "mobile"
+            ? runComposerSendMachines(page, viewport.id)
+            : { skipped: "the Android PWA case is a phone case" },
       },
       {
         id: "v2-android-keyboard-scroll-keeps-composer-docked",
