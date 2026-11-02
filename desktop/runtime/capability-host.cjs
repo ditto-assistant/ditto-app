@@ -120,7 +120,7 @@ async function defaultPiModel({ execPath, piScript, agentDir, prepare }) {
   }
 }
 
-// Optional Rust harness (ditto-assistant/ditto-harness, pinned b2c647b in the
+// Optional Rust harness (ditto-assistant/ditto-harness, pinned 8785d38 in the
 // source build). Absent from a build, the keyword index still works.
 async function openRustHarness(bindingPath, dir) {
   if (!bindingPath || !fs.existsSync(bindingPath)) return null
