@@ -355,11 +355,9 @@ const FullAppRouter = createRouter({
           component: () => (
             <Loading fallback={<PageLoader />}>
               <AuthenticatedRoute signedOutPath="/login">
-                <div class="app-portal-scope h-dvh overflow-y-auto" data-testid="github-setup-scroll-region">
-                  <Layout class="w-full min-h-full py-6 sm:py-8">
-                    <GitHubSetup />
-                  </Layout>
-                </div>
+                <Layout class="h-full w-full p-0 sm:p-0">
+                  <GitHubSetup />
+                </Layout>
               </AuthenticatedRoute>
             </Loading>
           ),

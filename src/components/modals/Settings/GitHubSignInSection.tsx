@@ -1,10 +1,11 @@
-import { createMutation } from "@tanstack/solid-query"
+import { useMutation, useQuery } from "@tanstack/solid-query"
 import { Capacitor } from "@capacitor/core"
-import { createEffect, createResource, createSignal, on, Show } from "solid-js"
+import { createEffect, createSignal, Show } from "solid-js"
 import { getGitHubIdentity, type GitHubIdentity } from "@/api/githubIdentity"
 import { Button } from "@/components/ui/button"
 import { PasswordInput } from "@/components/ui/password-input"
-import { V2SettingsGroup } from "@/components/v2/V2SettingsPrimitives"
+import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
+import { queryData } from "@/lib/queryData"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -31,13 +32,25 @@ export default function GitHubSignInSection(props: {
   const { user, activeAccountID } = useAuth()
   const native = Capacitor.isNativePlatform()
   const [version, setVersion] = createSignal(0)
-  const [identity, { refetch }] = createResource(
-    () => (user() ? { user: user()!, version: version() } : undefined),
-    ({ user }) => getGitHubIdentity(user)
-  )
+  const identity = useQuery(() => {
+    const actor = user()
+    const slot = activeAccountID?.()
+    const revision = version()
+    return {
+      queryKey: ["github-sign-in-identity", actor?.uid, slot, revision],
+      enabled: !!actor,
+      queryFn: ({ signal }) => getGitHubIdentity(actor!, signal),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }
+  })
+  const refetch = () => identity.refetch()
   const currentIdentity = () =>
-    identity.loading || identity.error ? undefined : identity()
-  createEffect(() => props.onVerified?.(currentIdentity()))
+    identity.isError ? undefined : queryData(identity)
+  createEffect(currentIdentity, (value) => {
+    props.onVerified?.(value)
+  })
   const [action, setAction] = createSignal<"link" | "remove" | null>(null)
   const [password, setPassword] = createSignal("")
   const [showPassword, setShowPassword] = createSignal(false)
@@ -46,6 +59,7 @@ export default function GitHubSignInSection(props: {
     (() => Promise<void>) | null
   >(null)
   let operationUID: string | undefined
+  let operationSlot: string | undefined
   const providers = () => describeProviders(user())
   const reauthProvider = () =>
     providers().federated.find((id) => id !== "github.com") ??
@@ -56,7 +70,12 @@ export default function GitHubSignInSection(props: {
     setPassword("")
     setError("")
   }
-  createEffect(on(() => [user()?.uid, activeAccountID?.()], reset))
+  createEffect(
+    () => [user()?.uid, activeAccountID?.()],
+    () => {
+      reset()
+    }
+  )
 
   const resolveReauth = async (): Promise<ReauthInput> => {
     if (providers().hasPassword)
@@ -65,7 +84,7 @@ export default function GitHubSignInSection(props: {
     if (!providerID) throw new ReauthUnavailableError()
     return { kind: "oauth", providerID }
   }
-  const mutation = createMutation(() => ({
+  const mutation = useMutation(() => ({
     mutationFn: async (
       operation: "link" | "remove" | "browser" | "refresh"
     ) => {
@@ -89,20 +108,21 @@ export default function GitHubSignInSection(props: {
         const link = preparedLink()
         if (!link) {
           const continuation = await prepareGitHubSignInLink(resolveReauth)
-          if (user()?.uid !== uid) return
+          if (user()?.uid !== uid || activeAccountID?.() !== slot) return
           setPreparedLink(() => continuation)
           setPassword("")
           return
         }
         await link()
       } else await removeGitHubSignIn(resolveReauth)
-      if (user()?.uid !== uid) return
+      if (user()?.uid !== uid || activeAccountID?.() !== slot) return
       reset()
       setVersion((value) => value + 1)
       props.onChanged?.()
     },
     onError: (failure: unknown) => {
-      if (user()?.uid !== operationUID) return
+      if (user()?.uid !== operationUID || activeAccountID?.() !== operationSlot)
+        return
       setPreparedLink(null)
       setPassword("")
       if (isCancelledCredentialError(failure)) return
@@ -116,17 +136,22 @@ export default function GitHubSignInSection(props: {
       )
     },
   }))
+  const run = (operation: "link" | "remove" | "browser" | "refresh") => {
+    operationUID = user()?.uid
+    operationSlot = activeAccountID?.()
+    // onError maps failures to safe copy; mutate now returns a rejecting promise.
+    void mutation.mutate(operation).catch(() => {})
+  }
   const submit = (event: Event) => {
     event.preventDefault()
     const operation = action()
     if (!operation || mutation.isPending) return
     setError("")
-    operationUID = user()?.uid
-    mutation.mutate(operation)
+    run(operation)
   }
 
   return (
-    <V2SettingsGroup title={<T>GitHub sign-in</T>}>
+    <SettingsGroup title={<T>GitHub sign-in</T>}>
       <section
         id="github-sign-in"
         data-testid="github-sign-in-section"
@@ -146,7 +171,7 @@ export default function GitHubSignInSection(props: {
           </T>
         </p>
         <Show
-          when={!identity.loading}
+          when={!identity.isPending}
           fallback={
             <p role="status" class="text-sm text-muted-foreground">
               <T>Checking GitHub sign-in…</T>
@@ -154,7 +179,7 @@ export default function GitHubSignInSection(props: {
           }
         >
           <Show
-            when={!identity.error}
+            when={!identity.isError}
             fallback={
               <div class="space-y-2">
                 <p role="status" class="text-sm text-muted-foreground">
@@ -195,9 +220,8 @@ export default function GitHubSignInSection(props: {
                       class="min-h-11"
                       disabled={mutation.isPending || !gitHubSignInBrowserURL()}
                       onClick={() => {
-                        operationUID = user()?.uid
                         setError("")
-                        mutation.mutate("browser")
+                        run("browser")
                       }}
                     >
                       <T>Manage GitHub sign-in in browser</T>
@@ -207,9 +231,8 @@ export default function GitHubSignInSection(props: {
                       class="min-h-11"
                       disabled={mutation.isPending}
                       onClick={() => {
-                        operationUID = user()?.uid
                         setError("")
-                        mutation.mutate("refresh")
+                        run("refresh")
                       }}
                     >
                       <T>Refresh sign-in status</T>
@@ -373,6 +396,6 @@ export default function GitHubSignInSection(props: {
           </form>
         </Show>
       </section>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

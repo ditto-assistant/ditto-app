@@ -8,7 +8,6 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { MemoryRouter } from "@solidjs/router"
 import { createSignal, Loading } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DittoCodeTabContent from "./DittoCodeTabContent"
@@ -118,13 +117,9 @@ afterEach(() => {
 function mount() {
   render(() => (
     <QueryClientProvider client={client}>
-      <MemoryRouter
-        root={() => (
-          <Loading fallback={<p>Suspended</p>}>
-            <DittoCodeTabContent />
-          </Loading>
-        )}
-      />
+      <Loading fallback={<p>Suspended</p>}>
+        <DittoCodeTabContent />
+      </Loading>
     </QueryClientProvider>
   ))
   flush()

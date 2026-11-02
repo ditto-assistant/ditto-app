@@ -152,7 +152,10 @@ describe("GitHub sign-in settings", () => {
     await screen.findByText("GitHub is linked to this account.")
     expect(current.reload).toHaveBeenCalledOnce()
     expect(current.getIdToken).toHaveBeenCalledWith(true)
-    expect(mocks.identity).toHaveBeenLastCalledWith(current)
+    expect(mocks.identity).toHaveBeenLastCalledWith(
+      current,
+      expect.any(AbortSignal)
+    )
   })
   it("requires an explicit action and account proof before linking", async () => {
     mocks.prepare.mockImplementation(

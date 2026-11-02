@@ -9,11 +9,14 @@ export const GitHubIdentitySchema = z.object({
 })
 export type GitHubIdentity = z.infer<typeof GitHubIdentitySchema>
 
-export async function getGitHubIdentity(user: User): Promise<GitHubIdentity> {
+export async function getGitHubIdentity(
+  user: User,
+  signal?: AbortSignal
+): Promise<GitHubIdentity> {
   const result = await fetchDittoAPI(
     "/api/v5/auth/github/status",
     GitHubIdentitySchema,
-    { user, cache: "no-store" }
+    { user, cache: "no-store", signal }
   )
   if (result.err) throw result.err
   return result.ok!

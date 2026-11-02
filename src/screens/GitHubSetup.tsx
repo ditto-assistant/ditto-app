@@ -1,12 +1,5 @@
-import { A } from "@solidjs/router"
-import {
-  createEffect,
-  createResource,
-  createSignal,
-  For,
-  on,
-  Show,
-} from "solid-js"
+import { createSignal, For, Show } from "solid-js"
+import { useQuery } from "@tanstack/solid-query"
 import { getGitHubCodeEntitlements } from "@/api/githubCodeEntitlements"
 import type { GitHubIdentity } from "@/api/githubIdentity"
 import { useAuth } from "@/hooks/useAuth"
@@ -14,13 +7,13 @@ import { useCompanies } from "@/hooks/useCompanies"
 import GitHubSignInSection from "@/components/modals/Settings/GitHubSignInSection"
 import { Button } from "@/components/ui/button"
 import {
-  V2SettingsGroup,
-  V2SettingsIntro,
-  V2SettingsPage,
-} from "@/components/v2/V2SettingsPrimitives"
+  SettingsGroup,
+  SettingsIntro,
+  SettingsPage,
+} from "@/components/shell/SettingsPrimitives"
 import { useGitHubOAuth, useGitHubStatus } from "@/hooks/useGitHub"
 import { msg, T, useT, Var } from "@/i18n"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { queryData } from "@/lib/queryData"
 
 /** Resumable account setup; no purchase or entitlement mutation happens here. */
 export default function GitHubSetup() {
@@ -29,8 +22,7 @@ export default function GitHubSetup() {
   const github = useGitHubOAuth()
   const [identityVersion, setIdentityVersion] = createSignal(0)
   const [identity, setIdentity] = createSignal<GitHubIdentity>()
-  const status = () =>
-    user()?.uid ? untrackedQueryData(connection) : undefined
+  const status = () => (user()?.uid ? queryData(connection) : undefined)
   const connected = () =>
     connection.status === "success" &&
     !!status()?.connected &&
@@ -43,7 +35,7 @@ export default function GitHubSetup() {
 
   return (
     <div
-      class="v2-portal-scope h-full min-h-0 w-full"
+      class="portal-scope h-full min-h-0 w-full"
       data-testid="github-code-setup"
     >
       <div
@@ -54,8 +46,8 @@ export default function GitHubSetup() {
           class="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6"
           data-testid="github-code-setup-content"
         >
-          <V2SettingsPage>
-            <V2SettingsIntro
+          <SettingsPage>
+            <SettingsIntro
               headingLevel={1}
               title={<T>Review and Code</T>}
               description={
@@ -70,7 +62,7 @@ export default function GitHubSetup() {
               onVerified={setIdentity}
               onChanged={() => setIdentityVersion((value) => value + 1)}
             />
-            <V2SettingsGroup title={<T>Repository connection</T>}>
+            <SettingsGroup title={<T>Repository connection</T>}>
               <div class="space-y-3 px-4 py-3">
                 <Show
                   when={connected()}
@@ -173,15 +165,15 @@ export default function GitHubSetup() {
                   <T>Refresh connection</T>
                 </Button>
               </div>
-            </V2SettingsGroup>
+            </SettingsGroup>
             <GitHubProductAccess identityVersion={identityVersion()} />
-            <A
+            <a
               href="/"
               class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
             >
               <T>Back to Ditto</T>
-            </A>
-          </V2SettingsPage>
+            </a>
+          </SettingsPage>
         </div>
       </div>
     </div>
@@ -190,34 +182,40 @@ export default function GitHubSetup() {
 
 function GitHubProductAccess(props: { identityVersion: number }) {
   const t = useT()
-  const { user } = useAuth()
+  const { user, activeAccountID } = useAuth()
   const companies = useCompanies()
-  const [companyID, setCompanyID] = createSignal("")
-  createEffect(
-    on(
-      () => user()?.uid,
-      () => setCompanyID("")
-    )
-  )
+  const [selection, setSelection] = createSignal({
+    uid: "",
+    slot: "",
+    companyID: "",
+  })
+  const companyID = () =>
+    selection().uid === user()?.uid &&
+    selection().slot === (activeAccountID?.() ?? "")
+      ? selection().companyID
+      : ""
   const workspaces = () =>
     user()?.uid
-      ? (untrackedQueryData(companies)?.companies.filter(
+      ? (queryData(companies)?.companies.filter(
           (company) => company.kind === "company"
         ) ?? [])
       : []
-  const [access, { refetch }] = createResource(
-    () =>
-      user()
-        ? {
-            user: user()!,
-            companyID: companyID(),
-            version: props.identityVersion,
-          }
-        : undefined,
-    ({ user, companyID }) =>
-      getGitHubCodeEntitlements(user, companyID || undefined)
-  )
-  const current = () => (access.loading || access.error ? undefined : access())
+  const access = useQuery(() => {
+    const actor = user()
+    const slot = activeAccountID?.()
+    const workspace = companyID()
+    const revision = props.identityVersion
+    return {
+      queryKey: ["github-code-access", actor?.uid, slot, workspace, revision],
+      enabled: !!actor,
+      queryFn: ({ signal }) =>
+        getGitHubCodeEntitlements(actor!, workspace || undefined, signal),
+      staleTime: 0,
+      gcTime: 0,
+      retry: false,
+    }
+  })
+  const current = () => (access.isError ? undefined : queryData(access))
   const stateCopy = () => {
     switch (current()?.state) {
       case "not_linked":
@@ -243,7 +241,7 @@ function GitHubProductAccess(props: { identityVersion: number }) {
     }
   }
   return (
-    <V2SettingsGroup title={<T>Product access</T>}>
+    <SettingsGroup title={<T>Product access</T>}>
       <div class="space-y-2 px-4 py-3" data-testid="github-product-access">
         <label for="github-product-workspace" class="block text-sm font-medium">
           <T>Workspace</T>
@@ -252,17 +250,25 @@ function GitHubProductAccess(props: { identityVersion: number }) {
           id="github-product-workspace"
           class="min-h-11 w-full rounded-md border border-input bg-background px-3 text-sm"
           value={companyID()}
-          onChange={(event) => setCompanyID(event.currentTarget.value)}
+          onChange={(event) =>
+            setSelection({
+              uid: user()?.uid ?? "",
+              slot: activeAccountID?.() ?? "",
+              companyID: event.currentTarget.value,
+            })
+          }
         >
           <option value="">{t(msg("Personal account"))}</option>
-          <For each={workspaces()}>
+          <For each={workspaces()} keyed={(company) => company.id}>
             {(company) => (
-              <option value={company.id}>{company.name || company.slug}</option>
+              <option value={company().id}>
+                {company().name || company().slug}
+              </option>
             )}
           </For>
         </select>
         <Show
-          when={!access.loading}
+          when={!access.isPending}
           fallback={
             <p role="status" class="text-sm text-muted-foreground">
               <T>Checking product access…</T>
@@ -270,7 +276,7 @@ function GitHubProductAccess(props: { identityVersion: number }) {
           }
         >
           <Show
-            when={!access.error}
+            when={!access.isError}
             fallback={
               <p role="status" class="text-sm text-muted-foreground">
                 <T>
@@ -306,12 +312,12 @@ function GitHubProductAccess(props: { identityVersion: number }) {
           variant="ghost"
           size="sm"
           class="min-h-11"
-          disabled={access.loading}
-          onClick={() => void refetch()}
+          disabled={access.isPending}
+          onClick={() => void access.refetch()}
         >
           <T>Refresh product access</T>
         </Button>
       </div>
-    </V2SettingsGroup>
+    </SettingsGroup>
   )
 }

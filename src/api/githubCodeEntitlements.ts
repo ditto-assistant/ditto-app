@@ -32,13 +32,14 @@ export type GitHubCodeEntitlements = z.infer<
 
 export async function getGitHubCodeEntitlements(
   user: User,
-  companyID?: string
+  companyID?: string,
+  signal?: AbortSignal
 ): Promise<GitHubCodeEntitlements> {
   const query = companyID ? `?companyID=${encodeURIComponent(companyID)}` : ""
   const result = await fetchDittoAPI(
     `/api/v5/github/code-entitlements${query}`,
     GitHubCodeEntitlementsSchema,
-    { user, cache: "no-store" }
+    { user, cache: "no-store", signal }
   )
   if (result.err) throw result.err
   return result.ok!

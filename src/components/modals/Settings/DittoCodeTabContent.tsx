@@ -1,5 +1,4 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { A } from "@solidjs/router"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import {
@@ -437,13 +436,13 @@ const DittoCodeTabContent: Component = () => {
                 access for this account.
               </T>
             </p>
-            <A
+            <a
               href="/github/setup"
               class="inline-flex min-h-11 items-center text-sm font-semibold underline underline-offset-4"
               data-testid="open-github-code-setup"
             >
               <T>Set up Review and Code</T>
-            </A>
+            </a>
           </div>
         </SettingsGroup>
         <DittoCodeSettingsGroup title={t(msg("Ditto Code"))}>
