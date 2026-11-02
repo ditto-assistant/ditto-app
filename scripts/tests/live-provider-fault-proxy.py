@@ -16,6 +16,7 @@ LIVE_HOST = "generativelanguage.googleapis.com"
 tunnels = {}
 seq = 0
 arm = None  # bytes remaining before abort
+arm_target = None  # tunnel id the armed budget counts
 
 
 def log(*a):
@@ -46,7 +47,7 @@ async def pipe(r, w, t, key):
             t[key] += len(data)
             w.write(data)
             await w.drain()
-            if key == "down" and arm is not None and t in live_tunnels():
+            if key == "down" and arm is not None and t["id"] == arm_target:
                 arm -= len(data)
                 if arm <= 0:
                     arm = None
@@ -70,7 +71,7 @@ async def handle(cr, cw):
     if len(parts) < 2 or parts[0] != "CONNECT":
         cw.close()
         return
-    host, port = parts[1].rsplit(":", 1)
+    host, _, port = parts[1].rpartition(":")
     try:
         ur, uw = await asyncio.open_connection(host, int(port))
     except Exception as e:
@@ -90,16 +91,28 @@ async def handle(cr, cw):
 
 
 async def ctrl(r, w):
-    global arm
+    global arm, arm_target
     req = (await r.readline()).decode().split()
     while (await r.readline()) not in (b"\r\n", b""):
         pass
     path = req[1] if len(req) > 1 else "/"
     out = {}
     if path.startswith("/arm"):
-        arm = int(path.split("after=")[1]) if "after=" in path else 20000
-        log(f"ARMED after {arm} downstream bytes")
-        out["armed"] = arm
+        raw = path.split("after=", 1)[1] if "after=" in path else "20000"
+        lt = live_tunnels()
+        try:
+            budget = int(raw)
+        except ValueError:
+            out["error"] = f"invalid after={raw!r}"
+        else:
+            if not lt:
+                out["error"] = "no live tunnel to arm"
+            else:
+                # During a context rotation or recovery two Live tunnels can be
+                # open; the newest one carries the current stream.
+                arm, arm_target = budget, max(t["id"] for t in lt)
+                log(f"ARMED tunnel#{arm_target} after {arm} downstream bytes")
+                out["armed"], out["target"] = arm, arm_target
     elif path.startswith("/kill"):
         lt = live_tunnels()
         for t in lt:

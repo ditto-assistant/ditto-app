@@ -280,7 +280,8 @@ const rx = (type: string) =>
  */
 const replies = () => {
   let count = 0
-  let awaitingAnswer = true
+  // A greeting before any user input is not an answer.
+  let awaitingAnswer = false
   for (const f of frames) {
     if (
       (f.dir === "tx" && f.type === "activity_start") ||
@@ -300,12 +301,15 @@ const replies = () => {
   return count
 }
 const ROTATION_LOG = "live context replaced at quiet turn boundary"
-const rotations = () =>
-  backendLog
-    ? readFileSync(backendLog, "utf8").split(ROTATION_LOG).length -
-      1 -
-      rotationsAtStart
-    : undefined
+const rotations = () => {
+  if (!backendLog) return undefined
+  try {
+    const seen = readFileSync(backendLog, "utf8").split(ROTATION_LOG).length - 1
+    return seen - rotationsAtStart
+  } catch {
+    return undefined
+  }
+}
 
 /** Audio can precede the transcript chunk that makes an answer countable. */
 async function waitForReply(before: number, timeoutS: number) {
@@ -374,7 +378,9 @@ try {
     // A browser network blip must reconnect quietly too. It runs after the
     // rotation because the backend counts rotation turns per handler, and a
     // browser reconnect starts a new one.
-    if (await waitState(["listening"], 30, 3)) {
+    const quiet = await waitState(["listening"], 30, 3)
+    check(quiet, "call went quiet for the browser blip")
+    if (quiet) {
       await context.setOffline(true)
       await page.waitForTimeout(4000)
       await context.setOffline(false)
