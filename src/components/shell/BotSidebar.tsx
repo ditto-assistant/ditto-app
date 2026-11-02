@@ -502,7 +502,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
-                        aria-label={t(msg("Replying"))}
+                        aria-label={t(msg("{{name}} is thinking…"), {
+                          name: t(msg("Ditto")),
+                        })}
                       />
                     </Show>
                   </button>
@@ -697,7 +699,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               >
                                 <span
                                   class="bot-row__live"
-                                  aria-label={t(msg("Replying"))}
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: agent().name,
+                                  })}
                                 />
                               </Show>
                             </button>

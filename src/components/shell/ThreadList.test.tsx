@@ -53,6 +53,7 @@ const mocks = vi.hoisted(() => ({
   searchAgents: [] as unknown[],
   unreadSessionIDs: [] as string[],
   streamingSessionIDs: [] as string[],
+  agents: [] as unknown[],
 }))
 mocks.sessions = BASE_SESSIONS
 
@@ -75,6 +76,7 @@ vi.mock("@/hooks/useThreads", () => ({
       mocks.unreadSessionIDs.includes(session.id),
     registerThreadMetadata: mocks.registerThreadMetadata,
     sessions: () => mocks.sessions,
+    sidebarAgents: () => mocks.agents,
     unreadSessions: () =>
       mocks.sessions.filter((session) =>
         mocks.unreadSessionIDs.includes((session as { id: string }).id)
@@ -120,6 +122,11 @@ vi.mock("@/hooks/useThreadStreaming", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useActiveGraph", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useActiveGraph")>()),
+  useActiveGraphKgID: () => () => undefined,
+}))
+
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
 }))
@@ -145,6 +152,7 @@ beforeEach(() => {
   mocks.searchAgents = []
   mocks.unreadSessionIDs = []
   mocks.streamingSessionIDs = []
+  mocks.agents = []
   mocks.registerThreadMetadata.mockReset()
   mocks.openMainAgent.mockReset()
   mocks.openThread.mockReset()
@@ -685,7 +693,15 @@ describe("ThreadList", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
   })
 
-  it("marks the chat whose reply is streaming, including Main Ditto", () => {
+  it("names the agent thinking in the chat whose reply is streaming, including Main Ditto", () => {
+    mocks.agents = [
+      {
+        id: "research-bot",
+        kind: "chat",
+        name: "Research Bot",
+        mainThreadId: "research-main",
+      },
+    ]
     mocks.sessions = [
       {
         id: "main",
@@ -700,6 +716,7 @@ describe("ThreadList", () => {
         title: "Streaming chat",
         status: "active",
         updatedAt: "2026-07-22T12:00:00Z",
+        agentId: "research-bot",
       },
       {
         id: "idle-chat",
@@ -709,28 +726,30 @@ describe("ThreadList", () => {
         updatedAt: "2026-07-23T12:00:00Z",
       },
     ]
-    // Unread too: "Streaming" must win the one-line subtitle, not stack.
+    // Unread too: the thinking line must win the one-line subtitle, not stack.
     mocks.unreadSessionIDs = ["streaming-chat"]
     mocks.streamingSessionIDs = ["streaming-chat", "main"]
 
     render(() => <ThreadList />)
 
     const streaming = screen.getByRole("button", {
-      name: /Streaming chat.*Streaming/,
+      name: /^Streaming chat.*is thinking/,
     })
     expect(streaming).toHaveClass("is-streaming")
-    expect(streaming).toHaveTextContent(/Streaming · Updated/)
+    // The chat's own bot, not "Streaming" (DITTO-1996).
+    expect(streaming).toHaveTextContent(/Research Bot is thinking… · Updated/)
+    expect(streaming).not.toHaveTextContent("Streaming ·")
     expect(streaming).not.toHaveTextContent("Unread ·")
     expect(streaming.querySelector(".streaming-dot")).not.toBeNull()
 
     const main = screen.getByRole("button", { name: /Main Ditto/ })
     expect(main).toHaveClass("is-streaming")
-    expect(main).toHaveTextContent("Streaming · All conversations")
+    expect(main).toHaveTextContent("Ditto is thinking… · All conversations")
 
     // Anchored: the row's menu sibling is "Chat actions for Idle chat".
     const idle = screen.getByRole("button", { name: /^Idle chat/ })
     expect(idle).not.toHaveClass("is-streaming")
-    expect(idle).not.toHaveTextContent("Streaming")
+    expect(idle).not.toHaveTextContent("is thinking")
   })
 
   it("shows a streaming dot on a collapsed connector folder", () => {

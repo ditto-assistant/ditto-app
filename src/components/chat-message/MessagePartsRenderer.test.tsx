@@ -11,6 +11,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -1138,6 +1139,38 @@ describe("MessagePartsRenderer activity grouping", () => {
     ))
     const math = document.querySelector<HTMLElement>(".math-tex")
     expect(math?.dataset.tex).toBe("\\(\\pi r^2\\)")
+  })
+
+  it("names the agent thinking while reasoning streams (DITTO-1996)", () => {
+    const reasoning: ContentV2[] = [
+      { type: "reasoning", content: "Weighing it up", isStreaming: true },
+    ]
+    render(() => (
+      <ThinkingAgentNameContext value={() => "Research Bot"}>
+        <MessagePartsRenderer
+          parts={reasoning}
+          keyPrefix="thinking-name"
+          isMessageStreaming
+          compactAssistant
+        />
+      </ThinkingAgentNameContext>
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    expect(toggle).toHaveTextContent("Research Bot is thinking…")
+    expect(toggle).not.toHaveTextContent("Thinking...")
+  })
+
+  it("falls back to Ditto outside a chat feed", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "reasoning", content: "Hmm", isStreaming: true }]}
+        keyPrefix="thinking-default"
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByRole("button", { name: /Working/ })).toHaveTextContent(
+      "Ditto is thinking…"
+    )
   })
 
   it("collapses automatic activity only when the response finishes", () => {

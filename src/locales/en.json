@@ -10277,5 +10277,6 @@
   "Zoom Out": "Zoom Out",
   "Couldn’t delete the section": "Couldn’t delete the section",
   "Couldn’t rename the section": "Couldn’t rename the section",
-  "Couldn’t move the chat": "Couldn’t move the chat"
+  "Couldn’t move the chat": "Couldn’t move the chat",
+  "{{name}} is thinking…": "{{name}} is thinking…"
 }
