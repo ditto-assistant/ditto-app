@@ -16,6 +16,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -2805,6 +2806,51 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
     get().clearRemoteStream("main")
     flush()
+  })
+
+  it("draws a command send at send and renames that row on its acknowledgement", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Draw me now" }]
+
+    const sendingId = get().addSendingCommandMessage(input, "main", "cmid-1")
+    expect(sendingId).toBe("sending-cmid-1")
+    await waitFor(() => {
+      expect(get().messages()[0]).toMatchObject({ id: sendingId, input })
+    })
+
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-cmid-1",
+      {},
+      "cmid-1"
+    )
+    flush()
+    expect(pendingId).toBe("remote-turn-cmid-1")
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids.filter((id) => id === pendingId)).toHaveLength(1)
+    expect(ids).not.toContain(sendingId)
+    // The renamed row keeps the key it was first drawn with.
+    expect(messageRenderKey(pendingId)).toBe(sendingId)
+    expect(get().messages()[0]).toMatchObject({ id: pendingId, input })
+  })
+
+  it("removes a sending row whose send never reached the server", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Never acked" }]
+    get().addSendingCommandMessage(input, "main", "cmid-2")
+    await waitFor(() => {
+      expect(get().messages()[0]?.id).toBe("sending-cmid-2")
+    })
+    get().discardSendingCommandMessage("main", "", "cmid-2")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "sending-cmid-2")
+    ).toBe(false)
   })
 
   it("keeps a confirmed command row across a provider remount", async () => {

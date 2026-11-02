@@ -58,6 +58,7 @@ import {
 import { createStore } from "solid-js"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
+import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
 import {
   composerModeFor,
   draftStateFor,
@@ -1463,6 +1464,8 @@ export default function SendMessage(props: SendMessageProps) {
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
+    addSendingCommandMessage,
+    discardSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -5924,6 +5927,13 @@ export default function SendMessage(props: SendMessageProps) {
     // This send's Submitting state, once it consumes the draft. Released in
     // `finally` unless the server took the turn into its queue.
     let submittingToken = 0
+    // The `sending-*` row a command send drew before its acknowledgement;
+    // cleared once the acknowledgement renames it (or a local card takes it).
+    let sendingRow: {
+      sessionId: string | null
+      graphID: string
+      clientMessageID: string
+    } | null = null
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
       status: "failed",
@@ -6527,7 +6537,27 @@ export default function SendMessage(props: SendMessageProps) {
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
         let optimisticPairID = ""
-        if (!commandDrivenSubmit) {
+        if (commandDrivenSubmit) {
+          // Draw the turn now, in the frame the composer clears and turns
+          // Submitting, keyed by the clientMessageID the server will echo. The
+          // acknowledgement renames this row to `remote-<turnID>` in place;
+          // waiting for it drew the row (and lifted it) a round trip late.
+          sendingRow = {
+            sessionId: targetThreadId,
+            graphID: target.kgID,
+            clientMessageID: interactiveClientMessageID,
+          }
+          addSendingCommandMessage(
+            optimisticInput,
+            targetThreadId,
+            interactiveClientMessageID,
+            {
+              ...conversationStartOptions[0],
+              codeTask: submittedCodeThreadID === targetThreadId,
+            }
+          )
+          setDepartingPrompt?.(null)
+        } else {
           optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
@@ -6626,6 +6656,20 @@ export default function SendMessage(props: SendMessageProps) {
               interactiveClientMessageID,
               ...conversationStartOptions
             )
+            // The card answers here, never the server: the row drawn at send
+            // becomes this local pair, keeping the element it was drawn as.
+            if (sendingRow) {
+              rememberMessageRenderKey(
+                optimisticPairID,
+                `sending-${sendingRow.clientMessageID}`
+              )
+              discardSendingCommandMessage(
+                sendingRow.sessionId,
+                sendingRow.graphID,
+                sendingRow.clientMessageID
+              )
+              sendingRow = null
+            }
             placementPairIds.add(optimisticPairID)
             announceHomePlacement()
           }
@@ -6694,9 +6738,12 @@ export default function SendMessage(props: SendMessageProps) {
               {
                 ...conversationStartOptions[0],
                 codeTask: submittedCodeThreadID === targetThreadId,
-              }
+              },
+              // Renames the row drawn at send rather than adding another.
+              interactiveClientMessageID
             )
           )
+          sendingRow = null
           announceHomePlacement()
           applyQueueCommandEvent(result.event)
           if (result.command.disposition !== "starting") {
@@ -7069,6 +7116,16 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      // A send that never reached the server (rejected, cancelled, failed or
+      // moved to another account) takes the row it drew at send with it.
+      if (sendingRow) {
+        discardSendingCommandMessage(
+          sendingRow.sessionId,
+          sendingRow.graphID,
+          sendingRow.clientMessageID
+        )
+        sendingRow = null
+      }
       setDepartingPrompt?.(null)
       if (stopRequest()?.submission === ownedSubmission) setStopRequest(null)
       if (activeSubmission === ownedSubmission) activeSubmission = null

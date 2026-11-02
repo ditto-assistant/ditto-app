@@ -25,6 +25,13 @@ import type { CDPSession, Page } from "playwright"
  * stream and reports the functions with the most self time, to attribute the
  * long tasks.
  *
+ * 4. Drawn at send (DITTO-2108 stage 4). The command's acknowledgement is
+ *    held back 300 ms (`window.__dittoSimCommandAckMs`, longer than the
+ *    simulated stream's 120 ms start, so the stream also starts before the
+ *    acknowledgement). In the first frame whose composer reads empty, the
+ *    turn's row is already drawn, keyed by its clientMessageID
+ *    (`sending-*`), and lifted to the top of the feed.
+ *
  * The reply is scripted (`window.__dittoSimReplyMarkdown`, read by the
  * simulator's agent-chat world); the stream rate is the simulator's (24
  * characters per 40 ms chunk). The oracle reads ids and node identity, never
@@ -77,7 +84,17 @@ type ChildSwap = {
 /** Where the reply's first block left the DOM: the removed ancestor. */
 type BlockLoss = { t: number; node: string; parent: string }
 type LongTask = { start: number; duration: number }
+/** One animation frame from Send on: the composer and the turn's row. */
+type SendFrame = {
+  t: number
+  cleared: boolean
+  row: boolean
+  /** px between the top of the feed and the top of the turn's row. */
+  rowTop: number | null
+  key: string | null
+}
 type Probe = {
+  frames: SendFrame[]
   rows: RowEvent[]
   swaps: ChildSwap[]
   blockLosses: BlockLoss[]
@@ -95,12 +112,16 @@ declare global {
   }
 }
 
+/** The held-back acknowledgement: a phone's round trip, past the stream start. */
+const SEND_ACK_MS = 300
+
 export async function prepareTurnRowIdentity(page: Page): Promise<void> {
   await page.addInitScript((markdown: string) => {
     // Production sends over the chat socket's command protocol.
     localStorage.setItem("ditto-simulator-real-ws", "1")
     window.__dittoSimReplyMarkdown = markdown
   }, LONG_REPLY_MARKDOWN)
+  await page.addInitScript(`window.__dittoSimCommandAckMs = ${SEND_ACK_MS}`)
 }
 
 export async function runTurnRowIdentity(
@@ -115,6 +136,7 @@ export async function runTurnRowIdentity(
     const feed = document.querySelector<HTMLElement>(".messages-scroll-view")
     if (!feed) throw new Error("missing .messages-scroll-view")
     const probe: Probe = {
+      frames: [],
       rows: [],
       swaps: [],
       blockLosses: [],
@@ -197,9 +219,35 @@ export async function runTurnRowIdentity(
   await composer.fill(prompt)
   const send = page.locator('button[aria-label="Send message"]').first()
   await send.waitFor({ state: "visible" })
-  await page.evaluate(() => {
-    window.__turnRowProbe!.sentAt = performance.now()
-  })
+  await page.evaluate((text) => {
+    const probe = window.__turnRowProbe!
+    probe.sentAt = performance.now()
+    // Sample every frame for 1.5 s from Send: is the field empty, is the
+    // turn's row drawn, and where does it sit.
+    const feed = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const field = document.querySelector<HTMLTextAreaElement>(
+      '[data-testid="chat-composer-textarea"]'
+    )!
+    const sample = () => {
+      const row = Array.from(
+        feed.querySelectorAll<HTMLElement>(".message-pair")
+      ).find((node) => node.textContent?.includes(text))
+      probe.frames.push({
+        t: performance.now(),
+        cleared: field.value.trim() === "",
+        row: !!row,
+        rowTop: row
+          ? Math.round(
+              row.getBoundingClientRect().top - feed.getBoundingClientRect().top
+            )
+          : null,
+        key: row?.getAttribute("data-turn-key") ?? null,
+      })
+      if (performance.now() - probe.sentAt < 1_500)
+        requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  }, prompt)
   await send.click()
 
   // The turn's row, first drawn: remember the element.
@@ -266,7 +314,21 @@ export async function runTurnRowIdentity(
     )
     const total = inStream.reduce((sum, task) => sum + task.duration, 0)
     const since = (t: number) => Math.round(t - probe.doneAt)
+    const firstCleared = probe.frames.find((frame) => frame.cleared)
+    const firstRow = probe.frames.find((frame) => frame.row)
     return {
+      sendFrame: firstCleared
+        ? {
+            msAfterSend: Math.round(firstCleared.t - probe.sentAt),
+            row: firstCleared.row,
+            rowTop: firstCleared.rowTop,
+            key: firstCleared.key,
+          }
+        : null,
+      rowDrawnMsAfterSend: firstRow
+        ? Math.round(firstRow.t - probe.sentAt)
+        : null,
+      framesSampled: probe.frames.length,
       rowsWithPrompt: rows.filter((node) => node.textContent?.includes(text))
         .length,
       promptRows: rows
@@ -315,6 +377,25 @@ export async function runTurnRowIdentity(
     failures.push("the reply's first finished block was rebuilt")
   if (result.rowsWithPrompt !== 1)
     failures.push(`the turn renders in ${result.rowsWithPrompt} rows`)
+  const sendFrame = result.sendFrame
+  if (!sendFrame) failures.push("no sampled frame showed the composer cleared")
+  else {
+    if (!sendFrame.row)
+      failures.push(
+        `the composer cleared ${sendFrame.msAfterSend} ms after Send with no row drawn (row at ${result.rowDrawnMsAfterSend} ms)`
+      )
+    if (!sendFrame.key?.startsWith("memory:sending-"))
+      failures.push(
+        `the row drawn at send is keyed ${sendFrame.key}, not by its clientMessageID`
+      )
+    // Lifted: the 12 px inset the reservation leaves (LIFT_TOP_INSET_PX).
+    if (sendFrame.rowTop === null || Math.abs(sendFrame.rowTop - 12) > 2)
+      failures.push(
+        `the row was not lifted in the send frame (top ${sendFrame.rowTop} px)`
+      )
+  }
+  if (!result.turnKey?.startsWith("memory:sending-"))
+    failures.push(`the finished turn is keyed ${result.turnKey}`)
   const metrics = {
     idDuringStream,
     ...result,

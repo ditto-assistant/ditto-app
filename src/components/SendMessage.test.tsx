@@ -193,6 +193,8 @@ const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
 const mockAddCommandMessage = vi.fn()
+const mockAddSendingCommandMessage = vi.fn()
+const mockDiscardSendingCommandMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
 const mockInterruptOptimisticMessage = vi.fn(() => true)
@@ -650,6 +652,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     setRollbackData: mockSetRollbackData,
     addOptimisticMessage: mockAddOptimisticMessage,
     addCommandMessage: mockAddCommandMessage,
+    addSendingCommandMessage: mockAddSendingCommandMessage,
+    discardSendingCommandMessage: mockDiscardSendingCommandMessage,
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
@@ -8796,6 +8800,14 @@ describe("SendMessage", () => {
               [{ type: "text", content: "parallel agent turn" }],
               "agent-b",
               "turn-command-1",
+              { codeTask },
+              expect.any(String)
+            )
+            // The row was drawn at send under the same clientMessageID.
+            expect(mockAddSendingCommandMessage).toHaveBeenCalledWith(
+              [{ type: "text", content: "parallel agent turn" }],
+              "agent-b",
+              mockAddCommandMessage.mock.calls.at(-1)?.[4],
               { codeTask }
             )
             expect(mockStartRemoteStream).toHaveBeenCalledWith(
@@ -12218,7 +12230,8 @@ describe("local card submission", () => {
               expect.any(Array),
               mainID,
               "space-main-turn",
-              { codeTask: false }
+              { codeTask: false },
+              expect.any(String)
             )
             expect(mockStartRemoteStream).toHaveBeenCalledWith(
               mainID,

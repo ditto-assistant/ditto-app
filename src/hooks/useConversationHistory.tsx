@@ -392,8 +392,27 @@ interface ConversationContextType {
     input: PromptV2Content[],
     sessionId: string | null,
     turnID: string,
+    options?: OptimisticMessageOptions,
+    sendingClientMessageID?: string
+  ) => string
+  /**
+   * Draw a command-path turn the moment it is sent, before the server
+   * acknowledges it, as `sending-<clientMessageID>`. The acknowledgement
+   * renames it to `remote-<turnID>` in place (addCommandMessage with the same
+   * clientMessageID), so the row drawn at send is the row that streams.
+   */
+  addSendingCommandMessage: (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    clientMessageID: string,
     options?: OptimisticMessageOptions
   ) => string
+  /** Remove a `sending-*` row whose send never reached the server. */
+  discardSendingCommandMessage: (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string
+  ) => void
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
   approvePendingModerationResponse: (responseChunk: string) => void
@@ -2139,6 +2158,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
 
     if (shownItems.some((item) => item.id === pendingId)) return shownItems
+    // This device's command send is drawn as `sending-<clientMessageID>` until
+    // its acknowledgement names the turn and renames that row. A stream that
+    // starts before the acknowledgement is, in practice, that turn: hold its
+    // stand-in row back until the rename (or the failed send's removal)
+    // instead of drawing the turn twice and removing one copy a moment later.
+    if (
+      pendingId.startsWith("remote-") &&
+      !slot.localSend &&
+      shownItems.some((item) => item.id.startsWith("sending-"))
+    )
+      return shownItems
 
     return [
       {
@@ -2182,9 +2212,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
       if (commandMessages.length === 0) return
       const durableIDs = new Set(rawMessages().map((message) => message.id))
+      // `sending-*` rows live in the cache copy too until their
+      // acknowledgement renames them; that copy is not a durable receipt.
       const remainingMessages = commandMessages.filter(
         (message) =>
-          message.id.startsWith("remote-") || !durableIDs.has(message.id)
+          message.id.startsWith("remote-") ||
+          message.id.startsWith("sending-") ||
+          !durableIDs.has(message.id)
       )
       if (remainingMessages.length === commandMessages.length) return
       for (const message of commandMessages) {
@@ -2387,27 +2421,25 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return tempPairId
   }
 
-  const addCommandMessage = (
+  // The row a command-path send draws before its acknowledgement.
+  const sendingCommandMessageID = (clientMessageID: string) =>
+    `sending-${clientMessageID}`
+
+  /**
+   * Insert (or, with `renameFrom`, rename in place) a command row. A rename
+   * keeps the row's place, its input and its render key; the feed row drawn
+   * under `renameFrom` is the row that now carries `pendingMessageId`.
+   */
+  const writeCommandMessage = (
+    pendingMessageId: string,
     input: PromptV2Content[],
     sessionId: string | null,
-    turnID: string,
-    options: OptimisticMessageOptions = {}
+    options: OptimisticMessageOptions,
+    renameFrom?: string
   ): string => {
-    const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
     const graphID = activeConversationGraphID()
     const timestamp = Date.now()
-    const pendingMessage: PendingCommandMessage = {
-      id: pendingMessageId,
-      isCodeTask: options.codeTask,
-      input,
-      output: [],
-      timestamp: new Date(timestamp),
-      score: 0,
-      vector_distance: 0,
-      depth: 0,
-      ...optimisticMessageMetadata(options),
-    }
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
       graphID,
@@ -2415,11 +2447,42 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const existingCommandMessages =
       pendingCommandMessages.get(commandScopeKey) ?? []
-    if (
-      !existingCommandMessages.some(
-        (message) => message.id === pendingMessageId
+    const renamed = renameFrom
+      ? existingCommandMessages.find((message) => message.id === renameFrom)
+      : undefined
+    if (renamed && renameFrom) {
+      // Before the rename lands: the row keeps the key it was first drawn with.
+      rememberMessageRenderKey(pendingMessageId, renameFrom)
+    }
+    const pendingMessage: PendingCommandMessage = renamed
+      ? { ...renamed, id: pendingMessageId }
+      : {
+          id: pendingMessageId,
+          isCodeTask: options.codeTask,
+          input,
+          output: [],
+          timestamp: new Date(timestamp),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+          ...optimisticMessageMetadata(options),
+        }
+    const alreadyPending = existingCommandMessages.some(
+      (message) => message.id === pendingMessageId
+    )
+    if (renamed) {
+      pendingCommandMessages.set(
+        commandScopeKey,
+        alreadyPending
+          ? existingCommandMessages.filter(
+              (message) => message.id !== renameFrom
+            )
+          : existingCommandMessages.map((message) =>
+              message.id === renameFrom ? pendingMessage : message
+            )
       )
-    ) {
+      setPendingCommandRevision((revision) => revision + 1)
+    } else if (!alreadyPending) {
       pendingCommandMessages.set(commandScopeKey, [
         pendingMessage,
         ...existingCommandMessages,
@@ -2445,12 +2508,25 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const ensureCommandMessage = (
       oldData: InfiniteData<ConversationResponse> | undefined
     ): InfiniteData<ConversationResponse> | undefined => {
-      const alreadyInserted = oldData?.pages.some((page) =>
-        page.items.some((item) => item.id === pendingMessageId)
-      )
-      return alreadyInserted
-        ? oldData
-        : insertPendingPair(oldData, pendingMessage)
+      const has = (id: string) =>
+        oldData?.pages.some((page) => page.items.some((item) => item.id === id))
+      if (has(pendingMessageId)) {
+        return renameFrom && has(renameFrom)
+          ? removeMemoryFromAllPages(oldData, renameFrom)
+          : oldData
+      }
+      if (renameFrom && oldData && has(renameFrom)) {
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page) => ({
+            ...page,
+            items: page.items.map((item) =>
+              item.id === renameFrom ? { ...item, id: pendingMessageId } : item
+            ),
+          })),
+        }
+      }
+      return insertPendingPair(oldData, pendingMessage)
     }
     const cacheWriteOptions = hasHydratedConversationCache
       ? undefined
@@ -2459,9 +2535,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const cancellation = queryClient.cancelQueries({ queryKey })
     queryClient.setQueryData(queryKey, ensureCommandMessage, cacheWriteOptions)
     // cancelQueries may asynchronously restore the query's pre-cancel snapshot.
-    // Re-assert the server-confirmed command row after cancellation settles so
-    // an in-flight history request cannot erase the just-sent message — unless
-    // the row has meanwhile been finalized or replaced by the turn answering it.
+    // Re-assert the command row after cancellation settles so an in-flight
+    // history request cannot erase the just-sent message — unless the row has
+    // meanwhile been renamed, finalized or replaced by the turn answering it.
     void cancellation.then(() => {
       const stillPending = pendingCommandMessages
         .get(commandScopeKey)
@@ -2475,6 +2551,51 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
 
     return pendingMessageId
+  }
+
+  const addSendingCommandMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    clientMessageID: string,
+    options: OptimisticMessageOptions = {}
+  ): string =>
+    clientMessageID
+      ? writeCommandMessage(
+          sendingCommandMessageID(clientMessageID),
+          input,
+          sessionId,
+          options
+        )
+      : ""
+
+  const addCommandMessage = (
+    input: PromptV2Content[],
+    sessionId: string | null,
+    turnID: string,
+    options: OptimisticMessageOptions = {},
+    sendingClientMessageID = ""
+  ): string =>
+    writeCommandMessage(
+      `remote-${turnID}`,
+      input,
+      sessionId,
+      options,
+      sendingClientMessageID
+        ? sendingCommandMessageID(sendingClientMessageID)
+        : undefined
+    )
+
+  const discardSendingCommandMessage = (
+    sessionId: string | null,
+    graphID: string,
+    clientMessageID: string
+  ): void => {
+    if (!clientMessageID) return
+    discardCommandRow(
+      sessionId,
+      graphID,
+      sendingCommandMessageID(clientMessageID)
+    )
   }
 
   const finalizeCommandMessage = (
@@ -2590,7 +2711,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     turnID: string
   ): void => {
     if (!turnID) return
-    const pendingMessageId = `remote-${turnID}`
+    discardCommandRow(sessionId, graphID, `remote-${turnID}`)
+  }
+
+  function discardCommandRow(
+    sessionId: string | null,
+    graphID: string,
+    pendingMessageId: string
+  ): void {
     const cacheSessionId = getConversationSessionId(sessionId)
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
@@ -4860,6 +4988,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
+    addSendingCommandMessage,
+    discardSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,

@@ -381,7 +381,7 @@ function agentChatStreams(timing: Timing) {
             const routerThread = isRouterCodeThread(threadID)
             const routerStarts =
               routerThread && !routerRunsByThread.has(threadID)
-            socket.send({
+            const ack = {
               type: "command.ack",
               commandID,
               topic,
@@ -394,7 +394,12 @@ function agentChatStreams(timing: Timing) {
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
               },
-            })
+            }
+            // A real acknowledgement is a network round trip away;
+            // `window.__dittoSimCommandAckMs` puts one in (default: none).
+            const ackMs = commandAckMs()
+            if (ackMs > 0) ctx.clock.after(ackMs, () => socket.send(ack))
+            else socket.send(ack)
             if (routerThread) {
               routerTurn(ctx, {
                 threadID,
@@ -771,6 +776,14 @@ function isRouterCodeThread(threadID: string): boolean {
   )?.metadata
   const inference = metadata?.inference as Record<string, unknown> | undefined
   return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+function commandAckMs(): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : (window as { __dittoSimCommandAckMs?: unknown }).__dittoSimCommandAckMs
+  return typeof configured === "number" && configured > 0 ? configured : 0
 }
 
 function routerFollowUpStartMs(): number {

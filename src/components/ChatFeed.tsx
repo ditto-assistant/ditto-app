@@ -146,6 +146,7 @@ import {
   withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline, turnRowKey } from "@/lib/chatTimeline"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -824,14 +825,35 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     feedScroll?.liftLatest()
   }
 
-  // The pending id the last local send was settled for, so the late-mark
-  // effect below never settles the same turn twice.
-  let settledForPendingId: string | undefined
+  // The turn (by render key: the id it was first drawn with) the last local
+  // send was settled for, so a turn is never settled twice as its id moves
+  // from `sending-*` to `remote-<turn>`.
+  let settledForTurnKey: string | undefined
+  const alreadySettled = (pendingId: string) =>
+    settledForTurnKey === messageRenderKey(pendingId)
+
+  // A command send draws its row at send, before the server names the turn
+  // (`sending-<clientMessageID>`, only ever created by this device's
+  // composer). Settle it then, so the send, its row and Lifted land in one
+  // frame instead of after the acknowledgement's round trip.
+  createEffect(
+    () => {
+      const latest = messages()[0]?.id
+      return latest?.startsWith("sending-") ? latest : undefined
+    },
+    (sendingId) => {
+      if (!sendingId || alreadySettled(sendingId)) return
+      if (activeCodeTask()) return
+      setMainSurface("chat")
+      settledForTurnKey = messageRenderKey(sendingId)
+      settleLocalSend()
+    }
+  )
 
   createEffect(
     () => streamingAssistant()?.pendingMessageId,
     (pendingId, prevPendingId) => {
-      if (!pendingId && prevPendingId) settledForPendingId = undefined
+      if (!pendingId && prevPendingId) settledForTurnKey = undefined
       if (pendingId && !prevPendingId) {
         // Leave the New Chat surface when user sends a message.
         setMainSurface("chat")
@@ -846,8 +868,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           localSend: streamingAssistant()?.localSend,
           composerFocused: isComposerFocused(),
         })
-        if (!isRemote && slide && !activeCodeTask()) {
-          settledForPendingId = pendingId
+        if (
+          !isRemote &&
+          slide &&
+          !activeCodeTask() &&
+          !alreadySettled(pendingId)
+        ) {
+          settledForTurnKey = messageRenderKey(pendingId)
           settleLocalSend()
         }
       }
@@ -862,9 +889,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       return assistant?.localSend ? assistant.pendingMessageId : undefined
     },
     (pendingId) => {
-      if (!pendingId || settledForPendingId === pendingId) return
+      if (!pendingId || alreadySettled(pendingId)) return
       if (activeCodeTask()) return
-      settledForPendingId = pendingId
+      settledForTurnKey = messageRenderKey(pendingId)
       settleLocalSend()
     },
     { defer: true }
@@ -2154,8 +2181,12 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Edit is only offered on the latest pair, and never while its assistant
   // response is still streaming in (deleting a pair mid-stream would desync
   // the in-flight request from the feed).
+  // A command send not yet acknowledged (`sending-*`) has no saved pair to edit.
   const isLatestEditablePair = createMemo(
-    () => props.message.id === props.latestMessageId && !isPending()
+    () =>
+      props.message.id === props.latestMessageId &&
+      !isPending() &&
+      !props.message.id.startsWith("sending-")
   )
 
   // An agent-saved memory (e.g. MCP save_memory from claude-code/cursor, or a
@@ -2433,6 +2464,8 @@ const TurnRow: Component<TurnRowProps> = (props) => {
     props.streamingAssistant?.pendingMessageId === props.memory.id
   const phase = (): TurnPhase => {
     if (props.failed) return "failed"
+    // A command send drawn before its acknowledgement (`sending-*`).
+    if (props.memory?.id.startsWith("sending-")) return "pending"
     if (!isPending()) return "final"
     if (props.streamingAssistant?.completed) return "final"
     return (props.streamingAssistant?.output.length ?? 0) > 0
