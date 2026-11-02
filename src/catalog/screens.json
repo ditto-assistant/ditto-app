@@ -1346,7 +1346,7 @@
   {
     "id": "secret-form",
     "label": "Secret editor",
-    "group": "Connections",
+    "group": "Settings",
     "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/SecretFormDialog.tsx",
     "kind": "overlay",
@@ -1362,7 +1362,7 @@
   {
     "id": "secrets-unlock",
     "label": "Unlock secrets",
-    "group": "Connections",
+    "group": "Settings",
     "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/PassphraseDialog.tsx",
     "kind": "overlay",
@@ -1372,7 +1372,7 @@
   {
     "id": "secrets-rotate",
     "label": "Change passphrase",
-    "group": "Connections",
+    "group": "Settings",
     "route": "/settings/secrets",
     "source": "src/components/modals/Settings/secrets/RotatePassphraseDialog.tsx",
     "kind": "overlay",
