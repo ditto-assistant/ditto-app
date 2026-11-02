@@ -5136,9 +5136,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               </button>
             </div>
           </Show>
-          <Show when={recoveryActionId() && !thread.isSending()}>
+          <Show
+            when={
+              !props.privateMode && recoveryActionId() && !thread.isSending()
+            }
+          >
             <div
-              class="connector-draft-restored-note"
+              class="connector-draft-restored-note connector-send-recovery"
               role="status"
               data-testid="connector-send-recovery"
             >
