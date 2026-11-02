@@ -12,6 +12,19 @@ describe("desktop logging", () => {
     )
   })
 
+  it("removes URL userinfo from messages and error stacks", () => {
+    const error = new Error(
+      "Failed https://person:p%40ssword@example.com/api?token=secret"
+    )
+    error.stack = "at http://alice:other-secret@example.com/path#token"
+    const formatted = formatDesktopLogDetail(error)
+    expect(formatted).toContain("https://example.com/api?[redacted]")
+    expect(formatted).toContain("http://example.com/path#[redacted]")
+    for (const secret of ["person", "p%40ssword", "alice", "other-secret"]) {
+      expect(formatted).not.toContain(secret)
+    }
+  })
+
   it("redacts common secret assignments outside URLs", () => {
     expect(
       sanitizeDesktopLogValue(

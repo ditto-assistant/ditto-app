@@ -15,7 +15,8 @@
     "source": "desktop/logging.test.ts",
     "destination": "desktop/logging.test.ts",
     "sha256": "14901eced3d242012cf23395ad4bdfea082b2db21eca65ecb3c84416a0d36171",
-    "destinationSha256": "14901eced3d242012cf23395ad4bdfea082b2db21eca65ecb3c84416a0d36171"
+    "destinationSha256": "2fb3f8c3ac89823af421ff8858d02dbd73446c9d851ffde58293ec1ef0a33417",
+    "adaptation": "Cover URL userinfo redaction in messages and stacks."
   },
   {
     "repository": "ditto-assistant/ditto-app",
@@ -24,7 +25,8 @@
     "source": "desktop/logging.ts",
     "destination": "desktop/logging.ts",
     "sha256": "f402dedbbf77c4cb6acb3d10fe1d76f490bfb5260c04c16532333419abd52b38",
-    "destinationSha256": "f402dedbbf77c4cb6acb3d10fe1d76f490bfb5260c04c16532333419abd52b38"
+    "destinationSha256": "9bba8a8482d65d1377214ba8256edda39182996ef3a7afdc5e5db557f38c7015",
+    "adaptation": "Remove URL userinfo when sanitizing desktop logs."
   },
   {
     "repository": "ditto-assistant/ditto-app",
