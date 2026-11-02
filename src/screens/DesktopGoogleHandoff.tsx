@@ -20,6 +20,7 @@ import {
 } from "@/lib/googleAuthRedirect"
 
 const POPUP_APP_NAME = "ditto-desktop-google-handoff"
+const CONFIRMED_HANDOFF_KEY = "ditto.desktopGoogleHandoff.v1"
 
 type Phase = "confirm" | "working" | "sent" | "error"
 
@@ -41,6 +42,31 @@ export function parseDesktopHandoffRequest(
   const pairingCode = params.get("code") ?? ""
   if (!/^\d{6}$/.test(pairingCode)) return null
   return { port, state, pairingCode }
+}
+
+function handoffKey(request: DesktopHandoffRequest): string {
+  return `${request.port}:${request.state}:${request.pairingCode}`
+}
+
+/** Remembers, across the Google redirect, which handoff the person confirmed. */
+function rememberConfirmedHandoff(request: DesktopHandoffRequest): void {
+  window.sessionStorage.setItem(CONFIRMED_HANDOFF_KEY, handoffKey(request))
+}
+
+/**
+ * True only when this tab is coming back from a Google redirect that this
+ * page started for exactly this request. A redirect left pending by the web
+ * Login flow, or a confirmation for a different link, does not count.
+ */
+export function isReturningForHandoff(request: DesktopHandoffRequest): boolean {
+  let confirmed: string | null = null
+  try {
+    confirmed = window.sessionStorage.getItem(CONFIRMED_HANDOFF_KEY)
+    window.sessionStorage.removeItem(CONFIRMED_HANDOFF_KEY)
+  } catch {
+    return false
+  }
+  return confirmed === handoffKey(request) && hasPendingGoogleRedirect()
 }
 
 /**
@@ -117,7 +143,7 @@ async function popupCredential(): Promise<OAuthCredential> {
 export default function DesktopGoogleHandoff() {
   const t = useT()
   const request = parseDesktopHandoffRequest(window.location.search)
-  const returningFromGoogle = request !== null && hasPendingGoogleRedirect()
+  const returningFromGoogle = request !== null && isReturningForHandoff(request)
   const [phase, setPhase] = createSignal<Phase>(
     !request ? "error" : returningFromGoogle ? "working" : "confirm"
   )
@@ -138,6 +164,7 @@ export default function DesktopGoogleHandoff() {
     setPhase("working")
     try {
       if (supportsGoogleRedirectHostname(window.location.hostname)) {
+        rememberConfirmedHandoff(request)
         await startGoogleRedirect(googleProvider())
         return
       }

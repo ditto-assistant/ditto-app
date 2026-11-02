@@ -173,12 +173,15 @@ export function startGoogleSignIn(
     const idToken = tokenField(form, "idToken")
     const accessToken = tokenField(form, "accessToken")
     // Settle (which closes the listener) only once the page has been written.
+    // A browser that disconnects mid-response emits close without finish.
     if (!idToken && !accessToken) {
-      response.once("finish", () => settle({ ok: false, code: "failed" }))
+      const fail = () => settle({ ok: false, code: "failed" })
+      response.once("finish", fail).once("close", fail)
       reply(response, 400, "Google did not return a credential.")
       return
     }
-    response.once("finish", () => settle({ ok: true, idToken, accessToken }))
+    const succeed = () => settle({ ok: true, idToken, accessToken })
+    response.once("finish", succeed).once("close", succeed)
     reply(response, 200, DONE_PAGE)
   })
 

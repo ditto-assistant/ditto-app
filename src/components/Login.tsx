@@ -1013,7 +1013,12 @@ const Login = () => {
           onClick={option.onClick}
           aria-label={
             isWaitingOnBrowser(option.loadingKey)
-              ? t(msg("Cancel Google sign-in in your browser"))
+              ? t(
+                  msg(
+                    "Pairing code {{code}}. Finish signing in with Google in your browser, or press to cancel."
+                  ),
+                  { code: desktopPairingCode().split("").join(" ") }
+                )
               : option.ariaLabel
           }
           disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}

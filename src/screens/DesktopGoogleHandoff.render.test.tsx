@@ -41,6 +41,7 @@ describe("DesktopGoogleHandoff", () => {
     mocks.hasPending.mockReturnValue(false)
     mocks.startGoogleRedirect.mockClear()
     mocks.takeCredential.mockReset()
+    window.sessionStorage.clear()
   })
   afterEach(() => cleanup())
 
@@ -63,5 +64,35 @@ describe("DesktopGoogleHandoff", () => {
     expect(view.queryByRole("button")).toBeNull()
     await new Promise((resolve) => setTimeout(resolve, 20))
     expect(mocks.startGoogleRedirect).not.toHaveBeenCalled()
+  })
+  it("does not resume a redirect left pending by the web Login flow", async () => {
+    mocks.hasPending.mockReturnValue(true)
+    openAt(`?port=51234&state=${STATE}&code=042137`)
+    const view = render(() => <DesktopGoogleHandoff />)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(mocks.takeCredential).not.toHaveBeenCalled()
+    expect(view.getByText("042137")).toBeTruthy()
+  })
+
+  it("resumes and hands back the credential after the confirmed redirect", async () => {
+    const submit = vi
+      .spyOn(HTMLFormElement.prototype, "submit")
+      .mockImplementation(() => undefined)
+    openAt(`?port=51234&state=${STATE}&code=042137`)
+    const first = render(() => <DesktopGoogleHandoff />)
+    fireEvent.click(first.getByRole("button"))
+    await waitFor(() => expect(mocks.startGoogleRedirect).toHaveBeenCalled())
+    cleanup()
+
+    // Google sends the tab back to the same URL.
+    mocks.hasPending.mockReturnValue(true)
+    mocks.takeCredential.mockResolvedValue({ idToken: "google-id-token" })
+    render(() => <DesktopGoogleHandoff />)
+    await waitFor(() => expect(submit).toHaveBeenCalled())
+    const form = submit.mock.contexts[0] as HTMLFormElement
+    expect(form.action).toBe("http://127.0.0.1:51234/callback")
+    expect(new FormData(form).get("state")).toBe(STATE)
+    expect(new FormData(form).get("idToken")).toBe("google-id-token")
+    submit.mockRestore()
   })
 })
