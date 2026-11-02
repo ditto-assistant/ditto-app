@@ -205,6 +205,10 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     viewport: options.viewport,
     isMobile: options.isMobile,
     hasTouch: options.isMobile,
+    // The hosted app installs a service worker, and requests a worker makes
+    // are invisible to page.route and context.setOffline: without this the
+    // "aborted" and "hung" cases silently reach the real backend.
+    serviceWorkers: "block",
   })
   const page = await context.newPage()
   const hosts = new Set<string>()
@@ -303,10 +307,20 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
         },
         { x, y }
       )
-      if (!blocker) break
+      // A disabled button takes no pointer events, so the press lands on the
+      // footer behind it. That IS what a person's press does; let it happen.
+      if (
+        !blocker ||
+        (await target.evaluate((e) => (e as HTMLButtonElement).disabled))
+      )
+        break
       await page.waitForTimeout(250)
     }
-    if (blocker) throw new Error(`the press point is covered by ${blocker}`)
+    if (
+      blocker &&
+      !(await target.evaluate((e) => (e as HTMLButtonElement).disabled))
+    )
+      throw new Error(`the press point is covered by ${blocker}`)
     pressed = true
     if (options.isMobile) await page.touchscreen.tap(x, y)
     else await page.mouse.click(x, y)
