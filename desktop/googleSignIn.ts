@@ -178,11 +178,14 @@ export function startGoogleSignIn(
       const fail = () => settle({ ok: false, code: "failed" })
       response.once("finish", fail).once("close", fail)
       reply(response, 400, "Google did not return a credential.")
+      // close fired before the listeners existed; settle() ignores repeats.
+      if (response.destroyed) fail()
       return
     }
     const succeed = () => settle({ ok: true, idToken, accessToken })
     response.once("finish", succeed).once("close", succeed)
     reply(response, 200, DONE_PAGE)
+    if (response.destroyed) succeed()
   })
 
   server.on("error", () => settle({ ok: false, code: "failed" }))
