@@ -1696,17 +1696,39 @@ async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
 }
 
 async function runSettingsUsageQueryStability(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  // Usage nests the whole settings surface inside its own `.usage-page`
-  // scroller, which leaves `.settings-surface-scroll` inert at full content
-  // height. The page element is an ancestor, so it still holds every control
-  // this scenario drives — it is just the one that actually scrolls.
-  const panel = page.locator(".usage-page")
-  await panel.locator(".usage-provider-disclosure > summary").click()
-  await panel.getByText("API Keys", { exact: true }).waitFor({
+  // The provider-key form is the draft-bearing surface these usage and
+  // billing resets must leave alone. It moved from Plans & usage to
+  // Customize > Models, inside the Options panel (DITTO-2127), where the
+  // billing snapshot also gates which Models view renders.
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
+  const options = page.getByRole("button", { name: "Model options" })
+  await options.waitFor({ state: "visible", timeout: 30_000 })
+  if ((await options.getAttribute("aria-expanded")) !== "true")
+    await options.click()
+  const keys = page.locator("#provider-keys")
+  // A pending reveal may already have opened it; a click would close it.
+  if (!(await keys.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await keys.locator(":scope > summary").click()
+  await keys.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
+  // Measure the ancestor that actually scrolls (the Options panel on
+  // desktop, the page on a phone) rather than assuming one.
+  await keys.evaluate((element) => {
+    let node = element.parentElement
+    while (
+      node &&
+      !(
+        node.scrollHeight > node.clientHeight + 1 &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY)
+      )
+    )
+      node = node.parentElement
+    if (!node) throw new Error("Provider keys have no scrolling ancestor")
+    node.setAttribute("data-usage-probe-scroller", "")
+  })
+  const panel = page.locator("[data-usage-probe-scroller]")
   const provider = panel.getByRole("button", { name: /OpenAI-compatible/ })
   await provider.click()
   const keyInput = panel.getByPlaceholder("Paste API key")

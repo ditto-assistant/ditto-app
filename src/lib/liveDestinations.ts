@@ -145,7 +145,8 @@ const TAB_DESTINATIONS: Record<
   },
   models: {
     label: "Models",
-    description: "Choose the AI models Ditto uses.",
+    description:
+      "Choose the AI models Ditto uses and manage your own provider keys.",
     aliases: ["model", "ai model", "llm", "choose model"],
   },
   instructions: {
@@ -372,7 +373,15 @@ export function liveDestinations(): LiveDestination[] {
 
 export function findLiveDestination(key: unknown): LiveDestination | null {
   if (typeof key !== "string") return null
-  return liveDestinations().find((entry) => entry.key === key) ?? null
+  const exact = liveDestinations().find((entry) => entry.key === key)
+  if (exact) return exact
+  // A key from before a tab moved between Settings and Customize (an older
+  // client context, say "connections.secrets") resolves to the tab's home.
+  const tab = key.slice(key.indexOf(".") + 1)
+  if (!key.includes(".") || !tab) return null
+  return (
+    liveDestinations().find((entry) => entry.key.endsWith(`.${tab}`)) ?? null
+  )
 }
 
 function clip(value: string, max: number): string {

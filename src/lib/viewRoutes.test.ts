@@ -170,6 +170,9 @@ describe("configuration navigation spaces", () => {
     ["/connections/storage", "settings", "storage"],
     ["/connections/secrets", "settings", "secrets"],
     ["/settings/private-storage", "settings", "storage"],
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
+    ["/settings/api-keys", "ai", "models"],
+    ["/settings/billing", "settings", "usage"],
     ["/connections/unknown", "connections", "apps"],
     ["/connections/models", "ai", "models"],
     ["/settings/models", "ai", "models"],

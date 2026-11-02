@@ -122,11 +122,12 @@ describe("searchCapabilities", () => {
     expect(visibleFeatureResults.map((capability) => capability.id)).toEqual(
       expect.arrayContaining(["about.pricing", "code.byok"])
     )
-    for (const capability of visibleFeatureResults.filter((result) =>
-      ["about.pricing", "code.byok"].includes(result.id)
-    )) {
-      expect(capability.deepLink).toBe("/settings/usage")
-    }
+    // Pricing stays on Plans & usage; keys live on Models (DITTO-2127).
+    const deepLinks = Object.fromEntries(
+      visibleFeatureResults.map((result) => [result.id, result.deepLink])
+    )
+    expect(deepLinks["about.pricing"]).toBe("/settings/usage")
+    expect(deepLinks["code.byok"]).toBe("/ai/models")
   })
 })
 
