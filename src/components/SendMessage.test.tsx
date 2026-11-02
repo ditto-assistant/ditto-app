@@ -1431,7 +1431,6 @@ vi.mock("@/components/ui/textarea", () => ({
     onSelect?: (e: Event) => void
     onCompositionStart?: (e: CompositionEvent) => void
     onCompositionEnd?: (e: CompositionEvent) => void
-    value?: string
     onInput?: (e: Event) => void
     onFocus?: (e: FocusEvent) => void
     onBlur?: (e: FocusEvent) => void
@@ -1458,7 +1457,8 @@ vi.mock("@/components/ui/textarea", () => ({
         onSelect={props.onSelect}
         onCompositionStart={props.onCompositionStart}
         onCompositionEnd={props.onCompositionEnd}
-        value={props.value}
+        // Uncontrolled like the real wrapper without a `value` prop: the
+        // composer writes the field itself (DITTO-2108).
         onInput={props.onInput}
         onFocus={props.onFocus}
         onBlur={props.onBlur}
