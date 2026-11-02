@@ -5731,9 +5731,12 @@ const handleSimulatorRequest = (
         apps: filtered,
         total: filtered.length,
         categories: [
+          "Collaboration",
           "Communication",
           "CRM",
           "Developer tools",
+          "Finance",
+          "Marketing",
           "Productivity",
           "Project management",
         ],
