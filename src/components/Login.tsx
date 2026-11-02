@@ -742,8 +742,60 @@ const Login = () => {
     return provider
   }
 
+  const desktopAuth = () => window.dittoDesktop?.auth
+  // Shown on the Google button and on the browser page so the person can tell
+  // the page really belongs to this sign-in.
+  const [desktopPairingCode, setDesktopPairingCode] = createSignal("")
+
+  // The desktop app signs in with Google in the default browser, where the
+  // person's Google session already is, rather than an embedded window that
+  // starts with no cookies. The browser hands back a Google credential.
+  const handleDesktopGoogleSignIn = async (
+    bridge: NonNullable<ReturnType<typeof desktopAuth>>
+  ) => {
+    const pairingCode = String(
+      crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000
+    ).padStart(6, "0")
+    setDesktopPairingCode(pairingCode)
+    setSocialProviderLoading("google-browser")
+    try {
+      const result = await bridge.googleSignIn({
+        pairingCode,
+      })
+      if (!result.ok) {
+        if (result.code === "cancelled") return
+        throw new Error(
+          result.code === "timeout"
+            ? "Google sign-in in the browser timed out."
+            : "Google sign-in in the browser did not finish."
+        )
+      }
+      const credential = GoogleAuthProvider.credential(
+        result.idToken ?? null,
+        result.accessToken ?? null
+      )
+      const { user } = await signInWithCredential(auth, credential)
+      await handlePostSocialSignIn(user, "google")
+    } catch (error) {
+      handleSocialSignInError(error, "google")
+    } finally {
+      setSocialProviderLoading(null)
+      setDesktopPairingCode("")
+    }
+  }
+
   const handleGoogleSignIn = async () => {
+    // A second click while waiting on the browser cancels that attempt.
+    if (socialProviderLoading() === "google-browser") {
+      void desktopAuth()?.cancelGoogleSignIn()
+      return
+    }
     if (isAuthBusy()) return
+    const desktopBridge = desktopAuth()
+    if (desktopBridge) {
+      await handleDesktopGoogleSignIn(desktopBridge)
+      return
+    }
     setSocialProviderLoading("google")
     if (Capacitor.isNativePlatform()) {
       try {
@@ -947,6 +999,9 @@ const Login = () => {
       ? [appleOption, googleOption, twitterOption, githubOption]
       : [googleOption, appleOption, twitterOption, githubOption]
 
+  const isWaitingOnBrowser = (loadingKey: string) =>
+    loadingKey === "google" && socialProviderLoading() === "google-browser"
+
   // Shared renderer for the social provider buttons — used below the sign-in
   // form and at the top of the create-account picker.
   const SocialProviderList = () => (
@@ -956,13 +1011,26 @@ const Login = () => {
           variant="outline"
           class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
           onClick={option.onClick}
-          aria-label={option.ariaLabel}
-          disabled={isAuthBusy()}
+          aria-label={
+            isWaitingOnBrowser(option.loadingKey)
+              ? t(
+                  msg(
+                    "Pairing code {{code}}. Finish signing in with Google in your browser, or press to cancel."
+                  ),
+                  { code: desktopPairingCode().split("").join(" ") }
+                )
+              : option.ariaLabel
+          }
+          disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
         >
           <Dynamic component={option.icon} class="h-4 w-4" />
-          {socialProviderLoading() === option.loadingKey
-            ? t(msg("Opening {{label}}..."), { label: option.label })
-            : option.label}
+          {isWaitingOnBrowser(option.loadingKey)
+            ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
+                code: desktopPairingCode(),
+              })
+            : socialProviderLoading() === option.loadingKey
+              ? t(msg("Opening {{label}}..."), { label: option.label })
+              : option.label}
         </Button>
       )}
     </For>
