@@ -27,19 +27,37 @@ afterEach(() => {
 
 describe("canScrollFor", () => {
   it("normal scroller: blocks at its top and bottom edges only", () => {
-    const atTop = scroller({ scrollTop: 0, scrollHeight: 1000, clientHeight: 400 })
+    const atTop = scroller({
+      scrollTop: 0,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    })
     expect(canScrollFor(atTop, "down")).toBe(false)
     expect(canScrollFor(atTop, "up")).toBe(true)
-    const atBottom = scroller({ scrollTop: 600, scrollHeight: 1000, clientHeight: 400 })
+    const atBottom = scroller({
+      scrollTop: 600,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    })
     expect(canScrollFor(atBottom, "up")).toBe(false)
     expect(canScrollFor(atBottom, "down")).toBe(true)
   })
 
   it("column-reverse scroller: 0 is the bottom, -max the top", () => {
-    const atLatest = scroller({ scrollTop: 0, scrollHeight: 1000, clientHeight: 400, reversed: true })
+    const atLatest = scroller({
+      scrollTop: 0,
+      scrollHeight: 1000,
+      clientHeight: 400,
+      reversed: true,
+    })
     expect(canScrollFor(atLatest, "up")).toBe(false)
     expect(canScrollFor(atLatest, "down")).toBe(true)
-    const atOldest = scroller({ scrollTop: -600, scrollHeight: 1000, clientHeight: 400, reversed: true })
+    const atOldest = scroller({
+      scrollTop: -600,
+      scrollHeight: 1000,
+      clientHeight: 400,
+      reversed: true,
+    })
     expect(canScrollFor(atOldest, "down")).toBe(false)
     expect(canScrollFor(atOldest, "up")).toBe(true)
   })
@@ -47,7 +65,11 @@ describe("canScrollFor", () => {
 
 describe("touchCanScroll", () => {
   it("finds a scrollable ancestor that can take the drag", () => {
-    const feed = scroller({ scrollTop: 300, scrollHeight: 1000, clientHeight: 400 })
+    const feed = scroller({
+      scrollTop: 300,
+      scrollHeight: 1000,
+      clientHeight: 400,
+    })
     const row = document.createElement("p")
     feed.appendChild(row)
     expect(touchCanScroll(row, "down")).toBe(true)
