@@ -8,11 +8,11 @@
   background: var(--app-canvas);
 }
 
-/* Android Chrome leaves the layout viewport unchanged when the IME opens
-   and may pan the visual viewport while a focused chat scrolls. Follow both
-   its height and offset so the command drawer meets the keyboard. */
+/* With interactive-widget=resizes-content (index.html) Android Chrome shrinks
+   the layout viewport for the IME, so the shell stays at the top and takes the
+   layout height; it never follows the visual viewport's pan offset. */
 body.platform-android .product-shell {
-  top: var(--android-visual-viewport-offset-top, 0px);
+  top: 0;
   bottom: auto;
   height: calc(var(--vh, 1vh) * 100);
 }
