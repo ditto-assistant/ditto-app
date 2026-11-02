@@ -445,6 +445,21 @@ function agentChatStreams(timing: Timing) {
   ]
 }
 
+function scriptedReplyMarkdown(): string {
+  if (typeof window === "undefined") return ""
+  const value = (window as { __dittoSimReplyMarkdown?: unknown })
+    .__dittoSimReplyMarkdown
+  return typeof value === "string" ? value : ""
+}
+
+/** Split a scripted reply into stream deltas of about 24 characters. */
+function chunkScriptedReply(markdown: string): string[] {
+  const chunks: string[] = []
+  for (let index = 0; index < markdown.length; index += 24)
+    chunks.push(markdown.slice(index, index + 24))
+  return chunks
+}
+
 function reply(
   ctx: {
     rng: { id(p: string): string; pick<T>(a: readonly T[]): T }
@@ -471,14 +486,22 @@ function reply(
   if (turn) turn.streamID = streamID
   // A cancelled turn's pending frames must never publish.
   const live = () => !turn?.canceled
-  const words = [
-    ...REPLY_WORDS,
-    ...prompt
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 6)
-      .map((w) => `“${w}”`),
-  ]
+  // A page may script the reply's markdown (`window.__dittoSimReplyMarkdown`,
+  // e.g. a long multi-block answer for render measurements). It then streams
+  // in small chunks and is saved as a pair (pair.created) before stream.done,
+  // as the backend's queue worker records it, so the post-turn refetch reads
+  // the same turn back.
+  const scripted = scriptedReplyMarkdown()
+  const words = scripted
+    ? chunkScriptedReply(scripted)
+    : [
+        ...REPLY_WORDS,
+        ...prompt
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((w) => `“${w}”`),
+      ]
   ctx.clock.after(
     timing.startMs,
     () => {
@@ -588,7 +611,7 @@ function reply(
               threadID,
               graphID: "",
               seq: i + 2,
-              content: (i ? " " : "") + word,
+              content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
               ctx.log("dropping agent-chat socket mid-stream", {
@@ -610,14 +633,36 @@ function reply(
           if (!live()) return
           if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
+          let pairID = ""
+          if (scripted) {
+            const pair = addSimulatorPartsConversation(
+              threadID,
+              [{ type: "text", content: prompt }],
+              [{ type: "text", content: scripted }]
+            )
+            ctx.streams.publish(topic, {
+              type: "pair.created",
+              id: pair.id,
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              // After the last chunk (seq words.length + 1).
+              seq: words.length + 2,
+              data: { pairID: pair.id },
+            })
+            pairID = pair.id
+          }
           ctx.streams.publish(topic, {
             type: "stream.done",
             streamID,
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + 2,
+            seq: words.length + (scripted ? 3 : 2),
             messageID,
+            // The backend's stream.done carries the persisted pair id.
+            ...(pairID ? { data: { pairID } } : {}),
           })
           ctx.streams.publish(topic, {
             type: "message",
@@ -627,7 +672,7 @@ function reply(
             threadID,
             role: "assistant",
             status: "completed",
-            content: words.join(" "),
+            content: scripted || words.join(" "),
             createdAt: ctx.clock.iso(),
           })
         },

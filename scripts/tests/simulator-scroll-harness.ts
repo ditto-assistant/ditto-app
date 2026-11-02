@@ -21,6 +21,10 @@ import {
   runComposerSendMachines,
 } from "./simulator-composer-send-machines"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
+import {
+  prepareTurnRowIdentity,
+  runTurnRowIdentity,
+} from "./simulator-turn-row-identity"
 import { runSidebarFoldLayout } from "./simulator-sidebar-fold-layout"
 import {
   closeMobileAppMenu,
@@ -1660,9 +1664,13 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   const now = () => page.evaluate(() => performance.now())
 
   await page.locator('[data-message-id="sim-long-40"]').waitFor()
+  // The feed is column-reverse: native scrollTop 0 is the latest message,
+  // negative is scrolled up. `dist` and `top` below are therefore measured
+  // as distance from the latest message and from the oldest loaded row (the
+  // same normalisation readScroll uses), not as normal-flow scrollTop maths.
   await page.evaluate(() => {
     const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
-    view.scrollTop = view.scrollHeight
+    view.scrollTop = 0
   })
   await page.waitForTimeout(400)
   await page.evaluate(() => {
@@ -1695,8 +1703,16 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
         id: last?.getAttribute("data-message-id") ?? null,
         trace: !!last?.querySelector("[data-testid=inference-trace-turn]"),
         tools: last?.querySelectorAll(TOOL_ROWS).length ?? 0,
-        dist: view.scrollHeight - view.clientHeight - view.scrollTop,
-        top: view.scrollTop,
+        dist: Math.min(
+          Math.max(0, view.scrollHeight - view.clientHeight),
+          Math.max(0, -view.scrollTop)
+        ),
+        top:
+          Math.max(0, view.scrollHeight - view.clientHeight) -
+          Math.min(
+            Math.max(0, view.scrollHeight - view.clientHeight),
+            Math.max(0, -view.scrollTop)
+          ),
       })
     }
     const loop = () => {
@@ -2277,6 +2293,11 @@ async function main() {
         run: () => runComposerSendMachines(page, viewport.id),
       },
       {
+        id: "send-keeps-one-row-per-turn-and-finished-blocks",
+        prepare: () => prepareTurnRowIdentity(page),
+        run: () => runTurnRowIdentity(page, viewport.id),
+      },
+      {
         id: "v2-android-composer-send-has-no-idle-frame-and-ime-clear-sticks",
         android: true,
         pwa: true,
@@ -2305,27 +2326,23 @@ async function main() {
           const draft = "Keep this Android keyboard draft"
           await composer.fill(draft)
           await page.waitForTimeout(200)
-          const initialHeight = await page.evaluate(
-            () => window.visualViewport!.height
-          )
+          const initialSize = page.viewportSize()!
+          const initialHeight = initialSize.height
           const metrics: Record<string, unknown> = {}
-          // Android Chrome resizes only the visual viewport when its keyboard
-          // opens. Resizing the Playwright layout viewport would hide this bug.
-          // This deterministic geometry test does not emulate a physical IME.
+          // index.html sets interactive-widget=resizes-content, so Android
+          // Chrome shrinks the LAYOUT viewport (innerHeight, and the visual
+          // viewport with it) when its keyboard opens. Resizing the page's
+          // viewport is that resize; faking only visualViewport.height (the
+          // old resizes-visual model) would leave innerHeight at full height,
+          // which the app no longer chases. This deterministic geometry test
+          // does not emulate a physical IME.
           for (const [index, height] of [
             initialHeight - 350,
             initialHeight,
             initialHeight - 400,
             initialHeight,
           ].entries()) {
-            await page.evaluate((height) => {
-              const visualViewport = window.visualViewport!
-              Object.defineProperty(visualViewport, "height", {
-                configurable: true,
-                get: () => height,
-              })
-              visualViewport.dispatchEvent(new Event("resize"))
-            }, height)
+            await page.setViewportSize({ width: initialSize.width, height })
             await page.waitForTimeout(250)
             const measured = await composer.evaluate((node) => {
               const input = node as HTMLTextAreaElement
@@ -2338,6 +2355,7 @@ async function main() {
                 keyboardOpen: document.body.classList.contains("kb-open"),
                 viewportHeight: window.visualViewport!.height,
                 layoutHeight: window.innerHeight,
+                shellTop: shell.top,
                 shellHeight: shell.height,
                 top: rect.top,
                 bottom: rect.bottom,
@@ -2351,7 +2369,8 @@ async function main() {
             if (
               !measured.android ||
               measured.keyboardOpen !== height < initialHeight ||
-              measured.layoutHeight !== initialHeight ||
+              measured.layoutHeight !== height ||
+              Math.abs(measured.shellTop) > 1 ||
               Math.abs(measured.shellHeight - height) > 1 ||
               measured.width <= 0 ||
               measured.height <= 0 ||
@@ -11308,6 +11327,12 @@ async function main() {
         // loading state were unchanged between two cached threads), so the
         // ready scroll never fired and the thread sat at scrollTop 0 until
         // something else nudged it — the "top then jump to bottom" flash.
+        //
+        // The feed is column-reverse now: native scrollTop is 0 AT the latest
+        // message and negative above it, so "scrollTop < 50" no longer means
+        // "at the top". Each painted frame is measured as distance from the
+        // latest message instead, and every frame must be at the bottom (the
+        // old check only refused frames near the top).
         id: "thread-switch-cached-starts-at-bottom",
         run: async () => {
           await openLongThread(page)
@@ -11319,6 +11344,7 @@ async function main() {
                 Array<{
                   frame: number
                   scrollTop: number
+                  fromLatest: number
                   maxScroll: number
                   rows: number
                 }>
@@ -11326,6 +11352,7 @@ async function main() {
                 const out: Array<{
                   frame: number
                   scrollTop: number
+                  fromLatest: number
                   maxScroll: number
                   rows: number
                 }> = []
@@ -11333,12 +11360,16 @@ async function main() {
                   const el = document.querySelector(
                     ".messages-scroll-view"
                   ) as HTMLElement | null
+                  const maxScroll = el
+                    ? Math.max(0, el.scrollHeight - el.clientHeight)
+                    : 0
                   out.push({
                     frame,
                     scrollTop: el?.scrollTop ?? -1,
-                    maxScroll: el
-                      ? Math.max(0, el.scrollHeight - el.clientHeight)
-                      : 0,
+                    fromLatest: el
+                      ? Math.min(maxScroll, Math.max(0, -el.scrollTop))
+                      : -1,
+                    maxScroll,
                     rows: el
                       ? el.querySelectorAll(".message-pair[data-message-id]")
                           .length
@@ -11357,15 +11388,24 @@ async function main() {
                 requestAnimationFrame(tick)
               })
           )
-          const topFrames = samples.filter(
+          const awayFrames = samples.filter(
             (s) =>
-              s.frame > 0 && s.rows > 0 && s.maxScroll > 100 && s.scrollTop < 50
+              s.frame > 0 &&
+              s.rows > 0 &&
+              s.maxScroll > 100 &&
+              s.fromLatest > 50
           )
-          if (topFrames.length > 0) {
+          if (
+            !samples.some((s) => s.frame > 0 && s.rows > 0 && s.maxScroll > 100)
+          )
             throw new Error(
-              `cached thread switch painted at the top on frame(s) ${topFrames
+              `no painted frame showed the cached thread: ${JSON.stringify(samples.slice(0, 3))}`
+            )
+          if (awayFrames.length > 0) {
+            throw new Error(
+              `cached thread switch painted away from the latest message on frame(s) ${awayFrames
                 .map((s) => s.frame)
-                .join(",")}: ${JSON.stringify(topFrames[0])}`
+                .join(",")}: ${JSON.stringify(awayFrames[0])}`
             )
           }
           const after = await readScroll(page)
@@ -12331,20 +12371,88 @@ async function main() {
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-ditto").click()
           await parkConnectorReader(page, 0.35)
-          const jumpToLatest = page.getByTestId("composer-scroll-to-bottom")
+          // Jump to latest is an overlay over the transcript now, not a
+          // composer deck panel (DITTO-2108 stage 1): same action, new id.
+          const jumpToLatest = page.locator(
+            '.connector-jump-latest[data-testid="chat-jump-to-latest"]'
+          )
           await jumpToLatest.waitFor({ state: "visible", timeout: 5_000 })
-          await jumpToLatest.click()
-          await page.waitForFunction(() => {
-            const scroller = document.querySelector<HTMLElement>(
+          // Visible is not reachable: the overlay must not sit under the
+          // composer, whatever height a long draft gives it.
+          const jumpHit = await jumpToLatest.evaluate((button) => {
+            const box = button.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              box.left + box.width / 2,
+              box.top + box.height / 2
+            )
+            const describe = (node: Element | null) =>
+              node
+                ? `${node.tagName.toLowerCase()}.${String(node.className).split(" ")[0]}`
+                : null
+            const composer = document
+              .querySelector('[data-testid="chat-composer-textarea"]')
+              ?.closest(".primary-compose-shell, .composer-form-body")
+            return {
+              reachable: !!hit && button.contains(hit),
+              hit: describe(hit),
+              pill: { top: box.top, bottom: box.bottom },
+              composerTop: composer?.getBoundingClientRect().top ?? null,
+              chatBottom:
+                button.parentElement?.getBoundingClientRect().bottom ?? null,
+            }
+          })
+          if (!jumpHit.reachable)
+            throw new Error(
+              `Jump to latest is covered: ${JSON.stringify(jumpHit)}`
+            )
+          const topsAfterJump: number[] = []
+          await page.evaluate(() => {
+            const el = document.querySelector<HTMLElement>(
               ".connector-chat-scroll"
             )!
-            return (
-              scroller.scrollHeight -
-                scroller.scrollTop -
-                scroller.clientHeight <
-              100
-            )
+            const tops: number[] = []
+            ;(window as unknown as { __jumpTops: number[] }).__jumpTops = tops
+            const sample = () => {
+              tops.push(Math.round(el.scrollTop))
+              if (tops.length < 40) requestAnimationFrame(sample)
+            }
+            requestAnimationFrame(sample)
           })
+          await jumpToLatest.click()
+          await page
+            .waitForFunction(() => {
+              const scroller = document.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )!
+              return (
+                scroller.scrollHeight -
+                  scroller.scrollTop -
+                  scroller.clientHeight <
+                100
+              )
+            })
+            .catch(async (error: unknown) => {
+              const state = await page.evaluate(() => {
+                const el = document.querySelector<HTMLElement>(
+                  ".connector-chat-scroll"
+                )!
+                return {
+                  top: el.scrollTop,
+                  height: el.scrollHeight,
+                  client: el.clientHeight,
+                }
+              })
+              topsAfterJump.push(
+                ...(await page.evaluate(
+                  () =>
+                    (window as unknown as { __jumpTops?: number[] })
+                      .__jumpTops ?? []
+                ))
+              )
+              throw new Error(
+                `Jump to latest did not reach the newest message: ${JSON.stringify({ ...state, frames: topsAfterJump })} (${String(error)})`
+              )
+            })
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
           await page
@@ -12362,6 +12470,7 @@ async function main() {
               const pair = document.querySelector(
                 '[data-testid="connector-private-pair"] .message-pair'
               )
+              // (Waits for the private reply to finish streaming.)
               return (
                 pair &&
                 pair.getAttribute("data-streaming") !== "true" &&
