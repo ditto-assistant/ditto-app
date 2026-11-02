@@ -198,7 +198,7 @@ describe("useHomeScreen settings navigation", () => {
   it("normalizes legacy settings tab aliases", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
-    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("api-keys")).toBe("models")
     expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")

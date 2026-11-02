@@ -16,6 +16,7 @@ import {
   createUniqueId,
   For,
   Show,
+  untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { queryData } from "@/lib/queryData"
@@ -78,6 +79,9 @@ import { AutoModelControl } from "./AutoModelControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
+import { ProviderKeysSection } from "./ProviderKeysSection"
+import { providerKeysRevealPending } from "@/lib/providerKeys"
+import { harnessSetupRequest } from "@/lib/harnessSetupFlow"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 import { ModelComparison } from "./ModelComparison"
@@ -231,6 +235,9 @@ const AutoOnlyModelPreferences: Component<{
       <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
         <T>Compare plans</T>
       </Button>
+      {/* Adding a key is what unlocks picking models on these plans, so the
+          keys must be reachable from the Auto-only view too (DITTO-2127). */}
+      <ProviderKeysSection />
     </section>
   )
 }
@@ -254,7 +261,17 @@ const ManualModelPreferences: Component<{
   let comparisonTrigger: HTMLButtonElement | undefined
   let optionsTrigger: HTMLButtonElement | undefined
   let filtersTrigger: HTMLButtonElement | undefined
-  const [setupOpen, setSetupOpen] = createSignal(false)
+  // The options panel holds the provider keys, so a request to show them (or
+  // a coding task waiting on an execution key) opens it.
+  const [setupOpen, setSetupOpen] = createSignal(
+    untrack(() => providerKeysRevealPending() || !!harnessSetupRequest())
+  )
+  createEffect(
+    () => providerKeysRevealPending() || !!harnessSetupRequest(),
+    (wanted) => {
+      if (wanted) setSetupOpen(true)
+    }
+  )
   const [catalogOpen, setCatalogOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
@@ -623,7 +640,8 @@ const ManualModelPreferences: Component<{
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
-          {/* Ditto Router endpoints are managed in the Developer console. */}
+          {/* Ditto Router endpoints are managed in the Developer console;
+              this is a plain link out, not a routing control (DITTO-2127). */}
           <Button
             as="a"
             variant="ghost"
@@ -633,7 +651,7 @@ const ManualModelPreferences: Component<{
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
           >
             <BrandIcon name="connections-settings" size={18} />
-            <T>Model routing</T>
+            <T>Router endpoints (developer console)</T>
             <BrandIcon name="forward" size={14} />
           </Button>
           <div class="w-full">
@@ -642,6 +660,7 @@ const ManualModelPreferences: Component<{
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
+          <ProviderKeysSection class="w-full" />
           <label class="model-browser-mobile-view w-full text-sm">
             <span>
               <T>Model view</T>

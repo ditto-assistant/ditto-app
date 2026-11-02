@@ -190,7 +190,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "usage",
     category: "account",
     summary:
-      "Manage your balance, plan, and provider keys. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
+      "Manage your balance and plan; provider keys are on Customize → Models. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
     exampleQueries: [
       "how many credits do I have left",
       "check my usage",
@@ -199,7 +199,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "why did Ditto charge credits with my key enabled",
     ],
     howTo: [
-      "Open Settings → Plans & usage to review your balance, subscription, and provider keys",
+      "Open Settings → Plans & usage to review your balance and subscription; manage provider keys in Customize → Models",
       "Ditto checks the matching enabled key separately for each supported provider-backed operation",
       "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge",
       "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
@@ -341,15 +341,30 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "models",
     category: "models",
     summary:
-      "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors.",
+      "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors, and add your own provider keys so those models run on your account.",
     exampleQueries: [
       "switch to Claude",
       "use GPT for chat",
       "change my image model",
       "what models can I use",
+      "add my OpenAI key",
+      "where are my provider keys",
     ],
-    howTo: ["Open Customize → Models", "Pick models per role"],
-    keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
+    howTo: [
+      "Open Customize → Models",
+      "Pick models per role",
+      "Open Your provider keys to add, enable or remove a key",
+    ],
+    keywords: [
+      "llm",
+      "claude",
+      "openai",
+      "gpt",
+      "gemini",
+      "anthropic",
+      "byok",
+      "provider key",
+    ],
   },
   {
     tab: "voice",
@@ -1661,7 +1676,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Route each supported provider-backed operation through your own account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or credit charge to that operation.",
     category: "models",
     kind: "action",
-    deepLink: "/settings/usage",
+    deepLink: "/ai/models",
     exampleQueries: [
       "use my own API key",
       "bring my own key",
@@ -1670,7 +1685,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "byok",
     ],
     howTo: [
-      "Open Settings → Plans & usage and add or connect your provider key",
+      "Open Customize → Models → Your provider keys and add or connect your provider key",
       "Enable the key, then choose a model or operation that the same provider supports",
       "Ditto gives the matching key priority for that operation; other operations in the same task evaluate their own routes",
       "If a direct-provider route cannot start, Ditto may use an available billed fallback; if no route is available, reconnect the key before retrying",

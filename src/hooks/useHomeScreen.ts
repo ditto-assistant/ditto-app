@@ -417,7 +417,9 @@ export const normalizeSettingsSurfaceTab = (
     case "personality":
     case "memory":
       return "general"
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
     case "api-keys":
+      return "models"
     case "billing":
       return "usage"
     case "hippius":

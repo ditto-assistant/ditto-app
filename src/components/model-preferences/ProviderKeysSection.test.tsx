@@ -1,0 +1,88 @@
+/// <reference lib="dom" />
+import { flush } from "solid-js"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ProviderKeysSection } from "./ProviderKeysSection"
+import { openProviderKeys, providerKeysRevealPending } from "@/lib/providerKeys"
+import { beginHarnessSetup, clearHarnessSetup } from "@/lib/harnessSetupFlow"
+
+const mocks = vi.hoisted(() => ({
+  requestSettings: vi.fn(),
+  returnFromSettings: vi.fn(),
+}))
+
+vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
+  default: (props: { focusProvider?: string }) => (
+    <div data-focus={props.focusProvider ?? ""}>API keys content</div>
+  ),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "keys-user" }) }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "main",
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: mocks.requestSettings,
+  returnFromSettings: mocks.returnFromSettings,
+}))
+
+afterEach(() => {
+  cleanup()
+  clearHarnessSetup()
+})
+
+describe("ProviderKeysSection (DITTO-2127)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  it("holds the full key editor behind Your provider keys", () => {
+    render(() => <ProviderKeysSection />)
+    const disclosure = screen
+      .getByText("Your provider keys")
+      .closest("details")!
+    expect(disclosure).not.toHaveAttribute("open")
+    expect(disclosure).toContainElement(screen.getByText("API keys content"))
+  })
+
+  it("opens Models with the keys expanded and in view when asked", async () => {
+    render(() => <ProviderKeysSection />)
+    const disclosure = screen
+      .getByText("Your provider keys")
+      .closest("details")!
+    openProviderKeys()
+    flush()
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
+    await waitFor(() => expect(disclosure.open).toBe(true))
+    expect(disclosure.scrollIntoView).toHaveBeenCalled()
+    expect(providerKeysRevealPending()).toBe(false)
+    // Closing it again is the person's call; the request does not reopen it.
+    disclosure.open = false
+    flush()
+    expect(disclosure.open).toBe(false)
+  })
+
+  it("takes a coding task's execution-key setup and focuses its provider", () => {
+    beginHarnessSetup({
+      userId: "keys-user",
+      kgID: "main",
+      jobId: "job-1",
+      harness: "claude-code",
+      provider: "anthropic",
+    })
+    flush()
+    render(() => <ProviderKeysSection />)
+    expect(
+      screen.getByText("Your provider keys").closest("details")
+    ).toHaveAttribute("open")
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /Add the execution key for/
+    )
+    expect(screen.getByText("API keys content")).toHaveAttribute(
+      "data-focus",
+      "anthropic"
+    )
+  })
+})

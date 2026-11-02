@@ -23,7 +23,7 @@ import {
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -508,10 +508,7 @@ const DittoCodeTabContent: Component = () => {
                               variant="outline"
                               size="sm"
                               class="h-7"
-                              onClick={() => {
-                                setSettingsSurfaceTab("usage")
-                                requestSettings()
-                              }}
+                              onClick={openProviderKeys}
                             >
                               <KeyRound class="mr-1.5 h-3.5 w-3.5" />
                               <T>Configure</T>

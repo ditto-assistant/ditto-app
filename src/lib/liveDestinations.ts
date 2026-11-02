@@ -145,7 +145,8 @@ const TAB_DESTINATIONS: Record<
   },
   models: {
     label: "Models",
-    description: "Choose the AI models Ditto uses.",
+    description:
+      "Choose the AI models Ditto uses and manage your own provider keys.",
     aliases: ["model", "ai model", "llm", "choose model"],
   },
   instructions: {

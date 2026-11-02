@@ -113,7 +113,7 @@ describe("ModelBillingSource", () => {
     expect(mocks.mutate).not.toHaveBeenCalled()
   })
 
-  it("opens provider key setup in Usage and closes a containing picker without changing billing", () => {
+  it("opens provider key setup in Models and closes a containing picker without changing billing", () => {
     setup()
     const onConfigureKey = vi.fn()
     render(() => (
@@ -127,7 +127,8 @@ describe("ModelBillingSource", () => {
     fireEvent.click(keyButton())
     flush()
     expect(onConfigureKey).toHaveBeenCalledOnce()
-    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("usage")
+    // Provider keys live on Models now (DITTO-2127).
+    expect(mocks.requestSettings).toHaveBeenCalledExactlyOnceWith("models")
     expect(mocks.mutate).not.toHaveBeenCalled()
     expect(mocks.refetchKeys).not.toHaveBeenCalled()
   })

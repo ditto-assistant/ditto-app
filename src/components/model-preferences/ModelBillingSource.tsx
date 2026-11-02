@@ -2,7 +2,7 @@ import { Check } from "lucide-solid"
 import { Component, createSignal, createUniqueId, Show } from "solid-js"
 import { useUpdateUserKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useUser } from "@/hooks/useUser"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { msg, T, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import {
@@ -205,7 +205,7 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
             if (status()?.configured) void select("key")
             else {
               props.onConfigureKey?.()
-              requestSettings("usage")
+              openProviderKeys()
             }
           }}
         >
