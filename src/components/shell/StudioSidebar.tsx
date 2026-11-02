@@ -1,6 +1,6 @@
 import { FLAG_FOLD_THREADS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
-import { LogOut, Moon, Sun, UserRound } from "lucide-solid"
+import { LogOut, Megaphone, Moon, Sun, UserRound } from "lucide-solid"
 import { useAppearance } from "@/components/appearance-provider"
 import { brandPaletteFor, type Theme } from "@/lib/appearance"
 import { keyboardShortcut, shortcutDisplayParts } from "@/lib/keyboardShortcuts"
@@ -21,6 +21,7 @@ import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
+import { useStartFeedbackReport } from "@/hooks/useStartFeedbackReport"
 import { CodeSidebarPanel } from "@/components/code/CodeSidebarPanel"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
@@ -465,6 +466,7 @@ function StudioAccount(props: {
   const surfaces = useSurfaceCoordinator()
   const appearance = useAppearance()
   const { signOut } = useAuth()
+  const startFeedbackReport = useStartFeedbackReport()
   const dark = () => appearance.effectiveTheme() === "dark"
   const go = (action: () => void) => {
     action()
@@ -520,6 +522,12 @@ function StudioAccount(props: {
           <Show when={dark()} fallback={<T>Dark mode</T>}>
             <T>Light mode</T>
           </Show>
+        </DropdownMenuItem>
+        {/* Always reachable feedback (DITTO-1994): the same chat-drafted
+            report as Settings ▸ Feedback, reviewed before it is sent. */}
+        <DropdownMenuItem onSelect={() => go(startFeedbackReport)}>
+          <Megaphone size={16} aria-hidden="true" />
+          <T>Send feedback</T>
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut()}>
