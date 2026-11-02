@@ -791,7 +791,7 @@ describe("NewThreadModal", () => {
 
     expect(mockCreateThread).toHaveBeenCalledOnce()
     expect(mockCreateThread).toHaveBeenCalledWith(
-      expect.objectContaining({ allowedTools: [] })
+      expect.objectContaining({ allowedTools: [], welcome: true })
     )
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-123")
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
@@ -854,6 +854,7 @@ describe("NewThreadModal", () => {
           },
         ],
         allowedTools: [],
+        welcome: true,
       })
     )
   })
