@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { type Session, SessionSchema } from "@/api/sessions"
-import { foldedThreadMarkers } from "./foldedThreads"
+import { foldedThreadMarkers, isFoldedChat } from "./foldedThreads"
 
 const session = (over: Record<string, unknown>): Session =>
   SessionSchema.parse({
@@ -53,5 +53,23 @@ describe("foldedThreadMarkers", () => {
       session({ id: "kept" }),
     ])
     expect(markers.map((m) => m.threadId)).toEqual(["kept"])
+  })
+})
+
+describe("isFoldedChat", () => {
+  it("is a plain chat, which has a pill, and never a session, which has none", () => {
+    expect(isFoldedChat(session({}))).toBe(true)
+    expect(isFoldedChat(session({ threadKind: "mcp_session" }))).toBe(false)
+    expect(isFoldedChat(session({ threadKind: "router_session" }))).toBe(false)
+    expect(isFoldedChat(session({ threadKind: "main" }))).toBe(false)
+    expect(isFoldedChat(session({ type: "external" }))).toBe(false)
+    expect(
+      isFoldedChat(session({ metadata: { kind: "inference_endpoint" } }))
+    ).toBe(false)
+    // A deleted chat has no pill either.
+    expect(isFoldedChat(session({ status: "deleted" }))).toBe(false)
+    expect(isFoldedChat(session({ status: "archived" }))).toBe(true)
+    // A thread of unknown kind gets no pill, so it stays in the sidebar.
+    expect(isFoldedChat(session({ threadKind: undefined }))).toBe(false)
   })
 })

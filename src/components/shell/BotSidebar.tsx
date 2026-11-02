@@ -18,6 +18,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { FLAG_FOLD_THREADS } from "@/api/features"
+import { isFoldedChat } from "@/lib/foldedThreads"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
 import { useFeature } from "@/hooks/useFeatures"
 import { useChatSections } from "@/hooks/useChatSections"
@@ -135,6 +136,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const others = createMemo(() =>
     pane.others().filter((agent) => !archived().has(agent.id))
   )
+  const sessionById = createMemo(
+    () => new Map(threads.sessions().map((session) => [session.id, session]))
+  )
   const groupedAgents = createMemo(() => {
     const all = others()
     if (!sections.available())
@@ -142,8 +146,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     const entries = sections.sections().map((section) => ({
       id: section.id,
       name: section.name,
-      // Folded threads are pills in their agent's chat, not section rows.
-      threadIds: threadsFolded() ? [] : section.threadIds,
+      // Folded chats are pills in their agent's chat, not section rows. A
+      // section row whose thread has not loaded yet could be either, so it
+      // waits; sessions (MCP, coding clients) stay.
+      threadIds: threadsFolded()
+        ? section.threadIds.filter((id) => {
+            const session = sessionById().get(id)
+            return !!session && !isFoldedChat(session)
+          })
+        : section.threadIds,
       agents: sections.agentsAvailable()
         ? all.filter((agent) => section.agentIds.includes(agent.id))
         : [],
@@ -215,25 +226,22 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     }
   )
 
+  // Folded chats (DITTO-2110) live as pills in each agent's main chat, so
+  // under the flag an agent's rows are only its sessions (MCP, coding
+  // clients), which have no pill.
   const recent = createMemo(() =>
-    threadsFolded()
-      ? new Map<string, Session[]>()
-      : recentThreadsByAgent(
-          threads
-            .sessions()
-            .filter(
-              (session) => session.pinned || !sections.sectionOf(session.id)
-            ),
-          agents(),
-          Date.now(),
-          (agent) =>
-            agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
-        )
+    recentThreadsByAgent(
+      threads
+        .sessions()
+        .filter((session) => !(threadsFolded() && isFoldedChat(session)))
+        .filter((session) => session.pinned || !sections.sectionOf(session.id)),
+      agents(),
+      Date.now(),
+      (agent) =>
+        agent.kind === "main" ? MAIN_RECENT_LIMIT : AGENT_RECENT_LIMIT
+    )
   )
-  // Folded threads (DITTO-2110) live as pills in each agent's main chat, so
-  // the pane lists agents only.
-  const recentOf = (agent: ChatAgent): Session[] =>
-    threadsFolded() ? [] : (recent().get(agent.id) ?? [])
+  const recentOf = (agent: ChatAgent): Session[] => recent().get(agent.id) ?? []
 
   const mainThreadOf = (agent: ChatAgent): string =>
     agent.kind === "main" ? "main" : agent.mainThreadId || agent.id
@@ -504,11 +512,8 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     mainThreadId={main().mainThreadId || undefined}
                     onNavigate={props.onNavigate}
                     newThread={!threadsFolded()}
-                    onShowHistory={
-                      threadsFolded()
-                        ? undefined
-                        : () =>
-                            setSidebarDrill({ kind: "agent", agent: main() })
+                    onShowHistory={() =>
+                      setSidebarDrill({ kind: "agent", agent: main() })
                     }
                   />
                 </div>
@@ -703,14 +708,11 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                                 mainThreadId={agent().mainThreadId || undefined}
                                 onNavigate={props.onNavigate}
                                 newThread={!threadsFolded()}
-                                onShowHistory={
-                                  threadsFolded()
-                                    ? undefined
-                                    : () =>
-                                        setSidebarDrill({
-                                          kind: "agent",
-                                          agent: agent(),
-                                        })
+                                onShowHistory={() =>
+                                  setSidebarDrill({
+                                    kind: "agent",
+                                    agent: agent(),
+                                  })
                                 }
                                 onArchive={() => archiveAgent(agent())}
                                 sections={sections.sections()}
@@ -845,12 +847,14 @@ function BotThreads(props: {
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
-  // An agent's history is its main chat's pills under fold_threads
-  // (DITTO-2110); an app's chats and a coding client's live sessions stay.
+  // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
+  // main chat; its sessions (MCP, coding clients) and an app's chats stay.
   const rows = createMemo(() =>
     lane
       .sessions()
-      .filter(() => !(threadsFolded() && agent()))
+      .filter(
+        (session) => !(threadsFolded() && agent() && isFoldedChat(session))
+      )
       .filter(
         (session) =>
           session.status !== "archived" &&
@@ -948,17 +952,14 @@ function BotThreads(props: {
         </Show>
         <h3>{title()}</h3>
       </div>
-      {/* An agent drill lists no chats while folded: nothing to search. */}
-      <Show when={!threadsFolded() || !agent()}>
-        <input
-          class="bot-threads__search"
-          type="search"
-          value={search()}
-          placeholder={t(msg("Search chats"))}
-          aria-label={t(msg("Search {{name}} chats"), { name: title() })}
-          onInput={(event) => setSearch(event.currentTarget.value)}
-        />
-      </Show>
+      <input
+        class="bot-threads__search"
+        type="search"
+        value={search()}
+        placeholder={t(msg("Search chats"))}
+        aria-label={t(msg("Search {{name}} chats"), { name: title() })}
+        onInput={(event) => setSearch(event.currentTarget.value)}
+      />
       <Show when={harness()}>
         <RemoteSessions
           harness={harness()}
