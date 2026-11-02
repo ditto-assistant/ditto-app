@@ -8,10 +8,23 @@ import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
  * The Pixel capture that motivated this saw 147 -> 88 -> 52 -> 0 px.
  *
  * Each panel is sampled before it opens, while it is open and after it
- * closes. The context row (the chips a focus reveals) is sampled too and
- * reported, but it is part of the composer's in-flow shape by design.
+ * closes. The context row (the chips a focus reveals) is asserted too: since
+ * the owner's decision of 2026-11-01 it is an overlay over the bottom of the
+ * feed, so a focus no longer shrinks the feed (Stage 1 measured 792 -> 724).
+ * While it is shown the latest row must still end above it: the list
+ * reserves the room in its own padding, not in the scroller's height.
  */
-type Sample = { feed: number; layout: string | null; flow: string | null }
+type Sample = {
+  feed: number
+  layout: string | null
+  flow: string | null
+  /** Top of the visible context deck, or null when none is shown. */
+  deckTop: number | null
+  /** Bottom of the latest message row on screen. */
+  lastRowBottom: number | null
+  /** Top of the command region (the composer's top edge). */
+  composerTop: number | null
+}
 type Stages = { before: Sample; open: Sample; after: Sample }
 
 const SETTLE_MS = 400
@@ -19,12 +32,22 @@ const SETTLE_MS = 400
 const sample = (page: Page): Promise<Sample> =>
   page.evaluate(() => {
     const form = document.querySelector(".composer-form-body")
+    const deck = form?.querySelector<HTMLElement>(".composer-context-deck")
+    const deckShown = !!deck && getComputedStyle(deck).visibility === "visible"
+    const rows = document.querySelectorAll<HTMLElement>(
+      ".messages-scroll-view .message-pair"
+    )
+    const last = rows[rows.length - 1]
+    const region = document.querySelector<HTMLElement>(".mobile-command-region")
     return {
       feed:
         document.querySelector<HTMLElement>(".messages-scroll-view")
           ?.clientHeight ?? -1,
       layout: form?.getAttribute("data-v2-composer-layout") ?? null,
       flow: form?.getAttribute("data-v2-composer-flow") ?? null,
+      deckTop: deckShown ? deck!.getBoundingClientRect().top : null,
+      lastRowBottom: last ? last.getBoundingClientRect().bottom : null,
+      composerTop: region ? region.getBoundingClientRect().top : null,
     }
   })
 
@@ -96,7 +119,7 @@ export async function runComposerOverlayFeedHeight(
   const picker = page.locator(".composer-model-picker-panel")
   const results: Record<string, Stages> = {}
 
-  // Context row: the chips a focus reveals. Reported, not asserted.
+  // Context row: the chips a focus reveals.
   await composer.blur()
   const contextBefore = await settled(page)
   await composer.focus()
@@ -178,6 +201,7 @@ export async function runComposerOverlayFeedHeight(
     ])
   )
   const expectLayout: Record<string, string> = {
+    contextRow: "context",
     modelDrawer: "model",
     modelPicker: "picker",
     summary: "summary",
@@ -194,6 +218,17 @@ export async function runComposerOverlayFeedHeight(
     )
       failures.push(`${panel} changed the feed's height`)
   }
+  // The context row covers the bottom of the feed while it is shown; the
+  // latest row must end above it (the list's reserve), not under it.
+  const contextShown = results.contextRow!.open
+  if (
+    contextShown.deckTop !== null &&
+    contextShown.lastRowBottom !== null &&
+    contextShown.lastRowBottom > contextShown.deckTop + 1
+  )
+    failures.push(
+      `the latest row ends ${Math.round(contextShown.lastRowBottom - contextShown.deckTop)}px under the context row`
+    )
   if (summaryGeometry.top < summaryGeometry.headerBottom - 1)
     failures.push("summary overlay runs under the header")
   if (failures.length)

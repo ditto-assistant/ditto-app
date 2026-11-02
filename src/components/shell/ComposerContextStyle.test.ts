@@ -87,7 +87,9 @@ describe("V2 composer context style contract", () => {
     expect(mobile).toContain("grid-column: 1 / -1")
     expect(mobile).toContain("grid-row: 1")
     expect(styles).toMatch(
-      /\.composer-form-body:is\([^)]*data-v2-composer-layout="context"[^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
+      // The in-flow context row belongs to the flow (a code task's workspace
+      // chip), not to the focus-driven layout (DITTO-2108).
+      /\.composer-form-body:is\([^)]*data-v2-composer-flow="context"[^)]*data-v2-composer-layout="scroll"[^)]*\)\s*\{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
     )
     const scrollForm = ruleBody(
       styles,

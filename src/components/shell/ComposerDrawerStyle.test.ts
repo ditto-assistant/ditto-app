@@ -31,19 +31,35 @@ describe("V2 mobile composer drawer styles", () => {
     expect(styles).toMatch(
       /\.mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-rows: 0 auto;/
     )
+    // Only a row that is there regardless of focus is in flow (a code task's
+    // workspace chip); the composer's height follows the flow, not the layout.
     expect(styles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-layout="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+      /\.composer-form-body:is\([\s\S]*?\[data-v2-composer-flow="context"\],[\s\S]*?\[data-v2-composer-layout="scroll"\][\s\S]*?\) \{[\s\S]*?min-height: 108px !important;[\s\S]*?grid-template-rows: 52px auto;/
+    )
+    expect(styles).not.toMatch(
+      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="context"\],\s*\[data-v2-composer-layout="scroll"\]\s*\) \{\s*min-height: 108px/
+    )
+  })
+
+  it("overlays the focus-revealed context row on the feed and reserves room for it", () => {
+    // DITTO-2108, owner decision 2026-11-01.
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-v2-composer-flow="idle"\]\s*\.composer-context-deck \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 12px\);/
+    )
+    expect(styles).toMatch(
+      /\.product-shell:has\([\s\S]*?\.composer-form-body\[data-v2-composer-flow="idle"\]:not\([\s\S]*?\[data-v2-composer-layout="idle"\][\s\S]*?\)\s*\.messages-container \{\s*--chat-feed-bottom-reserve: calc\(18px \+ 48px\);/
     )
   })
 
   it("opens the model drawer, picker and summary above the composer, not inside it", () => {
-    // DITTO-2108: these layouts keep the composer's in-flow rows, so opening
-    // one never changes the transcript's height.
-    expect(styles).toMatch(
-      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="model"\],\s*\[data-v2-composer-layout="picker"\],\s*\[data-v2-composer-layout="summary"\]\s*\) \{\s*min-height: 108px !important;\s*grid-template-rows: 52px auto;/
+    // DITTO-2108: no layout sets the composer's height; the in-flow shape
+    // (data-v2-composer-flow) does, so opening one never changes the
+    // transcript's height.
+    expect(styles).not.toMatch(
+      /\.composer-form-body:is\(\s*\[data-v2-composer-layout="model"\],\s*\[data-v2-composer-layout="picker"\],\s*\[data-v2-composer-layout="summary"\]\s*\) \{\s*min-height/
     )
     expect(styles).toMatch(
-      /\.composer-form-body\[data-v2-composer-layout="summary"\]\[data-v2-composer-flow="summary-preview"\] \{\s*min-height: 100px !important;\s*grid-template-rows: 44px auto;/
+      /\.composer-form-body\[data-v2-composer-flow="summary-preview"\] \{\s*min-height: 100px !important;\s*grid-template-rows: 44px auto;/
     )
     expect(styles).toMatch(
       /:is\(\s*\.composer-model-drawer-panel,\s*\.composer-model-picker-panel,\s*\.composer-summary-panel\s*\) \{\s*position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);/

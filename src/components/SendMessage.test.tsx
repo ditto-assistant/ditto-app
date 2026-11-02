@@ -4721,10 +4721,11 @@ describe("SendMessage", () => {
       fireEvent.blur(textarea)
 
       expect(deck).toHaveAttribute("data-layout", "picker")
-      // The picker is an overlay: the composer keeps its context-row shape.
+      // The picker is an overlay over the context row, itself an overlay:
+      // the composer keeps its resting shape.
       expect(deck?.closest(".composer-form-body")).toHaveAttribute(
         "data-v2-composer-flow",
-        "context"
+        "idle"
       )
       expect(
         within(deck as HTMLElement).getByRole("button", {
@@ -4837,10 +4838,11 @@ describe("SendMessage", () => {
           fireEvent.click(trigger, { detail: 1 })
 
           expect(deck).toHaveAttribute("data-layout", "model")
-          // The drawer is an overlay: the composer keeps its context-row shape.
+          // The drawer is an overlay over the context row, itself an
+          // overlay: the composer keeps its resting shape.
           expect(deck.closest(".composer-form-body")).toHaveAttribute(
             "data-v2-composer-flow",
-            "context"
+            "idle"
           )
           expect(trigger).toHaveAttribute("aria-expanded", "true")
           expect(textarea).toHaveFocus()
@@ -5009,8 +5011,12 @@ describe("SendMessage", () => {
         fireEvent.click(trigger, { detail: 1 })
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context row it opened from.
-        expect(frame).toHaveAttribute("data-v2-composer-flow", "context")
+        // The summary is an overlay above the context row it opened from,
+        // which a compaction's resting row carries in flow.
+        expect(frame).toHaveAttribute(
+          "data-v2-composer-flow",
+          "summary-preview"
+        )
         expect(trigger.closest(".composer-context-panel")).toHaveAttribute(
           "data-active",
           "true"

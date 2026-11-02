@@ -3095,11 +3095,10 @@ export default function SendMessage(props: SendMessageProps) {
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
-  // The composer's in-flow shape: what its first row holds. Only this decides
-  // the composer's height. The model drawer, the model picker and the summary
-  // drawer are overlays above the composer (DITTO-2108), so opening one keeps
-  // this value and never changes the transcript's height.
-  const composerFlowLayout = createMemo<
+  // Which panel the deck shows at rest: the context chips while the
+  // composer is in use, the summary chip when there is a compaction, else
+  // nothing.
+  const composerDeckPanel = createMemo<
     "idle" | "context" | "summary-preview" | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
@@ -3117,6 +3116,20 @@ export default function SendMessage(props: SendMessageProps) {
         ? "summary-preview"
         : "idle"
   })
+  // The composer's in-flow shape. Only this decides the composer's height,
+  // and nothing a focus does changes it (DITTO-2108): the context chips a
+  // focus reveals are an overlay over the bottom of the feed on a phone, as
+  // the model drawer, the model picker and the summary are. A row is in flow
+  // only when it is there regardless of focus: a code task's workspace chip,
+  // or a chat's resting summary chip (whose row then carries the context
+  // chips while the composer is in use).
+  const composerFlowLayout = createMemo<
+    "idle" | "context" | "summary-preview" | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (codeComposerActive()) return "context"
+    return hasDrawerCompaction() ? "summary-preview" : "idle"
+  })
   // The flow shape plus the overlay that is open, if any. The device capture
   // and the stylesheet read these values from data-v2-composer-layout.
   const composerLayout = createMemo<
@@ -3132,13 +3145,13 @@ export default function SendMessage(props: SendMessageProps) {
     if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
     if (isMobileModelPickerOpen()) return "picker"
     if (isContextMenuOpen()) return "model"
-    return composerFlowLayout()
+    return composerDeckPanel()
   })
   // The context chips are the handle of every overlay opened from them, so
   // they stay on the deck while the drawer, picker or summary is open.
-  const isContextPanelVisible = () => composerFlowLayout() === "context"
+  const isContextPanelVisible = () => composerDeckPanel() === "context"
   const isSummaryPreviewVisible = () =>
-    composerFlowLayout() === "summary-preview"
+    composerDeckPanel() === "summary-preview"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
