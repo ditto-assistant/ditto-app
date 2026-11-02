@@ -466,7 +466,13 @@ function ConsentStatus(props: {
   onRetry: () => void
 }) {
   return (
-    <div id="welcome-consent-status" class="text-center text-xs leading-5">
+    // A fixed minimum height: the line swaps between states (loading, the
+    // hint, saving) and the buttons below must not jump under a finger
+    // that is already on its way to them.
+    <div
+      id="welcome-consent-status"
+      class="flex min-h-10 flex-col items-center justify-center text-center text-xs leading-5"
+    >
       <Switch>
         <Match when={props.saving || props.loading}>
           <p

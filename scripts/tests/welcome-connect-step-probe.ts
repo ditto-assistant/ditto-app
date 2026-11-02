@@ -324,6 +324,24 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
       !(await target.evaluate((e) => (e as HTMLButtonElement).disabled))
     )
       throw new Error(`the press point is covered by ${blocker}`)
+    // Record where the press actually landed, so a no-op can be told apart
+    // from a press the page never received.
+    await page.evaluate(() => {
+      const w = window as unknown as { __probeHits: string[] }
+      w.__probeHits = []
+      document.addEventListener(
+        "click",
+        (event) => {
+          const target = event.target as Element | null
+          w.__probeHits.push(
+            target?.closest("[data-testid]")?.getAttribute("data-testid") ??
+              target?.tagName ??
+              "?"
+          )
+        },
+        { capture: true }
+      )
+    })
     pressed = true
     if (options.isMobile) await page.touchscreen.tap(x, y)
     else await page.mouse.click(x, y)
@@ -347,6 +365,26 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     // Let scrolling and transitions settle so the screenshot shows the result.
     await page.waitForTimeout(600)
     await page.screenshot({ path: `${OUT}/${label}-after.png` })
+    const hits = await page
+      .evaluate(() =>
+        (
+          (window as unknown as { __probeHits?: string[] }).__probeHits ?? []
+        ).join(",")
+      )
+      .catch(() => "")
+    // Only diagnostic: does feedback arrive if we keep waiting?
+    let late = ""
+    if (!outcome) {
+      const started = Date.now()
+      while (Date.now() - started < 10_000) {
+        const seen = await visibleFeedback(page)
+        if (seen) {
+          late = `${Math.round((Date.now() - started) / 1000) + Math.round((testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS) / 1000)}s`
+          break
+        }
+        await page.waitForTimeout(250)
+      }
+    }
     const disabled = await target
       .evaluate((element) =>
         (element as HTMLButtonElement).disabled ? "disabled" : "enabled"
@@ -360,7 +398,7 @@ async function runCase(browser: Browser, name: ViewportName, testCase: Case) {
     record(
       outcome
         ? `${outcome}${retryable ? "" : " (but nothing can be pressed again)"}`
-        : `NO-OP: nothing visible in ${Math.round((testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS) / 1000)}s (button ${disabled}; consent box ${consentVisibleAtStart ? "on" : "off"} screen) [${account}]`,
+        : `NO-OP: nothing visible in ${Math.round((testCase.consent ? NETWORK_FEEDBACK_MS : FEEDBACK_MS) / 1000)}s (button ${disabled}; consent box ${consentVisibleAtStart ? "on" : "off"} screen; click reached ${hits || "nothing"}${late ? `; feedback appeared late: ${late}` : ""}) [${account}]`,
       !!outcome && !!retryable
     )
   } catch (error) {
