@@ -39,7 +39,11 @@ describe("AgentAvatar", () => {
       }
     )
     const { container } = render(() => (
-      <AgentAvatar agent={agent({ id: "main", kind: "main" })} size={40} working />
+      <AgentAvatar
+        agent={agent({ id: "main", kind: "main" })}
+        size={40}
+        working
+      />
     ))
     const root = container.querySelector(".agent-avatar")!
     expect(root.getAttribute("data-motion")).toBe("running")
