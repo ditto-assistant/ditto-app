@@ -43,6 +43,13 @@ describe("workingAgentIds", () => {
     expect(workingAgentIds(["stranger"], [], agents).size).toBe(0)
   })
 
+  it("trusts the agent the server named for an unloaded thread", () => {
+    const working = workingAgentIds(["unloaded"], [], agents, (id) =>
+      id === "unloaded" ? "research" : undefined
+    )
+    expect([...working]).toEqual(["research"])
+  })
+
   it("maps a main-agent thread recorded as agentId main", () => {
     const working = workingAgentIds(["t1"], [session("t1", "main")], agents)
     expect([...working]).toEqual(["main-uuid"])

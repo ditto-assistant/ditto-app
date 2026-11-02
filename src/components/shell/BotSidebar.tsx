@@ -110,12 +110,18 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const modal = useModal()
-  const { isThreadStreaming, streamingThreadIds } = useThreadStreaming()
+  const { isThreadStreaming, streamingThreadIds, threadAgentId } =
+    useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
   // Every agent with a reply in flight animates, not just the open one.
   const working = createMemo(() =>
-    workingAgentIds(streamingThreadIds(), threads.sessions(), agents())
+    workingAgentIds(
+      streamingThreadIds(),
+      threads.sessions(),
+      agents(),
+      threadAgentId
+    )
   )
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()

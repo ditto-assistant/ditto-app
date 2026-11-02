@@ -12,7 +12,8 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
  */
 export function useThreadStreaming() {
   const { isSessionStreaming, streamingSessionIds } = useConversationHistory()
-  const { isThreadWaiting, waitingThreadIds } = useComposeContext()
+  const { isThreadWaiting, waitingThreadIds, threadAgentId } =
+    useComposeContext()
 
   /** Reactive: `id` is a session id ("main" for Main Ditto). */
   const isThreadStreaming = (id: string): boolean =>
@@ -23,5 +24,5 @@ export function useThreadStreaming() {
     ...new Set([...streamingSessionIds(), ...waitingThreadIds()]),
   ]
 
-  return { isThreadStreaming, streamingThreadIds }
+  return { isThreadStreaming, streamingThreadIds, threadAgentId }
 }

@@ -94,8 +94,11 @@ interface ComposeContextType {
    * several agents can be waiting/streaming at once while the user views a
    * different thread. `isThreadWaiting(id)` is reactive.
    */
-  setThreadWaiting: (id: string, waiting: boolean) => void
+  /** `agentId` is the thread's chat agent when the server named it. */
+  setThreadWaiting: (id: string, waiting: boolean, agentId?: string) => void
   isThreadWaiting: (id: string) => boolean
+  /** The chat agent a waiting thread belongs to, when the server named it. */
+  threadAgentId: (id: string) => string | undefined
   isAnyThreadWaiting: () => boolean
   /** Every thread id currently waiting on a reply. Reactive. */
   waitingThreadIds: () => string[]
@@ -127,11 +130,19 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [waitingByAgentId, setWaitingByAgentId] = createStore<
     Record<string, boolean>
   >({})
-  const setThreadWaiting = (id: string, waiting: boolean) => {
+  const [agentByThread, setAgentByThread] = createStore<
+    Record<string, string>
+  >({})
+  const setThreadWaiting = (id: string, waiting: boolean, agentId?: string) => {
     setWaitingByAgentId((state) => {
       state[id] = waiting
     })
+    if (agentId && agentByThread[id] !== agentId)
+      setAgentByThread((state) => {
+        state[id] = agentId
+      })
   }
+  const threadAgentId = (id: string) => agentByThread[id]
   const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   const isAnyThreadWaiting = () =>
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
@@ -448,6 +459,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setDepartingPrompt,
         setThreadWaiting,
         isThreadWaiting,
+        threadAgentId,
         isAnyThreadWaiting,
         waitingThreadIds,
         registerSubmitCallback,

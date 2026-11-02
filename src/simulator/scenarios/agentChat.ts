@@ -17,6 +17,7 @@ import {
 } from "@omniaura/scenario-sim"
 import {
   addSimulatorPartsConversation,
+  simulatorChatAgentRows,
   simulatorSessions,
 } from "@/simulator/mockChatState"
 import {
@@ -1146,6 +1147,15 @@ function routerTurn(
   return { streamID, pairID }
 }
 
+/** The agents `agentsWorking` puts to work when none are named. */
+const WORKING_AGENTS = [
+  "main",
+  "sim-chat-agent",
+  "sim-chat-agent-ops",
+  "sim-chat-agent-planning",
+  "sim-chat-agent-empty",
+]
+
 const actions: ScenarioDefinition["actions"] = {
   /**
    * Play one Ditto Router turn on a code task's thread (a task's run, no
@@ -1162,6 +1172,38 @@ const actions: ScenarioDefinition["actions"] = {
       chunkMs:
         typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
     }),
+  /**
+   * Several agents busy at once, announced the way the backend does it: one
+   * `prompt.status` per agent's main thread on the personal topic, naming the
+   * chat agent. `{ agents?: string[], working?: boolean }`; they stay busy
+   * until called again with `working: false`.
+   */
+  agentsWorking: ({ args, streams }) => {
+    const ids = Array.isArray(args.agents)
+      ? args.agents.map(String)
+      : WORKING_AGENTS
+    const working = args.working !== false
+    const announced: string[] = []
+    for (const id of ids) {
+      const row = simulatorChatAgentRows.find((agent) => agent.id === id)
+      if (!row) continue
+      const sessionID = row.kind === "main" ? "main" : row.mainThreadId
+      streams.publish(userTopic(SIMULATOR_USER_ID), {
+        type: "prompt.status",
+        agentID: sessionID,
+        chatAgentID: row.id,
+        authorUID: SIMULATOR_USER_ID,
+        data: {
+          isStreaming: working,
+          sessionID,
+          authorUID: SIMULATOR_USER_ID,
+          graphID: "",
+        },
+      })
+      announced.push(row.id)
+    }
+    return { working, agents: announced }
+  },
   /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
   dropSocket: ({ streams }) => ({
     dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),

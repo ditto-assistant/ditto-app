@@ -174,12 +174,14 @@ export function recentThreadsByAgent(
  * per-thread streaming signal (a local turn, or the chat socket's
  * stream.start / prompt.status frames). Every match counts, so five busy
  * agents are five working avatars. A thread that is not in the loaded page
- * still resolves when it is an agent's main thread.
+ * resolves through the frame's chatAgentID or as an agent's main thread.
  */
 export function workingAgentIds(
   threadIds: readonly string[],
   sessions: readonly Session[],
-  agents: readonly ChatAgent[]
+  agents: readonly ChatAgent[],
+  /** The agent the server named for a thread, when it did. */
+  agentOf: (threadId: string) => string | undefined = () => undefined
 ): Set<string> {
   const working = new Set<string>()
   if (threadIds.length === 0) return working
@@ -192,7 +194,10 @@ export function workingAgentIds(
   const sessionById = new Map(sessions.map((session) => [session.id, session]))
   for (const id of threadIds) {
     const session = sessionById.get(id)
-    let owner = byThread.get(id) ?? (session ? sessionAgentId(session) : id)
+    let owner =
+      agentOf(id) ??
+      byThread.get(id) ??
+      (session ? sessionAgentId(session) : id)
     if (main && owner === "main") owner = main.id
     if (agentIds.has(owner)) working.add(owner)
   }
