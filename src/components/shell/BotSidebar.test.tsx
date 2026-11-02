@@ -4,6 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import BotSidebar from "./BotSidebar"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { setSidebarDrill } from "./agentPane"
 
 const agent = (id: string, extra: Partial<ChatAgent> = {}): ChatAgent => ({
@@ -45,6 +49,7 @@ const mocks = vi.hoisted(() => ({
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   sessions: [] as Session[],
+  surface: "chat",
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   openMainChat: vi.fn(),
@@ -114,7 +119,9 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openNewChat: mocks.openNewChat,
   }),
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => "chat" }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.surface,
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({ isThreadStreaming: () => false }),
 }))
@@ -452,6 +459,20 @@ describe("BotSidebar", () => {
     expect(ditto.textContent).toContain("ditto-today")
     fireEvent.click(screen.getByRole("button", { name: /^ops-today/ }))
     expect(mocks.openThread).toHaveBeenCalledWith("ops-today")
+  })
+
+  it("marks Ditto current on a Main draft, as when Main does not exist yet", () => {
+    mocks.surface = "new-chat"
+    startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
+    try {
+      render(() => <BotSidebar />)
+      expect(
+        screen.getByRole("button", { name: /^Ditto Your main/ })
+      ).toHaveAttribute("aria-current", "page")
+    } finally {
+      clearPendingAgentThread()
+      mocks.surface = "chat"
+    }
   })
 
   it("gives agent names the row: no + beside them, no All Ditto chats link", () => {

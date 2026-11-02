@@ -220,7 +220,7 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     if (
       agent.kind === "main" &&
       mainSurface() === "new-chat" &&
-      pendingAgentThread()?.continueMain
+      pendingAgentThread()?.main
     )
       return true
     if (!onChat()) return false
