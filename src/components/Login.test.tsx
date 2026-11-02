@@ -329,6 +329,30 @@ describe("Login", () => {
     ).toBeInTheDocument()
   })
 
+  it("asks for the account to add when an MCP account link sent the user here", () => {
+    mocks.pathname = "/login"
+    mocks.searchParams = {
+      authReason: "signed-out",
+      redirect: "/device?code=ABCD-1234&intent=mcp_link&client=ditto-mcp",
+    }
+    render(() => <Login />)
+
+    expect(
+      screen.getByRole("heading", { name: "Link a Ditto account" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Sign in to the account you want to add/)
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/your terminal/)).not.toBeInTheDocument()
+
+    cleanup()
+    mocks.pathname = "/signup"
+    render(() => <Login />)
+    expect(
+      screen.getByText(/Create the account you want to add/)
+    ).toBeInTheDocument()
+  })
+
   it("offers the accounts already signed in on this device", async () => {
     // Mid "Add account": the active slot is a fresh, empty session.
     mocks.activeAccountID = "adding"

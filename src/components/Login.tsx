@@ -54,7 +54,7 @@ import { Wordmark } from "@/components/shell/Brand"
 import "@/components/shell/auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
-import { deviceFunnelLabel } from "@/lib/deviceFunnel"
+import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
@@ -256,6 +256,10 @@ const Login = () => {
   // the device code itself is only looked up once they are signed in.
   const cliConnectLabel = createMemo(() =>
     deviceFunnelLabel(postLoginDestination)
+  )
+  // An MCP connection's link_account sends the account to add here first.
+  const accountLink = createMemo(
+    () => deviceFunnelIntent(postLoginDestination) === "mcp_link"
   )
   const templateSignup = createMemo(() =>
     isGoogleDocsNotionDestination(postLoginDestination)
@@ -1332,6 +1336,8 @@ const Login = () => {
                 <T>
                   Join <Var>{joinCompanyName()}</Var>
                 </T>
+              ) : accountLink() ? (
+                <T>Link a Ditto account</T>
               ) : cliConnectLabel() ? (
                 <T>
                   Connect <Var>{cliConnectLabel()}</Var>
@@ -1353,6 +1359,16 @@ const Login = () => {
                 <T>
                   Create an account or sign in to join{" "}
                   <Var>{joinCompanyName()}</Var> on Ditto.
+                </T>
+              ) : accountLink() && isCreatingAccount() ? (
+                <T>
+                  Create the account you want to add to your Ditto MCP
+                  connection, then approve the link.
+                </T>
+              ) : accountLink() ? (
+                <T>
+                  Sign in to the account you want to add to your Ditto MCP
+                  connection, then approve the link.
                 </T>
               ) : cliConnectLabel() && isCreatingAccount() ? (
                 <T>
