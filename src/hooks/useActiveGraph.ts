@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { type Accessor, createEffect, createMemo } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
@@ -104,7 +105,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       return false
     }
     return !findKnowledgeGraphByAlias(
-      queryData(accessible)?.knowledgeGraphs ?? [],
+      untrackedQueryData(accessible)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -157,7 +158,14 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         ready: false,
       }
     }
-    const list = queryData(accessible)?.knowledgeGraphs ?? []
+    // Read the access list untracked (DITTO-2142). This memo runs inside every
+    // space switch, and the switch mounts readers that refetch an access list
+    // older than ACCESS_REMOUNT_FRESH_MS. A tracked `.data` read of that
+    // refetching query went pending under the switch's navigation and never
+    // settled: the URL changed, the app stayed on the old space and every
+    // later switch was ignored until a reload. `dataUpdatedAt`/`status`/
+    // `fetchStatus` still recompute this when the refetched answer lands.
+    const list = untrackedQueryData(accessible)?.knowledgeGraphs ?? []
     let match = findKnowledgeGraphByAlias(list, requestedAlias)
     if (!match && shouldResolveRedirect()) {
       if (redirected.isPending) {
