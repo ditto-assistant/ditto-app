@@ -484,7 +484,9 @@ describe("BotSidebar", () => {
     expect(
       screen.queryByRole("list", { name: "Recent Ops agent chats" })
     ).toBeNull()
-    expect(screen.queryByRole("list", { name: "Recent Ditto chats" })).toBeNull()
+    expect(
+      screen.queryByRole("list", { name: "Recent Ditto chats" })
+    ).toBeNull()
     expect(screen.queryByRole("button", { name: /^ops-today/ })).toBeNull()
     expect(screen.queryByRole("button", { name: /^New thread in/ })).toBeNull()
     expect(screen.queryByRole("button", { name: "Ops agent chats" })).toBeNull()
@@ -493,9 +495,7 @@ describe("BotSidebar", () => {
   })
 
   it("keeps thread rows and New Thread with threads not folded", () => {
-    mocks.sessions = [
-      thread("ops-pinned", { agentId: "ops", pinned: true }),
-    ]
+    mocks.sessions = [thread("ops-pinned", { agentId: "ops", pinned: true })]
     render(() => <BotSidebar />)
     expect(
       screen.getByRole("list", { name: "Recent Ops agent chats" })
