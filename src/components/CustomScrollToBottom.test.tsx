@@ -44,6 +44,12 @@ function setScrollGeometry(
   })
 }
 
+/** A scroll the reader makes themselves: a wheel tick, then its scroll. */
+function readerScroll(element: HTMLElement) {
+  element.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
+  element.dispatchEvent(new Event("scroll"))
+}
+
 function flushRaf() {
   while (rafQueue.size > 0) flushNextRaf()
 }
@@ -210,7 +216,7 @@ describe("CustomScrollToBottom", () => {
     const write = vi.spyOn(scrollView, "scrollTop", "set")
     try {
       // Input callers still check synchronously; only the RO delivery defers.
-      scrollView.dispatchEvent(new Event("scroll"))
+      readerScroll(scrollView)
       flush()
       expect(atTop).toHaveBeenLastCalledWith(false)
       expect(controls.mock.lastCall?.[0]?.visible).toBe(true)
@@ -480,26 +486,98 @@ describe("CustomScrollToBottom", () => {
     expect(scrollView).not.toBeNull()
     setScrollGeometry(scrollView!, state)
 
-    scrollView!.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView!)
     state.scrollTop = 900
-    scrollView!.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView!)
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(true)
     expect(container.querySelector(".follow-button")).toBeNull()
 
     state.scrollTop = 1020
-    scrollView!.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView!)
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(true)
     expect(container.querySelector(".follow-button")).toBeNull()
 
     state.scrollTop = 1800
-    scrollView!.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView!)
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(false)
+  })
+
+  it("does not flash the jump control for layout the reader did not cause", async () => {
+    vi.useFakeTimers()
+    try {
+      const state = { scrollTop: 1800, scrollHeight: 2400, clientHeight: 600 }
+      const visible: boolean[] = []
+      const { container } = render(() => (
+        <CustomScrollToBottom
+          scrollViewClassName="messages-scroll-view"
+          externalScrollControl
+          onScrollControlChange={(control) => {
+            if (control) visible.push(control.visible)
+          }}
+        >
+          <div>Chat</div>
+        </CustomScrollToBottom>
+      ))
+      const scrollView = container.querySelector<HTMLElement>(
+        ".messages-scroll-view"
+      )!
+      setScrollGeometry(scrollView, state)
+
+      // A send appends the prompt, then the follow-scroll lands; the buffer
+      // collapse at the end of a reply alternates the same way frame by frame.
+      for (let frame = 0; frame < 6; frame++) {
+        state.scrollHeight = frame % 2 === 0 ? 3200 : 2400
+        scrollView.dispatchEvent(new Event("scroll"))
+        await Promise.resolve()
+        vi.advanceTimersByTime(16)
+      }
+      vi.advanceTimersByTime(1_000)
+      await Promise.resolve()
+
+      expect(visible).not.toContain(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("shows the jump control once an away state the reader did not cause settles", async () => {
+    vi.useFakeTimers()
+    try {
+      const state = { scrollTop: 1800, scrollHeight: 2400, clientHeight: 600 }
+      let visible: boolean | undefined
+      const { container } = render(() => (
+        <CustomScrollToBottom
+          scrollViewClassName="messages-scroll-view"
+          externalScrollControl
+          onScrollControlChange={(control) => {
+            visible = control?.visible
+          }}
+        >
+          <div>Chat</div>
+        </CustomScrollToBottom>
+      ))
+      const scrollView = container.querySelector<HTMLElement>(
+        ".messages-scroll-view"
+      )!
+      setScrollGeometry(scrollView, state)
+
+      state.scrollHeight = 3200
+      scrollView.dispatchEvent(new Event("scroll"))
+      await Promise.resolve()
+      expect(visible).toBe(false)
+
+      vi.advanceTimersByTime(200)
+      await Promise.resolve()
+      expect(visible).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("updates the external jump control when streamed text changes overflow", async () => {
@@ -542,7 +620,9 @@ describe("CustomScrollToBottom", () => {
       state.scrollHeight = 1400
       state.scrollTop = 500
       notifyMutation([], {} as MutationObserver)
-      vi.advanceTimersByTime(80)
+      // The 80 ms mutation debounce, then the jump control's settle window:
+      // nothing the reader did moved them away.
+      vi.advanceTimersByTime(80 + 200)
       await Promise.resolve()
 
       expect(observedOptions.characterData).toBe(true)
@@ -652,7 +732,7 @@ describe("CustomScrollToBottom", () => {
 
     // Reading higher up: the last message is below the viewport.
     state.scrollTop = 500
-    scrollView.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView)
     await Promise.resolve()
     expect(visible).toBe(true)
 
@@ -660,7 +740,7 @@ describe("CustomScrollToBottom", () => {
     // collapsing) scrolls nothing, so only the list's border box says so.
     list.style.setProperty("--gesture-buffer", "0px")
     state.scrollTop = 1000
-    scrollView.dispatchEvent(new Event("scroll"))
+    readerScroll(scrollView)
     await Promise.resolve()
     expect(visible).toBe(true)
     state.scrollHeight = 1600
