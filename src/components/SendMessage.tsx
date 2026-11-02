@@ -3560,23 +3560,21 @@ export default function SendMessage(props: SendMessageProps) {
   // the row as queued even after prompt.status has already moved the composer
   // into a streaming state.
   createEffect(
-    () => [
-      activeQueueState(),
-      activeAgentId(),
-      locallyRunningQueueMessageRefs(),
-      locallyCompletedQueueMessageRefs(),
-    ],
-    () => {
-      const state = activeQueueState()
-      const stateAgentID = state?.agentID ?? activeAgentId()
-      const localIDs = queueRefIDsForAgent(
+    () =>
+      [
+        activeQueueState(),
+        activeAgentId(),
         locallyRunningQueueMessageRefs(),
-        stateAgentID
-      )
-      const completedIDs = queueRefIDsForAgent(
         locallyCompletedQueueMessageRefs(),
-        stateAgentID
-      )
+      ] as const,
+    // Use the values the compute read: re-reading the queue query here, in
+    // the callback, threw PENDING_ASYNC_UNTRACKED_READ while it was pending
+    // (a remote stream starting on a thread whose queue had not loaded) and
+    // the feed's error boundary replaced the conversation.
+    ([state, agentID, runningRefs, completedRefs]) => {
+      const stateAgentID = state?.agentID ?? agentID
+      const localIDs = queueRefIDsForAgent(runningRefs, stateAgentID)
+      const completedIDs = queueRefIDsForAgent(completedRefs, stateAgentID)
       if (!state || (localIDs.length === 0 && completedIDs.length === 0)) return
       const existingIDs = new Set(state.items.flatMap(queueRowIDs))
       const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
