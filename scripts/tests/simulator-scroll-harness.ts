@@ -41,7 +41,6 @@ declare global {
   }
 }
 
-
 type ScrollReading =
   | {
       scrollTop: number
