@@ -1162,8 +1162,8 @@ function ShellHeader(props: {
         temporary: "Temporary chat",
         // Desktop renders SettingsHeaderSwitcher for these three instead.
         settings: "Settings",
-        ai: "Agents & AI",
-        connections: "Connections",
+        ai: "Customize",
+        connections: "Customize",
         archived: "Archive",
       }[surface]
     }

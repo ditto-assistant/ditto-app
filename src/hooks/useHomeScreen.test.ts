@@ -540,7 +540,8 @@ describe("configuration destination ownership", () => {
     expect(getLastNavigationSpaceTab("settings")).toBe("general")
     requestAI("storage")
     flush()
-    expect(settingsSurfaceTab()).toBe("agents")
+    // Customize's default tab: the first of its Ditto group (DITTO-2122).
+    expect(settingsSurfaceTab()).toBe("instructions")
     expect(mainSurface()).toBe("ai")
   })
 

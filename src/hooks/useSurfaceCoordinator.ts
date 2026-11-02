@@ -57,7 +57,6 @@ export type PrimarySurfaceDestination =
   | "studio"
   | "temporary"
   | "ai"
-  | "connections"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
@@ -354,9 +353,6 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         break
       case "ai":
         openAI()
-        break
-      case "connections":
-        openConnections()
         break
     }
   }

@@ -49,20 +49,13 @@ async function assertSingleDirectory(page: Page) {
     exact: true,
   })
   assert(
-    (await primary.getByRole("link").count()) === 6 &&
+    (await primary.getByRole("link").count()) === 5 &&
       (await primary
         .getByRole("link", { name: "Chats", exact: true })
         .count()) === 1,
-    "Primary navigation must contain six destination links including Chats"
+    "Primary navigation must contain five destination links including Chats"
   )
-  for (const name of [
-    "Chats",
-    "Library",
-    "Agents & AI",
-    "Connections",
-    "Friends",
-    "Temporary",
-  ])
+  for (const name of ["Chats", "Library", "Customize", "Friends", "Temporary"])
     await primary.getByRole("link", { name, exact: true }).waitFor()
   assert(
     (await menu(page)

@@ -142,13 +142,7 @@ describe("settingsNavItems", () => {
     const expected: Record<SettingsSection, string[]> = {
       Account: ["general", "friends", "usage", "referrals"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": [
-        "instructions",
-        "groups",
-        "agents",
-        "workflows",
-        "models",
-      ],
+      Ditto: ["instructions", "groups", "agents", "workflows", "models"],
       Connections: [
         "apps",
         "ditto-code",
@@ -172,7 +166,7 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual([
       "Account",
       "Preferences",
-      "Agents & AI",
+      "Ditto",
       "Connections",
       "Data & Privacy",
       "Advanced",
@@ -503,10 +497,10 @@ describe("primary space navigation", () => {
       expect(ids).not.toContain(tab)
     }
   })
-  it("orders real AI and Connections pages and preserves feature gates", () => {
+  it("orders Customize's Ditto and Connections pages and preserves feature gates", () => {
     expect(
       visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
-    ).toEqual(["agents", "groups", "workflows", "models", "instructions"])
+    ).toEqual(["instructions", "groups", "models", "workflows", "agents"])
     expect(
       visibleNavigationSpaceItems("connections", () => false).map(
         (item) => item.id
