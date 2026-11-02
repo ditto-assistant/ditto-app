@@ -1,4 +1,4 @@
-import type { Page } from "playwright"
+import type { CDPSession, Page } from "playwright"
 
 /**
  * DITTO-2108 stage 3: one row per turn, and finished markdown stays mounted.
@@ -20,6 +20,10 @@ import type { Page } from "playwright"
  * It also records long tasks (PerformanceObserver "longtask") from Send to
  * the end of the stream, the cost of rendering the growing reply. Run with
  * SCROLL_HARNESS_CPU_THROTTLE=4 for the comparable figure.
+ *
+ * TURN_ROW_PROFILE=1 also records a CPU profile from Send to the end of the
+ * stream and reports the functions with the most self time, to attribute the
+ * long tasks.
  *
  * The reply is scripted (`window.__dittoSimReplyMarkdown`, read by the
  * simulator's agent-chat world); the stream rate is the simulator's (24
@@ -182,6 +186,13 @@ export async function runTurnRowIdentity(
     }
   })
 
+  let profiler: CDPSession | undefined
+  if (process.env.TURN_ROW_PROFILE) {
+    profiler = await page.context().newCDPSession(page)
+    await profiler.send("Profiler.enable")
+    await profiler.send("Profiler.setSamplingInterval", { interval: 200 })
+    await profiler.send("Profiler.start")
+  }
   const prompt = `Row identity ${viewportId} ${Date.now()}`
   await composer.fill(prompt)
   const send = page.locator('button[aria-label="Send message"]').first()
@@ -236,6 +247,7 @@ export async function runTurnRowIdentity(
   await page.evaluate(() => {
     window.__turnRowProbe!.doneAt = performance.now()
   })
+  const hotspots = profiler ? await topSelfTime(profiler) : undefined
   // The deferred id swap and the post-turn refetch.
   await page.waitForTimeout(2_500)
 
@@ -311,8 +323,42 @@ export async function runTurnRowIdentity(
       (swap) => `${swap.node}@${Math.round(swap.t)}`
     ),
     cpuThrottle: Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "1") || 1,
+    ...(hotspots ? { hotspots } : {}),
   }
   if (failures.length > 0)
     throw new Error(`${failures.join("; ")}: ${JSON.stringify(metrics)}`)
   return metrics
+}
+
+type ProfileNode = {
+  id: number
+  callFrame: { functionName: string; url: string; lineNumber: number }
+}
+type Profile = {
+  nodes: ProfileNode[]
+  samples: number[]
+  timeDeltas: number[]
+}
+
+/** The 15 functions with the most self time, in ms, from the CPU profile. */
+async function topSelfTime(profiler: CDPSession): Promise<string[]> {
+  const { profile } = (await profiler.send("Profiler.stop")) as unknown as {
+    profile: Profile
+  }
+  const byNode = new Map(profile.nodes.map((node) => [node.id, node]))
+  const self = new Map<string, number>()
+  profile.samples.forEach((id, index) => {
+    const frame = byNode.get(id)?.callFrame
+    if (!frame) return
+    const file = frame.url.split("/").pop() ?? ""
+    const key = `${frame.functionName || "(anonymous)"} ${file}:${frame.lineNumber + 1}`
+    self.set(key, (self.get(key) ?? 0) + (profile.timeDeltas[index] ?? 0))
+  })
+  return [...self.entries()]
+    .filter(
+      ([key]) => !key.startsWith("(idle)") && !key.startsWith("(program)")
+    )
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 15)
+    .map(([key, us]) => `${Math.round(us / 1000)}ms ${key}`)
 }
