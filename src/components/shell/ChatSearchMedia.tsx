@@ -13,6 +13,7 @@ import {
   searchChatMessages,
 } from "@/lib/chatSearch"
 import { queryData } from "@/lib/queryData"
+import { scrollGuardedTo } from "@/lib/scroll-reset-guard"
 import { formatChatTimestamp } from "@/lib/time"
 import {
   type ChatSearchMediaTab,
@@ -23,6 +24,9 @@ import {
 } from "./chatSearchRequest"
 import "./ChatSearchMedia.css"
 
+// Room above a revealed message so it does not sit under the feed's edge.
+const REVEAL_MARGIN_PX = 16
+
 /**
  * Brings the matched side of a message in the open chat into view and marks
  * it briefly. A whole pair can be taller than the feed, so the prompt or the
@@ -32,17 +36,22 @@ export function revealChatMessage(
   messageId: string,
   role: ChatSearchHit["role"] = "assistant"
 ): boolean {
-  const pair = document.querySelector<HTMLElement>(
-    `.messages-scroll-view [data-message-id="${CSS.escape(messageId)}"]`
+  const scroller = document.querySelector<HTMLElement>(".messages-scroll-view")
+  const pair = scroller?.querySelector<HTMLElement>(
+    `[data-message-id="${CSS.escape(messageId)}"]`
   )
-  if (!pair) return false
+  if (!scroller || !pair) return false
   const row =
     pair.querySelector<HTMLElement>(
       role === "user"
         ? ".chat-message-row.is-user"
         : ".chat-message-row:not(.is-user)"
     ) ?? pair
-  row.scrollIntoView({ block: "start", behavior: "smooth" })
+  // The feed's reset guard would put a reveal of the first message (scrolled
+  // to the top) back where the reader was, so it is told this is on purpose.
+  const offset =
+    row.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  scrollGuardedTo(scroller, scroller.scrollTop + offset - REVEAL_MARGIN_PX)
   row.classList.add("is-search-target")
   setTimeout(() => row.classList.remove("is-search-target"), 1600)
   return true

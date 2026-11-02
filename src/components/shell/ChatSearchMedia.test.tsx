@@ -95,7 +95,8 @@ describe("ChatSearchMedia", () => {
     document.body.append(feed)
     // The matched prompt is revealed, not the whole (possibly tall) pair.
     const row = feed.querySelector<HTMLElement>(".is-user")!
-    row.scrollIntoView = vi.fn()
+    feed.getBoundingClientRect = () => ({ top: 48 }) as DOMRect
+    row.getBoundingClientRect = () => ({ top: 348 }) as DOMRect
     const onReveal = vi.fn()
 
     render(() => (
@@ -113,7 +114,7 @@ describe("ChatSearchMedia", () => {
     const hit = screen.getByRole("button", { name: /seal invoices/i })
     expect(hit.querySelector("mark")).toHaveTextContent("seal")
     fireEvent.click(hit)
-    expect(row.scrollIntoView).toHaveBeenCalled()
+    expect(feed.scrollTop).toBe(284)
     expect(row).toHaveClass("is-search-target")
     expect(onReveal).toHaveBeenCalled()
   })
