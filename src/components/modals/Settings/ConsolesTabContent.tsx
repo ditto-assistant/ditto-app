@@ -1,6 +1,7 @@
 import {
   CompaniesSettings,
   DeveloperSettings,
+  McpSettings,
 } from "@/components/shell/AppIcons"
 import { BrandIcon } from "@/components/shell/Brand"
 import {
@@ -9,6 +10,7 @@ import {
   SettingsIntro,
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { serviceURL } from "@/lib/previewEnvironment"
 
@@ -61,7 +63,7 @@ export default function ConsolesTabContent() {
           description={
             <T>
               Ditto Router endpoints and keys, apps and Sign in with Ditto,
-              dedicated Dittos, agents and MCP keys.
+              dedicated Dittos, agents, and organization and endpoint keys.
             </T>
           }
           icon={<DeveloperSettings size={16} />}
@@ -75,6 +77,20 @@ export default function ConsolesTabContent() {
           target="_blank"
           rel="noopener noreferrer"
           ariaLabel={t(msg("Open the Developer console in a new tab"))}
+        />
+        {/* Personal MCP keys have one home, beside the servers they unlock
+            (DITTO-2128); the Developer console links back here for them. */}
+        <SettingsActionRow
+          title={<T>Your MCP keys</T>}
+          description={
+            <T>
+              Personal keys for Codex, Claude Code, Cursor and other MCP clients
+              are managed in Customize, under MCP servers & tools.
+            </T>
+          }
+          icon={<McpSettings size={16} />}
+          onActivate={() => requestSettings("mcp")}
+          ariaLabel={t(msg("Manage your MCP keys"))}
         />
       </SettingsGroup>
     </SettingsPage>
