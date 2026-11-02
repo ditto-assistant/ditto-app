@@ -22,6 +22,10 @@ import {
 } from "./simulator-composer-send-machines"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import {
+  prepareFeedRenderCoverage,
+  runFeedRenderCoverage,
+} from "./simulator-feed-render-coverage"
+import {
   prepareTurnRowIdentity,
   runTurnRowIdentity,
 } from "./simulator-turn-row-identity"
@@ -2287,6 +2291,13 @@ async function main() {
         id: "send-keeps-one-row-per-turn-and-finished-blocks",
         prepare: () => prepareTurnRowIdentity(page),
         run: () => runTurnRowIdentity(page, viewport.id),
+      },
+      {
+        // DITTO-2108 stage 4: every renderer and error case the feed can
+        // reach (scripts/tests/feedRenderFixtures.ts).
+        id: "feed-renders-every-fixture-without-jumps",
+        prepare: () => prepareFeedRenderCoverage(page),
+        run: () => runFeedRenderCoverage(page, viewport.id),
       },
       {
         id: "v2-android-composer-send-has-no-idle-frame-and-ime-clear-sticks",
