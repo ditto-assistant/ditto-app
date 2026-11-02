@@ -1,7 +1,7 @@
 import { queryData } from "@/lib/queryData"
 import { useLocation } from "@solidjs/router"
 import { createEffect, createMemo, For, Show } from "solid-js"
-import { FLAG_CHAT_ONBOARDING } from "@/api/features"
+import { FLAG_CHAT_ONBOARDING, FLAG_WHATSAPP } from "@/api/features"
 import { WELCOME_SUGGESTION_FALLBACKS } from "@/api/welcomeSuggestions"
 import { ChatAppConnectionsCard } from "@/components/chat-message/ChatAppConnectionsCard"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -26,7 +26,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { activeBotFor } from "./activeBot"
 import {
   botStarters,
-  CHAT_ONBOARDING_APPS,
+  chatOnboardingApps,
   connectAppsStarters,
 } from "./botStarters"
 import AgentAvatar from "./AgentAvatar"
@@ -126,6 +126,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
   // Chat-first onboarding: the greeting asks what to connect and carries the
   // connect tiles; Ditto replies in this chat once one is connected.
   const chatOnboarding = useFeature(FLAG_CHAT_ONBOARDING)
+  const whatsapp = useFeature(FLAG_WHATSAPP)
   // Only Main's own chat: a pending draft for another agent keeps that
   // agent's heading and gets no connect tiles.
   const greetToConnect = () =>
@@ -213,7 +214,7 @@ export function ThreadEmptyState(props: { heading?: string } = {}) {
             <Show when={greetToConnect()}>
               <div class="thread-zero-connect" data-chat-onboarding-apps>
                 <ChatAppConnectionsCard
-                  apps={CHAT_ONBOARDING_APPS}
+                  apps={chatOnboardingApps({ whatsapp: whatsapp() })}
                   flag={FLAG_CHAT_ONBOARDING}
                   title={t(msg("Connect an app"))}
                 />

@@ -1,6 +1,11 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
-import ConnectorLogo, { presentationalSvg } from "./ConnectorLogo"
+import gmailSvg from "./brand-icons/gmail.svg?raw"
+import googleCalendarSvg from "./brand-icons/googlecalendar.svg?raw"
+import ConnectorLogo, {
+  hasConnectorLogo,
+  presentationalSvg,
+} from "./ConnectorLogo"
 
 describe("presentationalSvg", () => {
   it("drops the vendored role=img so the glyph is not a second unnamed image", () => {
@@ -87,3 +92,29 @@ it.each(["", " ", "unknown-brand"])(
     )
   }
 )
+
+describe("hasConnectorLogo", () => {
+  it("covers every Composio toolkit the first-run tiles offer", () => {
+    for (const slug of ["gmail", "googlecalendar", "slack", "whatsapp"])
+      expect(hasConnectorLogo(slug), slug).toBe(true)
+    expect(hasConnectorLogo("GMAIL")).toBe(true)
+    expect(hasConnectorLogo("notion")).toBe(false)
+    expect(hasConnectorLogo(undefined)).toBe(false)
+  })
+})
+
+describe("bundled Google logos", () => {
+  // Inline SVG ids are document-global: an unprefixed "a" in two logos would
+  // paint one with the other's gradient.
+  it.each([
+    ["gmail", gmailSvg],
+    ["googlecalendar", googleCalendarSvg],
+  ])("%s keeps every id and reference under its own prefix", (slug, svg) => {
+    const ids = [...svg.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1])
+    const refs = [...svg.matchAll(/(?:url\(#|href="#)([^)"]+)/g)].map(
+      (m) => m[1]
+    )
+    expect(ids.length).toBeGreaterThan(0)
+    for (const id of [...ids, ...refs]) expect(id).toMatch(`${slug}-`)
+  })
+})

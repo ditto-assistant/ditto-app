@@ -93,9 +93,11 @@ const connectURL = (slug: string, source: "ditto" | "composio") =>
 
 /**
  * The apps chat-first onboarding offers in Ditto's greeting. Gmail, Calendar
- * and Slack connect in one tap (Composio); Google Messages and Telegram open
- * their Ditto connector in Settings › Apps. Each tile reads its live status,
- * so one that is already connected shows as a receipt.
+ * and Slack connect in one tap (Composio); the chat apps (WhatsApp, Google
+ * Messages, Telegram) open their Ditto connector in Settings › Apps. Each tile
+ * reads its live status, so one that is already connected shows as a
+ * receipt. WhatsApp is only offered where its connector flag is on; see
+ * `chatOnboardingApps`.
  */
 export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
   {
@@ -120,6 +122,13 @@ export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
     connectUrl: connectURL("slack", "composio"),
   },
   {
+    slug: "whatsapp",
+    name: "WhatsApp",
+    source: "ditto",
+    connectionStatus: "available",
+    connectUrl: connectURL("whatsapp", "ditto"),
+  },
+  {
     slug: "googlemessages",
     name: "Google Messages",
     source: "ditto",
@@ -134,3 +143,12 @@ export const CHAT_ONBOARDING_APPS: ChatAppDiscoveryApp[] = [
     connectUrl: connectURL("telegram", "ditto"),
   },
 ]
+
+/** The onboarding tiles this account can use: WhatsApp needs its flag. */
+export function chatOnboardingApps(options: {
+  whatsapp: boolean
+}): ChatAppDiscoveryApp[] {
+  return options.whatsapp
+    ? CHAT_ONBOARDING_APPS
+    : CHAT_ONBOARDING_APPS.filter((app) => app.slug !== "whatsapp")
+}
