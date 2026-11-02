@@ -225,3 +225,84 @@ describe("reveal (DITTO-2108)", () => {
     expect(window.__dittoChatScrollWrites?.reveal).toBeUndefined()
   })
 })
+
+describe("Lifted (a send's turn held at the top while its reply grows)", () => {
+  const withResizeObserver = () => {
+    const callbacks: Array<() => void> = []
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          callbacks.push(callback)
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    return () => {
+      for (const callback of callbacks) callback()
+    }
+  }
+  /** The latest turn: its top edge follows the content as it grows. */
+  const latestTurn = (
+    content: HTMLElement,
+    state: { top: number; viewport: number },
+    height: () => number
+  ) => {
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.dataset.messageId = "pending-1"
+    row.setAttribute("data-latest-turn", "")
+    // Column-reverse: the turn's bottom sits at the viewport bottom at the
+    // origin and moves down by |scrollTop| when the reader scrolls up.
+    row.getBoundingClientRect = () => {
+      const bottom = state.viewport - state.top
+      return { top: bottom - height(), bottom, height: height() } as DOMRect
+    }
+    content.appendChild(row)
+    return row
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it("keeps the prompt at its inset as the reply outgrows the viewport", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 588
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(0)
+    turnHeight = 900
+    resize()
+    // 900 - 588 px of reply below the fold: scrolled up by exactly that.
+    expect(state.top).toBe(-312)
+    expect(el.getBoundingClientRect().top + 12).toBe(
+      content
+        .querySelector<HTMLElement>(".message-pair")!
+        .getBoundingClientRect().top
+    )
+    expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+  })
+
+  it("never pulls a short turn down and ends on a wheel or Jump to latest", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.liftLatest()
+    resize()
+    expect(state.top).toBe(0)
+    el.dispatchEvent(new Event("wheel"))
+    expect(controller.isLifted()).toBe(false)
+    turnHeight = 1200
+    resize()
+    expect(state.top).toBe(0)
+    controller.liftLatest()
+    controller.toLatest()
+    expect(controller.isLifted()).toBe(false)
+  })
+})

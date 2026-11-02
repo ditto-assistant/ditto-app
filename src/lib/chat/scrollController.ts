@@ -40,6 +40,13 @@ const SMOOTH_MAX_VIEWPORTS = 3
 const RESTORE_FRAME_BUDGET = 8
 
 const ROW_SELECTOR = "[data-message-id]"
+/** The turn a send reserves the viewport for (ChatFeed's TurnRow). */
+const LATEST_TURN_SELECTOR = ".message-pair[data-latest-turn]"
+/**
+ * Where a lifted turn's top edge sits below the top of the feed: the 12px
+ * the reservation leaves above it (ChatFeed.css, `.message-pair[data-latest-turn]`).
+ */
+export const LIFT_TOP_INSET_PX = 12
 
 export type ChatScrollWriteReason =
   | "latest"
@@ -49,6 +56,7 @@ export type ChatScrollWriteReason =
   | "offset"
   | "anchor-fallback"
   | "reveal"
+  | "lift"
 
 declare global {
   interface Window {
@@ -169,6 +177,13 @@ export interface ChatScrollController {
   toOffset: (nativeTop: number, options?: { smooth?: boolean }) => void
   /** Bring an element inside the feed into view (a field in a card, say). */
   reveal: (target: HTMLElement, options?: RevealOptions) => void
+  /**
+   * Lifted: keep the latest turn's prompt at the top of the feed while its
+   * reply grows below it, until the reader scrolls or asks to move.
+   */
+  liftLatest: () => void
+  /** Whether a send's turn is being held at the top (for tests and captures). */
+  isLifted: () => boolean
   capture: () => ChatScrollPosition
   /** Resume a saved position; resolves to whether it landed. */
   restore: (position: ChatScrollPosition) => Promise<boolean>
@@ -222,6 +237,48 @@ export function createChatScrollController(
     Math.abs(element.scrollTop - target) <=
       element.clientHeight * SMOOTH_MAX_VIEWPORTS
 
+  /* Lifted. A send reserves the viewport for its turn (CSS), so the prompt
+     starts at the top with the reply below. The scroller's origin is the
+     bottom, so once the reply outgrows the viewport, staying at the origin
+     would carry the prompt up and out of view: the feed would follow the
+     stream. While lifted, a growth that moves the turn's top above its inset
+     is answered here, before paint, by scrolling up by exactly that much.
+     A finger, wheel, key or pointer on the feed ends it, as does any other
+     request (Jump to latest, a thread opening, a restore). */
+  let lifted: { row: HTMLElement | null } | null = null
+  let liftObserver: ResizeObserver | undefined
+  const endLift = () => {
+    lifted = null
+  }
+  const holdLift = () => {
+    if (!lifted) return
+    const row =
+      lifted.row && lifted.row.isConnected
+        ? lifted.row
+        : content.querySelector<HTMLElement>(LATEST_TURN_SELECTOR)
+    if (!row) return
+    // A newer turn took over the latest slot (another device's message, say):
+    // that is not the turn this device lifted.
+    if (lifted.row && row !== lifted.row) return endLift()
+    if (!row.matches(LATEST_TURN_SELECTOR)) return endLift()
+    lifted.row = row
+    const top =
+      row.getBoundingClientRect().top - element.getBoundingClientRect().top
+    const drift = LIFT_TOP_INSET_PX - top
+    if (drift > 0.5) write(element.scrollTop - drift, "lift")
+  }
+  const userMoves = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+  const onUserMove = (event: Event) => {
+    // Typing in a field inside the feed is not a request to scroll it.
+    if (
+      event.type === "keydown" &&
+      event.target instanceof HTMLElement &&
+      event.target.closest("input, textarea, [contenteditable]")
+    )
+      return
+    endLift()
+  }
+
   /* WebKit fallback: no native scroll anchoring, so a reader above the
      origin would see the bottom's growth push their rows up. Keep the row
      nearest the viewport's bottom edge at the same distance from it. */
@@ -241,6 +298,8 @@ export function createChatScrollController(
   if (!supportsNativeAnchoring() && typeof ResizeObserver !== "undefined") {
     element.addEventListener("scroll", onScroll, { passive: true })
     fallbackObserver = new ResizeObserver(() => {
+      // Lifted owns the position while the turn grows.
+      if (lifted) return
       const anchor = fallbackAnchor
       if (!anchor || !anchor.row.isConnected) {
         rememberFallbackAnchor()
@@ -268,12 +327,14 @@ export function createChatScrollController(
     metrics: () => readChatScroll(element),
     toLatest: ({ smooth, reason = "latest" } = {}) => {
       restoreRun += 1
+      endLift()
       fallbackAnchor = null
       if (element.scrollTop === 0) return
       write(0, reason, shouldSmooth(0, smooth))
     },
     toOffset: (nativeTop, { smooth } = {}) => {
       restoreRun += 1
+      endLift()
       const target = nativeTopFor(element, -nativeTop)
       write(target, "offset", shouldSmooth(target, smooth))
       rememberFallbackAnchor()
@@ -281,6 +342,7 @@ export function createChatScrollController(
     reveal: (target, { block = "nearest", smooth } = {}) => {
       if (!element.contains(target)) return
       restoreRun += 1
+      endLift()
       const box = element.getBoundingClientRect()
       const rect = target.getBoundingClientRect()
       // Positive moves the content up, in column-reverse as in normal flow.
@@ -297,8 +359,21 @@ export function createChatScrollController(
       write(top, "reveal", shouldSmooth(top, smooth))
       rememberFallbackAnchor()
     },
+    liftLatest: () => {
+      lifted = { row: null }
+      if (!liftObserver && typeof ResizeObserver !== "undefined") {
+        liftObserver = new ResizeObserver(holdLift)
+        liftObserver.observe(content)
+        liftObserver.observe(element)
+        for (const type of userMoves)
+          element.addEventListener(type, onUserMove, { passive: true })
+      }
+      holdLift()
+    },
+    isLifted: () => lifted !== null,
     capture: () => captureChatScrollPosition(element),
     restore: (position) => {
+      endLift()
       const run = ++restoreRun
       return new Promise<boolean>((resolve) => {
         let frames = 0
@@ -337,8 +412,12 @@ export function createChatScrollController(
     },
     dispose: () => {
       restoreRun += 1
+      endLift()
       element.removeEventListener("scroll", onScroll)
       fallbackObserver?.disconnect()
+      liftObserver?.disconnect()
+      for (const type of userMoves)
+        element.removeEventListener(type, onUserMove)
       if (activeController === controller) activeController = null
     },
   }
