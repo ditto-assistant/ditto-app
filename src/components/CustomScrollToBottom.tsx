@@ -355,6 +355,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     checkOverflow()
   })
 
+  // Passive, like ChatFeed's own reader-intent listeners: a non-passive wheel
+  // listener moves when Chromium applies the scroll, and the stream reader's
+  // position is captured on the frame after the wheel.
+  onSettled(() => {
+    const el = scrollContainerRef
+    if (!el) return
+    const events = ["wheel", "touchmove", "pointerdown", "keydown"] as const
+    for (const type of events)
+      el.addEventListener(type, markReaderScroll, { passive: true })
+    return () => {
+      for (const type of events)
+        el.removeEventListener(type, markReaderScroll)
+    }
+  })
+
   onCleanup(() => {
     cancelJumpControlSettle()
     cancelReadyScroll()
@@ -721,10 +736,6 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         ref={scrollContainerRef}
         class={props.scrollViewClassName || "custom-scroll-view"}
         onScroll={handleScroll}
-        onWheel={markReaderScroll}
-        onTouchMove={markReaderScroll}
-        onPointerDown={markReaderScroll}
-        onKeyDown={markReaderScroll}
         style={{
           "overflow-y": "auto",
           height: "100%",
