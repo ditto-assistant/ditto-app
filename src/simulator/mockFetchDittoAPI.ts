@@ -1,3 +1,7 @@
+import {
+  CATALOG_SEARCH_MISS,
+  catalogSearchRank,
+} from "@/components/apps/catalogPresentation"
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
@@ -5613,6 +5617,69 @@ const handleSimulatorRequest = (
         connectionStatus: "needs_attention",
         maxConnections: 10,
       },
+      // Apps catalog tickets (DITTO-1888, 1892): a near-name, a substring
+      // name, a description that mentions "target", and a Composio variant
+      // of a native app.
+      {
+        slug: "loomio",
+        name: "Loomio",
+        description: "Group decision making.",
+        categories: ["Collaboration"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "alpha_vantage",
+        name: "Alpha Vantage",
+        description: "Stock market data.",
+        categories: ["Finance"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "klaviyo",
+        name: "Klaviyo",
+        description: "Send targeted email to the right target audience.",
+        categories: ["Marketing"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "github_mcp",
+        name: "GitHub MCP",
+        description: "Repositories, issues and pull requests.",
+        categories: ["Developer tools"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
     ]
     // The empty account has connected nothing; it does see the Google
     // Workspace services the onboarding bundle offers, and whatever it
@@ -5644,16 +5711,18 @@ const handleSimulatorRequest = (
         )
       : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
-    const filtered = catalog
-      .map(withSimulatorComposioAliases)
-      .filter(
-        (app) =>
-          (!slugs.size || slugs.has(app.slug)) &&
-          (!query ||
-            app.name.toLowerCase().includes(query) ||
-            app.description.toLowerCase().includes(query)) &&
-          (!status || app.connectionStatus === status) &&
-          (!category || app.categories.includes(category))
+    const filtered = catalog.map(withSimulatorComposioAliases).filter(
+      (app) =>
+        (!slugs.size || slugs.has(app.slug)) &&
+        // Same rule as the backend: names, not descriptions.
+        (!query || catalogSearchRank(app, query) !== CATALOG_SEARCH_MISS) &&
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
+    )
+    if (query)
+      filtered.sort(
+        (left, right) =>
+          catalogSearchRank(left, query) - catalogSearchRank(right, query)
       )
     return {
       handled: true,
@@ -5662,9 +5731,12 @@ const handleSimulatorRequest = (
         apps: filtered,
         total: filtered.length,
         categories: [
+          "Collaboration",
           "Communication",
           "CRM",
           "Developer tools",
+          "Finance",
+          "Marketing",
           "Productivity",
           "Project management",
         ],
