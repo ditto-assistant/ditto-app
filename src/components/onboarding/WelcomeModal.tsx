@@ -1,5 +1,5 @@
 import { Bot, Brain, Loader2, Plug } from "lucide-solid"
-import { createSignal, For, Match, Show, Switch } from "solid-js"
+import { createSignal, For, Show } from "solid-js"
 import { AI_DATA_CONSENT_PRIVACY_POLICY_URL } from "@/api/aiDataConsent"
 import { AIDataConsentDetails } from "@/components/AIDataConsentDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -85,12 +85,7 @@ export default function WelcomeModal(props: {
   onDone: (choice: WelcomeChoice) => void
 }) {
   const t = useT()
-  // An account that accepted an earlier version is re-accepting, not signing
-  // up: the backend refuses signup email choices from it with a 400, which
-  // left such an account on this screen with nothing happening (DITTO-2140).
-  // Same rule as the /onboarding Terms step.
-  const updateOnly = () => terms.tos.status?.ever_accepted === true
-  const terms = useAcceptTerms({ updateOnly })
+  const terms = useAcceptTerms({ updateOnly: () => false })
   const [agreed, setAgreed] = createSignal(false)
   const [emailChoices, setEmailChoices] = createSignal(
     initialSignupEmailChoices()
@@ -99,44 +94,25 @@ export default function WelcomeModal(props: {
     "terms" | "ai" | "email" | null
   >(null)
   let title: HTMLElement | undefined
-  let consentLabel: HTMLLabelElement | undefined
-  let consentBox: HTMLInputElement | undefined
-  // A press before the box is ticked used to hit a disabled button and do
-  // nothing at all, with the box itself scrolled out of view (DITTO-2140).
-  // Now the press shows the box and says what it needs.
-  const [nudged, setNudged] = createSignal(false)
-  const [lastChoice, setLastChoice] = createSignal<WelcomeChoice>("chat")
   const toggle = (panel: "terms" | "ai" | "email") =>
     setOpenPanel((current) => (current === panel ? null : panel))
 
-  // Only work in flight disables the buttons, and it says so while it lasts.
-  // Missing consent leaves them pressable so a press can explain itself.
+  const blocked = () =>
+    pendingChoice() !== null ||
+    (props.needsTerms && (!agreed() || terms.loading() || terms.saving()))
+
   // Recording consent is two writes in sequence (Terms, then AI processing)
   // and takes seconds on a slow link, so the button that was pressed says so
   // until the modal closes instead of looking idle (DITTO-1796).
   const [pendingChoice, setPendingChoice] = createSignal<WelcomeChoice | null>(
     null
   )
-  const pressed = (choice: WelcomeChoice) => pendingChoice() === choice
-  const busy = () =>
-    pendingChoice() !== null ||
-    (props.needsTerms && (terms.loading() || terms.saving()))
-  const needsAgreement = () => props.needsTerms && !agreed()
-
-  const showConsent = () => {
-    setNudged(true)
-    consentLabel?.scrollIntoView({ block: "center" })
-    consentBox?.focus({ preventScroll: true })
-  }
+  const busy = (choice: WelcomeChoice) => pendingChoice() === choice
 
   const choose = async (choice: WelcomeChoice) => {
-    if (busy()) return
+    if (pendingChoice()) return
     if (props.needsTerms) {
-      if (!agreed()) {
-        showConsent()
-        return
-      }
-      setLastChoice(choice)
+      if (!agreed()) return
       setPendingChoice(choice)
       const accepted = await terms.accept(emailChoices())
       if (!accepted) {
@@ -244,24 +220,15 @@ export default function WelcomeModal(props: {
           <Show when={props.needsTerms}>
             <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
               <label
-                ref={(element: HTMLLabelElement) => (consentLabel = element)}
                 for="welcome-consent"
-                class={cn(
-                  "flex cursor-pointer gap-3 rounded-xl border border-border p-3.5 text-[13px] leading-5 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30",
-                  nudged() &&
-                    !agreed() &&
-                    "border-foreground ring-2 ring-ring ring-offset-2 ring-offset-background"
-                )}
+                class="flex cursor-pointer gap-3 rounded-xl border border-border p-3.5 text-[13px] leading-5 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30"
               >
                 <input
-                  ref={(element: HTMLInputElement) => (consentBox = element)}
                   id="welcome-consent"
-                  aria-describedby="welcome-consent-status"
                   type="checkbox"
                   checked={agreed()}
                   onChange={(event) => {
                     terms.setSaveError(null)
-                    setNudged(false)
                     setAgreed(event.currentTarget.checked)
                   }}
                   disabled={terms.loading() || terms.saving()}
@@ -326,22 +293,20 @@ export default function WelcomeModal(props: {
                   <AIDataConsentDetails error={terms.saveError()} />
                 </div>
               </Disclosure>
-              <Show when={!updateOnly()}>
-                <Disclosure
-                  id="welcome-email-choices"
-                  label={<T>Emails from Ditto</T>}
-                  open={openPanel() === "email"}
-                  onToggle={() => toggle("email")}
-                >
-                  <div class="px-4 pb-4">
-                    <SignupEmailChoices
-                      value={emailChoices()}
-                      onChange={setEmailChoices}
-                      disabled={terms.loading() || terms.saving()}
-                    />
-                  </div>
-                </Disclosure>
-              </Show>
+              <Disclosure
+                id="welcome-email-choices"
+                label={<T>Emails from Ditto</T>}
+                open={openPanel() === "email"}
+                onToggle={() => toggle("email")}
+              >
+                <div class="px-4 pb-4">
+                  <SignupEmailChoices
+                    value={emailChoices()}
+                    onChange={setEmailChoices}
+                    disabled={terms.loading() || terms.saving()}
+                  />
+                </div>
+              </Disclosure>
             </div>
           </Show>
         </div>
@@ -354,34 +319,19 @@ export default function WelcomeModal(props: {
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          <Show when={props.needsTerms}>
-            <ConsentStatus
-              agreed={agreed()}
-              nudged={nudged()}
-              loading={terms.loading()}
-              saving={terms.saving()}
-              error={terms.saveError()}
-              onShowConsent={showConsent}
-              onRetry={() => void choose(lastChoice())}
-            />
-          </Show>
           <Show
             when={!props.chat}
             fallback={
               <Button
                 type="button"
                 size="lg"
-                class="w-full aria-disabled:opacity-60"
-                disabled={busy()}
-                aria-disabled={needsAgreement() ? "true" : undefined}
-                aria-describedby={
-                  props.needsTerms ? "welcome-consent-status" : undefined
-                }
+                class="w-full"
+                disabled={blocked()}
                 data-testid="welcome-continue"
-                aria-busy={pressed("chat") ? "true" : "false"}
+                aria-busy={busy("chat") ? "true" : "false"}
                 onClick={() => void choose("chat")}
               >
-                <Show when={pressed("chat")}>
+                <Show when={busy("chat")}>
                   <Loader2
                     class="mr-2 h-4 w-4 animate-spin"
                     aria-hidden="true"
@@ -394,17 +344,13 @@ export default function WelcomeModal(props: {
             <Button
               type="button"
               size="lg"
-              class="w-full aria-disabled:opacity-60"
-              disabled={busy()}
-              aria-disabled={needsAgreement() ? "true" : undefined}
-              aria-describedby={
-                props.needsTerms ? "welcome-consent-status" : undefined
-              }
+              class="w-full"
+              disabled={blocked()}
               data-testid="welcome-connect-apps"
-              aria-busy={pressed("apps") ? "true" : "false"}
+              aria-busy={busy("apps") ? "true" : "false"}
               onClick={() => void choose("apps")}
             >
-              <Show when={pressed("apps")}>
+              <Show when={busy("apps")}>
                 <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               </Show>
               <T>Connect apps</T>
@@ -413,17 +359,13 @@ export default function WelcomeModal(props: {
               type="button"
               size="lg"
               variant="secondary"
-              class="w-full aria-disabled:opacity-60"
-              disabled={busy()}
-              aria-disabled={needsAgreement() ? "true" : undefined}
-              aria-describedby={
-                props.needsTerms ? "welcome-consent-status" : undefined
-              }
+              class="w-full"
+              disabled={blocked()}
               data-testid="welcome-start-chatting"
-              aria-busy={pressed("chat") ? "true" : "false"}
+              aria-busy={busy("chat") ? "true" : "false"}
               onClick={() => void choose("chat")}
             >
-              <Show when={pressed("chat")}>
+              <Show when={busy("chat")}>
                 <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
               </Show>
               <T>Start chatting</T>
@@ -442,78 +384,6 @@ export default function WelcomeModal(props: {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  )
-}
-
-/**
- * One line above the buttons that always says what stands between the person
- * and the next screen: the box to tick, the save in progress, or a failed
- * save with a way to try again. It lives in the footer, which never scrolls,
- * because the consent box itself is often below the fold on a phone, and a
- * toast can sit behind the modal.
- */
-function ConsentStatus(props: {
-  agreed: boolean
-  nudged: boolean
-  loading: boolean
-  saving: boolean
-  error: string | null
-  onShowConsent: () => void
-  onRetry: () => void
-}) {
-  return (
-    <div id="welcome-consent-status" class="text-center text-xs leading-5">
-      <Switch>
-        <Match when={props.saving || props.loading}>
-          <p
-            role="status"
-            class="inline-flex items-center gap-2 text-muted-foreground"
-          >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            <Show when={props.saving} fallback={<T>Loading the Terms…</T>}>
-              <T>Saving your agreement…</T>
-            </Show>
-          </p>
-        </Match>
-        <Match when={props.error}>
-          {(message) => (
-            <div
-              role="alert"
-              class="flex flex-col items-center gap-1 text-status-negative"
-              data-testid="welcome-consent-error"
-            >
-              <p>{message()}</p>
-              <button
-                type="button"
-                class="min-h-10 rounded-md px-3 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => props.onRetry()}
-              >
-                <T>Try again</T>
-              </button>
-            </div>
-          )}
-        </Match>
-        <Match when={!props.agreed && props.nudged}>
-          <p role="alert" class="font-medium text-foreground">
-            <T>
-              Tick the box above to agree to the Terms, then press the button
-              again.
-            </T>
-          </p>
-        </Match>
-        <Match when={!props.agreed}>
-          <p class="text-muted-foreground">
-            <button
-              type="button"
-              class="min-h-10 rounded-md px-1 underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => props.onShowConsent()}
-            >
-              <T>Agree to the Terms to continue</T>
-            </button>
-          </p>
-        </Match>
-      </Switch>
-    </div>
   )
 }
 
