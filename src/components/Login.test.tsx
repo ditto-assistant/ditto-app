@@ -11,8 +11,11 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { FirebaseError } from "firebase/app"
 import Login from "@/components/Login"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
+import { DittoHTTPError } from "@/types/errors"
+import { auth } from "@/lib/firebase"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const authStyles = readFileSync(
@@ -26,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   searchParams: {} as Record<string, string>,
   authUser: null as {
     uid: string
-    email: string
+    email: string | null
     emailVerified: boolean
     providerData: unknown[]
   } | null,
@@ -37,6 +40,9 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   getUser: vi.fn(),
+  getUserForAuth: vi.fn(),
+  prepareGitHubRecovery: vi.fn(),
+  removeGitHubRecovery: vi.fn(),
   googleCustomParameters: vi.fn(),
   hasPendingGoogleRedirect: false,
   platform: {
@@ -47,6 +53,12 @@ const mocks = vi.hoisted(() => ({
   },
   signInWithEmailAndPassword: vi.fn(),
   signInWithPopup: vi.fn(),
+  linkWithCredential: vi.fn(),
+  toastError: vi.fn(),
+  githubPendingCredential: {
+    providerId: "github.com",
+    accessToken: "synthetic-secret",
+  },
   sendEmailVerification: vi.fn(),
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
@@ -65,6 +77,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/previewEnvironment", () => ({
   previewEnvironmentID: () => mocks.previewID,
+}))
+
+vi.mock("firebase/app", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("firebase/app")>()),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { error: mocks.toastError, success: vi.fn(), info: vi.fn() },
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -96,8 +115,11 @@ vi.mock("@capacitor-firebase/authentication", () => ({
 
 vi.mock("firebase/auth", () => ({
   GithubAuthProvider: class {
+    addScope() {
+      return this
+    }
     static credentialFromError() {
-      return null
+      return mocks.githubPendingCredential
     }
   },
   GoogleAuthProvider: class {
@@ -130,7 +152,7 @@ vi.mock("firebase/auth", () => ({
   },
   createUserWithEmailAndPassword: (...args: unknown[]) =>
     mocks.createUserWithEmailAndPassword(...args),
-  linkWithCredential: vi.fn(),
+  linkWithCredential: mocks.linkWithCredential,
   sendEmailVerification: (...args: unknown[]) =>
     mocks.sendEmailVerification(...args),
   sendPasswordResetEmail: vi.fn(),
@@ -150,13 +172,24 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-vi.mock("@/lib/firebase", () => ({
-  auth: {
+vi.mock("@/lib/firebase", () => {
+  const fakeAuth = {
+    signOut: (...args: unknown[]) => mocks.signOut(...args),
     get currentUser() {
       return mocks.authUser
     },
-  },
-  listAccountSessions: () => [],
+  }
+  return {
+    auth: fakeAuth,
+    getActiveAuth: () => fakeAuth,
+    getActiveAccountID: () => mocks.activeAccountID,
+    listAccountSessions: () => [],
+  }
+})
+
+vi.mock("@/lib/githubUnprovisionedRecovery", () => ({
+  prepareGitHubRecovery: mocks.prepareGitHubRecovery,
+  removeUnprovisionedGitHubIdentity: mocks.removeGitHubRecovery,
 }))
 
 vi.mock("@/api/createUser", () => ({
@@ -165,6 +198,7 @@ vi.mock("@/api/createUser", () => ({
 
 vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
+  getUserForAuth: (...args: unknown[]) => mocks.getUserForAuth(...args),
 }))
 
 vi.mock("@/lib/googleAuthRedirect", () => ({
@@ -212,6 +246,11 @@ describe("Login", () => {
     mocks.signOut.mockReset()
     mocks.createUserWithEmailAndPassword.mockReset()
     mocks.getUser.mockReset().mockResolvedValue({ ok: {} })
+    mocks.getUserForAuth
+      .mockReset()
+      .mockResolvedValue({ err: new DittoHTTPError(404, "not found") })
+    mocks.prepareGitHubRecovery.mockReset().mockResolvedValue(null)
+    mocks.removeGitHubRecovery.mockReset().mockResolvedValue(undefined)
     mocks.googleCustomParameters.mockReset()
     mocks.hasPendingGoogleRedirect = false
     Object.assign(mocks.platform, {
@@ -222,6 +261,8 @@ describe("Login", () => {
     })
     mocks.signInWithEmailAndPassword.mockReset()
     mocks.signInWithPopup.mockReset()
+    mocks.linkWithCredential.mockReset()
+    mocks.toastError.mockReset()
     mocks.sendEmailVerification.mockReset()
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
@@ -297,6 +338,276 @@ describe("Login", () => {
     expect(
       screen.getByRole("button", { name: /^Sign in$/ })
     ).toBeInTheDocument()
+  })
+
+  it("explains how existing accounts link GitHub and preserves the setup destination after sign-in", async () => {
+    mocks.searchParams = { redirect: "/github/setup" }
+    render(() => <Login />)
+    expect(
+      screen.getByText(
+        /Already use Ditto\? Sign in with your usual method first/
+      )
+    ).toBeVisible()
+    mocks.signInWithPopup.mockResolvedValueOnce({
+      user: {
+        uid: "existing",
+        email: "existing@example.test",
+        providerData: [{ providerId: "github.com" }],
+      },
+    })
+    mocks.getUserForAuth.mockResolvedValueOnce({ ok: { userID: "existing" } })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/github/setup")
+    )
+  })
+
+  it.each([undefined, "same@example.test"])(
+    "identifies a GitHub collision safely with email %s",
+    async (email) => {
+      mocks.signInWithPopup.mockRejectedValueOnce(
+        new FirebaseError(
+          "auth/account-exists-with-different-credential",
+          "provider-secret-sentinel",
+          email ? { email } : {}
+        )
+      )
+      render(() => <Login />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      )
+      const title = email
+        ? `An account with ${email} already exists. Sign in with your existing method first.`
+        : "Sign in with your existing method first."
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(title, expect.anything())
+      )
+      expect(JSON.stringify(mocks.toastError.mock.calls)).not.toContain(
+        "provider-secret-sentinel"
+      )
+      expect(mocks.linkWithCredential).not.toHaveBeenCalled()
+      expect(mocks.createUser).not.toHaveBeenCalled()
+    }
+  )
+
+  it("never silently attaches a collided GitHub credential after another provider signs in", async () => {
+    mocks.signInWithPopup.mockRejectedValueOnce(
+      new FirebaseError(
+        "auth/account-exists-with-different-credential",
+        "provider-secret-sentinel",
+        { email: "same@example.test" }
+      )
+    )
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() => expect(mocks.signInWithPopup).toHaveBeenCalledTimes(1))
+    mocks.signInWithPopup.mockResolvedValueOnce({
+      user: {
+        uid: "existing",
+        email: "same@example.test",
+        providerData: [{ providerId: "google.com" }],
+      },
+    })
+    mocks.getUser.mockResolvedValueOnce({ ok: { userID: "existing" } })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue with Google" })
+      ).not.toBeDisabled()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+    await waitFor(() => expect(mocks.signInWithPopup).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalled())
+    expect(mocks.linkWithCredential).not.toHaveBeenCalled()
+  })
+
+  it("does not send a new GitHub identity without an email into unprovisioned onboarding", async () => {
+    mocks.getUser.mockResolvedValueOnce({ err: new Error("profile missing") })
+    mocks.signInWithPopup.mockResolvedValueOnce({
+      user: {
+        uid: "github-no-email",
+        email: null,
+        providerData: [{ providerId: "github.com" }],
+      },
+    })
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.createUser).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("keeps missing-email guidance and blocks onboarding when clearing the GitHub session fails", async () => {
+    mocks.getUser.mockResolvedValueOnce({ err: new Error("profile missing") })
+    mocks.signInWithPopup.mockImplementationOnce(async () => {
+      mocks.authUser = {
+        uid: "github-no-email",
+        email: null,
+        emailVerified: false,
+        providerData: [{ providerId: "github.com" }],
+      }
+      return { user: mocks.authUser }
+    })
+    mocks.signOut.mockRejectedValueOnce(
+      new Error("synthetic sign-out storage failure")
+    )
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      ).not.toBeDisabled()
+    )
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "GitHub didn't provide an email address.",
+      expect.anything()
+    )
+    expect(mocks.createUser).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("clears the same GitHub identity even if Firebase replaces its user object", async () => {
+    const user = {
+      uid: "github-no-email",
+      email: null,
+      emailVerified: false,
+      providerData: [{ providerId: "github.com" }],
+    }
+    mocks.signInWithPopup.mockImplementationOnce(async () => {
+      mocks.authUser = user
+      return { user }
+    })
+    mocks.getUserForAuth.mockImplementationOnce(async () => {
+      mocks.authUser = { ...user }
+      mocks.activeAccountID = "other-slot"
+      return { err: new DittoHTTPError(404, "not found") }
+    })
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    await waitFor(() => expect(mocks.signOut).toHaveBeenCalledOnce())
+    expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it.each([null, "existing@example.test"])(
+    "fails closed on a profile lookup error for GitHub email %s",
+    async (email) => {
+      localStorage.setItem("hasSeenTOS", "true")
+      const user = {
+        uid: "github-no-email",
+        email,
+        emailVerified: false,
+        providerData: [{ providerId: "github.com" }],
+      }
+      mocks.signInWithPopup.mockImplementationOnce(async () => {
+        mocks.authUser = user
+        return { user }
+      })
+      mocks.getUserForAuth.mockResolvedValueOnce({
+        err: new DittoHTTPError(500, "lookup failed"),
+      })
+      render(() => <Login />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      )
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(
+          "Couldn't check your account.",
+          expect.anything()
+        )
+      )
+      expect(mocks.prepareGitHubRecovery).not.toHaveBeenCalled()
+      expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
+      expect(mocks.signOut).toHaveBeenCalledOnce()
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(localStorage.getItem("hasSeenTOS")).toBe("true")
+    }
+  )
+
+  it("requires a separate confirmation before removing a new unprovisioned GitHub sign-in", async () => {
+    const user = {
+      uid: "github-new",
+      email: null,
+      emailVerified: false,
+      providerData: [{ providerId: "github.com" }],
+      auth,
+    }
+    const grant = {
+      uid: user.uid,
+      slot: "default",
+      auth,
+      credential: {},
+      expiresAt: Date.now() + 60000,
+    }
+    mocks.signInWithPopup.mockImplementationOnce(async () => {
+      mocks.authUser = user
+      return { user }
+    })
+    mocks.prepareGitHubRecovery.mockResolvedValueOnce(grant)
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove the new GitHub sign-in?",
+    })
+    expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Not now" })
+    )
+    expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
+  })
+
+  it("calls cleanup only after the user confirms", async () => {
+    const user = {
+      uid: "github-new",
+      email: null,
+      emailVerified: false,
+      providerData: [{ providerId: "github.com" }],
+      auth,
+    }
+    const grant = {
+      uid: user.uid,
+      slot: "default",
+      auth,
+      credential: {},
+      expiresAt: Date.now() + 60000,
+    }
+    mocks.signInWithPopup.mockImplementationOnce(async () => {
+      mocks.authUser = user
+      return { user }
+    })
+    mocks.prepareGitHubRecovery.mockResolvedValueOnce(grant)
+    render(() => <Login />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Continue with GitHub" })
+    )
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove the new GitHub sign-in?",
+    })
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Remove new sign-in" })
+    )
+    await waitFor(() =>
+      expect(mocks.removeGitHubRecovery).toHaveBeenCalledWith(grant)
+    )
   })
 
   it("names the CLI harness when the CLI device flow sent the user here", () => {

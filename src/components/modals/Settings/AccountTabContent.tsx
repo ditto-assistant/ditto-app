@@ -57,6 +57,7 @@ import {
   SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
+import GitHubSignInSection from "@/components/modals/Settings/GitHubSignInSection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -1029,6 +1030,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
       </SettingsGroup>
 
       <SignInSecuritySection fallbackEmail={() => user()?.email} />
+      <GitHubSignInSection />
 
       <SettingsGroup
         title={<T>Signed-in accounts</T>}

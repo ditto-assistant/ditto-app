@@ -99,6 +99,7 @@ import {
   ActiveAccountChangedError,
   changeEmail,
   changePassword,
+  confirmCurrentAccount,
   createPassword,
   describeProviders,
   isCancelledCredentialError,
@@ -160,6 +161,62 @@ beforeEach(() => {
   mocks.state.currentUser = null
   mocks.signInWithGoogle.mockResolvedValue({
     credential: { idToken: "native-id-token" },
+  })
+})
+
+describe("confirmCurrentAccount", () => {
+  it("always proves the current password before a login-method change", async () => {
+    const user = signIn()
+    await expect(confirmCurrentAccount(withPassword)).resolves.toBe(user)
+    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledWith(user, {
+      kind: "email",
+      email: "old@example.com",
+      password: "current-pw",
+    })
+    expect(user.getIdToken).toHaveBeenCalledWith(true)
+  })
+
+  it("always proves an OAuth account even when Firebase would consider its session recent", async () => {
+    const user = signIn({ providers: ["google.com"] })
+    await confirmCurrentAccount(withGoogle)
+    expect(mocks.reauthenticateWithPopup).toHaveBeenCalledWith(
+      user,
+      expect.anything()
+    )
+  })
+
+  it("does not approve an account switched while proof is collected", async () => {
+    signIn()
+    await expect(
+      confirmCurrentAccount(async () => {
+        signIn({ uid: "another-user" })
+        return withPassword()
+      })
+    ).rejects.toBeInstanceOf(ActiveAccountChangedError)
+    expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
+  })
+
+  it("does not approve a different account slot after authentication", async () => {
+    const user = signIn()
+    mocks.reauthenticateWithCredential.mockImplementationOnce(async () => {
+      mocks.state.accountID = "other-slot"
+      return {}
+    })
+    await expect(confirmCurrentAccount(withPassword)).rejects.toBeInstanceOf(
+      ActiveAccountChangedError
+    )
+    expect(user.getIdToken).not.toHaveBeenCalled()
+  })
+
+  it("rejects incorrect credentials without approving a token refresh", async () => {
+    const user = signIn()
+    mocks.reauthenticateWithCredential.mockRejectedValueOnce(
+      codedError("auth/invalid-credential")
+    )
+    await expect(confirmCurrentAccount(withPassword)).rejects.toMatchObject({
+      code: "auth/invalid-credential",
+    })
+    expect(user.getIdToken).not.toHaveBeenCalled()
   })
 })
 

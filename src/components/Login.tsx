@@ -3,6 +3,7 @@ import { Capacitor } from "@capacitor/core"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
+  type Auth,
   type AuthProvider,
   createUserWithEmailAndPassword,
   GithubAuthProvider,
@@ -17,6 +18,7 @@ import {
   signInWithPopup,
   TwitterAuthProvider,
   type User,
+  type UserCredential,
 } from "firebase/auth"
 import {
   AlertCircle,
@@ -43,7 +45,7 @@ import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
-import { getUser } from "@/api/getUser"
+import { getUser, getUserForAuth } from "@/api/getUser"
 import { SignedInAccountsList } from "@/components/ActingAccountChooser"
 import { LanguageMenu } from "@/components/LanguageMenu"
 import { Button, buttonVariants } from "@/components/ui/button"
@@ -61,7 +63,24 @@ import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
-import { auth, listAccountSessions } from "@/lib/firebase"
+import {
+  auth,
+  getActiveAccountID,
+  getActiveAuth,
+  listAccountSessions,
+} from "@/lib/firebase"
+import {
+  type GitHubRecovery,
+  prepareGitHubRecovery,
+  removeUnprovisionedGitHubIdentity,
+} from "@/lib/githubUnprovisionedRecovery"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { DittoHTTPError } from "@/types/errors"
 import {
   beginGoogleRedirectSignIn,
   completeGoogleRedirectSignIn,
@@ -184,6 +203,12 @@ const Login = () => {
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect()
   const [verificationMessage, setVerificationMessage] = createSignal("")
+  const [unprovisionedGitHubUID, setUnprovisionedGitHubUID] = createSignal<
+    string | null
+  >(null)
+  const [gitHubRecovery, setGitHubRecovery] =
+    createSignal<GitHubRecovery | null>(null)
+  const [gitHubRecoveryBusy, setGitHubRecoveryBusy] = createSignal(false)
   const [createdAccountEmail, setCreatedAccountEmail] = createSignal("")
   const [showTOS, setShowTOS] = createSignal(false)
   const [isViewingTOS, setIsViewingTOS] = createSignal(false)
@@ -285,6 +310,7 @@ const Login = () => {
   }
 
   onCleanup(() => {
+    setGitHubRecovery(null)
     if (verificationResendCooldownTimeout) {
       clearTimeout(verificationResendCooldownTimeout)
     }
@@ -375,6 +401,7 @@ const Login = () => {
   createEffect(
     () => ({
       user: authUser(),
+      unprovisionedUID: unprovisionedGitHubUID(),
       busy:
         isResolvingGoogleRedirect() ||
         isSubmitting() ||
@@ -382,8 +409,8 @@ const Login = () => {
         showTOS(),
       redirect: redirectTo(),
     }),
-    ({ user, busy, redirect }) => {
-      if (busy) return
+    ({ user, unprovisionedUID, busy, redirect }) => {
+      if (busy || user?.uid === unprovisionedUID) return
       if (canAccessAuthenticatedRoutes(user)) {
         // Intent is being honored now — drop the stashed copy so it can't hijack a
         // later unrelated sign-in.
@@ -475,7 +502,13 @@ const Login = () => {
   }
 
   // Shared post-signin logic for all social providers
-  const handlePostSocialSignIn = async (user: User, method: string) => {
+  const handlePostSocialSignIn = async (
+    user: User,
+    method: string,
+    githubResult?: UserCredential,
+    githubSlot?: string,
+    githubAuth?: Auth
+  ) => {
     // Link any pending credential from a previous account-exists error
     const cred = pendingCred()
     if (cred) {
@@ -492,14 +525,87 @@ const Login = () => {
       setPendingCred(null)
     }
 
-    const userResult = await getUser()
+    const userResult =
+      method === "github" ? await getUserForAuth(user) : await getUser()
     const isNewUser = userResult.err || !userResult.ok
+    const profileAbsent =
+      userResult.err instanceof DittoHTTPError && userResult.err.status === 404
+
+    if (method === "github" && isNewUser && !profileAbsent) {
+      // Do not let an unknown lookup result turn into account creation or
+      // navigation while the Firebase sign-in is still present.
+      setUnprovisionedGitHubUID(user.uid)
+      const sourceAuth = githubAuth ?? auth
+      if (sourceAuth.currentUser?.uid === user.uid) {
+        try {
+          await sourceAuth.signOut()
+        } catch {
+          console.warn("Couldn't clear an uncertain GitHub sign-in session")
+        }
+      }
+      showAuthErrorToast(t(msg("Couldn't check your account.")), {
+        code: "auth/github-lookup-failed",
+        message: t(
+          msg("We couldn't check your GitHub sign-in. Please try again.")
+        ),
+        copyText: "provider=github\ncode=auth/github-lookup-failed",
+      })
+      return
+    }
 
     if (isNewUser) {
       localStorage.removeItem("hasSeenTOS")
     }
 
     const email = user.email
+    if (isNewUser && !email && method === "github") {
+      setUnprovisionedGitHubUID(user.uid)
+      let recovery: GitHubRecovery | null = null
+      const sourceAuth = githubAuth ?? auth
+      if (
+        githubResult &&
+        githubSlot &&
+        profileAbsent &&
+        getActiveAuth() === sourceAuth
+      ) {
+        try {
+          recovery = await prepareGitHubRecovery(
+            githubResult,
+            githubSlot,
+            sourceAuth
+          )
+        } catch {
+          // Unknown lookup or identity state cannot authorize cleanup.
+        }
+      }
+      if (sourceAuth.currentUser?.uid === user.uid) {
+        try {
+          await sourceAuth.signOut()
+        } catch {
+          console.warn("Couldn't clear an unprovisioned GitHub sign-in session")
+        }
+      }
+      if (
+        recovery &&
+        getActiveAuth() === recovery.auth &&
+        getActiveAccountID() === recovery.slot &&
+        !recovery.auth.currentUser
+      ) {
+        setGitHubRecovery(recovery)
+      } else {
+        showAuthErrorToast(t(msg("GitHub didn't provide an email address.")), {
+          code: "auth/github-email-required",
+          message: t(
+            msg(
+              "Try adding an email to GitHub, or sign in to Ditto with your usual method and link GitHub. Contact support if you need help."
+            )
+          ),
+          copyText: "provider=github\ncode=auth/github-email-required",
+        })
+      }
+      return
+    }
+    setUnprovisionedGitHubUID(null)
     if (isNewUser && email) {
       const createUserResult = await createUser({
         userID: user.uid,
@@ -521,6 +627,40 @@ const Login = () => {
 
     track("login", { method })
     navigate(redirectTo())
+  }
+
+  const confirmGitHubRecovery = async () => {
+    const recovery = gitHubRecovery()
+    if (!recovery || gitHubRecoveryBusy()) return
+    // Consume the in-memory recovery grant before any async work.
+    setGitHubRecovery(null)
+    setGitHubRecoveryBusy(true)
+    setIsSubmitting(true)
+    try {
+      await removeUnprovisionedGitHubIdentity(recovery)
+      toast.success(
+        t(
+          msg(
+            "The new GitHub sign-in was removed. Sign in to your existing Ditto account to link GitHub."
+          )
+        )
+      )
+    } catch {
+      showAuthErrorToast(t(msg("Couldn't remove the new GitHub sign-in.")), {
+        code: "auth/github-recovery-unavailable",
+        message: t(
+          msg(
+            "We couldn't complete recovery. If GitHub still can't be linked, contact support."
+          )
+        ),
+        copyText: "provider=github\ncode=auth/github-recovery-unavailable",
+      })
+    } finally {
+      setGitHubRecoveryBusy(false)
+      setIsSubmitting(false)
+      if (recovery.auth.currentUser?.uid !== recovery.uid)
+        setUnprovisionedGitHubUID(null)
+    }
   }
 
   const copyAuthDebugText = async (text: string, label: string) => {
@@ -662,6 +802,31 @@ const Login = () => {
       error instanceof FirebaseError &&
       error.code === "auth/account-exists-with-different-credential"
     ) {
+      if (method === "github") {
+        // Matching emails never attach a login credential. The account owner
+        // links GitHub explicitly after signing in with their existing method.
+        setPendingCred(null)
+        const conflictEmail =
+          typeof error.customData?.email === "string"
+            ? error.customData.email.trim()
+            : ""
+        const title = conflictEmail
+          ? t(
+              msg(
+                "An account with {{email}} already exists. Sign in with your existing method first."
+              ),
+              { email: conflictEmail }
+            )
+          : t(msg("Sign in with your existing method first."))
+        showAuthErrorToast(title, {
+          code: error.code,
+          message: t(
+            msg("Then link GitHub in Settings → Account → GitHub sign-in.")
+          ),
+          copyText: `provider=github\ncode=${error.code}`,
+        })
+        return
+      }
       const credential = credentialFromProviderError(error, method)
       if (credential) {
         setPendingCred(credential)
@@ -699,8 +864,16 @@ const Login = () => {
     setSocialProviderLoading(method)
     try {
       makePopupOriginValidationRetryable(auth)
-      const result = await signInWithPopup(auth, provider)
-      await handlePostSocialSignIn(result.user, method)
+      const sourceAuth = auth
+      const slot = getActiveAccountID()
+      const result = await signInWithPopup(sourceAuth, provider)
+      await handlePostSocialSignIn(
+        result.user,
+        method,
+        method === "github" ? result : undefined,
+        slot,
+        sourceAuth
+      )
     } catch (error) {
       if (method === "google" && shouldFallbackGooglePopupToRedirect(error)) {
         try {
@@ -932,7 +1105,9 @@ const Login = () => {
         setSocialProviderLoading(null)
       }
     } else {
-      await handleSocialSignIn(new GithubAuthProvider(), "github")
+      const provider = new GithubAuthProvider()
+      provider.addScope("user:email")
+      await handleSocialSignIn(provider, "github")
     }
   }
 
@@ -1054,34 +1229,49 @@ const Login = () => {
   const SocialProviderList = () => (
     <For each={signInOptions}>
       {(option) => (
-        <Button
-          variant="outline"
-          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-          onClick={option.onClick}
-          aria-label={
-            isWaitingOnBrowser(option.loadingKey)
-              ? t(
-                  msg(
-                    "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
-                  ),
-                  {
-                    code: desktopPairingCode().split("").join(" "),
-                    label: option.label,
-                  }
-                )
-              : option.ariaLabel
-          }
-          disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
-        >
-          <Dynamic component={option.icon} class="h-4 w-4" />
-          {isWaitingOnBrowser(option.loadingKey)
-            ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
-                code: desktopPairingCode(),
-              })
-            : socialProviderLoading() === option.loadingKey
-              ? t(msg("Opening {{label}}..."), { label: option.label })
-              : option.label}
-        </Button>
+        <>
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+            onClick={option.onClick}
+            aria-label={
+              isWaitingOnBrowser(option.loadingKey)
+                ? t(
+                    msg(
+                      "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
+                    ),
+                    {
+                      code: desktopPairingCode().split("").join(" "),
+                      label: option.label,
+                    }
+                  )
+                : option.ariaLabel
+            }
+            disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
+          >
+            <Dynamic component={option.icon} class="h-4 w-4" />
+            {isWaitingOnBrowser(option.loadingKey)
+              ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
+                  code: desktopPairingCode(),
+                })
+              : socialProviderLoading() === option.loadingKey
+                ? t(msg("Opening {{label}}..."), { label: option.label })
+                : option.label}
+          </Button>
+          <Show
+            when={
+              option.loadingKey === "github" &&
+              postLoginDestination.startsWith("/github/setup")
+            }
+          >
+            <p class="text-xs leading-5 text-muted-foreground">
+              <T>
+                Already use Ditto? Sign in with your usual method first, then
+                link GitHub. A new GitHub sign-in can create a separate account.
+              </T>
+            </p>
+          </Show>
+        </>
       )}
     </For>
   )
@@ -1877,6 +2067,35 @@ const Login = () => {
           </Show>
         </div>
       </div>
+
+      <Dialog open={!!gitHubRecovery()} onOpenChange={() => {}}>
+        <DialogContent hideCloseButton>
+          <DialogTitle>
+            <T>Remove the new GitHub sign-in?</T>
+          </DialogTitle>
+          <DialogDescription>
+            <T>
+              GitHub did not provide an email. Remove the new sign-in created in
+              this attempt so you can sign in to your existing Ditto account and
+              link GitHub. Your existing Ditto account and its data will not be
+              deleted. If you don't remove it, contact support for help linking
+              GitHub.
+            </T>
+          </DialogDescription>
+          <div class="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setGitHubRecovery(null)}
+            >
+              <T>Not now</T>
+            </Button>
+            <Button type="button" onClick={confirmGitHubRecovery}>
+              <T>Remove new sign-in</T>
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <TermsOfServiceDialog
         open={showTOS}

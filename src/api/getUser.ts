@@ -1,5 +1,6 @@
 import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
+import type { User as FirebaseUser } from "firebase/auth"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 import { Model } from "@/types/llm"
@@ -189,4 +190,13 @@ export function normalizeUserHandle(user: User): User {
 
 export function getUser(): Promise<Result<User>> {
   return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema)
+}
+
+// Bind recovery checks to the authenticated Firebase identity being evaluated,
+// rather than whichever account becomes active while the request is pending.
+export function getUserForAuth(user: FirebaseUser): Promise<Result<User>> {
+  return fetchDittoAPI((userId) => `/api/v2/users/${userId}`, UserSchema, {
+    user,
+    cache: "no-store",
+  })
 }

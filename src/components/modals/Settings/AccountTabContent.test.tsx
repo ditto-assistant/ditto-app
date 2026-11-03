@@ -329,7 +329,10 @@ describe("AccountTabContent", () => {
     expect(
       screen.getByRole("heading", { name: "AI data sharing" })
     ).toBeInTheDocument()
-    expect(container.querySelectorAll(".settings-group")).toHaveLength(4)
+    expect(
+      screen.getByRole("heading", { name: "GitHub sign-in" })
+    ).toBeInTheDocument()
+    expect(container.querySelectorAll(".settings-group")).toHaveLength(5)
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Switch to Backup User" })
