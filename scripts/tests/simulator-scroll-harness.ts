@@ -9518,11 +9518,12 @@ async function main() {
               `the feed moved when older messages loaded: ${JSON.stringify({ screenBefore, screenAfter })}`
             )
           }
-          if (
-            screenBefore.rowTop !== null &&
-            screenAfter.rowTop !== null &&
-            Math.abs(screenAfter.rowTop - screenBefore.rowTop) > 2
-          ) {
+          if (screenBefore.rowTop === null || screenAfter.rowTop === null) {
+            throw new Error(
+              `the message being read was not on screen before and after loading older messages: ${JSON.stringify({ anchor: before.anchor?.messageId ?? null, screenBefore, screenAfter })}`
+            )
+          }
+          if (Math.abs(screenAfter.rowTop - screenBefore.rowTop) > 2) {
             throw new Error(
               `the message being read moved ${(screenAfter.rowTop - screenBefore.rowTop).toFixed(1)}px on screen when older messages loaded`
             )
