@@ -855,7 +855,7 @@ export default function OAuthConsent() {
         scope() || undefined,
         confirmedOptIns().filter((s) => offeredOptIns().includes(s))
       )?.scope ?? scope(),
-      bareClient()
+      bareClient() && consentContext()?.canLinkAccounts !== false
     ) && otherAccounts().length > 0
   const accountsToLink = () =>
     canLinkAccounts()
