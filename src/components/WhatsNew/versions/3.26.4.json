@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open connected chat apps from the sidebar",
+          "description": "The sidebar now lists connected apps that have synced chats. Choose an app to open its chats directly, without having to find it in the launcher first."
+        }
+      ]
+    }
+  ]
+}

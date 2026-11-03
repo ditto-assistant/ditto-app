@@ -23150,10 +23150,6 @@
       "hash": "d580b0e083d6c1c1",
       "source": "e.g. Real estate agent"
     },
-    "Each app you connect now adds 1B credits; GitHub and Google Workspace add 2B each.": {
-      "hash": "ed9927fc1214e4dd",
-      "source": "Each app you connect now adds 1B credits; GitHub and Google Workspace add 2B each."
-    },
     "Each service stays its own connection. Add another account, rename one, or disconnect it from its app card in the catalog.": {
       "hash": "397d9e56c130649c",
       "source": "Each service stays its own connection. Add another account, rename one, or disconnect it from its app card in the catalog."
@@ -41933,6 +41929,638 @@
     "You can't change this handle": {
       "hash": "615d0671d875d91a",
       "source": "You can't change this handle"
+    },
+    "{{name}} will be able to access your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel.": {
+      "hash": "5e7a5972825b5b8f",
+      "source": "{{name}} will be able to access your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel."
+    },
+    "{0} can also use the accounts you tick, with the same permissions. Each one approves with its own sign-in on this browser.": {
+      "hash": "895ff3932711bc48",
+      "source": "{0} can also use the accounts you tick, with the same permissions. Each one approves with its own sign-in on this browser."
+    },
+    "A new version of Ditto is ready.": {
+      "hash": "c84242fab45598c0",
+      "source": "A new version of Ditto is ready."
+    },
+    "A steadier chat while you write and read": {
+      "hash": "51256eeff378d71d",
+      "source": "A steadier chat while you write and read"
+    },
+    "Accepting creates an isolated memory for this app. It must ask separately before it can touch your personal Space.": {
+      "hash": "23bbe8a6ba788b77",
+      "source": "Accepting creates an isolated memory for this app. It must ask separately before it can touch your personal Space."
+    },
+    "Account default": {
+      "hash": "6af00a5dd8e85258",
+      "source": "Account default"
+    },
+    "Account default ({{model}})": {
+      "hash": "35e080a37c2c5b83",
+      "source": "Account default ({{model}})"
+    },
+    "Active Space": {
+      "hash": "a73b71b2f2864cd8",
+      "source": "Active Space"
+    },
+    "Also connect": {
+      "hash": "4b2208a4607fe61c",
+      "source": "Also connect"
+    },
+    "An agent lives in one space. Moving it takes its chats along.": {
+      "hash": "a98222c7242c1e83",
+      "source": "An agent lives in one space. Moving it takes its chats along."
+    },
+    "An org refill is still processing. Wait for it to finish, then try again.": {
+      "hash": "833b42d2bfd28f01",
+      "source": "An org refill is still processing. Wait for it to finish, then try again."
+    },
+    "Archive memories in your personal Space": {
+      "hash": "431c25fa34027203",
+      "source": "Archive memories in your personal Space"
+    },
+    "By status": {
+      "hash": "7bd66b35a7e884e6",
+      "source": "By status"
+    },
+    "Choose a handle first": {
+      "hash": "3b504a3cede81b44",
+      "source": "Choose a handle first"
+    },
+    "Choose a Space to manage its privacy and access.": {
+      "hash": "182f3125291c09af",
+      "source": "Choose a Space to manage its privacy and access."
+    },
+    "Choose an active Pro plan before sharing its credits with your org.": {
+      "hash": "64070dadf1457245",
+      "source": "Choose an active Pro plan before sharing its credits with your org."
+    },
+    "Choose how Ditto writes": {
+      "hash": "570f6187dfc46d76",
+      "source": "Choose how Ditto writes"
+    },
+    "Clearer names for your Personal Space and sharing settings": {
+      "hash": "10d386ebb91f8cbe",
+      "source": "Clearer names for your Personal Space and sharing settings"
+    },
+    "Connect more than one Ditto account": {
+      "hash": "7ecfca8455b1dd7c",
+      "source": "Connect more than one Ditto account"
+    },
+    "Connect multiple Ditto accounts to one MCP client": {
+      "hash": "798d1e978609fd8f",
+      "source": "Connect multiple Ditto accounts to one MCP client"
+    },
+    "Connected, but these accounts could not be added:": {
+      "hash": "15876e58364a0f1f",
+      "source": "Connected, but these accounts could not be added:"
+    },
+    "Connected. The app now has its own isolated memory for you. It will ask separately before it can read your personal Space.": {
+      "hash": "57f90be9a33723bc",
+      "source": "Connected. The app now has its own isolated memory for you. It will ask separately before it can read your personal Space."
+    },
+    "Connection choices stay up to date": {
+      "hash": "e1e341ef4fc48afc",
+      "source": "Connection choices stay up to date"
+    },
+    "Contact support to resolve the org's outstanding payment before continuing org work.": {
+      "hash": "c81b94b039ec9007",
+      "source": "Contact support to resolve the org's outstanding payment before continuing org work."
+    },
+    "Continue without them": {
+      "hash": "418f62a3f888120d",
+      "source": "Continue without them"
+    },
+    "Couldn't change this agent's model": {
+      "hash": "45924d3a39427871",
+      "source": "Couldn't change this agent's model"
+    },
+    "Couldn't load this agent's model.": {
+      "hash": "4318780cbae68f2c",
+      "source": "Couldn't load this agent's model."
+    },
+    "Couldn't open that chat": {
+      "hash": "2d00bf2568f2bde0",
+      "source": "Couldn't open that chat"
+    },
+    "Couldn't save your agreement.": {
+      "hash": "85ce546b4c560b08",
+      "source": "Couldn't save your agreement."
+    },
+    "Couldn't search workflows.": {
+      "hash": "13c5b33f806e4d1f",
+      "source": "Couldn't search workflows."
+    },
+    "Delete memories in your personal Space": {
+      "hash": "c52281e2b8b89697",
+      "source": "Delete memories in your personal Space"
+    },
+    "Ditto Code now lives with Ditto settings, and Teleport is part of its page. Edit Ditto Code instructions in Instructions & style while keeping your saved instructions in effect.": {
+      "hash": "b22fc2fc7afcfd1e",
+      "source": "Ditto Code now lives with Ditto settings, and Teleport is part of its page. Edit Ditto Code instructions in Instructions & style while keeping your saved instructions in effect."
+    },
+    "Ditto Code's instructions are edited with your other instructions, in Instructions & style.": {
+      "hash": "952243bb60185955",
+      "source": "Ditto Code's instructions are edited with your other instructions, in Instructions & style."
+    },
+    "Ditto now appears in the agents pane even before your first message creates its Personal Space entry, so you can open a chat with Ditto immediately.": {
+      "hash": "13c83ed8b04112eb",
+      "source": "Ditto now appears in the agents pane even before your first message creates its Personal Space entry, so you can open a chat with Ditto immediately."
+    },
+    "Ditto picks the model for each message to this agent": {
+      "hash": "d0e06cfccd87f122",
+      "source": "Ditto picks the model for each message to this agent"
+    },
+    "Each app you connect now adds {{app}} in credits; GitHub and Google Workspace add {{featured}} each.": {
+      "hash": "c71e2d29a91e195a",
+      "source": "Each app you connect now adds {{app}} in credits; GitHub and Google Workspace add {{featured}} each."
+    },
+    "Edit in Instructions & style": {
+      "hash": "c02550191109a9df",
+      "source": "Edit in Instructions & style"
+    },
+    "Find Ditto Code settings together": {
+      "hash": "8739d73a894dde10",
+      "source": "Find Ditto Code settings together"
+    },
+    "Find Ditto in a new account right away": {
+      "hash": "127e809f16dc6a74",
+      "source": "Find Ditto in a new account right away"
+    },
+    "Find Dittos, chats, workflows, files, settings, and features. Choose Search memories to look inside saved conversations.": {
+      "hash": "8348c1997eaf005e",
+      "source": "Find Dittos, chats, workflows, files, settings, and features. Choose Search memories to look inside saved conversations."
+    },
+    "Find the terms checkbox before continuing": {
+      "hash": "897a5af1ed0be933",
+      "source": "Find the terms checkbox before continuing"
+    },
+    "Find workflows with quick search": {
+      "hash": "6d3fba3f78335087",
+      "source": "Find workflows with quick search"
+    },
+    "Get handle guidance as you type": {
+      "hash": "fff4ce61edbd745d",
+      "source": "Get handle guidance as you type"
+    },
+    "Grant access to your personal Space?": {
+      "hash": "b62a7cc666755a58",
+      "source": "Grant access to your personal Space?"
+    },
+    "Handle fields now show which requirement needs attention before you save, and use the same 20-character limit during onboarding and in settings.": {
+      "hash": "067ff776befcf67f",
+      "source": "Handle fields now show which requirement needs attention before you save, and use the same 20-character limit during onboarding and in settings."
+    },
+    "High trust — your personal Space. Only approve if you trust this app.": {
+      "hash": "d9f55fe7074c6d40",
+      "source": "High trust — your personal Space. Only approve if you trust this app."
+    },
+    "I agree to the Terms of Service and to AI processing, and I'm 18 or older.": {
+      "hash": "8daf3cc2722c6b5e",
+      "source": "I agree to the Terms of Service and to AI processing, and I'm 18 or older."
+    },
+    "I authorize this org to use my Pro plan and shared paid credits within its spending limits. Org auto-refills will stop; my personal refill settings will not change.": {
+      "hash": "6eaf350669e03e74",
+      "source": "I authorize this org to use my Pro plan and shared paid credits within its spending limits. Org auto-refills will stop; my personal refill settings will not change."
+    },
+    "If a selected chat is unavailable or you no longer have access to it, Ditto now clears the invalid selection and tells you it couldn’t open the chat instead of leaving you on an empty conversation.": {
+      "hash": "57f3f4af0dea8ca7",
+      "source": "If a selected chat is unavailable or you no longer have access to it, Ditto now clears the invalid selection and tells you it couldn’t open the chat instead of leaving you on an empty conversation."
+    },
+    "If an app update is ready while you’re signing in or completing onboarding, you can install it directly from the welcome screen or onboarding steps. Ditto saves your drafts before applying the update.": {
+      "hash": "e5c07b2cecbbf329",
+      "source": "If an app update is ready while you’re signing in or completing onboarding, you can install it directly from the welcome screen or onboarding steps. Ditto saves your drafts before applying the update."
+    },
+    "If saving your terms acceptance fails, the welcome screen now keeps its retry prompt compact, especially on a phone. The full guidance remains available if another attempt also fails.": {
+      "hash": "0990f84fe36ea001",
+      "source": "If saving your terms acceptance fails, the welcome screen now keeps its retry prompt compact, especially on a phone. The full guidance remains available if another attempt also fails."
+    },
+    "In a new account, Ditto’s avatar now shows its activity while Ditto prepares its first reply, just like it does after your agent list is set up.": {
+      "hash": "33b930f36e8f2776",
+      "source": "In a new account, Ditto’s avatar now shows its activity while Ditto prepares its first reply, just like it does after your agent list is set up."
+    },
+    "Instructions & style": {
+      "hash": "12d85b459e052d0d",
+      "source": "Instructions & style"
+    },
+    "It's scoped to this workspace only and can never touch your personal Space.": {
+      "hash": "8b0fa39fb1879492",
+      "source": "It's scoped to this workspace only and can never touch your personal Space."
+    },
+    "Keep organization credits when choosing owner funding": {
+      "hash": "8a4fa37c82be6e54",
+      "source": "Keep organization credits when choosing owner funding"
+    },
+    "Keep your place when loading older messages": {
+      "hash": "5422f8d62ad5b1f6",
+      "source": "Keep your place when loading older messages"
+    },
+    "Keep your reading position around day dividers": {
+      "hash": "b868e35a914dc471",
+      "source": "Keep your reading position around day dividers"
+    },
+    "Know when workflow search is still loading": {
+      "hash": "19e8ebbc6c86d5a8",
+      "source": "Know when workflow search is still loading"
+    },
+    "Limits reset {0}. Org billing never grants access to the owner's personal Space. Raising a limit authorizes spending only when the shared wallet has funding.": {
+      "hash": "96a392577d73aa77",
+      "source": "Limits reset {0}. Org billing never grants access to the owner's personal Space. Raising a limit authorizes spending only when the shared wallet has funding."
+    },
+    "Loading an older page of messages no longer shifts the chat you’re reading. The oldest message also stays clear of the loading indicator.": {
+      "hash": "359a86ee95eb7531",
+      "source": "Loading an older page of messages no longer shifts the chat you’re reading. The oldest message also stays clear of the loading indicator."
+    },
+    "Loading older messages in a chat with day dividers no longer jumps your reading position to another part of the conversation.": {
+      "hash": "1894c11423fb9175",
+      "source": "Loading older messages in a chat with day dividers no longer jumps your reading position to another part of the conversation."
+    },
+    "Loading Spaces & sharing...": {
+      "hash": "16aa9cd0ec919398",
+      "source": "Loading Spaces & sharing..."
+    },
+    "Loading this agent's model…": {
+      "hash": "138387a5db1a2cca",
+      "source": "Loading this agent's model…"
+    },
+    "Model & space": {
+      "hash": "5030045c3af664bc",
+      "source": "Model & space"
+    },
+    "More dependable message composition": {
+      "hash": "7244c72dcd7a9183",
+      "source": "More dependable message composition"
+    },
+    "More reliable chat app avatars": {
+      "hash": "753c59f157a3c1eb",
+      "source": "More reliable chat app avatars"
+    },
+    "Move…": {
+      "hash": "cd799da3521d15cb",
+      "source": "Move…"
+    },
+    "Multi-step workflow (personal Space only)": {
+      "hash": "a05eb01971363424",
+      "source": "Multi-step workflow (personal Space only)"
+    },
+    "Multi-step workflows can only be scheduled from your personal Space.": {
+      "hash": "7243d710fb357472",
+      "source": "Multi-step workflows can only be scheduled from your personal Space."
+    },
+    "No chats, workflows, settings, or features match. Press Enter or choose Search memories to look inside saved conversations.": {
+      "hash": "f6508ddefdf97d3d",
+      "source": "No chats, workflows, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+    },
+    "No distracting alert for the reply you’re reading": {
+      "hash": "1eaca6a5d249b27b",
+      "source": "No distracting alert for the reply you’re reading"
+    },
+    "Onboarding now displays credit balances and rewards in dollars, matching the format in Plans & usage.": {
+      "hash": "9e67fb07a35046de",
+      "source": "Onboarding now displays credit balances and rewards in dollars, matching the format in Plans & usage."
+    },
+    "Open connected chat apps from the sidebar": {
+      "hash": "336e2802a6bd296c",
+      "source": "Open connected chat apps from the sidebar"
+    },
+    "Open Spaces & sharing": {
+      "hash": "bf59c758318991c5",
+      "source": "Open Spaces & sharing"
+    },
+    "Org credit balance: {0}. Pro credits are used first, then org credits, then shared paid credits.": {
+      "hash": "47e3c635b8220327",
+      "source": "Org credit balance: {0}. Pro credits are used first, then org credits, then shared paid credits."
+    },
+    "Org credits to keep: {0}.": {
+      "hash": "6720c52194407544",
+      "source": "Org credits to keep: {0}."
+    },
+    "Org work is still finishing. Wait for its reserved credits to be released, then try again.": {
+      "hash": "9c9cbf495918dcb6",
+      "source": "Org work is still finishing. Wait for its reserved credits to be released, then try again."
+    },
+    "Org work uses the owner's Pro plan and keeps existing org credits. Spending limits include completed and reserved work.": {
+      "hash": "111486cce1219ecf",
+      "source": "Org work uses the owner's Pro plan and keeps existing org credits. Spending limits include completed and reserved work."
+    },
+    "Organization credit balances are now preserved when you choose owner funding. The spending controls also explain when credits are on hold and handle unfamiliar funding states safely.": {
+      "hash": "3c4848a3f251d91b",
+      "source": "Organization credit balances are now preserved when you choose owner funding. The spending controls also explain when credits are on hold and handle unfamiliar funding states safely."
+    },
+    "Personal Space": {
+      "hash": "64cdc6a3762dbe85",
+      "source": "Personal Space"
+    },
+    "Personal Space: {{name}}": {
+      "hash": "e9afc864ac823699",
+      "source": "Personal Space: {{name}}"
+    },
+    "Pro is required to fund this org": {
+      "hash": "61a0284b7ba6324d",
+      "source": "Pro is required to fund this org"
+    },
+    "Quick search now shows when workflow results are still loading instead of briefly reporting no matches. If a workflow list can’t be loaded, you can retry that search.": {
+      "hash": "8b08a866e013755d",
+      "source": "Quick search now shows when workflow results are still loading instead of briefly reporting no matches. If a workflow list can’t be loaded, you can retry that search."
+    },
+    "Read your personal Space": {
+      "hash": "b94704aa38c0be6d",
+      "source": "Read your personal Space"
+    },
+    "Recover when a chat is no longer available": {
+      "hash": "a14cad9a1cd5e332",
+      "source": "Recover when a chat is no longer available"
+    },
+    "Resolve the org's outstanding payment before switching funding. Your credit history will be preserved.": {
+      "hash": "bf146dcf9917b597",
+      "source": "Resolve the org's outstanding payment before switching funding. Your credit history will be preserved."
+    },
+    "Retry a terms acceptance without crowding the welcome screen": {
+      "hash": "0207b5ef04c0a476",
+      "source": "Retry a terms acceptance without crowding the welcome screen"
+    },
+    "Retry workflows": {
+      "hash": "9cbd577a5febd7d7",
+      "source": "Retry workflows"
+    },
+    "Review automatic refills in the owner's billing settings.": {
+      "hash": "f9fc77ef1301dd78",
+      "source": "Review automatic refills in the owner's billing settings."
+    },
+    "Review org billing before switching": {
+      "hash": "27f38498e7683383",
+      "source": "Review org billing before switching"
+    },
+    "Review the org already funded by your Pro plan before switching funding.": {
+      "hash": "82a2873c50deaef2",
+      "source": "Review the org already funded by your Pro plan before switching funding."
+    },
+    "Save new memories to your personal Space": {
+      "hash": "d2c5e324064a8113",
+      "source": "Save new memories to your personal Space"
+    },
+    "Search workflows by name from ⌘K. Select a result to open that workflow, or jump back into an existing multi-step draft.": {
+      "hash": "e360e7eda1e86df5",
+      "source": "Search workflows by name from ⌘K. Select a result to open that workflow, or jump back into an existing multi-step draft."
+    },
+    "Searching workflows…": {
+      "hash": "fcfba24c9574c8c0",
+      "source": "Searching workflows…"
+    },
+    "See and change an agent’s model": {
+      "hash": "26dc699fc77ace48",
+      "source": "See and change an agent’s model"
+    },
+    "See credit amounts in dollars during onboarding": {
+      "hash": "8ceae106918ea713",
+      "source": "See credit amounts in dollars during onboarding"
+    },
+    "See Ditto working on your first reply": {
+      "hash": "bd2a640ede12e558",
+      "source": "See Ditto working on your first reply"
+    },
+    "Sending now works more smoothly with text composition keyboards, including when you’re still composing a word. Chat replies also keep their place as they finish loading, and Ditto explains when a reply contains content it can’t display instead of showing it as missing.": {
+      "hash": "6ff7924842ffb8d9",
+      "source": "Sending now works more smoothly with text composition keyboards, including when you’re still composing a word. Chat replies also keep their place as they finish loading, and Ditto explains when a reply contains content it can’t display instead of showing it as missing."
+    },
+    "Set for this agent. Account default: {0}": {
+      "hash": "8b0ddd0bd374c827",
+      "source": "Set for this agent. Account default: {0}"
+    },
+    "Set your preferred tone, response length, formatting, and emoji use in Instructions & style. You can choose different preferences for an agent, or return any setting to your account default.": {
+      "hash": "9467085352c227cf",
+      "source": "Set your preferred tone, response length, formatting, and emoji use in Instructions & style. You can choose different preferences for an agent, or return any setting to your account default."
+    },
+    "Sign in to them again on this browser and ask your agent to link an account, or continue without them.": {
+      "hash": "9024f6ed99002464",
+      "source": "Sign in to them again on this browser and ask your agent to link an account, or continue without them."
+    },
+    "Sort": {
+      "hash": "bec69036aa27e7fa",
+      "source": "Sort"
+    },
+    "Sort workflow run history": {
+      "hash": "de30c3f079f9634d",
+      "source": "Sort workflow run history"
+    },
+    "Spaces & sharing": {
+      "hash": "9a7e7eea72683d64",
+      "source": "Spaces & sharing"
+    },
+    "Still couldn't save. Check your connection: a VPN or firewall can block Ditto.": {
+      "hash": "0693dc5f776d86b2",
+      "source": "Still couldn't save. Check your connection: a VPN or firewall can block Ditto."
+    },
+    "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your personal Space. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own.": {
+      "hash": "5bea178100681780",
+      "source": "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your personal Space. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own."
+    },
+    "The agent editor now shows which model the agent will use and lets you choose an override or return to your account default. You can also see the agent’s Space and move it to another Space.": {
+      "hash": "ba9d0ac6587b1a02",
+      "source": "The agent editor now shows which model the agent will use and lets you choose an override or return to your account default. You can also see the agent’s Space and move it to another Space."
+    },
+    "The app can add to and change your personal Space.": {
+      "hash": "7e17a22f231149c8",
+      "source": "The app can add to and change your personal Space."
+    },
+    "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your personal Space.": {
+      "hash": "d8c7bd6b6498888c",
+      "source": "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
+    },
+    "The app can ARCHIVE memories in your personal Space, removing them from active use.": {
+      "hash": "e2f191ed88818683",
+      "source": "The app can ARCHIVE memories in your personal Space, removing them from active use."
+    },
+    "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your personal Space.": {
+      "hash": "1b3165996fe7c58e",
+      "source": "The app can delete memories from the isolated memory it keeps just for you. It cannot touch your personal Space."
+    },
+    "The app can modify EXISTING memories in your personal Space. This is sensitive — it can rewrite what you've stored.": {
+      "hash": "cdc00ec63aa9abe3",
+      "source": "The app can modify EXISTING memories in your personal Space. This is sensitive — it can rewrite what you've stored."
+    },
+    "The app can permanently DELETE memories from your personal Space. This is sensitive.": {
+      "hash": "f20ba790925ed4b4",
+      "source": "The app can permanently DELETE memories from your personal Space. This is sensitive."
+    },
+    "The app can read everything in your personal Space.": {
+      "hash": "e3a73ef5ceeda427",
+      "source": "The app can read everything in your personal Space."
+    },
+    "The app can read the isolated memory it keeps just for you. It cannot see your personal Space.": {
+      "hash": "9249d2a7510468d0",
+      "source": "The app can read the isolated memory it keeps just for you. It cannot see your personal Space."
+    },
+    "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your personal Space.": {
+      "hash": "d949d282e53719d4",
+      "source": "The app can save new memories into the isolated memory it keeps just for you. It cannot touch your personal Space."
+    },
+    "The app can save NEW memories into your personal Space. It cannot change or remove existing ones.": {
+      "hash": "657e24ee1918889b",
+      "source": "The app can save NEW memories into your personal Space. It cannot change or remove existing ones."
+    },
+    "The app can update memories in the isolated memory it keeps just for you. It cannot touch your personal Space.": {
+      "hash": "1c7a2e32dc0a7634",
+      "source": "The app can update memories in the isolated memory it keeps just for you. It cannot touch your personal Space."
+    },
+    "The app can write to the isolated memory it keeps just for you. It cannot touch your personal Space.": {
+      "hash": "66735ad54b984d50",
+      "source": "The app can write to the isolated memory it keeps just for you. It cannot touch your personal Space."
+    },
+    "The connection consent screen now checks your available options each time you visit. Newly available account-linking choices can appear without relying on an outdated saved view.": {
+      "hash": "24a1143ae76a7e94",
+      "source": "The connection consent screen now checks your available options each time you visit. Newly available account-linking choices can appear without relying on an outdated saved view."
+    },
+    "The conversation stays in place as replies stream and the keyboard or composer changes size. Your sent message remains easy to follow as its reply grows, and opening the model picker or summary no longer squeezes the conversation out of view.": {
+      "hash": "9c15bf9899d2c52a",
+      "source": "The conversation stays in place as replies stream and the keyboard or composer changes size. Your sent message remains easy to follow as its reply grows, and opening the model picker or summary no longer squeezes the conversation out of view."
+    },
+    "The recipient approves the transfer in their Ditto account; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their personal Space and you lose access to it.": {
+      "hash": "dbe661a4328f6781",
+      "source": "The recipient approves the transfer in their Ditto account; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their personal Space and you lose access to it."
+    },
+    "The sidebar now lists connected apps that have synced chats. Choose an app to open its chats directly, without having to find it in the launcher first.": {
+      "hash": "073866e5c5e185dc",
+      "source": "The sidebar now lists connected apps that have synced chats. Choose an app to open its chats directly, without having to find it in the launcher first."
+    },
+    "The terms checkbox and links now stay in the welcome screen’s footer, even on shorter screens, so they’re easier to find before you continue.": {
+      "hash": "b47ba02ac2781363",
+      "source": "The terms checkbox and links now stay in the welcome screen’s footer, even on shorter screens, so they’re easier to find before you continue."
+    },
+    "The update didn’t finish. Try again.": {
+      "hash": "9dc9c6365119d5c2",
+      "source": "The update didn’t finish. Try again."
+    },
+    "This agent is set to {0}, which your plan can't use, so it runs on your account default.": {
+      "hash": "566db402e794d35c",
+      "source": "This agent is set to {0}, which your plan can't use, so it runs on your account default."
+    },
+    "This agent now uses {{model}}": {
+      "hash": "f8b51173a5c33b4e",
+      "source": "This agent now uses {{model}}"
+    },
+    "This agent now uses your account default": {
+      "hash": "b5ce84b53e7e9c94",
+      "source": "This agent now uses your account default"
+    },
+    "This grants access to your personal Space, which is private to you.": {
+      "hash": "62428efe67d7e1da",
+      "source": "This grants access to your personal Space, which is private to you."
+    },
+    "This org uses its owner's funding": {
+      "hash": "a7346a71bfe5debe",
+      "source": "This org uses its owner's funding"
+    },
+    "This org's funding needs attention. Contact support.": {
+      "hash": "b79906168fc4a4c7",
+      "source": "This org's funding needs attention. Contact support."
+    },
+    "This reply has content this version of Ditto can't show.": {
+      "hash": "98703615f8c75429",
+      "source": "This reply has content this version of Ditto can't show."
+    },
+    "Update Ditto from the welcome screen": {
+      "hash": "a84d76f133d83732",
+      "source": "Update Ditto from the welcome screen"
+    },
+    "Update existing memories in your personal Space": {
+      "hash": "283d57fc61ff99fe",
+      "source": "Update existing memories in your personal Space"
+    },
+    "Use {{max}} characters or fewer.": {
+      "hash": "3a2f9b00e1df22a7",
+      "source": "Use {{max}} characters or fewer."
+    },
+    "Use account default": {
+      "hash": "d68d302683a975d2",
+      "source": "Use account default"
+    },
+    "Use at least {{min}} characters.": {
+      "hash": "03f5d8497e5b442d",
+      "source": "Use at least {{min}} characters."
+    },
+    "Use my Pro plan for this org": {
+      "hash": "defd9c3e7b9cb507",
+      "source": "Use my Pro plan for this org"
+    },
+    "Use only letters, numbers, or underscores.": {
+      "hash": "cd02124ca1d81339",
+      "source": "Use only letters, numbers, or underscores."
+    },
+    "Use your Pro plan to fund this org. Existing credits stay with the org, along with their purchase and refund history.": {
+      "hash": "e1b4cfd7d51857c8",
+      "source": "Use your Pro plan to fund this org. Existing credits stay with the org, along with their purchase and refund history."
+    },
+    "When a connected chat app has no avatar for someone, their initials or the app icon remain in place without another request each time the list appears. Chat lists also update to the fallback if an avatar becomes unavailable.": {
+      "hash": "4c4bbeb96737e01d",
+      "source": "When a connected chat app has no avatar for someone, their initials or the app icon remain in place without another request each time the list appears. Chat lists also update to the fallback if an avatar becomes unavailable."
+    },
+    "When this option is available for your account, you can select several accounts already signed in on this browser while connecting an MCP client. If an account can’t connect, you’ll see which one needs attention and can continue with the others.": {
+      "hash": "e8c61ed9843894c7",
+      "source": "When this option is available for your account, you can select several accounts already signed in on this browser while connecting an MCP client. If an account can’t connect, you’ll see which one needs attention and can continue with the others."
+    },
+    "When you’re already viewing a reply from Ditto in your Personal Space, it no longer triggers a notification that covers the conversation. Tapping related notifications now opens the right conversation too.": {
+      "hash": "de2cddea21063751",
+      "source": "When you’re already viewing a reply from Ditto in your Personal Space, it no longer triggers a notification that covers the conversation. Tapping related notifications now opens the right conversation too."
+    },
+    "Workflow and scheduled-workflow history is now shown in a single list. Choose to sort runs newest first, oldest first, or by status.": {
+      "hash": "9032d13b5a5ef363",
+      "source": "Workflow and scheduled-workflow history is now shown in a single list. Choose to sort runs newest first, oldest first, or by status."
+    },
+    "Workflow draft": {
+      "hash": "3d100a49b53d859e",
+      "source": "Workflow draft"
+    },
+    "Workflows ({0})": {
+      "hash": "2b4d376be6ddcbbd",
+      "source": "Workflows ({0})"
+    },
+    "Write to your personal Space": {
+      "hash": "034cd873d60e52c3",
+      "source": "Write to your personal Space"
+    },
+    "You can now choose several Ditto accounts already signed in on this browser when connecting an MCP client.": {
+      "hash": "284d231bee799ab8",
+      "source": "You can now choose several Ditto accounts already signed in on this browser when connecting an MCP client."
+    },
+    "You don't manage this Space. Switch to your personal Space or a Space you manage to change its settings.": {
+      "hash": "146aa020ef96da0b",
+      "source": "You don't manage this Space. Switch to your personal Space or a Space you manage to change its settings."
+    },
+    "You've been invited to try an app on Ditto. Accepting creates an isolated memory the app can use for you — your personal Space stays private until you separately approve it.": {
+      "hash": "197a34c331337bb8",
+      "source": "You've been invited to try an app on Ditto. Accepting creates an isolated memory the app can use for you — your personal Space stays private until you separately approve it."
+    },
+    "You've been invited to try an app on Ditto. Accepting creates an isolated memory the app can use for you. Your personal Space stays private until you separately approve it.": {
+      "hash": "475432aaf6975ee9",
+      "source": "You've been invited to try an app on Ditto. Accepting creates an isolated memory the app can use for you. Your personal Space stays private until you separately approve it."
+    },
+    "Your main Space is now called your Personal Space throughout the app. The settings page for Spaces and who can access them is now called Spaces & sharing, making its purpose easier to find.": {
+      "hash": "3a559b54fbc00a41",
+      "source": "Your main Space is now called your Personal Space throughout the app. The settings page for Spaces and who can access them is now called Spaces & sharing, making its purpose easier to find."
+    },
+    "Your org has an existing plan. Review that plan before switching funding; its credits and billing history will stay with the org.": {
+      "hash": "cf0289327d9bf962",
+      "source": "Your org has an existing plan. Review that plan before switching funding; its credits and billing history will stay with the org."
+    },
+    "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed.": {
+      "hash": "974bfa10dc829236",
+      "source": "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed."
+    },
+    "Your own agents, chats, and memories": {
+      "hash": "d8e6fde2000d5fbd",
+      "source": "Your own agents, chats, and memories"
+    },
+    "your personal Space": {
+      "hash": "2c58675c11b4ff7d",
+      "source": "your personal Space"
+    },
+    "Your Pro org slot is in use": {
+      "hash": "101a5b87d6fec24b",
+      "source": "Your Pro org slot is in use"
+    },
+    "Your profile": {
+      "hash": "528d89ad72cba22e",
+      "source": "Your profile"
     }
   }
 }

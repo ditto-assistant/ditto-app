@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect more than one Ditto account",
+          "description": "When this option is available for your account, you can select several accounts already signed in on this browser while connecting an MCP client. If an account can’t connect, you’ll see which one needs attention and can continue with the others."
+        }
+      ]
+    }
+  ]
+}

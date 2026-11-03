@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Ditto Code",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find Ditto Code settings together",
+          "description": "Ditto Code now lives with Ditto settings, and Teleport is part of its page. Edit Ditto Code instructions in Instructions & style while keeping your saved instructions in effect."
+        }
+      ]
+    }
+  ]
+}

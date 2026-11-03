@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Billing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep organization credits when choosing owner funding",
+          "description": "Organization credit balances are now preserved when you choose owner funding. The spending controls also explain when credits are on hold and handle unfamiliar funding states safely."
+        }
+      ]
+    }
+  ]
+}
