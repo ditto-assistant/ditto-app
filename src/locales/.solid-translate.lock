@@ -41901,6 +41901,38 @@
     "Type to search the messages in this chat.": {
       "hash": "ae16748f25e02dc2",
       "source": "Type to search the messages in this chat."
+    },
+    "Check the handle": {
+      "hash": "a3f5fae208eb2982",
+      "source": "Check the handle"
+    },
+    "Clearer feedback when choosing a public Space handle": {
+      "hash": "de2ee88864be2cb2",
+      "source": "Clearer feedback when choosing a public Space handle"
+    },
+    "Couldn't publish": {
+      "hash": "447c6484a6f64d33",
+      "source": "Couldn't publish"
+    },
+    "If a public handle can’t be used, the reason now appears beneath the handle field in the app, so you can correct it and try again.": {
+      "hash": "be25dd51d23aa863",
+      "source": "If a public handle can’t be used, the reason now appears beneath the handle field in the app, so you can correct it and try again."
+    },
+    "Only a Space owner or company manager can change its public handle.": {
+      "hash": "650731fc45847dff",
+      "source": "Only a Space owner or company manager can change its public handle."
+    },
+    "Sharing": {
+      "hash": "bbedc70e985fe0b6",
+      "source": "Sharing"
+    },
+    "Use 3-30 lowercase letters, numbers, or hyphens.": {
+      "hash": "7351bb41c04c2a46",
+      "source": "Use 3-30 lowercase letters, numbers, or hyphens."
+    },
+    "You can't change this handle": {
+      "hash": "615d0671d875d91a",
+      "source": "You can't change this handle"
     }
   }
 }
