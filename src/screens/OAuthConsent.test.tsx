@@ -309,6 +309,29 @@ describe("OAuth multi-agent consent UI", () => {
     await waitFor(() => expect(read()).not.toBeChecked())
   })
 
+  it("asks again rather than trusting flags restored from an earlier visit", async () => {
+    mocks.features = { partner_program: true }
+    // Signed in only after the page mounts, as on a real load.
+    mocks.setUid("")
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (client) =>
+          // What the persisted cache restored: an answer from before this
+          // account joined the partner program, never stale.
+          client.setQueryData(
+            ["oauth-consent-features", "", "user"],
+            { features: { partner_program: false } },
+            { updatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 }
+          )
+      )
+    )
+    mocks.setUid("user")
+    flush()
+    expect(await screen.findByText("Optional access")).toBeVisible()
+    expect(mocks.featureFetch).toHaveBeenCalled()
+  })
+
   it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {
     mocks.features = { partner_program: true }
     render(withQuery(() => <OAuthConsent />))
@@ -1623,7 +1646,7 @@ describe("OAuth consent connecting several accounts", () => {
     events.length = 0
     mocks.context = null
     mocks.contextGate = null
-    mocks.features = { mcp_multi_account: true }
+    mocks.features = {}
     mocks.setUid("user")
     mocks.params.client_id = "https://claude.ai/oauth/mcp-oauth-client-metadata"
     mocks.params.redirect_uri = "https://claude.ai/api/mcp/auth_callback"
@@ -1739,60 +1762,44 @@ describe("OAuth consent connecting several accounts", () => {
     expect(mocks.approveLink).not.toHaveBeenCalled()
   })
 
-  it("asks again rather than trusting flags restored from an earlier visit", async () => {
-    // Signed in only after the page mounts, as on a real load.
-    mocks.setUid("")
-    render(
-      withQuery(
-        () => <OAuthConsent />,
-        (client) =>
-          // What the persisted cache restored: an answer from before the
-          // rollout reached this account, never stale.
-          client.setQueryData(
-            ["oauth-consent-features", "", "user"],
-            { features: { partner_program: false } },
-            { updatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 }
-          )
-      )
-    )
-    mocks.setUid("user")
-    flush()
+  it("offers it whatever the feature flags say", async () => {
+    mocks.features = {}
+    render(withQuery(() => <OAuthConsent />))
     expect(
       await screen.findByRole("checkbox", { name: /Work User/ })
     ).toBeInTheDocument()
-    expect(mocks.featureFetch).toHaveBeenCalled()
   })
 
-  it("offers nothing without the rollout flag", async () => {
-    mocks.features = {}
+  it("withdraws it when ticked CRM access would replace the default scope", async () => {
+    // An empty request is the default connector scope; ticking CRM sends CRM
+    // alone, which cannot reach other accounts.
+    mocks.params.scope = ""
+    mocks.features = { partner_program: true }
     render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("button", { name: "Continue" })
-    await waitFor(() => expect(mocks.featureFetch).toHaveBeenCalled())
-    expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Read the partner leads/ })
+    )
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    )
   })
 
   it("only offers it on a writable MCP connection", () => {
     expect(
-      consentCanLinkAccounts("mcp:read mcp:write offline_access", true, true)
+      consentCanLinkAccounts("mcp:read mcp:write offline_access", true)
     ).toBe(true)
-    expect(consentCanLinkAccounts("", true, true)).toBe(true)
-    expect(consentCanLinkAccounts("mcp:read offline_access", true, true)).toBe(
+    expect(consentCanLinkAccounts("", true)).toBe(true)
+    // Only an empty scope becomes the default one.
+    expect(consentCanLinkAccounts("offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:crm:read", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("memory:read memory:write", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read mcp:write", false)).toBe(false)
+    expect(consentCanLinkAccounts("openid email profile", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:guide offline_access", true)).toBe(
       false
     )
-    expect(consentCanLinkAccounts("memory:read memory:write", true, true)).toBe(
-      false
-    )
-    expect(consentCanLinkAccounts("mcp:read mcp:write", false, true)).toBe(
-      false
-    )
-    expect(consentCanLinkAccounts("mcp:read mcp:write", true, false)).toBe(
-      false
-    )
-    expect(consentCanLinkAccounts("openid email profile", true, true)).toBe(
-      false
-    )
-    expect(
-      consentCanLinkAccounts("partner:guide offline_access", true, true)
-    ).toBe(false)
   })
 })

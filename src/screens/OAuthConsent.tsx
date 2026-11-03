@@ -419,23 +419,18 @@ export const MAX_LINKED_ACCOUNTS = 9
 /**
  * Whether this consent may also connect the person's other signed-in
  * accounts: an MCP connection (not an app's sign-in or partner guidance)
- * allowed to write, for an account in the multi-account rollout. The backend
- * refuses the same cases (oauth canLinkAccounts); an empty scope is the
- * default connector scope, which includes mcp:write.
+ * allowed to write. The backend refuses the same cases (oauth
+ * canLinkAccounts) against the scope submitted; only an empty one becomes
+ * the default connector scope, which includes mcp:write.
  */
 export function consentCanLinkAccounts(
   scope: string,
-  bareClient: boolean,
-  multiAccount: boolean
+  bareClient: boolean
 ): boolean {
-  if (!multiAccount || !bareClient) return false
+  if (!bareClient) return false
   if (isPartnerGuideScope(scope) || !usesAgentConnection(scope)) return false
   const scopes = scope.trim().split(/\s+/).filter(Boolean)
-  return (
-    scopes.length === 0 ||
-    (scopes.length === 1 && scopes[0] === "offline_access") ||
-    scopes.includes("mcp:write")
-  )
+  return scopes.length === 0 || scopes.includes("mcp:write")
 }
 
 /**
@@ -849,15 +844,19 @@ export default function OAuthConsent() {
   // Other accounts signed in on this browser that the connection may also
   // reach. Ticked ones get a link each, approved as that account on Allow.
   const [linkAccountIDs, setLinkAccountIDs] = createSignal<string[]>([])
-  const multiAccount = () =>
-    consentFeatures.isSuccess &&
-    queryData(consentFeatures)?.features?.mcp_multi_account === true
   const otherAccounts = createMemo(() =>
     accountSessions().filter((account) => account.uid !== user()?.uid)
   )
   const canLinkAccounts = () =>
-    consentCanLinkAccounts(scope(), bareClient(), multiAccount()) &&
-    otherAccounts().length > 0
+    // Judged on the scope sent: ticking CRM on an empty request sends CRM
+    // alone, which is not the default scope.
+    consentCanLinkAccounts(
+      optInConsentFields(
+        scope() || undefined,
+        confirmedOptIns().filter((s) => offeredOptIns().includes(s))
+      )?.scope ?? scope(),
+      bareClient()
+    ) && otherAccounts().length > 0
   const accountsToLink = () =>
     canLinkAccounts()
       ? otherAccounts().filter((account) =>
