@@ -22,7 +22,10 @@ export default function DittoCodeInstructionsEditor(props: {
   const dirty = () =>
     draft() !== null && draft() !== dittoCode.customInstructions
   const [message, setMessage] = createSignal("")
-  createEffect(dirty, (isDirty) => props.onDirtyChange?.(isDirty))
+  // A block body: an effect's return value is taken as its cleanup.
+  createEffect(dirty, (isDirty) => {
+    props.onDirtyChange?.(isDirty)
+  })
   // A draft belongs to the account it was typed in.
   const { user } = useAuth()
   createEffect(
