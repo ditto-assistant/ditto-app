@@ -16,6 +16,7 @@ import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSkills } from "./mockAgentSkills"
+import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
 import {
@@ -2592,6 +2593,12 @@ const handleSimulatorRequest = (
   }
   const skills = handleMockAgentSkills(path, options)
   if (skills) return skills
+  const agentModel = handleMockAgentModel(
+    path,
+    options,
+    simulatorUser.preferences.preferredModels.mainModel
+  )
+  if (agentModel) return agentModel
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (

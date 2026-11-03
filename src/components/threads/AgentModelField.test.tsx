@@ -1,0 +1,190 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentModel } from "@/api/agentModel"
+import { AgentModelField } from "@/components/threads/AgentModelField"
+
+const requests: { url: string; method: string; body: unknown }[] = []
+let stored = ""
+let unavailable = false
+
+function view(): AgentModel {
+  const agentModel = stored
+  return {
+    model:
+      agentModel && !unavailable ? agentModel : "anthropic/claude-opus-5.5",
+    accountModel: "anthropic/claude-opus-5.5",
+    agentModel,
+    source: agentModel && !unavailable ? "agent" : "account",
+    agentModelUnavailable: !!agentModel && unavailable,
+    agentId: "agent-1",
+    kgId: "",
+  }
+}
+
+function respond(url: string, init: RequestInit = {}) {
+  const method = init.method ?? "GET"
+  const body = init.body ? JSON.parse(String(init.body)) : undefined
+  requests.push({ url, method, body })
+  if (url.includes("/api/v5/chat-agents/agent-1/model")) {
+    stored = method === "DELETE" ? "" : String(body?.model ?? "")
+  }
+  return Promise.resolve(
+    new Response(JSON.stringify(view()), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })
+  )
+}
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (url: string, init?: RequestInit) =>
+    respond(url, init),
+  fetchWithDittoHeadersForUser: (
+    _user: unknown,
+    url: string | ((uid: string) => string),
+    init?: RequestInit
+  ) => respond(typeof url === "function" ? url("user-1") : url, init),
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+vi.mock("@/hooks/useModelsSync", () => ({
+  useModelsSync: () => ({
+    allModels: () => [
+      { name: "anthropic/claude-opus-5.5", displayName: "Claude Opus 5.5" },
+      { name: "openai/gpt-6", displayName: "GPT-6" },
+    ],
+  }),
+}))
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: {
+      knowledgeGraphs: [{ kgID: "", alias: "main", isMain: true, name: "" }],
+    },
+  }),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  CHAT_AGENTS_QUERY_KEY: "chatAgents",
+  useChatAgents: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: { agents: [{ id: "agent-1", name: "Researcher", kgId: "" }] },
+  }),
+}))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/components/model-preferences/ModelPicker", () => ({
+  ModelPicker: (props: {
+    defaultLabel?: string
+    onSelect: (name: string) => void
+  }) => (
+    <div>
+      <span>{props.defaultLabel}</span>
+      <button type="button" onClick={() => props.onSelect("openai/gpt-6")}>
+        Pick GPT-6
+      </button>
+    </div>
+  ),
+}))
+vi.mock("@/components/model-preferences/AutoModelControl", () => ({
+  AutoModelControl: () => <div />,
+}))
+vi.mock("@/components/agents/MoveAgentDialog", () => ({
+  default: () => <div role="dialog">Move agent</div>,
+}))
+
+function renderField() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={client}>
+      <AgentModelField threadId="agent-1" kgId="" />
+    </QueryClientProvider>
+  ))
+}
+
+describe("AgentModelField", () => {
+  beforeEach(() => {
+    requests.length = 0
+    stored = ""
+    unavailable = false
+  })
+  afterEach(() => vi.clearAllMocks())
+
+  it("shows the account default the backend resolved, and the agent's space", async () => {
+    renderField()
+    expect(
+      await screen.findByTestId("agent-model-effective")
+    ).toHaveTextContent("Claude Opus 5.5")
+    expect(screen.getByTestId("agent-model-source")).toHaveTextContent(
+      /^Account default$/
+    )
+    expect(screen.getByTestId("agent-space-name")).toHaveTextContent(
+      "Main Memory"
+    )
+    expect(
+      screen.queryByRole("button", { name: "Use account default" })
+    ).not.toBeInTheDocument()
+    expect(requests[0]).toMatchObject({
+      url: expect.stringContaining("/api/v5/chat-threads/agent-1/model?kg="),
+      method: "GET",
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Move…" }))
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Move agent")
+  })
+
+  it("sets an override for this agent and clears it back to the account default", async () => {
+    renderField()
+    await screen.findByTestId("agent-model-effective")
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    expect(
+      await screen.findByText("Account default (Claude Opus 5.5)")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Pick GPT-6" }))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
+        "GPT-6"
+      )
+    )
+    expect(requests).toContainEqual({
+      url: expect.stringContaining("/api/v5/chat-agents/agent-1/model?kg="),
+      method: "PUT",
+      body: { model: "openai/gpt-6" },
+    })
+    expect(screen.getByTestId("agent-model-source")).toHaveTextContent(
+      "Set for this agent. Account default: Claude Opus 5.5"
+    )
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Use account default" })
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-model-source")).toHaveTextContent(
+        /^Account default$/
+      )
+    )
+    expect(requests.some((request) => request.method === "DELETE")).toBe(true)
+    expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
+      "Claude Opus 5.5"
+    )
+  })
+
+  it("explains an agent model this person's plan can't run", async () => {
+    stored = "openai/gpt-6"
+    unavailable = true
+    renderField()
+    expect(await screen.findByText(/This agent is set to/)).toHaveTextContent(
+      "This agent is set to GPT-6, which your plan can't use, so it runs on your account default."
+    )
+    expect(screen.getByTestId("agent-model-effective")).toHaveTextContent(
+      "Claude Opus 5.5"
+    )
+  })
+})
