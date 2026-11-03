@@ -494,9 +494,6 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
                         <T>Ditto</T>
-                      </span>{" "}
-                      <span class="bot-row__subtitle">
-                        <T>Your main agent</T>
                       </span>
                     </span>
                     <UnreadCount agent={main()} />

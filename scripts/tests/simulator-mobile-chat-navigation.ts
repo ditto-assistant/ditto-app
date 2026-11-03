@@ -288,7 +288,7 @@ async function runStudioMobileChatNavigation(page: Page) {
           0,
       "Studio mobile drawer still renders the destination rail"
     )
-    await menu.getByRole("button", { name: /^Ditto Your main agent/ }).waitFor()
+    await menu.locator(".bot-primary__card").waitFor()
     const agents = menu.getByRole("list", { name: "Agents", exact: true })
     await agents.waitFor()
     assert(

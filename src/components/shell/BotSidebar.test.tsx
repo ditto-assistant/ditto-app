@@ -75,6 +75,12 @@ const mocks = vi.hoisted(() => ({
   unfileAgent: vi.fn(),
   renameSection: vi.fn(),
   foldThreads: false,
+  graphAlias: "main",
+}))
+
+vi.mock("@/hooks/activeGraphParam", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/activeGraphParam")>()),
+  activeGraphAlias: () => mocks.graphAlias,
 }))
 
 vi.mock("@/hooks/useChatSections", () => ({
@@ -255,6 +261,7 @@ describe("BotSidebar", () => {
     mocks.laneOptions = []
     mocks.laneRows = []
     mocks.foldThreads = false
+    mocks.graphAlias = "main"
     mocks.sections = []
     setSidebarDrill(null)
     localStorage.removeItem("ditto.v2.agentPane.collapsed")
@@ -438,9 +445,7 @@ describe("BotSidebar", () => {
   it("lists only Ditto agents, with Ditto as the primary card", () => {
     mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
     render(() => <BotSidebar />)
-    expect(
-      screen.getByRole("button", { name: /^Ditto Your main agent/ })
-    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
     const agents = screen.getByRole("list", { name: "Agents" })
     expect(agents.textContent).toContain("Ops agent")
     expect(agents.textContent).toContain("Keeps the lights on")
@@ -448,6 +453,66 @@ describe("BotSidebar", () => {
     for (const name of ["Ditto Code", "Claude Code", "Codex", "Telegram"])
       expect(document.body.textContent).not.toContain(name)
     expect(agents.textContent).not.toContain("Main Ditto")
+  })
+
+  // DITTO-2145: a new account has no Main row until its first message, and
+  // the pane showed only "Your agents" and "New agent" until then.
+  it("shows Ditto before the first message, by name alone", () => {
+    mocks.agents = () => []
+    render(() => <BotSidebar />)
+    const ditto = screen.getByRole("button", { name: "Ditto" })
+    expect(ditto).toBeVisible()
+    expect(ditto.textContent?.trim()).toBe("Ditto")
+    expect(document.body.textContent).not.toContain("Your main agent")
+    expect(
+      screen.getByRole("button", { name: "Ditto actions for Ditto" })
+    ).toBeVisible()
+    // Main's draft: it writes Main on the first send.
+    fireEvent.click(ditto)
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("shows Ditto while the directory is still loading or failed", () => {
+    mocks.agents = () => []
+    mocks.pending = true
+    const { unmount } = render(() => <BotSidebar />)
+    expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
+    unmount()
+    mocks.pending = false
+    mocks.error = true
+    render(() => <BotSidebar />)
+    expect(screen.getByRole("button", { name: "Ditto" })).toBeVisible()
+    expect(screen.getByRole("status").textContent).toContain(
+      "Couldn’t load your agents."
+    )
+  })
+
+  it("shows one Ditto, the listed one, once the directory has it", () => {
+    const [listed, setListed] = createSignal<ChatAgent[]>([])
+    mocks.agents = listed
+    render(() => <BotSidebar />)
+    expect(document.querySelectorAll(".bot-primary__card")).toHaveLength(1)
+    setListed([
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        mainThreadId: "",
+        unreadMessages: 2,
+      }),
+    ])
+    flush()
+    expect(document.querySelectorAll(".bot-primary__card")).toHaveLength(1)
+    expect(
+      document.querySelector(".bot-primary__card")?.hasAttribute("data-unread")
+    ).toBe(true)
+  })
+
+  it("does not invent a Main for a Space the directory lists none in", () => {
+    mocks.agents = () => []
+    mocks.graphAlias = "team-space"
+    render(() => <BotSidebar />)
+    expect(document.querySelector(".bot-primary__card")).toBeNull()
   })
 
   it("loads no thread lane until an agent's history is opened", async () => {
@@ -475,7 +540,7 @@ describe("BotSidebar", () => {
 
   it("opens Ditto on its conversation's latest messages", () => {
     render(() => <BotSidebar />)
-    fireEvent.click(screen.getByRole("button", { name: /^Ditto Your main/ }))
+    fireEvent.click(screen.getByRole("button", { name: "Ditto" }))
     // Main's conversation itself: not the empty new-chat screen, not a New
     // Thread draft.
     expect(mocks.openMainAgent).toHaveBeenCalledOnce()
@@ -630,9 +695,10 @@ describe("BotSidebar", () => {
     startNewAgentThread({ agentId: "main", agentName: "Ditto", main: true })
     try {
       render(() => <BotSidebar />)
-      expect(
-        screen.getByRole("button", { name: /^Ditto Your main/ })
-      ).toHaveAttribute("aria-current", "page")
+      expect(screen.getByRole("button", { name: "Ditto" })).toHaveAttribute(
+        "aria-current",
+        "page"
+      )
     } finally {
       clearPendingAgentThread()
       mocks.surface = "chat"

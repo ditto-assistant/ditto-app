@@ -1,7 +1,12 @@
 import { createMemo, createSignal } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { isMainThread, sessionAgentId } from "@/components/threads/agentFolders"
+import {
+  isMainThread,
+  MAIN_AGENT_ID,
+  sessionAgentId,
+} from "@/components/threads/agentFolders"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import { useThreads } from "@/hooks/useThreads"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
@@ -71,6 +76,27 @@ export const setSidebarDrill = (next: SidebarDrill | null): void => {
   setDrill(next)
 }
 
+/**
+ * Personal Main before the directory lists it. Only Personal Main: a Space's
+ * Main can be read-only or absent, and its identity is the directory's to
+ * name (`main:<kgID>`).
+ */
+export const PERSONAL_MAIN_AGENT: ChatAgent = {
+  id: MAIN_AGENT_ID,
+  kind: "main",
+  name: "",
+  mainThreadId: "",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 0,
+  lastActivityAt: null,
+  metadata: {},
+  connections: [],
+}
+
+const isPersonalMain = (alias: string): boolean => !alias || alias === "main"
+
 /** The agent directory split into agents, coding clients and apps. */
 export function useAgentPaneDirectory() {
   const threads = useThreads()
@@ -91,8 +117,14 @@ export function useAgentPaneDirectory() {
   const agents = createMemo(() =>
     listed().filter((agent) => !isCodingClient(agent))
   )
-  const primary = createMemo(() =>
-    agents().find((agent) => agent.kind === "main")
+  // Ditto leads the pane from the first load (DITTO-2145). A new account has
+  // no Main row until its first message, and on a large account Main can sit
+  // on a directory page not read yet; either way Personal Main still exists,
+  // and opening it opens Main's draft, which writes Main on first send.
+  const primary = createMemo(
+    () =>
+      agents().find((agent) => agent.kind === "main") ??
+      (isPersonalMain(activeGraphAlias()) ? PERSONAL_MAIN_AGENT : undefined)
   )
   const others = createMemo(() =>
     agents().filter((agent) => agent.kind !== "main")
