@@ -3290,7 +3290,13 @@ describe("Shell desktop sidebar", () => {
       // Ungated sections of both halves, one list (flags are all off here).
       // Ditto Code is in the Ditto group with Teleport inside it (DITTO-2124);
       // Secrets and Private storage are in Settings (DITTO-2126).
-      for (const id of ["agents", "groups", "workflows", "models", "ditto-code"])
+      for (const id of [
+        "agents",
+        "groups",
+        "workflows",
+        "models",
+        "ditto-code",
+      ])
         expect(ids).toContain(id)
       expect(ids).toContain("mcp")
       for (const id of ["teleport", "storage", "secrets"])
