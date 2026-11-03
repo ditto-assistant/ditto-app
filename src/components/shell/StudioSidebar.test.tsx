@@ -443,6 +443,37 @@ describe("Studio sidebar: the agents pane", () => {
     await choose(within(menu).getByRole("menuitem", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
   })
+  // DITTO-2192: saves from clients Ditto cannot name live in one "Other
+  // apps" container beside the coding clients; an inbox made earlier keeps
+  // its "MCP Inbox" title but is labelled the same way.
+  it("files unrecognized MCP clients under Other apps in the launcher", async () => {
+    mocks.agents = [
+      {
+        id: "inbox",
+        kind: "chat",
+        name: "MCP Inbox",
+        mainThreadId: "inbox",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+        connections: [],
+      } as ChatAgent,
+    ]
+    render(() => <StudioSidebar />)
+    await openMenu(
+      screen.getByRole("button", { name: /^Apps, code and tools/ })
+    )
+    const menu = await screen.findByRole("menu")
+    expect(
+      within(menu).getByRole("menuitem", { name: "Other apps" })
+    ).toBeVisible()
+    expect(
+      within(menu).queryByRole("menuitem", { name: "MCP Inbox" })
+    ).toBeNull()
+  })
   it("gives Library, Code and Customize the panel, with a way back to the agents", async () => {
     mocks.surface = "files"
     render(() => <StudioSidebar />)

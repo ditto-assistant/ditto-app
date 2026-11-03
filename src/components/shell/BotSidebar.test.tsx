@@ -511,6 +511,39 @@ describe("BotSidebar", () => {
     expect(document.body.textContent).not.toContain("Chat apps")
   })
 
+  // DITTO-2192: rows MCP auto-save made for itself are never listed as
+  // agents, while an agent the person made stays even when it is named after
+  // a client and was once stamped with its harness.
+  it("lists agents the person made, never MCP auto-save containers", () => {
+    mocks.agents = () => [
+      agent("main", { kind: "main", name: "Main Ditto", mainThreadId: "" }),
+      agent("mine", {
+        name: "Claude",
+        metadata: { mcpHarness: { id: "claude", evidence: "existing_agent" } },
+      }),
+      agent("claude-container", {
+        name: "Claude container",
+        metadata: {
+          mcpAutoCreated: true,
+          mcpHarness: { id: "claude", evidence: "initialize" },
+        },
+      }),
+      agent("inbox", {
+        name: "MCP Inbox",
+        metadata: { mcpAutoCreated: true, mcpInbox: true },
+      }),
+      agent("topic", {
+        name: "Garden plans",
+        metadata: { mcpAutoCreated: true },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const agents = screen.getByRole("list", { name: "Agents" })
+    expect(agents.textContent).toContain("Claude")
+    for (const name of ["Claude container", "MCP Inbox", "Garden plans"])
+      expect(agents.textContent).not.toContain(name)
+  })
+
   // DITTO-2145: a new account has no Main row until its first message, and
   // the pane showed only "Your agents" and "New agent" until then.
   it("shows Ditto before the first message, by name alone", () => {
