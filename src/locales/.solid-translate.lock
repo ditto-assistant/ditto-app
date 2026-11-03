@@ -42645,6 +42645,26 @@
     "Next time you can sign in to this account with Microsoft too.": {
       "hash": "484ffa3541c89ec1",
       "source": "Next time you can sign in to this account with Microsoft too."
+    },
+    "Get setup guidance while connecting apps": {
+      "hash": "19998c7c2bf52022",
+      "source": "Get setup guidance while connecting apps"
+    },
+    "Sign in with Microsoft": {
+      "hash": "92fa49e9883214e5",
+      "source": "Sign in with Microsoft"
+    },
+    "When an app provides extra setup steps, you can see them in the app catalog or in a connection card in chat. The guidance disappears after you connect the app.": {
+      "hash": "007d1cafeb552606",
+      "source": "When an app provides extra setup steps, you can see them in the app catalog or in a connection card in chat. The guidance disappears after you connect the app."
+    },
+    "When enabled for your Ditto app, you can use your Microsoft account to sign in on web, desktop, and mobile.": {
+      "hash": "5e33739b01342cc5",
+      "source": "When enabled for your Ditto app, you can use your Microsoft account to sign in on web, desktop, and mobile."
+    },
+    "Other apps": {
+      "hash": "2f4115e8b1a8e819",
+      "source": "Other apps"
     }
   }
 }
