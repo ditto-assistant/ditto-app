@@ -560,10 +560,10 @@ function ConsentStatus(props: {
                 firewall can block Ditto.
               </T>
             </Show>{" "}
-            {/* Inline padding: a 24px target that does not raise the line. */}
+            {/* A 24px target; the negative margin keeps the line at 20px. */}
             <button
               type="button"
-              class="rounded-sm px-1 py-0.5 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              class="-my-0.5 rounded-sm px-1 py-0.5 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => props.onRetry()}
             >
               <T>Try again</T>
