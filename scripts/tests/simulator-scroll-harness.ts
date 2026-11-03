@@ -4390,7 +4390,9 @@ async function main() {
             !drawerMetrics.owned ||
             drawerMetrics.layout !== "model" ||
             drawerMetrics.portalCount !== 0 ||
-            drawerMetrics.position !== "relative" ||
+            // The deck sits in the card's action line and stays static, so
+            // the drawer anchors to the card, not the chips (DITTO-2180).
+            drawerMetrics.position !== "static" ||
             drawerMetrics.drawerPosition !== "absolute" ||
             drawerMetrics.borderWidth !== "0px" ||
             !contextBox ||
@@ -4414,7 +4416,8 @@ async function main() {
                 box.right > drawerMetrics.viewportWidth + 1 ||
                 box.bottom > drawerMetrics.viewportHeight + 1
             ) ||
-            // The drawer opens above its handle row, outside the composer.
+            // The drawer opens above the card, never over the field.
+            drawerMetrics.drawer.bottom > drawerMetrics.form.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.deck.top + 1 ||
             drawerMetrics.drawer.bottom > drawerMetrics.context.top + 1 ||
             Math.abs(drawerMetrics.context.bottom - drawerMetrics.deck.bottom) >
