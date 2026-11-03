@@ -1438,6 +1438,7 @@ function ShellHeader(props: {
           aria-label={t(msg("Search this chat"))}
           title={t(msg("Search this chat"))}
           aria-controls="v2-context-right-pane"
+          aria-expanded={rightSidebarOpen() ? "true" : "false"}
           onClick={(event) => {
             event.currentTarget.focus({ preventScroll: true })
             // A file preview hides the overview the search lives in.
