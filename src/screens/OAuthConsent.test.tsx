@@ -1779,7 +1779,11 @@ describe("OAuth consent connecting several accounts", () => {
     const base = { isApp: false, allowed: true, member: false, external: false, trusted: false }
     mocks.context = { ...base, canLinkAccounts: false }
     const refused = render(withQuery(() => <OAuthConsent />))
-    await screen.findByRole("button", { name: "Continue" })
+    // Continue enables only once the context has answered; before that no
+    // non-URL client is offered accounts whatever the answer.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    )
     expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
     refused.unmount()
 

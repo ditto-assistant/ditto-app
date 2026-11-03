@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
+  ConsentContextSchema,
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
@@ -49,6 +50,22 @@ function makeOAuthAuthorizeRequest() {
 // ============================================================================
 // Schema Tests: OAuthAuthorizeResponseSchema
 // ============================================================================
+
+describe("ConsentContextSchema", () => {
+  it("keeps whether the client can link accounts, absent on older backends", () => {
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: false })
+        .canLinkAccounts
+    ).toBe(false)
+    expect(
+      ConsentContextSchema.parse({ isApp: false, canLinkAccounts: true })
+        .canLinkAccounts
+    ).toBe(true)
+    expect(
+      ConsentContextSchema.parse({ isApp: false }).canLinkAccounts
+    ).toBeUndefined()
+  })
+})
 
 describe("OAuthAuthorizeResponseSchema", () => {
   it("parses a valid response with redirect_url", () => {
