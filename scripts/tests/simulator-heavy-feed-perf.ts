@@ -44,29 +44,36 @@ const browser = await chromium.launch({
     : {}),
   args: ["--no-sandbox"],
 })
-const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
-const cdp = await page.context().newCDPSession(page)
-await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
-await page.addInitScript(() => {
-  const stats = { clicks: [] as number[], longTasks: [] as number[] }
-  ;(window as unknown as { __heavyFeedPerf: typeof stats }).__heavyFeedPerf =
-    stats
-  new PerformanceObserver((list) => {
-    stats.longTasks.push(...list.getEntries().map((entry) => entry.duration))
-  }).observe({ type: "longtask", buffered: true })
-  new PerformanceObserver((list) => {
-    stats.clicks.push(
-      ...list
-        .getEntries()
-        .filter((entry) => entry.name === "click")
-        .map((entry) => entry.duration)
-    )
-  }).observe({
-    type: "event",
-    buffered: true,
-    durationThreshold: 16,
-  } as PerformanceObserverInit)
-})
+let page: Awaited<ReturnType<typeof browser.newPage>>
+try {
+  page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 })
+  await page.addInitScript(() => {
+    const stats = { clicks: [] as number[], longTasks: [] as number[] }
+    ;(window as unknown as { __heavyFeedPerf: typeof stats }).__heavyFeedPerf =
+      stats
+    new PerformanceObserver((list) => {
+      stats.longTasks.push(...list.getEntries().map((entry) => entry.duration))
+    }).observe({ type: "longtask", buffered: true })
+    new PerformanceObserver((list) => {
+      stats.clicks.push(
+        ...list
+          .getEntries()
+          .filter((entry) => entry.name === "click")
+          .map((entry) => entry.duration)
+      )
+    }).observe({
+      type: "event",
+      buffered: true,
+      durationThreshold: 16,
+    } as PerformanceObserverInit)
+  })
+} catch (error) {
+  // Preserve the setup error even if Chromium is already gone.
+  await browser.close().catch(() => undefined)
+  throw error
+}
 
 try {
   await page.goto(url, { waitUntil: "domcontentloaded" })
