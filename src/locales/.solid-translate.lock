@@ -41781,6 +41781,70 @@
     "Your MCP keys": {
       "hash": "984a033373d11ea0",
       "source": "Your MCP keys"
+    },
+    "Add your key": {
+      "hash": "9e16f672c6401694",
+      "source": "Add your key"
+    },
+    "Couldn't send message": {
+      "hash": "3fb8d0537e5bb34a",
+      "source": "Couldn't send message"
+    },
+    "Developer tools": {
+      "hash": "96f0c06bbcb724cd",
+      "source": "Developer tools"
+    },
+    "Find Router endpoints in the Developer console": {
+      "hash": "dcfb8a692b34efe3",
+      "source": "Find Router endpoints in the Developer console"
+    },
+    "Find your MCP keys in one place": {
+      "hash": "c10fc5d1e97b684f",
+      "source": "Find your MCP keys in one place"
+    },
+    "If a connector message stalls, Ditto can recover its delivery without requiring a reload. Delivery updates are also reconciled if you navigate away and return, while keeping your draft and any newly added files.": {
+      "hash": "1598ee7f736835a9",
+      "source": "If a connector message stalls, Ditto can recover its delivery without requiring a reload. Delivery updates are also reconciled if you navigate away and return, while keeping your draft and any newly added files."
+    },
+    "Manage provider keys alongside your models": {
+      "hash": "121afe9100b5ca79",
+      "source": "Manage provider keys alongside your models"
+    },
+    "Manage them in Models": {
+      "hash": "3e8ef778f86361e1",
+      "source": "Manage them in Models"
+    },
+    "Recover connector messages that get stuck": {
+      "hash": "fe187e1043ebc29c",
+      "source": "Recover connector messages that get stuck"
+    },
+    "Router endpoints (developer console)": {
+      "hash": "4882bea2a08128d5",
+      "source": "Router endpoints (developer console)"
+    },
+    "Send not confirmed. Your draft is still here.": {
+      "hash": "dd15499ce09e62f1",
+      "source": "Send not confirmed. Your draft is still here."
+    },
+    "The Model routing setting now links directly to Router endpoints in the Developer console. Plans & usage points you to Models when you want to manage your own provider keys.": {
+      "hash": "2e5b3456ecb34f4e",
+      "source": "The Model routing setting now links directly to Router endpoints in the Developer console. Plans & usage points you to Models when you want to manage your own provider keys."
+    },
+    "Using your own keys?": {
+      "hash": "709516077b754a76",
+      "source": "Using your own keys?"
+    },
+    "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your provider keys). You can still change the harness on each task's approval card.": {
+      "hash": "2386113ce43cbd4f",
+      "source": "Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in Models › Your provider keys). You can still change the harness on each task's approval card."
+    },
+    "Your personal MCP keys are now managed in Customize under MCP servers & tools. The Developer console is for organization and endpoint keys, with a direct link from Settings.": {
+      "hash": "9e0860d423a69d64",
+      "source": "Your personal MCP keys are now managed in Customize under MCP servers & tools. The Developer console is for organization and endpoint keys, with a direct link from Settings."
+    },
+    "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": {
+      "hash": "4b7886a55e0737f3",
+      "source": "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup."
     }
   }
 }
