@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "new",
+          "title": "Connect Granola",
+          "description": "Find Granola in the apps catalog and connect your account through its official sign-in flow."
+        }
+      ]
+    },
+    {
+      "title": "Getting started",
+      "features": [
+        {
+          "type": "improved",
+          "title": "A clearer role step in onboarding",
+          "description": "Onboarding keeps the step count steady as you answer questions and remembers your role details if you go back. Choosing “Something else” brings the detail field into view and shows its character count."
+        }
+      ]
+    }
+  ]
+}
