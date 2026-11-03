@@ -231,7 +231,8 @@ export default function StudioHeaderCard() {
         return [...record.addedNodes, ...record.removedNodes].every(
           (node) =>
             !(node instanceof Element) ||
-            (!node.matches(PANEL_SELECTOR) && !node.querySelector(PANEL_SELECTOR))
+            (!node.matches(PANEL_SELECTOR) &&
+              !node.querySelector(PANEL_SELECTOR))
         )
       })
       if (!onlyHistoryButtonContent) sync()
