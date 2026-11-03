@@ -3501,7 +3501,7 @@
   "e.g. Warm, Brief, Formal": "e.g. Warm, Brief, Formal",
   "e.g. Weekly research digest": "e.g. Weekly research digest",
   "Each app has its own API keys, publish request, and tester invites.": "Each app has its own API keys, publish request, and tester invites.",
-  "Each app you connect now adds 1B credits; GitHub and Google Workspace add 2B each.": "Each app you connect now adds 1B credits; GitHub and Google Workspace add 2B each.",
+  "Each app you connect now adds {{app}} in credits; GitHub and Google Workspace add {{featured}} each.": "Each app you connect now adds {{app}} in credits; GitHub and Google Workspace add {{featured}} each.",
   "Each burst of activity becomes its own thread inside this agent.": "Each burst of activity becomes its own thread inside this agent.",
   "Each call": "Each call",
   "Each message with this model will cost significantly more than standard options.": "Each message with this model will cost significantly more than standard options.",
