@@ -443,6 +443,14 @@ body.kb-open
   margin-inline: auto;
 }
 
+/* Only turns may anchor the scroll. Day dividers and the conversation-start
+   and moved-from markers ride the oldest edge: loading older messages from
+   the same day moves the divider above them, and an anchor on it scrolls the
+   reader a whole page to follow. */
+.messages-list > :not(.message-pair) {
+  overflow-anchor: none;
+}
+
 /* The turn this device just sent fills the viewport, so its prompt sits at
    the top with the reply streaming below (ChatGPT-style). It is CSS, not a
    measured buffer: 100cqh is the scroller's live height, so a keyboard

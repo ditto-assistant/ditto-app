@@ -9622,6 +9622,87 @@ async function main() {
         },
       },
       {
+        // A chat that spans several days draws a day divider above its oldest
+        // loaded message. Older messages from that day move the divider above
+        // them; if the browser's scroll anchoring picks the divider, it scrolls
+        // to follow it and the message being read drops a whole page down.
+        id: "pagination-load-older-under-day-divider",
+        run: async () => {
+          // Today's send gives the April history a divider of its own.
+          await sendMessage(page, "A message from today")
+          await waitForStreamParagraph(page)
+          await page.waitForTimeout(500)
+          await page.locator(".messages-scroll-view").hover()
+          await page.mouse.wheel(0, -20_000)
+          await page.waitForFunction(() => {
+            const reading = window.__dittoReadChatScroll?.()
+            return reading && !("error" in reading) && reading.scrollTop <= 1
+          })
+          const loadOlder = page.getByTestId("header-load-older-messages")
+          await loadOlder.waitFor({ state: "visible", timeout: 15_000 })
+          const before = await page.evaluate(() => {
+            const view = document.querySelector(".messages-scroll-view")!
+            const list = view.querySelector(".messages-list")!
+            const feedTop = view.getBoundingClientRect().top
+            const rows = Array.from(
+              view.querySelectorAll<HTMLElement>(
+                ".message-pair[data-message-id]"
+              )
+            )
+            const reading = rows.find(
+              (row) => row.getBoundingClientRect().bottom > feedTop + 60
+            )
+            return {
+              firstChild: list.firstElementChild?.getAttribute("data-testid"),
+              rows: rows.length,
+              id: reading?.dataset.messageId ?? null,
+              top: reading?.getBoundingClientRect().top ?? null,
+            }
+          })
+          if (before.firstChild !== "chat-day-divider") {
+            throw new Error(
+              `no day divider above the oldest loaded message: ${JSON.stringify(before)}`
+            )
+          }
+          if (!before.id || before.top === null) {
+            throw new Error("no message on screen under the history shelf")
+          }
+          await clickLoadOlderMessages(page)
+          await page.waitForFunction(
+            (count) =>
+              document.querySelectorAll(
+                ".messages-scroll-view .message-pair[data-message-id]"
+              ).length > count,
+            before.rows,
+            { timeout: 15_000 }
+          )
+          await page.waitForTimeout(800)
+          const after = await page.evaluate((id) => {
+            const list = document.querySelector(
+              ".messages-scroll-view .messages-list"
+            )
+            const row = document.querySelector(
+              `.messages-scroll-view [data-message-id="${CSS.escape(id)}"]`
+            )
+            return {
+              firstChild: list?.firstElementChild?.getAttribute("data-testid"),
+              top: row?.getBoundingClientRect().top ?? null,
+            }
+          }, before.id)
+          if (after.top === null || Math.abs(after.top - before.top) > 2) {
+            throw new Error(
+              `the message being read moved ${after.top === null ? "off the page" : `${(after.top - before.top).toFixed(1)}px`} when older messages loaded under a day divider`
+            )
+          }
+          if (after.firstChild !== "chat-day-divider") {
+            throw new Error(
+              "the day divider did not move above the older messages"
+            )
+          }
+          return { anchor: before.id, drift: after.top - before.top }
+        },
+      },
+      {
         id: "v2-mobile-sidebar-stage-reveal-preserves-shell",
         run: async () => {
           if (viewport.id === "desktop") {
