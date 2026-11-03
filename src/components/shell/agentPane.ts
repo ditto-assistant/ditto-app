@@ -50,14 +50,39 @@ export const APP_LABELS: Record<string, string> = {
 export const RECENT_THREAD_WINDOW_MS = 24 * 60 * 60 * 1000
 
 /**
- * A coding client paired over MCP (Claude Code, Codex…): it carries the
- * harness it was detected as, or the brand logo it was registered with.
+ * A row MCP auto-save made for itself (DITTO-2192): a client's container, the
+ * "Other apps" inbox, or a topical agent from routing before 2026-10-16. The
+ * server projects the markers from the row's main thread. None of them is an
+ * agent the person made, so none is listed as one; nothing is deleted.
+ */
+export function isMCPContainer(agent: ChatAgent): boolean {
+  return (
+    agent.metadata.mcpAutoCreated === true || agent.metadata.mcpInbox === true
+  )
+}
+
+/** The container for saves from clients Ditto cannot name ("Other apps"). */
+export function isOtherAppsContainer(agent: ChatAgent): boolean {
+  return agent.metadata.mcpInbox === true
+}
+
+/**
+ * A coding client paired over MCP (Claude Code, Codex…): an MCP-made
+ * container carrying the harness it was detected as, the "Other apps"
+ * container, or an agent registered with a brand logo. A harness alone is not
+ * enough: before DITTO-2192 a person's own agent titled "Claude" could be
+ * stamped with one, and it stays in their agent list.
  */
 export function isCodingClient(agent: ChatAgent): boolean {
   const harness = agent.metadata.mcpHarness
   const logoKey = agent.metadata.logoKey
+  const madeByMCP = isMCPContainer(agent) || agent.kind === "mcp"
   return (
-    (!!harness && typeof harness === "object" && "id" in harness) ||
+    (madeByMCP &&
+      !!harness &&
+      typeof harness === "object" &&
+      "id" in harness) ||
+    isOtherAppsContainer(agent) ||
     (typeof logoKey === "string" && logoKey.trim() !== "")
   )
 }
@@ -115,7 +140,7 @@ export function useAgentPaneDirectory() {
       )
   )
   const agents = createMemo(() =>
-    listed().filter((agent) => !isCodingClient(agent))
+    listed().filter((agent) => !isCodingClient(agent) && !isMCPContainer(agent))
   )
   // Ditto leads the pane from the first load (DITTO-2145). A new account has
   // no Main row until its first message, and on a large account Main can sit
