@@ -1,6 +1,5 @@
 import { queryData } from "@/lib/queryData"
 import { Component, createMemo, Show } from "solid-js"
-import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import {
   SettingsIntro,
@@ -9,31 +8,15 @@ import {
 import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useUser } from "@/hooks/useUser"
-import { msg, T, useT, Var } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { isNativePlatform } from "@/lib/platform"
-import { harnessOption } from "@/lib/harness"
-import { useAuth } from "@/hooks/useAuth"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { returnFromSettings } from "@/hooks/useHomeScreen"
-import {
-  completeHarnessSetup,
-  harnessSetupRequest,
-} from "@/lib/harnessSetupFlow"
+import { Button } from "@/components/ui/button"
+import { openProviderKeys } from "@/lib/providerKeys"
 
 const UsageTabContent: Component = () => {
   const t = useT()
   const userQuery = useUser()
-  const { user } = useAuth()
-  const activeKgID = useActiveGraphKgID()
-  const setup = () => {
-    const request = harnessSetupRequest()
-    return request &&
-      request.userId === user()?.uid &&
-      request.kgID === activeKgID()
-      ? request
-      : null
-  }
   // Guard pending data so a cold or disabled query stays local to this panel.
   const balance = createMemo(() => {
     if (userQuery.isPending)
@@ -65,49 +48,19 @@ const UsageTabContent: Component = () => {
       {/* The native billing surface renders its own balance. */}
       <BillingTabContent embedded showBalance={false} />
       <ReceiptsSection />
-      <details class="usage-provider-disclosure" open={!!setup()}>
-        <summary class="billing-disclosure">
-          <T>Your provider keys</T>
-        </summary>
-        <Show when={!setup()}>
-          <p class="mb-3 text-sm text-muted-foreground">
-            <T>
-              Anything that runs on your own key is free in Ditto: no credits
-              and no markup. On Free, Flex and Plus, a model key also lets you
-              pick that key's models instead of Auto. Operations Ditto runs for
-              you, including fallbacks, use your balance at the listed price
-              with the standard 15% service markup.
-            </T>
-          </p>
-        </Show>
-        <Show when={setup()}>
-          {(request) => (
-            <p class="mb-3 text-sm text-foreground" role="status">
-              <T>
-                Add the execution key for{" "}
-                <Var>{harnessOption(request().harness).label}</Var> here. Agent
-                integrations connect Ditto to your coding agent; this key lets
-                it run the pending task. After saving, you will return to that
-                task.
-              </T>
-            </p>
-          )}
-        </Show>
-        <APIKeysTabContent
-          embedded
-          focusProvider={setup()?.provider}
-          onProviderReady={(provider) => {
-            const uid = user()?.uid
-            const kgID = activeKgID()
-            if (
-              uid &&
-              kgID !== undefined &&
-              completeHarnessSetup(uid, kgID, provider)
-            )
-              returnFromSettings()
-          }}
-        />
-      </details>
+      {/* Provider keys decide which model runs, so they live on Models
+          (DITTO-2127); this page only points there. */}
+      <p class="usage-provider-pointer text-sm text-muted-foreground">
+        <T>Using your own keys?</T>{" "}
+        <Button
+          type="button"
+          variant="link"
+          class="h-auto p-0 text-sm"
+          onClick={openProviderKeys}
+        >
+          <T>Manage them in Models</T>
+        </Button>
+      </p>
     </SettingsPage>
   )
 }

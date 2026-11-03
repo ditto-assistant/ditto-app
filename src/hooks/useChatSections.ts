@@ -1,7 +1,6 @@
 import { queryData } from "@/lib/queryData"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
-import { toast } from "@/lib/toast"
 import {
   type ChatSection,
   type ChatSectionList,
@@ -206,7 +205,10 @@ export function useChatSections(): ChatSectionsController {
       if (!normalized) return null
       const result = await createChatSection(normalized, kg())
       if (result.err) {
-        toast.error("Couldn’t create the section")
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t create the section")),
+          where: "Chats › sections",
+        })
         return null
       }
       write((list) => ({ ...list, sections: [...list.sections, result.ok] }))
@@ -229,7 +231,10 @@ export function useChatSections(): ChatSectionsController {
       )
       if (result.err) {
         rollback()
-        toast.error("Couldn’t rename the section")
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t rename the section")),
+          where: "Chats › sections",
+        })
       }
       settle()
     },
@@ -241,7 +246,10 @@ export function useChatSections(): ChatSectionsController {
       const result = await deleteChatSection(sectionId, kg())
       if (result.err) {
         rollback()
-        toast.error("Couldn’t delete the section")
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t delete the section")),
+          where: "Chats › sections",
+        })
       }
       settle()
     },
@@ -260,7 +268,10 @@ export function useChatSections(): ChatSectionsController {
       const result = await fileChatInSection(sectionId, threadId, kg())
       if (result.err) {
         rollback()
-        toast.error("Couldn’t move the chat")
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t move the chat")),
+          where: "Chats › sections",
+        })
       }
       settle()
     },
@@ -269,7 +280,10 @@ export function useChatSections(): ChatSectionsController {
       const result = await removeChatFromSections(threadId, kg())
       if (result.err) {
         rollback()
-        toast.error("Couldn’t move the chat")
+        notifyError(result.err, t, {
+          operation: t(msg("Couldn’t move the chat")),
+          where: "Chats › sections",
+        })
       }
       settle()
     },

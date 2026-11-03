@@ -110,7 +110,7 @@ describe("AppConsent", () => {
     expect(screen.getByText("Katana")).toBeTruthy()
     expect(screen.getByText(/dev@katana.io/)).toBeTruthy()
     expect(screen.getByText("Read your name")).toBeTruthy()
-    expect(screen.getByText("Read your main memory")).toBeTruthy()
+    expect(screen.getByText("Read your personal Space")).toBeTruthy()
   })
 
   it("names the account the approval applies to, with a way to add another", () => {
@@ -144,13 +144,15 @@ describe("AppConsent", () => {
     const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[]
     const nameBox = screen.getByLabelText(/Read your name/) as HTMLInputElement
     const mainBox = screen.getByLabelText(
-      /Read your main memory/
+      /Read your personal Space/
     ) as HTMLInputElement
     expect(boxes.length).toBe(2)
     expect(nameBox.checked).toBe(true)
     expect(mainBox.checked).toBe(false)
     expect(
-      screen.getByText(/grants access to your private main memory/i)
+      screen.getByText(
+        /grants access to your personal Space, which is private to you/i
+      )
     ).toBeTruthy()
   })
 
@@ -165,7 +167,7 @@ describe("AppConsent", () => {
     render(() => <AppConsent />)
     // Opt the main scope IN, then approve — both should be sent.
     const mainBox = screen.getByLabelText(
-      /Read your main memory/
+      /Read your personal Space/
     ) as HTMLInputElement
     fireEvent.click(mainBox)
     flush()

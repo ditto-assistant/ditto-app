@@ -6,7 +6,11 @@ import {
   SIMULATOR_RECIPE_SEED_TIME,
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
-import { isNewUserScenario, simulatorScenario } from "./simulatorScenario"
+import {
+  isEmptyAccountScenario,
+  isNewUserScenario,
+  simulatorScenario,
+} from "./simulatorScenario"
 import {
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
@@ -2938,4 +2942,12 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+// ?scenario=empty: a real signup has no agents and no threads, Main included.
+// The backend writes Main on the first explicit write (the first message), so
+// until then the agent directory lists nothing (DITTO-2145).
+if (isEmptyAccountScenario()) {
+  simulatorChatAgentRows.length = 0
+  simulatorSessions.length = 0
 }

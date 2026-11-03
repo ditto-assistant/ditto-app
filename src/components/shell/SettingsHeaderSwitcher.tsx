@@ -38,7 +38,7 @@ export default function SettingsHeaderSwitcher(props: {
   const settings = useStudioSettingsItems(() => "settings")
   const ai = useStudioSettingsItems(() => "ai")
   const connections = useStudioSettingsItems(() => "connections")
-  // Customize is one menu in the panel (Agents & AI + Connections); match it.
+  // Customize is one menu in the panel (Ditto + Connections); match it.
   const items = createMemo(() =>
     props.space === "settings" ? settings() : [...ai(), ...connections()]
   )

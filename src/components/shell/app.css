@@ -8,11 +8,11 @@
   background: var(--app-canvas);
 }
 
-/* Android Chrome leaves the layout viewport unchanged when the IME opens
-   and may pan the visual viewport while a focused chat scrolls. Follow both
-   its height and offset so the command drawer meets the keyboard. */
+/* With interactive-widget=resizes-content (index.html) Android Chrome shrinks
+   the layout viewport for the IME, so the shell stays at the top and takes the
+   layout height; it never follows the visual viewport's pan offset. */
 body.platform-android .product-shell {
-  top: var(--android-visual-viewport-offset-top, 0px);
+  top: 0;
   bottom: auto;
   height: calc(var(--vh, 1vh) * 100);
 }
@@ -1837,6 +1837,20 @@ body.platform-native.native-keyboard-animating
 .search-field input:focus-visible {
   outline: 0;
   box-shadow: none !important;
+}
+
+/* The pill is the focus indicator. The flat-surface reset below clears the
+   pill's ring, and the drawer and studio outlines (id / html-anchored
+   selectors) then drew a tight rectangle around the bare input, flush against
+   the typed text and excluding the search icon (Add friend, DITTO-1917).
+   The repeated class outranks the reset's :is() list (0,3,2). */
+:is(.product-shell, .portal-scope) .search-field.search-field:focus-within {
+  box-shadow: var(--app-focus-ring);
+}
+
+#v2-top-drawer-root .search-field input:focus-visible,
+html .product-shell.studio-shell .search-field input:focus-visible {
+  outline: 0;
 }
 
 .search-field input::placeholder {
@@ -11141,7 +11155,10 @@ html.dark .mobile-sidebar-wave {
   margin-inline: auto;
   gap: 24px;
   align-content: start;
-  padding: 28px var(--app-settings-panel-gutter) 40px;
+  /* The fallback matters where a settings page mounts outside
+     .settings-panel-system (the /chat/archive surface): an undefined variable
+     invalidates the whole declaration and leaves the page with no gutter. */
+  padding: 28px var(--app-settings-panel-gutter, 20px) 40px;
 }
 
 .settings-intro {
@@ -12311,16 +12328,18 @@ html.dark .mobile-sidebar-wave {
 }
 
 /* The composer's context deck floats up over the bottom of the scroll view,
-   so the list reserves room for it below the last row; the streaming gesture
-   buffer (`--gesture-buffer`, set inline by chat-scroll.ts) stacks on top of
-   that reserve — the shorthand `padding` used to overwrite it, which is what
-   stranded a just-sent prompt mid-screen instead of lifting it to the top. */
-.product-shell .messages-list {
+   so the list reserves room for it below the last row. Declared on the
+   container so the Jump-to-latest overlay and the latest-turn reservation
+   (ChatFeed.css) clear the same reserve. */
+.product-shell .messages-container {
   --chat-feed-bottom-reserve: 72px;
+}
+
+.product-shell .messages-list {
   width: min(100%, var(--app-chat-rail));
   margin-inline: auto;
   padding: 24px clamp(16px, 3vw, var(--app-message-inset))
-    calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+    var(--chat-feed-bottom-reserve);
 }
 
 .product-shell .chat-message-row {
@@ -13255,20 +13274,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* Context and Jump to latest occupy mutually exclusive drawer states.
-   Hide the outgoing panel immediately so they never crossfade over each other. */
-.composer-context-deck[data-layout="scroll"] .composer-context-panel,
-.composer-context-deck[data-layout="context"] .composer-scroll-panel,
-.composer-context-deck[data-layout="model"] .composer-scroll-panel,
-.composer-context-deck[data-layout="picker"] .composer-scroll-panel,
-/* Idle means no control is on offer. The scroll panel was only hidden for the
-   two competing layouts, so in idle it still painted a dimmed, unclickable
-   "Jump to latest" — most visibly floating over the Cards drawer, which has no
-   conversation to jump within. */
-.composer-context-deck[data-layout="idle"] .composer-scroll-panel {
-  display: none;
-}
-
 .composer-model-picker-panel {
   display: none;
 }
@@ -13374,10 +13379,6 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   text-overflow: ellipsis;
 }
 
-.composer-scroll-panel {
-  justify-content: center;
-}
-
 .product-shell .chat-history-pill {
   display: inline-flex;
   min-height: var(--app-target-min);
@@ -13413,16 +13414,9 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   opacity: 0.5;
 }
 
-.product-shell .composer-scroll-chip {
-  width: 100%;
-  max-width: none;
-  gap: 6px;
-  padding-inline: 8px;
-}
-
 @media (min-width: 1024px) {
-  /* Desktop reveals context and Jump to latest in the upper half of the
-     same composer card. */
+  /* Desktop reveals context in the upper half of the same composer card.
+     Jump to latest is an overlay on the feed (ChatFeed.css), not a deck. */
   .composer-context-deck {
     right: -1px;
     bottom: calc(100% - 6px);
@@ -13442,19 +13436,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
-  }
-
-  /* A history action needs only its tap target and the joined card edge. */
-  .product-shell .composer-context-deck[data-layout="scroll"] {
-    bottom: calc(100% - 1px);
-    height: 45px;
-    min-height: 45px;
-    padding: 0 7px;
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
@@ -14130,50 +14115,46 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     touch-action: none;
   }
 
+  /* The composer's height follows data-v2-composer-flow alone, which no
+     focus changes (DITTO-2108). A context row is in flow only for a code task,
+     whose workspace chip is always there. */
   .product-shell
     .mobile-command-region
-    .composer-form-body:is(
-      [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="scroll"]
-    ) {
+    .composer-form-body:is([data-v2-composer-flow="context"]) {
     min-height: 108px !important;
     grid-template-rows: 52px auto;
     row-gap: 8px;
     transition-delay: 0ms;
   }
 
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="model"] {
-    --app-mobile-model-drawer-height: min(292px, 52dvh);
-    min-height: calc(var(--app-mobile-model-drawer-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-model-drawer-height) auto;
-    row-gap: 8px;
-    transition-delay: 0ms;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="picker"] {
+  /* The model drawer, the full model picker and the conversation summary are
+     overlays above the composer, not rows inside it (DITTO-2108). Opening one
+     keeps the composer's in-flow shape, which data-v2-composer-flow names, so
+     the transcript's height never changes. Each overlay's height keeps the top
+     edge the old in-flow drawer had. */
+  .product-shell .mobile-command-region .composer-form-body {
+    --app-mobile-model-drawer-height: min(240px, calc(52dvh - 52px));
     --app-mobile-picker-height: min(
-      640px,
+      588px,
       calc(
-        var(--app-picker-viewport-height, 100dvh) - 150px -
+        var(--app-picker-viewport-height, 100dvh) - 202px -
           env(safe-area-inset-top, 0px)
       )
     );
-    min-height: calc(var(--app-mobile-picker-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-picker-height) auto;
-    row-gap: 8px;
-    transition-delay: 0ms;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="scroll"] {
-    min-height: 92px !important;
-    grid-template-rows: 44px auto;
-    row-gap: 0;
+    --app-mobile-summary-height: max(
+      44px,
+      min(
+        316px,
+        calc(
+          var(--app-picker-viewport-height, 100dvh) - 224px -
+            env(safe-area-inset-top, 0px)
+        ),
+        calc(
+          var(--native-keyboard-height, 100dvh) - 224px -
+            env(safe-area-inset-top, 0px)
+        )
+      )
+    );
   }
 
   .product-shell .mobile-command-region .composer-context-deck {
@@ -14210,8 +14191,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     .composer-context-deck:is(
       [data-layout="context"],
       [data-layout="model"],
-      [data-layout="picker"],
-      [data-layout="scroll"]
+      [data-layout="picker"]
     ) {
     visibility: visible;
     pointer-events: auto;
@@ -14220,36 +14200,15 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
-  /* Conversation compaction stays in this attached bottom drawer. Opening
-     history grows the footer; the message list never acquires a status row. */
+  /* Conversation compaction is reached from the composer: a resting summary
+     chip here, the summary itself in the overlay above. The message list never
+     acquires a status row. The row stays while the composer is in use and
+     carries the context chips then, so a focus keeps this height. */
   .product-shell
     .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="summary-preview"] {
+    .composer-form-body[data-v2-composer-flow="summary-preview"] {
     min-height: 100px !important;
     grid-template-rows: 44px auto;
-    row-gap: 8px;
-    transition-delay: 0ms;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-form-body[data-v2-composer-layout="summary"] {
-    --app-mobile-summary-height: max(
-      44px,
-      min(
-        360px,
-        calc(
-          var(--app-picker-viewport-height, 100dvh) - 180px -
-            env(safe-area-inset-top, 0px)
-        ),
-        calc(
-          var(--native-keyboard-height, 100dvh) - 180px -
-            env(safe-area-inset-top, 0px)
-        )
-      )
-    );
-    min-height: calc(var(--app-mobile-summary-height) + 56px) !important;
-    grid-template-rows: var(--app-mobile-summary-height) auto;
     row-gap: 8px;
     transition-delay: 0ms;
   }
@@ -14276,11 +14235,92 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  /* While an overlay is open the deck keeps its one-row height and stays the
+     overlay's handle; the overlay itself is positioned above it. */
   .product-shell
     .mobile-command-region
-    .composer-context-deck[data-layout="summary"] {
-    height: 100%;
-    min-height: 0;
+    .composer-context-deck:is(
+      [data-layout="model"],
+      [data-layout="picker"],
+      [data-layout="summary"]
+    ) {
+    position: relative;
+    overflow: visible;
+  }
+
+  /* With no row in flow, the context chips a focus reveals are an overlay
+     anchored to the composer's top edge, over the bottom of the feed
+     (DITTO-2108, owner decision 2026-11-01). The feed's list reserves the
+     room below its last row while it is shown (see --chat-feed-bottom-reserve
+     below), so nothing is hidden under it and the scroller keeps its height. */
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-v2-composer-flow="idle"]
+    .composer-context-deck {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 12px);
+    left: 0;
+    border: 1px solid var(--app-line);
+    border-radius: 16px;
+    background: var(--app-surface);
+    box-shadow: 0 4px 14px rgb(0 0 0 / 0.1);
+  }
+
+  .product-shell
+    .mobile-command-region
+    .composer-form-body[data-v2-composer-flow="idle"]
+    .composer-context-deck:is(
+      [data-layout="model"],
+      [data-layout="picker"],
+      [data-layout="summary"]
+    ) {
+    overflow: visible;
+  }
+
+  /* Room for that overlay inside the feed: list padding, not scroller
+     height, so .messages-scroll-view's clientHeight is unchanged. Jump to
+     latest and the latest turn's reservation read the same reserve. The
+     overlay is 44px tall and sits 4px above the command region. */
+  .product-shell:has(
+      .mobile-command-region
+        .composer-form-body[data-v2-composer-flow="idle"]:not(
+          [data-v2-composer-layout="idle"]
+        )
+    )
+    .messages-container {
+    --chat-feed-bottom-reserve: calc(18px + 48px);
+  }
+
+  /* A connected chat's private composer shows the same overlay over its
+     transcript; Jump to latest clears it the same way. */
+  .product-shell:has(
+      .mobile-command-region
+        .composer-form-body[data-v2-composer-flow="idle"]:not(
+          [data-v2-composer-layout="idle"]
+        )
+    )
+    .connector-jump-latest {
+    --chat-feed-bottom-reserve: calc(18px + 48px);
+  }
+
+  .product-shell
+    .mobile-command-region
+    :is(
+      .composer-model-drawer-panel,
+      .composer-model-picker-panel,
+      .composer-summary-panel
+    ) {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    bottom: calc(100% + 8px);
+    left: 0;
+    box-sizing: border-box;
+    border: 1px solid var(--app-line);
+    border-radius: 20px;
+    background: var(--app-surface);
+    box-shadow: 0 -8px 28px rgb(0 0 0 / 0.14);
   }
 
   .composer-summary-preview,
@@ -14295,7 +14335,8 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
   .composer-summary-panel[data-active="true"] {
     display: grid;
     min-height: 0;
-    height: 100%;
+    height: var(--app-mobile-summary-height);
+    padding: 4px 10px;
     align-items: stretch;
   }
 
@@ -14345,31 +14386,16 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     padding: 0;
   }
 
-  /* Model options grow inside the same footer. The context row remains the
-     handle and the choices scroll within the space above it on short screens. */
-  .product-shell
-    .mobile-command-region
-    .composer-context-deck:is([data-layout="model"], [data-layout="picker"]) {
-    height: 100%;
-    min-height: 0;
-    grid-template-rows: minmax(0, 1fr) 44px;
-  }
-
-  .product-shell
-    .mobile-command-region
-    .composer-context-deck:is([data-layout="model"], [data-layout="picker"])
-    .composer-context-panel {
-    grid-area: 2 / 1;
-  }
-
+  /* Model options open above the composer. The context row remains the handle
+     and the choices scroll inside the overlay on short screens. */
   .product-shell .mobile-command-region .composer-model-drawer-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     min-height: 0;
-    height: 100%;
+    height: var(--app-mobile-model-drawer-height);
     gap: 8px;
-    padding: 0 0 8px;
+    padding: 8px;
     overscroll-behavior: contain;
     touch-action: pan-y;
   }
@@ -14412,7 +14438,7 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
 
   .product-shell .mobile-command-region .composer-model-picker-panel {
     display: block;
-    height: 100%;
+    height: var(--app-mobile-picker-height);
     min-height: 0;
     overflow: hidden;
     outline: none;
@@ -14605,10 +14631,12 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     streaming, and scroll controller intact; only tighten their presentation to
     the demo's compact one-to-one message geometry.
   */
-  .product-shell .messages-list {
+  .product-shell .messages-container {
     --chat-feed-bottom-reserve: 18px;
-    padding: 22px 14px
-      calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
+  }
+
+  .product-shell .messages-list {
+    padding: 22px 14px var(--chat-feed-bottom-reserve);
   }
 
   .product-shell .message-pair {
@@ -17570,15 +17598,13 @@ html.dark
   .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ),
   html:not(.dark)
     .product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -17607,8 +17633,7 @@ html.dark
   .product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }
@@ -17664,13 +17689,20 @@ html.dark
 }
 
 .temporary-scroll {
-  display: flex;
-  flex-direction: column;
-  /* The composer floats over the bottom of this box (it is ChatFeed chrome,
-     not part of the surface), so the last turn needs room to clear it. */
+  scrollbar-width: none;
+}
+
+/* The scroller itself is the column-reverse ChatScroller; the padding and
+   gap belong to its single in-order wrapper. The composer floats over the
+   bottom of this box (it is ChatFeed chrome, not part of the surface), so
+   the last turn needs room to clear it. */
+.temporary-scroll > .chat-scroll-content {
   padding: 12px 16px calc(var(--app-composer-control, 48px) + 72px);
   gap: 18px;
-  scrollbar-width: none;
+}
+
+.temporary-feed {
+  --chat-feed-bottom-reserve: calc(var(--app-composer-control, 48px) + 60px);
 }
 
 .temporary-scroll::-webkit-scrollbar {

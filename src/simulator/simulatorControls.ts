@@ -17,6 +17,10 @@ import {
 } from "./routes/chatToWorkflow"
 import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
 import {
+  failNextSimulatorTermsAccepts,
+  simulatorTermsAcceptFailuresLeft,
+} from "./mockFetchDittoAPI"
+import {
   failNextSimulatorRun,
   setSimulatorFirstRunCheck,
   type SimulatorRunFailure,
@@ -52,7 +56,6 @@ import type { useThreads } from "@/hooks/useThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { clearCodeTask, selectCodeTask } from "@/components/code/codeModeState"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestFilePreview } from "@/lib/filePreview"
 import { connectSimulatorGoogle } from "./mockGoogleState"
 import {
@@ -60,7 +63,11 @@ import {
   publishConnectorProjectionUpdated,
 } from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { simulatorConversationsBySession } from "./mockChatState"
+import {
+  createSimulatorSession,
+  simulatorConversationsBySession,
+} from "./mockChatState"
+import type { Memory } from "@/types/memory"
 import { getDittoScenarioSim } from "./scenarioSim"
 import { persistSocketNotification } from "./scenarios/notifications"
 import {
@@ -153,8 +160,6 @@ declare global {
       openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
-      /** Hold the real scroll-preservation window while exercising Tab reveal. */
-      holdScrollPreservationForTabReveal: (durationMs?: number) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
@@ -413,6 +418,15 @@ declare global {
        */
       emitChatFrame: (frame: Record<string, unknown>) => boolean
       /**
+       * Create a chat whose history is exactly `items`, served as the
+       * conversations endpoint's raw JSON (so the app's own schema parses
+       * it, malformed rows included). Returns the new thread id; open it with
+       * `openThread`. Used by the feed render-coverage fixtures.
+       */
+      seedFeedFixture: (title: string, items: unknown[]) => string
+      /** Put raw `items` at the newest end of a seeded thread's history. */
+      appendFeedFixture: (threadId: string, items: unknown[]) => void
+      /**
        * Run a named action of the in-page scenario engine (`?simWs=1`), e.g.
        * `routerTurn` to stream a Ditto Router turn on a code task's thread.
        */
@@ -443,6 +457,10 @@ declare global {
       setDisconnectedApps: (apps: string[]) => Promise<void>
       /** Make the next `count` schedule saves fail (the workflow is created). */
       failNextScheduleSave: (count?: number) => void
+      /** Make the next `count` Terms acceptances fail, for the consent error. */
+      failNextTermsAccept: (count?: number) => void
+      /** How many of those failures are still to come. */
+      termsAcceptFailuresLeft: () => number
       /** The first-run check a chat workflow's first run gets (null: none). */
       setFirstRunCheck: (
         check: {
@@ -549,14 +567,11 @@ export function installSimulatorControls(
         return
       }
       requestArtifactWorkspaceMode("artifacts")
-      withScrollPreservationSync(() => requestFiles())
+      requestFiles()
     },
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()
-    },
-    holdScrollPreservationForTabReveal: (durationMs = 800) => {
-      withScrollPreservationSync(() => {}, { durationMs })
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
@@ -1544,6 +1559,22 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    seedFeedFixture: (title, items) => {
+      const session = createSimulatorSession({ title })
+      // Raw on purpose: the fixture may be malformed, and the endpoint hands
+      // the app exactly what a backend would.
+      simulatorConversationsBySession.set(
+        session.id,
+        structuredClone(items) as Memory[]
+      )
+      return session.id
+    },
+    appendFeedFixture: (threadId, items) => {
+      simulatorConversationsBySession.set(threadId, [
+        ...(structuredClone(items) as Memory[]),
+        ...(simulatorConversationsBySession.get(threadId) ?? []),
+      ])
+    },
     emitChatFrame: (frame) => {
       const emitted = emitSimulatorChatFrame(frame)
       if (!emitted) return false
@@ -1583,6 +1614,8 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
     },
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
+    failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),
+    termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
     workflowRequestLog: () => ({

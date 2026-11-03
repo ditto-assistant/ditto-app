@@ -640,14 +640,18 @@ export function chatEventInvalidations(
  */
 export function promptStatusThreadWaiting(
   event: ChatSocketEvent
-): { sessionId: string; waiting: boolean } | null {
+): { sessionId: string; waiting: boolean; agentId?: string } | null {
+  // The backend names the thread's chat agent on every frame ("main" for
+  // Main Ditto), so a busy thread outside the loaded page still finds its
+  // agent in the sidebar.
+  const agentId = event.chatAgentID || undefined
   if (event.type === "stream.start") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: true } : null
+    return sessionId ? { sessionId, waiting: true, agentId } : null
   }
   if (event.type === "stream.done" || event.type === "stream.error") {
     const sessionId = streamSessionIDForEvent(event)
-    return sessionId ? { sessionId, waiting: false } : null
+    return sessionId ? { sessionId, waiting: false, agentId } : null
   }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
@@ -655,7 +659,7 @@ export function promptStatusThreadWaiting(
   const { sessionID } = promptStatusAttribution(event)
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
-  return { sessionId, waiting: isStreaming }
+  return { sessionId, waiting: isStreaming, agentId }
 }
 
 // ---------------------------------------------------------------------------
@@ -949,7 +953,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     const provider = normalizedError.includes("openrouter")
       ? "OpenRouter"
       : "The selected AI provider"
-    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Agents & AI → Models or choose another model before retrying.`
+    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Customize → Models or choose another model before retrying.`
   }
   const isGoogleAIError =
     normalizedError.includes("generativelanguage") ||

@@ -13,7 +13,6 @@ import {
 import { toast } from "@/lib/toast"
 import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import CameraModal from "@/components/modals/CameraModal"
 import NativeNotificationPermissionPrompt from "@/components/NativeNotificationPermissionPrompt"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
@@ -79,8 +78,6 @@ export default function HomeScreen() {
   const remoteControlled = () => !!remoteTarget()
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
-  const [scrollToBottomControl, setScrollToBottomControl] =
-    createSignal<ScrollToBottomControl | null>(null)
   const [loadOlderMessagesControl, setLoadOlderMessagesControl] =
     createSignal<LoadOlderMessagesControl | null>(null)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
@@ -265,7 +262,6 @@ export default function HomeScreen() {
                       !isCameraOpen() &&
                       !remoteControlled()
                     }
-                    onScrollToBottomControlChange={setScrollToBottomControl}
                     onLoadOlderMessagesControlChange={
                       setLoadOlderMessagesControl
                     }
@@ -317,7 +313,6 @@ export default function HomeScreen() {
                           >
                             <SendMessage
                               onCameraOpen={handleCameraOpen}
-                              scrollToBottomControl={scrollToBottomControl()}
                               onImageCapture={(handler) => {
                                 imageCaptureHandlerRef = handler
                               }}

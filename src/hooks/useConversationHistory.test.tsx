@@ -16,6 +16,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import { messageRenderKey } from "@/lib/messageRenderKeys"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 import {
   autoOpenBrowser,
@@ -79,18 +80,6 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-const chatScrollMocks = vi.hoisted(() => ({
-  capture: vi.fn(() => null as unknown),
-  restore: vi.fn(),
-}))
-
-// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: chatScrollMocks.capture,
-  restoreChatScrollState: vi.fn(),
-  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
-}))
-
 const memoryEventMock = vi.hoisted(() => ({
   handler: undefined as
     | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
@@ -146,9 +135,6 @@ beforeEach(() => {
   threadMocks.touchSession.mockClear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
-  chatScrollMocks.capture.mockReset()
-  chatScrollMocks.capture.mockReturnValue(null)
-  chatScrollMocks.restore.mockReset()
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -2822,6 +2808,51 @@ describe("remote stream ingestion", () => {
     flush()
   })
 
+  it("draws a command send at send and renames that row on its acknowledgement", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Draw me now" }]
+
+    const sendingId = get().addSendingCommandMessage(input, "main", "cmid-1")
+    expect(sendingId).toBe("sending-cmid-1")
+    await waitFor(() => {
+      expect(get().messages()[0]).toMatchObject({ id: sendingId, input })
+    })
+
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-cmid-1",
+      {},
+      "cmid-1"
+    )
+    flush()
+    expect(pendingId).toBe("remote-turn-cmid-1")
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids.filter((id) => id === pendingId)).toHaveLength(1)
+    expect(ids).not.toContain(sendingId)
+    // The renamed row keeps the key it was first drawn with.
+    expect(messageRenderKey(pendingId)).toBe(sendingId)
+    expect(get().messages()[0]).toMatchObject({ id: pendingId, input })
+  })
+
+  it("removes a sending row whose send never reached the server", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Never acked" }]
+    get().addSendingCommandMessage(input, "main", "cmid-2")
+    await waitFor(() => {
+      expect(get().messages()[0]?.id).toBe("sending-cmid-2")
+    })
+    get().discardSendingCommandMessage("main", "", "cmid-2")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === "sending-cmid-2")
+    ).toBe(false)
+  })
+
   it("keeps a confirmed command row across a provider remount", async () => {
     const getBeforeRemount = renderProvider()
     const input = [{ type: "text" as const, content: "Survive remount" }]
@@ -2893,10 +2924,47 @@ describe("remote stream ingestion", () => {
     })
   })
 
+  it("keeps another device's errored stream as its row until the failed turn takes it over", async () => {
+    const get = renderProvider()
+    const turn = { turnID: "turn-remote-error" }
+    get().startRemoteStream("main", "Their question", "", turn)
+    flush()
+    get().appendRemoteStream("main", "Partial reply", "", turn)
+    flush()
+    const rowId = "remote-turn-remote-error"
+    expect(get().messages()[0]?.id).toBe(rowId)
+
+    get().finishRemoteStream("main", "", "", turn, "The reply failed.")
+    flush()
+
+    // No frame without the row: it is still there, with what streamed and
+    // the failure copy, once the slot has gone.
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === rowId)
+    ).toEqual([
+      expect.objectContaining({
+        id: rowId,
+        output: [
+          { type: "text", content: "Partial reply" },
+          { type: "text", content: "The reply failed." },
+        ],
+      }),
+    ])
+    // Dismissing the failed turn forgets it.
+    get().discardCommandMessage("main", "", "turn-remote-error")
+    flush()
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === rowId)
+    ).toBe(false)
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
-    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
-    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
 
     // start → a slot exists and renders through streamingAssistant()
     get().startRemoteStream("main", "Queued question")
@@ -2993,10 +3061,6 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
-    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
-    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
-      frames: 2,
-    })
     expect(
       get()
         .messages()
@@ -4546,6 +4610,36 @@ describe("Ditto Router turns", () => {
         "router-pair-1",
       ])
     )
+  })
+
+  it("draws the Router turn answering a queued command while another send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Rename the helper"
+    get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-2" })
+    flush()
+    // A second send from this device, not yet acknowledged by the server.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "And add a test" }],
+      "main",
+      "cmid-4"
+    )
+    flush()
+
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    flush()
+
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids).toContain("remote-router-stream-2")
+    expect(ids).toContain("sending-cmid-4")
   })
 
   it("lets the answered queue row's completion finalize the Router turn", async () => {

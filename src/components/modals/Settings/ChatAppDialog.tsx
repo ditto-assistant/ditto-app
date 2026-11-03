@@ -33,7 +33,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Textarea } from "@/components/ui/textarea"
-import { formatTokens } from "@/components/onboarding/onboardingModel"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
@@ -120,7 +120,7 @@ export const ConnectionBonusOffer: Component<{ app: ChatApp }> = (props) => {
             msg(
               "Earn {{amount}} free credits when you connect {{name}} for the first time."
             ),
-            { amount: formatTokens(amount()), name: props.app.name }
+            { amount: formatDollarBalance(amount()), name: props.app.name }
           )}
         </span>
       </p>

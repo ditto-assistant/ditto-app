@@ -204,7 +204,10 @@ vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   useUpdateChatAgent: () => ({ mutate: vi.fn(async () => ({})) }),
 }))
 vi.mock("@/hooks/useThreadStreaming", () => ({
-  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+  useThreadStreaming: () => ({
+    isThreadStreaming: () => false,
+    streamingThreadIds: () => [],
+  }),
 }))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
   useAppScopedThreads: () => ({
@@ -1147,7 +1150,7 @@ describe("V2 desktop content ownership", () => {
       expectMemoryList()
       expect(
         screen
-          .getByRole("button", { name: "Open Main Memory" })
+          .getByRole("button", { name: "Open Personal Space" })
           .querySelector(
             '[data-v2-icon="knowledge-graph"][data-v2-provided-icon="knowledge-graph-brain-network"]'
           )
@@ -1158,7 +1161,7 @@ describe("V2 desktop content ownership", () => {
       expect(mocks.openMemories).not.toHaveBeenCalled()
 
       await fireEvent.click(
-        screen.getByRole("button", { name: "Open Main Memory" })
+        screen.getByRole("button", { name: "Open Personal Space" })
       )
       expect(mocks.selectWorkspace).toHaveBeenCalled()
       expect(mocks.openMemories).not.toHaveBeenCalled()
@@ -1168,7 +1171,7 @@ describe("V2 desktop content ownership", () => {
         })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("heading", { name: "Main Memory", level: 2 })
+        screen.getByRole("heading", { name: "Personal Space", level: 2 })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Back to memories list" })
@@ -1192,7 +1195,7 @@ describe("V2 desktop content ownership", () => {
         })
       ).toBeInTheDocument()
       expect(
-        screen.getByRole("heading", { name: "Main Memory", level: 2 })
+        screen.getByRole("heading", { name: "Personal Space", level: 2 })
       ).toBeInTheDocument()
 
       await fireEvent.click(

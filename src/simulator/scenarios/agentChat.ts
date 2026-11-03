@@ -17,6 +17,7 @@ import {
 } from "@omniaura/scenario-sim"
 import {
   addSimulatorPartsConversation,
+  simulatorChatAgentRows,
   simulatorSessions,
 } from "@/simulator/mockChatState"
 import {
@@ -211,19 +212,22 @@ function agentChatStreams(timing: Timing) {
               const streamID = String(r.streamID ?? "")
               const lastSeq = Number(r.lastSeq ?? 0)
               let replayed = 0
+              let known = false
               for (const topic of socket.subscriptions.keys()) {
                 const { events } = ctx.streams.topics.replay(topic, "0")
                 for (const e of events) {
-                  if (
-                    e.data.streamID !== streamID ||
-                    Number(e.data.seq ?? 0) <= lastSeq
-                  )
-                    continue
+                  if (e.data.streamID !== streamID) continue
+                  known = true
+                  if (Number(e.data.seq ?? 0) <= lastSeq) continue
                   socket.send({ ...e.data, topic, eventID: e.eventID })
                   replayed++
                 }
               }
-              if (replayed === 0) {
+              // As the backend's broker.ReplayStream: a stream it holds that
+              // has nothing after lastSeq is caught up, not missed. Only an
+              // unknown stream is a resume.miss (the client then drops the
+              // live row and rehydrates over REST).
+              if (!known) {
                 socket.send({
                   type: "resume.miss",
                   streamID,
@@ -381,7 +385,7 @@ function agentChatStreams(timing: Timing) {
             const routerThread = isRouterCodeThread(threadID)
             const routerStarts =
               routerThread && !routerRunsByThread.has(threadID)
-            socket.send({
+            const ack = {
               type: "command.ack",
               commandID,
               topic,
@@ -394,7 +398,12 @@ function agentChatStreams(timing: Timing) {
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
               },
-            })
+            }
+            // A real acknowledgement is a network round trip away;
+            // `window.__dittoSimCommandAckMs` puts one in (default: none).
+            const ackMs = commandAckMs()
+            if (ackMs > 0) ctx.clock.after(ackMs, () => socket.send(ack))
+            else socket.send(ack)
             if (routerThread) {
               routerTurn(ctx, {
                 threadID,
@@ -445,6 +454,21 @@ function agentChatStreams(timing: Timing) {
   ]
 }
 
+function scriptedReplyMarkdown(): string {
+  if (typeof window === "undefined") return ""
+  const value = (window as { __dittoSimReplyMarkdown?: unknown })
+    .__dittoSimReplyMarkdown
+  return typeof value === "string" ? value : ""
+}
+
+/** Split a scripted reply into stream deltas of about 24 characters. */
+function chunkScriptedReply(markdown: string): string[] {
+  const chunks: string[] = []
+  for (let index = 0; index < markdown.length; index += 24)
+    chunks.push(markdown.slice(index, index + 24))
+  return chunks
+}
+
 function reply(
   ctx: {
     rng: { id(p: string): string; pick<T>(a: readonly T[]): T }
@@ -471,14 +495,22 @@ function reply(
   if (turn) turn.streamID = streamID
   // A cancelled turn's pending frames must never publish.
   const live = () => !turn?.canceled
-  const words = [
-    ...REPLY_WORDS,
-    ...prompt
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 6)
-      .map((w) => `“${w}”`),
-  ]
+  // A page may script the reply's markdown (`window.__dittoSimReplyMarkdown`,
+  // e.g. a long multi-block answer for render measurements). It then streams
+  // in small chunks and is saved as a pair (pair.created) before stream.done,
+  // as the backend's queue worker records it, so the post-turn refetch reads
+  // the same turn back.
+  const scripted = scriptedReplyMarkdown()
+  const words = scripted
+    ? chunkScriptedReply(scripted)
+    : [
+        ...REPLY_WORDS,
+        ...prompt
+          .split(/\s+/)
+          .filter(Boolean)
+          .slice(0, 6)
+          .map((w) => `“${w}”`),
+      ]
   ctx.clock.after(
     timing.startMs,
     () => {
@@ -588,7 +620,7 @@ function reply(
               threadID,
               graphID: "",
               seq: i + 2,
-              content: (i ? " " : "") + word,
+              content: scripted ? word : (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
               ctx.log("dropping agent-chat socket mid-stream", {
@@ -610,14 +642,36 @@ function reply(
           if (!live()) return
           if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
+          let pairID = ""
+          if (scripted) {
+            const pair = addSimulatorPartsConversation(
+              threadID,
+              [{ type: "text", content: prompt }],
+              [{ type: "text", content: scripted }]
+            )
+            ctx.streams.publish(topic, {
+              type: "pair.created",
+              id: pair.id,
+              streamID,
+              turnID,
+              threadID,
+              graphID: "",
+              // After the last chunk (seq words.length + 1).
+              seq: words.length + 2,
+              data: { pairID: pair.id },
+            })
+            pairID = pair.id
+          }
           ctx.streams.publish(topic, {
             type: "stream.done",
             streamID,
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + 2,
+            seq: words.length + (scripted ? 3 : 2),
             messageID,
+            // The backend's stream.done carries the persisted pair id.
+            ...(pairID ? { data: { pairID } } : {}),
           })
           ctx.streams.publish(topic, {
             type: "message",
@@ -627,7 +681,7 @@ function reply(
             threadID,
             role: "assistant",
             status: "completed",
-            content: words.join(" "),
+            content: scripted || words.join(" "),
             createdAt: ctx.clock.iso(),
           })
         },
@@ -726,6 +780,14 @@ function isRouterCodeThread(threadID: string): boolean {
   )?.metadata
   const inference = metadata?.inference as Record<string, unknown> | undefined
   return !!metadata?.codeTask && inference?.systemKind === "ditto-code"
+}
+
+function commandAckMs(): number {
+  const configured =
+    typeof window === "undefined"
+      ? undefined
+      : (window as { __dittoSimCommandAckMs?: unknown }).__dittoSimCommandAckMs
+  return typeof configured === "number" && configured > 0 ? configured : 0
 }
 
 function routerFollowUpStartMs(): number {
@@ -1146,6 +1208,15 @@ function routerTurn(
   return { streamID, pairID }
 }
 
+/** The agents `agentsWorking` puts to work when none are named. */
+const WORKING_AGENTS = [
+  "main",
+  "sim-chat-agent",
+  "sim-chat-agent-ops",
+  "sim-chat-agent-planning",
+  "sim-chat-agent-empty",
+]
+
 const actions: ScenarioDefinition["actions"] = {
   /**
    * Play one Ditto Router turn on a code task's thread (a task's run, no
@@ -1162,6 +1233,48 @@ const actions: ScenarioDefinition["actions"] = {
       chunkMs:
         typeof ctx.args.chunkMs === "number" ? ctx.args.chunkMs : undefined,
     }),
+  /**
+   * Publish one raw frame on a topic, through the server's event log (so it
+   * has an eventID and replays on resume): `{ topic, frame }`. For fault
+   * fixtures — out-of-order, duplicated or truncated stream frames.
+   */
+  publishFrame: ({ streams, args }) =>
+    streams.publish(
+      String(args.topic ?? ""),
+      (args.frame as Record<string, unknown> | undefined) ?? {}
+    ),
+  /**
+   * Several agents busy at once, announced the way the backend does it: one
+   * `prompt.status` per agent's main thread on the personal topic, naming the
+   * chat agent. `{ agents?: string[], working?: boolean }`; they stay busy
+   * until called again with `working: false`.
+   */
+  agentsWorking: ({ args, streams }) => {
+    const ids = Array.isArray(args.agents)
+      ? args.agents.map(String)
+      : WORKING_AGENTS
+    const working = args.working !== false
+    const announced: string[] = []
+    for (const id of ids) {
+      const row = simulatorChatAgentRows.find((agent) => agent.id === id)
+      if (!row) continue
+      const sessionID = row.kind === "main" ? "main" : row.mainThreadId
+      streams.publish(userTopic(SIMULATOR_USER_ID), {
+        type: "prompt.status",
+        agentID: sessionID,
+        chatAgentID: row.id,
+        authorUID: SIMULATOR_USER_ID,
+        data: {
+          isStreaming: working,
+          sessionID,
+          authorUID: SIMULATOR_USER_ID,
+          graphID: row.kgId ?? "",
+        },
+      })
+      announced.push(row.id)
+    }
+    return { working, agents: announced }
+  },
   /** Hard-drop every agent-chat socket (1006); the client must reconnect and resume. */
   dropSocket: ({ streams }) => ({
     dropped: streams.disconnect({ path: AGENT_CHAT_WS_PATH }, { drop: true }),

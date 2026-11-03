@@ -16,6 +16,12 @@ import { registerDesktopCapabilities } from "./capabilities"
 import { registerDesktopIdentity } from "./identity/register"
 import { registerComputerLive } from "./computerLive"
 import {
+  type BrowserSignInHandle,
+  isBrowserSignInProvider,
+  PAIRING_CODE_PATTERN,
+  startBrowserSignIn,
+} from "./browserSignIn"
+import {
   appendFileSync,
   existsSync,
   mkdirSync,
@@ -705,6 +711,57 @@ ipcMain.handle("desktop:clear-auth-session", async (event) => {
     logDesktopError("Failed to clear desktop auth provider session data", error)
     return { error: "Failed to clear desktop auth session", ok: false }
   }
+})
+
+let pendingBrowserSignIn: BrowserSignInHandle | null = null
+
+// Social sign-in happens in the default browser so it reuses the person's
+// existing provider session; see browserSignIn.ts.
+ipcMain.handle("desktop:browser-sign-in", async (event, options: unknown) => {
+  if (!trustedSender(event)) return { ok: false, code: "failed" }
+  const request =
+    typeof options === "object" && options !== null
+      ? (options as { provider?: unknown; pairingCode?: unknown })
+      : {}
+  const { provider, pairingCode } = request
+  if (
+    !isBrowserSignInProvider(provider) ||
+    typeof pairingCode !== "string" ||
+    !PAIRING_CODE_PATTERN.test(pairingCode)
+  ) {
+    return { ok: false, code: "failed" }
+  }
+
+  pendingBrowserSignIn?.cancel()
+  const handle = startBrowserSignIn({
+    appOrigin: desktopAppURL.origin,
+    provider,
+    pairingCode,
+    openExternal: async (url) => {
+      if (!recordExternalOpenForSmoke(url)) await shell.openExternal(url)
+    },
+  })
+  pendingBrowserSignIn = handle
+  const result = await handle.result
+  if (pendingBrowserSignIn === handle) pendingBrowserSignIn = null
+
+  if (result.ok) {
+    const window = BrowserWindow.fromWebContents(event.sender)
+    if (window && !window.isDestroyed()) {
+      if (window.isMinimized()) window.restore()
+      window.show()
+    }
+    app.focus({ steal: true })
+  } else if (result.code === "failed") {
+    logDesktopError(`${provider} sign-in in the default browser failed`)
+  }
+  return result
+})
+
+ipcMain.handle("desktop:browser-sign-in-cancel", (event) => {
+  if (!trustedSender(event)) return { ok: false }
+  pendingBrowserSignIn?.cancel()
+  return { ok: true }
 })
 
 ipcMain.handle("desktop:smoke-persist-window-state", (event) => {

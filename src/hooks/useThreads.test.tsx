@@ -11,6 +11,7 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
+import { DittoBackendError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
 import {
@@ -89,6 +90,12 @@ vi.mock("@/firebaseConfig", () => ({
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
+}))
+
+const errorMocks = vi.hoisted(() => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: errorMocks.notifyError,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -208,6 +215,7 @@ beforeEach(() => {
   threadMocks.activeKgID.mockReset()
   threadMocks.activeKgID.mockReturnValue("")
   threadMocks.fetchWithDittoHeaders.mockReset()
+  errorMocks.notifyError.mockReset()
   threadMocks.fetchDittoAPIOrThrow.mockReset()
   threadMocks.fetchDittoAPIOrThrow.mockImplementation(
     async (urlFactory: unknown) => {
@@ -252,6 +260,72 @@ function deferSelectedItems(sessionId: string) {
   )
   return resolvers
 }
+
+/** Answer the selected-item GET for `sessionId` with `error`. */
+function rejectSelectedItem(sessionId: string, error: Error) {
+  threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+    async (urlFactory: unknown) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      if (url.includes(`/items/${sessionId}`)) throw error
+      if (url.includes("/counts")) return sidebarCountsResponse()
+      if (url.includes("/unread")) return sidebarUnreadResponse()
+      if (url.includes("/items/"))
+        return { item: makeSession("main"), agents: [] }
+      return sidebarListResponse()
+    }
+  )
+}
+
+describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
+  it.each([404, 403])(
+    "falls back to Main when the selected chat answers %i",
+    async (status) => {
+      const error = new DittoBackendError({
+        status,
+        message: "chat sidebar item not found",
+        ref: "req-2150",
+      })
+      rejectSelectedItem("deleted-thread", error)
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("deleted-thread")
+      flush()
+
+      await waitFor(() => expect(threads().activeThreadId()).toBeNull())
+      expect(errorMocks.notifyError).toHaveBeenCalledTimes(1)
+      expect(errorMocks.notifyError.mock.calls[0]?.[0]).toBe(error)
+      expect(errorMocks.notifyError.mock.calls[0]?.[2]).toMatchObject({
+        operation: "Couldn't open that chat",
+      })
+    }
+  )
+
+  it("keeps the selection when the lookup fails for another reason", async () => {
+    rejectSelectedItem(
+      "thread-1",
+      new DittoBackendError({ status: 503, message: "unavailable" })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    flush()
+
+    await waitFor(() =>
+      expect(
+        threadMocks.fetchDittoAPIOrThrow.mock.calls.some(([url]) =>
+          String(typeof url === "function" ? url() : url).includes(
+            "/items/thread-1"
+          )
+        )
+      ).toBe(true)
+    )
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    flush()
+    expect(threads().activeThreadId()).toBe("thread-1")
+    expect(errorMocks.notifyError).not.toHaveBeenCalled()
+  })
+})
 
 describe("ThreadProvider", () => {
   it("publishes directory refresh titles into the open header without replacing focused draft or reading nodes", async () => {

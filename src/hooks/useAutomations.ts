@@ -46,8 +46,10 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * alias must never fall back to the main endpoint, so the query stays disabled
  * behind a distinct pending key until resolution completes. Mutations
  * invalidate the ["automations"] prefix, covering every workspace variant.
+ * `enabled` holds the request back for a caller that only needs the list some
+ * of the time (⌘K search, while a term is typed); the cache entry is the same.
  */
-export function useAutomationsList() {
+export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -62,7 +64,7 @@ export function useAutomationsList() {
       queryKey: ["automations", scopeKey, userId],
       queryFn: async () =>
         unwrap(await listAutomations(userId as string, kgID)),
-      enabled: graph.ready && !!userId,
+      enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
       refetchInterval: 30_000,

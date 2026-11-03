@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Loading } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
+  consentCanLinkAccounts,
   consentScopeLabel,
   consentScopeLine,
   consentScopes,
@@ -19,6 +20,7 @@ import OAuthConsent, {
   oauthClientDisplayName,
   orgScopeNarrowedTo,
   skipsConsent,
+  urlClientHosts,
   usesAgentConnection,
 } from "./OAuthConsent"
 // Copy of backend pkg/oauth/testdata/consent_scopes.json (its
@@ -84,6 +86,8 @@ const mocks = vi.hoisted(() => ({
   },
   switchAccount: vi.fn(),
   addAccount: vi.fn(),
+  approveLink: vi.fn(),
+  restoreUser: vi.fn(),
 }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
@@ -127,6 +131,10 @@ vi.mock("@/hooks/useAuth", async () => {
     }),
   }
 })
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/firebase")>()),
+  restoreAccountSessionUser: (...args: unknown[]) => mocks.restoreUser(...args),
+}))
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
 }))
@@ -145,6 +153,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
+  approveAccountLink: (...args: unknown[]) => mocks.approveLink(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () =>
     (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
@@ -300,6 +309,29 @@ describe("OAuth multi-agent consent UI", () => {
     await waitFor(() => expect(read()).not.toBeChecked())
   })
 
+  it("asks again rather than trusting flags restored from an earlier visit", async () => {
+    mocks.features = { partner_program: true }
+    // Signed in only after the page mounts, as on a real load.
+    mocks.setUid("")
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (client) =>
+          // What the persisted cache restored: an answer from before this
+          // account joined the partner program, never stale.
+          client.setQueryData(
+            ["oauth-consent-features", "", "user"],
+            { features: { partner_program: false } },
+            { updatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 }
+          )
+      )
+    )
+    mocks.setUid("user")
+    flush()
+    expect(await screen.findByText("Optional access")).toBeVisible()
+    expect(mocks.featureFetch).toHaveBeenCalled()
+  })
+
   it("offers partner CRM opt-ins to a partner member on a memory connection", async () => {
     mocks.features = { partner_program: true }
     render(withQuery(() => <OAuthConsent />))
@@ -327,6 +359,9 @@ describe("OAuth multi-agent consent UI", () => {
       expect(
         await screen.findByText(/Memories are organized automatically/)
       ).toBeVisible()
+      expect(screen.getByTestId("oauth-client-hosts")).toHaveTextContent(
+        "Client hosted at chatgpt.com"
+      )
       expect(screen.queryByText("Connect agents")).toBeNull()
       await clickContinue()
       await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
@@ -790,6 +825,47 @@ describe("OAuth spending consent UI", () => {
         "https://claude.ai/oauth/mcp-oauth-client-metadata"
       )
     ).toBe("Claude")
+  })
+  it.each([
+    "https://evil.example/claude.ai/mcp-oauth-client-metadata",
+    "https://claude.ai.evil.example/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai@evil.example/oauth/mcp-oauth-client-metadata",
+    "https://user@claude.ai/oauth/mcp-oauth-client-metadata",
+    "http://claude.ai/oauth/mcp-oauth-client-metadata",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata?x=1",
+    "https://claude.ai/oauth/mcp-oauth-client-metadata#x",
+    "https://claude.ai/other/mcp-oauth-client-metadata",
+  ])("never names a lookalike client Claude: %s", (id) => {
+    expect(oauthClientDisplayName(id)).not.toBe("Claude")
+  })
+  it("names both hosts for a metadata-URL client", () => {
+    expect(
+      urlClientHosts(
+        "https://claude.ai/oauth/mcp-oauth-client-metadata",
+        "https://claude.ai/api/mcp/auth_callback"
+      )
+    ).toEqual({ client: "claude.ai", redirect: "claude.ai" })
+    expect(
+      urlClientHosts(
+        "https://evil.example/client.json",
+        "https://collector.example/cb"
+      )
+    ).toEqual({ client: "evil.example", redirect: "collector.example" })
+    expect(
+      urlClientHosts("https://evil.example/client.json", "cursor://cb")
+    ).toEqual({ client: "evil.example", redirect: "" })
+    for (const loopback of [
+      "http://127.0.0.1:62440/callback",
+      "http://localhost:3000/cb",
+      "http://[::1]:8080/cb",
+    ]) {
+      expect(
+        urlClientHosts("https://tool.example/client.json", loopback)
+      ).toEqual({ client: "tool.example", redirect: "" })
+    }
+    expect(urlClientHosts("ditto-9588e2526f", "https://a.example/cb")).toBe(
+      null
+    )
   })
   it("recognizes canonical ChatGPT Codex metadata URLs", () => {
     for (const token of ["C9fcT1FZX9p0", "another-client_123"]) {
@@ -1557,5 +1633,173 @@ describe("OAuth consent connection name", () => {
     )
     await Promise.resolve()
     expect(name.value).toBe("Laptop inspector")
+  })
+})
+
+describe("OAuth consent connecting several accounts", () => {
+  const originalLocation = window.location
+  let assigned: string[]
+  const events: string[] = []
+
+  beforeEach(() => {
+    assigned = []
+    events.length = 0
+    mocks.context = null
+    mocks.contextGate = null
+    mocks.features = {}
+    mocks.setUid("user")
+    mocks.params.client_id = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    mocks.params.redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      ok: {
+        redirect_url: "https://claude.ai/api/mcp/auth_callback?code=c",
+        account_links: [{ user_code: "WXYZ-2345" }],
+      },
+    })
+    mocks.restoreUser.mockReset()
+    mocks.restoreUser.mockResolvedValue({ uid: "work-uid" })
+    mocks.approveLink.mockReset()
+    mocks.approveLink.mockImplementation(async () => {
+      events.push("approved")
+      return { ok: { success: true } }
+    })
+    const fake = new URL(originalLocation.href)
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        search: fake.search,
+        get href() {
+          return fake.href
+        },
+        set href(value: string) {
+          events.push("redirect")
+          assigned.push(value)
+        },
+      },
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    })
+    mocks.features = {}
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
+  })
+
+  it("approves each ticked account as that account before returning to the client", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const work = await screen.findByRole("checkbox", { name: /Work User/ })
+    expect(work).not.toBeChecked()
+    fireEvent.click(work)
+    flush()
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      link_accounts: 1,
+    })
+    expect(mocks.restoreUser).toHaveBeenCalledWith("work")
+    expect(mocks.approveLink).toHaveBeenCalledWith(
+      "WXYZ-2345",
+      { uid: "work-uid" },
+      undefined
+    )
+    expect(events).toEqual(["approved", "redirect"])
+  })
+
+  it("sends no link request when no other account is ticked", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0].link_accounts).toBeUndefined()
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("names an account it could not add, then continues on request", async () => {
+    mocks.restoreUser.mockResolvedValue(null)
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    const alert = await screen.findByText(/could not be added/)
+    expect(alert.closest("[role=alert]")).toHaveTextContent("work@example.com")
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+    expect(assigned).toEqual([])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue without them" })
+    )
+    expect(assigned).toEqual(["https://claude.ai/api/mcp/auth_callback?code=c"])
+  })
+
+  it("treats a refused approval as not added", async () => {
+    mocks.approveLink.mockResolvedValue({
+      ok: { success: false, message: "expired" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await screen.findByText(/could not be added/)
+    expect(mocks.approveLink).toHaveBeenCalledOnce()
+    expect(assigned).toEqual([])
+  })
+
+  it("never approves as an account other than the one ticked", async () => {
+    mocks.restoreUser.mockResolvedValue({ uid: "someone-else" })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await screen.findByText(/could not be added/)
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("offers it whatever the feature flags say", async () => {
+    mocks.features = {}
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("checkbox", { name: /Work User/ })
+    ).toBeInTheDocument()
+  })
+
+  it("withdraws it when ticked CRM access would replace the default scope", async () => {
+    // An empty request is the default connector scope; ticking CRM sends CRM
+    // alone, which cannot reach other accounts.
+    mocks.params.scope = ""
+    mocks.features = { partner_program: true }
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: /Read the partner leads/ })
+    )
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    )
+  })
+
+  it("only offers it on a writable MCP connection", () => {
+    expect(
+      consentCanLinkAccounts("mcp:read mcp:write offline_access", true)
+    ).toBe(true)
+    expect(consentCanLinkAccounts("", true)).toBe(true)
+    // Only an empty scope becomes the default one.
+    expect(consentCanLinkAccounts("offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:crm:read", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read offline_access", true)).toBe(false)
+    expect(consentCanLinkAccounts("memory:read memory:write", true)).toBe(false)
+    expect(consentCanLinkAccounts("mcp:read mcp:write", false)).toBe(false)
+    expect(consentCanLinkAccounts("openid email profile", true)).toBe(false)
+    expect(consentCanLinkAccounts("partner:guide offline_access", true)).toBe(
+      false
+    )
   })
 })

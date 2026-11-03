@@ -1,6 +1,6 @@
 import type { FileCategory } from "@/components/files/filesState"
 import { createSignal } from "solid-js"
-import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { rememberChatSurfaceDeparture } from "@/lib/chat/scrollController"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { studioPreviewEnabled } from "@/lib/studioPreview"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -337,7 +337,6 @@ export type SettingsSurfaceTab =
   | "models"
   | "voice"
   | "storage"
-  | "teleport"
   | "mcp"
   | "secrets"
   | "consoles"
@@ -369,7 +368,6 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "voice":
     case "storage":
-    case "teleport":
     case "mcp":
     case "secrets":
     case "consoles":
@@ -417,12 +415,17 @@ export const normalizeSettingsSurfaceTab = (
     case "personality":
     case "memory":
       return "general"
+    // Provider keys moved from Plans & usage to Models (DITTO-2127).
     case "api-keys":
+      return "models"
     case "billing":
       return "usage"
     case "hippius":
     case "private-storage":
       return "storage"
+    // Teleport became a section of the Ditto Code page (DITTO-2124).
+    case "teleport":
+      return "ditto-code"
     default:
       return null
   }

@@ -3,7 +3,6 @@ const fsp = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const readline = require("node:readline");
 const yazl = require("yazl");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
@@ -60,6 +59,19 @@ const SKIP_NAMES =
   /(^\.env($|\.)|\.pem$|\.key$|\.p12$|\.pfx$|(^|[-_.])(secret|credential|token)([-_.]|$)|(^package-lock|^pnpm-lock|^yarn\.lock$))/i;
 const MAX_CODE_BYTES = 512 * 1024;
 const CHUNK_CHARS = 12000;
+// A multi-GB rollout is read a bounded slice per scan and resumed from its
+// recorded offset next time, so an append never re-reads it from the start.
+const TRAJECTORY_SCAN_BYTES = 64 * 1024 * 1024;
+const TRAJECTORY_SCAN_TURNS = 2000;
+// Longer lines are tool output, not conversation text; skip without buffering.
+const MAX_TRAJECTORY_LINE_BYTES = 8 * 1024 * 1024;
+// Bytes before the resume offset that must still match for an append-only read.
+const RESUME_CHECK_BYTES = 4096;
+const CODEX_ROLLOUT_ID =
+  /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$/i;
+// Search, export and sync show the file a trajectory was last read from.
+const DOC_FILE =
+  "COALESCE((SELECT s.file FROM scan_files s WHERE s.source=d.source AND s.path=d.path),d.path)";
 
 function redact(text) {
   return String(text)
@@ -115,6 +127,70 @@ function parseTrajectoryLine(source, line) {
       : null;
   }
   return null;
+}
+
+// Codex keeps the same rollout in sessions/ and archived_sessions/; both
+// copies share the rollout UUID in their filename, so that is the key.
+function trajectoryKey(source, file) {
+  if (source !== "codex") return file;
+  const id = path.basename(file).match(CODEX_ROLLOUT_ID)?.[1];
+  return id ? `codex:${id.toLowerCase()}` : file;
+}
+
+function tailDigest(file, offset) {
+  const length = Math.min(RESUME_CHECK_BYTES, offset);
+  const buffer = Buffer.alloc(length);
+  const fd = fs.openSync(file, "r");
+  try {
+    if (fs.readSync(fd, buffer, 0, length, offset - length) !== length) return null;
+  } finally {
+    fs.closeSync(fd);
+  }
+  return crypto.createHash("sha256").update(buffer).digest("hex");
+}
+
+class TrajectoryReadError extends Error {}
+
+// Yields each newline-terminated line after `start` with the byte offset just
+// past it. An unterminated last line is yielded with `partial` so the caller
+// can leave it for the next scan if it is still being written.
+async function* jsonlLines(file, start) {
+  const stream = fs.createReadStream(file, { start });
+  let pending = [];
+  let pendingBytes = 0;
+  let offset = start;
+  try {
+    for await (const chunk of stream) {
+      let from = 0;
+      for (let newline = chunk.indexOf(10); newline !== -1; newline = chunk.indexOf(10, from)) {
+        const piece = chunk.subarray(from, newline);
+        const length = pendingBytes + piece.length;
+        const line =
+          length > MAX_TRAJECTORY_LINE_BYTES
+            ? null
+            : Buffer.concat([...pending, piece]).toString("utf8");
+        offset += length + 1;
+        pending = [];
+        pendingBytes = 0;
+        from = newline + 1;
+        yield { line, end: offset };
+      }
+      const rest = chunk.subarray(from);
+      pendingBytes += rest.length;
+      if (pendingBytes > MAX_TRAJECTORY_LINE_BYTES) pending = [];
+      else pending.push(rest);
+    }
+  } catch (error) {
+    throw new TrajectoryReadError(error.message, { cause: error });
+  } finally {
+    stream.destroy();
+  }
+  if (pendingBytes && pendingBytes <= MAX_TRAJECTORY_LINE_BYTES)
+    yield {
+      line: Buffer.concat(pending).toString("utf8"),
+      end: offset + pendingBytes,
+      partial: true,
+    };
 }
 
 async function* filesBelow(root, predicate) {
@@ -188,6 +264,7 @@ class MemoryStore {
   constructor(dataDir) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     this.dataDir = dataDir;
+    this.trajectoryBudget = { bytes: TRAJECTORY_SCAN_BYTES, turns: TRAJECTORY_SCAN_TURNS };
     this.db = new DatabaseSync(path.join(dataDir, "local-memory.sqlite"));
     this.db.exec(`
       PRAGMA journal_mode=WAL;
@@ -233,6 +310,9 @@ class MemoryStore {
         source TEXT NOT NULL, path TEXT NOT NULL, mtime_ms INTEGER NOT NULL, size INTEGER NOT NULL,
         PRIMARY KEY(source,path)
       );
+      -- Trajectory rows key on the rollout (path), remember the file last read
+      -- and how far: read_offset bytes, parts turns, tail = digest of the bytes
+      -- before read_offset. done=0 means the scan budget stopped mid-file.
       CREATE TABLE IF NOT EXISTS pi_runs (
         id INTEGER PRIMARY KEY,
         started_at TEXT NOT NULL,
@@ -265,6 +345,20 @@ class MemoryStore {
     ) {
       this.db.exec("ALTER TABLE pi_runs ADD COLUMN session_id TEXT");
     }
+    const scanColumns = new Set(
+      this.db
+        .prepare("PRAGMA table_info(scan_files)")
+        .all()
+        .map((column) => column.name),
+    );
+    for (const [name, type] of [
+      ["file", "TEXT"],
+      ["read_offset", "INTEGER NOT NULL DEFAULT 0"],
+      ["parts", "INTEGER NOT NULL DEFAULT 0"],
+      ["tail", "TEXT"],
+      ["done", "INTEGER NOT NULL DEFAULT 1"],
+    ])
+      if (!scanColumns.has(name)) this.db.exec(`ALTER TABLE scan_files ADD COLUMN ${name} ${type}`);
     this.upsert = this.db
       .prepare(`INSERT INTO docs(source,path,part,role,title,body,digest,modified_at,indexed_at)
       VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,path,part) DO UPDATE SET
@@ -280,6 +374,76 @@ class MemoryStore {
     this.putScannedFile = this.db
       .prepare(`INSERT INTO scan_files(source,path,mtime_ms,size) VALUES(?,?,?,?)
       ON CONFLICT(source,path) DO UPDATE SET mtime_ms=excluded.mtime_ms,size=excluded.size`);
+    this.getTrajectory = this.db.prepare(
+      "SELECT file,mtime_ms,size,read_offset,parts,tail,done FROM scan_files WHERE source=? AND path=?",
+    );
+    this.putTrajectory = this.db
+      .prepare(`INSERT INTO scan_files(source,path,file,mtime_ms,size,read_offset,parts,tail,done)
+      VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(source,path) DO UPDATE SET file=excluded.file,
+      mtime_ms=excluded.mtime_ms,size=excluded.size,read_offset=excluded.read_offset,
+      parts=excluded.parts,tail=excluded.tail,done=excluded.done`);
+    if (this.getSetting("trajectoryKeyVersion", 0) < 1) this.migrateTrajectoryKeys();
+  }
+
+  // DITTO-1460: rows used to key on the absolute path, so a rollout present in
+  // both Codex folders was stored twice. Re-key the fuller copy in place (its
+  // doc ids, and so its harness receipts, survive), drop the other, and keep
+  // each unchanged file's scan position so the upgrade does not re-read it.
+  migrateTrajectoryKeys() {
+    const scanned = this.db.prepare(
+      "SELECT mtime_ms,size FROM scan_files WHERE source=? AND path=?",
+    );
+    const files = this.db
+      .prepare(`SELECT source,path,MAX(part)+1 AS parts FROM docs
+      WHERE source IN ('codex','cursor') GROUP BY source,path ORDER BY parts DESC,path`)
+      .all();
+    this.db.exec("BEGIN");
+    try {
+      const kept = new Set();
+      for (const { source, path: file, parts } of files) {
+        const key = trajectoryKey(source, file);
+        if (file.startsWith("codex:")) {
+          // Already re-keyed: it has no file to stat and keeps its position.
+          kept.add(`${source}\0${key}`);
+          continue;
+        }
+        const row = scanned.get(source, file);
+        if (key !== file) {
+          if (kept.has(`${source}\0${key}`)) {
+            this.db.prepare("DELETE FROM docs WHERE source=? AND path=?").run(source, file);
+            this.db.prepare("DELETE FROM scan_files WHERE source=? AND path=?").run(source, file);
+            continue;
+          }
+          this.db.prepare("UPDATE docs SET path=? WHERE source=? AND path=?").run(key, source, file);
+          this.db.prepare("DELETE FROM scan_files WHERE source=? AND path=?").run(source, file);
+        }
+        kept.add(`${source}\0${key}`);
+        let stat = null;
+        try {
+          stat = fs.statSync(file);
+        } catch {}
+        // Resume only from a file still exactly as it was indexed.
+        const unchanged =
+          row && stat && row.mtime_ms === Math.trunc(stat.mtimeMs) && row.size === stat.size;
+        let tail = null;
+        if (unchanged && stat.size > 0) {
+          try {
+            tail = tailDigest(file, stat.size);
+          } catch {}
+        }
+        if (tail)
+          this.putTrajectory.run(source, key, file, row.mtime_ms, row.size, row.size, parts, tail, 1);
+        else this.db.prepare("DELETE FROM scan_files WHERE source=? AND path=?").run(source, key);
+      }
+      this.db.exec("DELETE FROM harness_synced WHERE doc_id NOT IN (SELECT id FROM docs)");
+      // In the same transaction: a rerun would treat codex:<uuid> keys as files
+      // and discard the scan positions it just kept.
+      this.setSetting("trajectoryKeyVersion", 1);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   close() {
@@ -487,7 +651,7 @@ class MemoryStore {
     const quoted = words.map((word) => `"${word.replaceAll('"', "")}"`);
     const candidateLimit = Math.min(600, Math.max(100, limit * 40));
     const statement = this.db
-      .prepare(`SELECT d.id,d.source,d.path,d.part,d.role,d.title,d.body,d.digest,
+      .prepare(`SELECT d.id,d.source,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.digest,
       snippet(docs_fts,1,'','', ' … ', 35) AS excerpt,d.modified_at,
       bm25(docs_fts,1,5) AS relevance
       FROM docs_fts JOIN docs d ON d.id=docs_fts.rowid WHERE docs_fts MATCH ?
@@ -526,7 +690,15 @@ class MemoryStore {
   }
 
   async scan({ roots = defaultCodeRoots(), trajectoryRoots, progress = () => {} } = {}) {
-    const counts = { code: 0, codex: 0, cursor: 0, repos: 0, skipped: 0 };
+    const counts = {
+      code: 0,
+      codex: 0,
+      cursor: 0,
+      repos: 0,
+      skipped: 0,
+      aliases: 0,
+      deferred: 0,
+    };
     if (this.getSetting("codeRedactionVersion", 0) < 1) {
       // Older scans redacted after chunking. Re-read unchanged files once,
       // keeping their existing memories until each file is successfully indexed.
@@ -600,64 +772,130 @@ class MemoryStore {
       ["codex", path.join(os.homedir(), ".codex", "archived_sessions")],
       ["cursor", path.join(os.homedir(), ".cursor", "projects")],
     ];
+    // Collect every copy first: the same Codex rollout can sit in two roots.
+    const trajectories = new Map();
     for (const [source, root] of sources) {
-      progress(`Indexing ${source} conversations…`);
       for await (const file of filesBelow(
         root,
         (name) =>
           name.endsWith(".jsonl") &&
           (source !== "cursor" || name.includes(`${path.sep}agent-transcripts${path.sep}`)),
       )) {
-        let part = 0;
         let stat;
         try {
           stat = await fsp.stat(file);
         } catch {
           continue;
         }
-        if (this.fileIsFresh(source, file, stat)) continue;
-        const stream = fs.createReadStream(file, { encoding: "utf8" });
-        const lines = readline.createInterface({ input: stream, crlfDelay: Infinity });
-        try {
-          for await (const line of lines) {
-            const item = parseTrajectoryLine(source, line);
-            if (!item) continue;
-            if (
-              this.addDoc(
-                source,
-                file,
-                part,
-                item.role,
-                `${source} · ${path.basename(file)} · ${item.role}`,
-                item.text,
-                item.timestamp || stat.mtime.toISOString(),
-              )
-            )
-              counts[source]++;
-            part++;
-          }
-        } catch (error) {
-          if (error !== stream.errored) throw error;
-          counts.skipped++;
-          continue;
-        } finally {
-          lines.close();
-          stream.destroy();
-        }
-        this.db
-          .prepare("DELETE FROM docs WHERE source=? AND path=? AND part>=?")
-          .run(source, file, part);
-        this.markScanned(source, file, stat);
+        const key = `${source}\0${trajectoryKey(source, file)}`;
+        const copy = trajectories.get(key);
+        if (copy) counts.aliases++;
+        // Rollouts only grow, so the largest (then newest) copy is the fullest.
+        if (
+          !copy ||
+          stat.size > copy.stat.size ||
+          (stat.size === copy.stat.size && stat.mtimeMs > copy.stat.mtimeMs)
+        )
+          trajectories.set(key, { source, file, stat });
       }
+    }
+    let announced = null;
+    for (const [key, { source, file, stat }] of trajectories) {
+      if (announced !== source) progress(`Indexing ${source} conversations…`);
+      announced = source;
+      if (await this.scanTrajectory(source, key.slice(source.length + 1), file, stat, counts))
+        counts.deferred++;
     }
     this.setSetting("lastScan", new Date().toISOString());
     return { ...counts, stats: this.stats() };
   }
 
+  // Indexes one trajectory, resuming after the last turn read when the file
+  // only grew since. Returns true when the scan budget stopped it mid-file.
+  async scanTrajectory(source, key, file, stat, counts) {
+    const row = this.getTrajectory.get(source, key);
+    if (row?.done && row.mtime_ms === Math.trunc(stat.mtimeMs) && row.size === stat.size)
+      return false;
+    let start = 0;
+    let part = 0;
+    if (row?.read_offset > 0 && row.tail && stat.size >= row.read_offset) {
+      let tail = null;
+      try {
+        tail = tailDigest(file, row.read_offset);
+      } catch {}
+      if (tail === row.tail) {
+        start = row.read_offset;
+        part = row.parts;
+      }
+    }
+    let offset = start;
+    let bytes = 0;
+    let turns = 0;
+    let deferred = false;
+    try {
+      for await (const { line, end, partial } of jsonlLines(file, start)) {
+        if (bytes >= this.trajectoryBudget.bytes || turns >= this.trajectoryBudget.turns) {
+          deferred = true;
+          break;
+        }
+        bytes += end - offset;
+        // Codex writes far more tool output than messages; skip it unparsed.
+        const item =
+          line === null || (source === "codex" && !/"type"\s*:\s*"message"/.test(line))
+            ? null
+            : parseTrajectoryLine(source, line);
+        // An unterminated last line may still be mid-write: leave it for later.
+        if (partial && !item) break;
+        offset = end;
+        if (!item) continue;
+        if (
+          this.addDoc(
+            source,
+            key,
+            part,
+            item.role,
+            `${source} · ${path.basename(file)} · ${item.role}`,
+            item.text,
+            item.timestamp || stat.mtime.toISOString(),
+          )
+        )
+          counts[source]++;
+        part++;
+        turns++;
+      }
+    } catch (error) {
+      if (!(error instanceof TrajectoryReadError)) throw error;
+      counts.skipped++;
+      return false;
+    }
+    // A full re-read replaces the file's turns; drop any it no longer has.
+    if (start === 0 && !deferred)
+      this.db
+        .prepare("DELETE FROM docs WHERE source=? AND path=? AND part>=?")
+        .run(source, key, part);
+    let tail = null;
+    try {
+      // A file truncated since it was read just re-reads from the start next time.
+      tail = offset > 0 ? tailDigest(file, offset) : null;
+    } catch {}
+    this.putTrajectory.run(
+      source,
+      key,
+      file,
+      Math.trunc(stat.mtimeMs),
+      stat.size,
+      offset,
+      part,
+      tail,
+      deferred ? 0 : 1,
+    );
+    return deferred;
+  }
+
   async syncHarness(harness, progress = () => {}) {
     await harness.seedUser("local");
     const rows = this.db
-      .prepare(`SELECT d.id,d.source,d.path,d.part,d.role,d.body,d.modified_at
+      .prepare(`SELECT d.id,d.source,d.path,${DOC_FILE} AS file,d.part,d.role,d.body,d.modified_at
       FROM docs d LEFT JOIN harness_synced h ON h.doc_id=d.id
       WHERE d.source IN ('codex','cursor') ORDER BY d.path,d.part`)
       .all();
@@ -681,7 +919,8 @@ class MemoryStore {
           .slice(-6000),
         summary: `${row.source} coding trajectory`,
         source: `local-${row.source}`,
-        sourceContext: row.path,
+        sourceContext: row.file,
+        // The rollout key, so an archived copy continues the same session.
         sessionId: crypto.createHash("sha256").update(row.path).digest("hex").slice(0, 24),
         timestamp: row.modified_at || new Date().toISOString(),
         subjects: [],
@@ -735,7 +974,8 @@ class MemoryStore {
       const seenCode = new Set();
       for (const doc of this.db
         .prepare(
-          "SELECT source,path,part,role,title,body,modified_at,digest FROM docs ORDER BY source,path,part",
+          `SELECT d.source,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
+          FROM docs d ORDER BY d.source,d.path,d.part`,
         )
         .iterate()) {
         if (failure) throw failure;
@@ -802,7 +1042,8 @@ class MemoryStore {
     try {
       for (const doc of this.db
         .prepare(
-          "SELECT source,path,part,role,title,body,modified_at,digest FROM docs ORDER BY source,path,part",
+          `SELECT d.source,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
+          FROM docs d ORDER BY d.source,d.path,d.part`,
         )
         .iterate()) {
         if (doc.source === "code") {

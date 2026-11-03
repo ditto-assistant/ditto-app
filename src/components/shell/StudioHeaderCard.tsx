@@ -120,8 +120,12 @@ export default function StudioHeaderCard() {
       targetHeight = height
       // Expanded header panels are part of the page's reading viewport. Reserve
       // their measured extent so they move the surface below instead of covering
-      // its first row or controls.
-      historyClearance = next ? height : 0
+      // its first row or controls. The history deck is the exception: it comes
+      // and goes as the reader reaches the top of the chat, and resizing the
+      // bottom-anchored feed then would move the text being read. It overlays
+      // the feed, which keeps a matching spacer at its top (ChatFeed.css).
+      historyClearance =
+        next && !next.classList.contains("header-history-deck") ? height : 0
       if (
         !interfaceSpatialMotionAllowed() ||
         typeof backing.animate !== "function"

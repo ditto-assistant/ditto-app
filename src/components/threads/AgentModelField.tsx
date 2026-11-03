@@ -1,0 +1,303 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { type Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  type AgentModel,
+  AgentModelSchema,
+  agentModelUrl,
+  saveAgentModel,
+} from "@/api/agentModel"
+import {
+  knowledgeGraphLabel,
+  MAIN_KG_ALIAS,
+} from "@/api/accessibleKnowledgeGraphs"
+import MoveAgentDialog from "@/components/agents/MoveAgentDialog"
+import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
+import { ModelPicker } from "@/components/model-preferences/ModelPicker"
+import { Button } from "@/components/ui/button"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
+import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
+import { useModelsSync } from "@/hooks/useModelsSync"
+import { msg, T, useT, Var } from "@/i18n"
+import { autoLevelOf, autoModelId, autoModelLabel } from "@/lib/autoModel"
+import { notifyError } from "@/lib/errors"
+import { queryData } from "@/lib/queryData"
+import { toast } from "@/lib/toast"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export const AGENT_MODEL_QUERY_KEY = "agentModel"
+
+/**
+ * The model and space an agent runs in, in the Edit agent screen
+ * (DITTO-2130). Both come from the backend's own resolution
+ * (`GET /api/v5/chat-threads/{id}/model`), so what this shows is what the
+ * agent's next turn runs on: the account's model unless the agent has one
+ * of its own. Changing the model saves at once; the space changes only by
+ * moving the agent.
+ */
+export const AgentModelField: Component<{
+  /** The agent's main thread. */
+  threadId: string
+  /** The graph the editor is scoped to ("" = main memory). */
+  kgId: string
+}> = (props) => {
+  const t = useT()
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const models = useModelsSync()
+  const graphs = useAccessibleKnowledgeGraphs()
+  const agents = useChatAgents()
+  const [picking, setPicking] = createSignal(false)
+  const [moving, setMoving] = createSignal(false)
+
+  const queryKey = () => [AGENT_MODEL_QUERY_KEY, props.threadId, props.kgId]
+  const query = useDittoQuery({
+    queryKey,
+    url: () => agentModelUrl(props.threadId, props.kgId),
+    schema: AgentModelSchema,
+    enabled: () => !!props.threadId,
+    retry: false,
+    staleTime: 0,
+  })
+  const view = () => queryData(query)
+
+  const modelLabel = (id: string) =>
+    autoModelLabel(id, t) ||
+    models.allModels().find((m) => m.name === id)?.displayName ||
+    id
+
+  const save = useMutation(() => ({
+    mutationFn: async (model: string) => {
+      const user = auth.user()
+      const current = view()
+      if (!user || !current) throw new Error("Agent model has not loaded")
+      // A Main with no stored agent yet has agentId ""; the backend resolves
+      // its thread id ("main" / "main:<kg>") and creates the agent.
+      const next = await saveAgentModel(
+        current.agentId || props.threadId,
+        props.kgId,
+        model,
+        user
+      )
+      return { next, key: [...queryKey(), user.uid] }
+    },
+    onSuccess: ({ next, key }: { next: AgentModel; key: unknown[] }) => {
+      // Cached under the account that saved it, not whoever is signed in now.
+      queryClient.setQueryData(key, next)
+      void queryClient.invalidateQueries({ queryKey: [AGENT_MODEL_QUERY_KEY] })
+      void queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
+      setPicking(false)
+      toast.success(
+        next.source === "agent"
+          ? t(msg("This agent now uses {{model}}"), {
+              model: modelLabel(next.model),
+            })
+          : t(msg("This agent now uses your account default"))
+      )
+    },
+    onError: (error: unknown) =>
+      notifyError(error, t, {
+        operation: t(msg("Couldn't change this agent's model")),
+      }),
+  }))
+  const choose = (model: string) => {
+    if (save.isPending) return
+    if (model === (view()?.agentModel ?? "")) {
+      setPicking(false)
+      return
+    }
+    void save.mutate(model).catch(() => {})
+  }
+
+  const spaceLabel = createMemo(() => {
+    const kgId = view()?.kgId ?? props.kgId
+    const graph = (queryData(graphs)?.knowledgeGraphs ?? []).find((g) =>
+      kgId ? g.kgID === kgId : g.isMain || g.alias === MAIN_KG_ALIAS
+    )
+    if (graph) return knowledgeGraphLabel(graph)
+    return kgId ? kgId : t(msg("Personal Space"))
+  })
+  const chatAgent = createMemo(() => {
+    const id = view()?.agentId
+    return id ? queryData(agents)?.agents.find((a) => a.id === id) : undefined
+  })
+
+  return (
+    <section class="space-y-3" aria-labelledby="thread-editor-runtime-heading">
+      <h3 id="thread-editor-runtime-heading" class="text-base font-semibold">
+        <T>Model &amp; space</T>
+      </h3>
+      <Show
+        when={view()}
+        fallback={
+          <Show
+            when={query.isError}
+            fallback={
+              <p class="text-sm text-muted-foreground" role="status">
+                <T>Loading this agent's model…</T>
+              </p>
+            }
+          >
+            <div
+              role="alert"
+              class="flex items-center gap-3 text-sm text-destructive"
+            >
+              <T>Couldn't load this agent's model.</T>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void query.refetch()}
+              >
+                <T>Retry</T>
+              </Button>
+            </div>
+          </Show>
+        }
+      >
+        {(current) => (
+          <>
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"
+              data-testid="agent-model-row"
+            >
+              <div class="min-w-0 space-y-0.5">
+                <div class="text-sm font-medium">
+                  <T>Model</T>
+                </div>
+                <div
+                  class="truncate text-sm"
+                  data-testid="agent-model-effective"
+                >
+                  {modelLabel(current().model)}
+                </div>
+                <div
+                  class="text-xs text-muted-foreground"
+                  data-testid="agent-model-source"
+                >
+                  <Show
+                    when={current().source === "agent"}
+                    fallback={<T>Account default</T>}
+                  >
+                    <T>
+                      Set for this agent. Account default:{" "}
+                      <Var name="model">
+                        {modelLabel(current().accountModel)}
+                      </Var>
+                    </T>
+                  </Show>
+                </div>
+                <Show when={current().agentModelUnavailable}>
+                  <p role="status" class="text-xs text-muted-foreground">
+                    <T>
+                      This agent is set to{" "}
+                      <Var name="model">{modelLabel(current().agentModel)}</Var>
+                      , which your plan can't use, so it runs on your account
+                      default.
+                    </T>
+                  </p>
+                </Show>
+              </div>
+              <div class="flex shrink-0 gap-2">
+                <Show when={current().agentModel}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={save.isPending}
+                    onClick={() => choose("")}
+                  >
+                    <T>Use account default</T>
+                  </Button>
+                </Show>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={picking() ? "true" : "false"}
+                  onClick={() => setPicking((open) => !open)}
+                >
+                  {picking() ? <T>Done</T> : <T>Change</T>}
+                </Button>
+              </div>
+            </div>
+            <Show when={picking()}>
+              <div class="space-y-3">
+                <AutoModelControl
+                  level={autoLevelOf(current().agentModel)}
+                  offByPickingModel
+                  disabled={save.isPending}
+                  onChange={(level) => {
+                    if (level) choose(autoModelId(level))
+                  }}
+                  description={t(
+                    msg("Ditto picks the model for each message to this agent")
+                  )}
+                />
+                <ModelPicker
+                  value={
+                    autoLevelOf(current().agentModel)
+                      ? ""
+                      : current().agentModel
+                  }
+                  onSelect={choose}
+                  hideSelectedSummary
+                  defaultLabel={t(msg("Account default ({{model}})"), {
+                    model: modelLabel(current().accountModel),
+                  })}
+                />
+              </div>
+            </Show>
+            <div
+              class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-3"
+              data-testid="agent-space-row"
+            >
+              <div class="min-w-0 space-y-0.5">
+                <div class="text-sm font-medium">
+                  <T>Space</T>
+                </div>
+                <div class="truncate text-sm" data-testid="agent-space-name">
+                  {spaceLabel()}
+                </div>
+                <div class="text-xs text-muted-foreground">
+                  <T>
+                    An agent lives in one space. Moving it takes its chats
+                    along.
+                  </T>
+                </div>
+              </div>
+              <Show when={chatAgent()}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setMoving(true)}
+                >
+                  <T>Move…</T>
+                </Button>
+              </Show>
+            </div>
+            <Show when={moving() && chatAgent()}>
+              {(agent) => (
+                <MoveAgentDialog
+                  agent={agent()}
+                  currentKgID={current().kgId}
+                  open
+                  onOpenChange={(open) => {
+                    setMoving(open)
+                    if (!open)
+                      void queryClient.invalidateQueries({
+                        queryKey: [AGENT_MODEL_QUERY_KEY],
+                      })
+                  }}
+                />
+              )}
+            </Show>
+          </>
+        )}
+      </Show>
+    </section>
+  )
+}
+
+export default AgentModelField

@@ -1,4 +1,5 @@
 import type { OnboardingCredits, OnboardingRole } from "@/api/onboardingProfile"
+import { HANDLE_MAX_LENGTH, HANDLE_MIN_LENGTH } from "@/api/handle"
 
 /**
  * The unified onboarding flow, as data.
@@ -286,19 +287,6 @@ export function rewardFor(
   return Math.min(amount, headroom)
 }
 
-/** 1_000_000_000 → "1B", 2_500_000_000 → "2.5B", 750_000_000 → "750M". */
-export function formatTokens(amount: number): string {
-  if (amount >= 1_000_000_000) {
-    const value = amount / 1_000_000_000
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}B`
-  }
-  if (amount >= 1_000_000) {
-    const value = amount / 1_000_000
-    return `${Number.isInteger(value) ? value : value.toFixed(1)}M`
-  }
-  return amount.toLocaleString()
-}
-
 // ---------------------------------------------------------------------------
 // Handle
 
@@ -309,8 +297,8 @@ export function suggestHandle(email: string | null | undefined): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, "_")
     .replace(/^_+|_+$/g, "")
-    .slice(0, 20)
-  return cleaned.length >= 3 ? cleaned : ""
+    .slice(0, HANDLE_MAX_LENGTH)
+  return cleaned.length >= HANDLE_MIN_LENGTH ? cleaned : ""
 }
 
 // ---------------------------------------------------------------------------

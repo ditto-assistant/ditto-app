@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sharing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer feedback when choosing a public Space handle",
+          "description": "If a public handle can’t be used, the reason now appears beneath the handle field in the app, so you can correct it and try again."
+        }
+      ]
+    }
+  ]
+}

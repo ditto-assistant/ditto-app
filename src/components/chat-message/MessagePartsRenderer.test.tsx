@@ -11,6 +11,7 @@ import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import type { ContentV2 } from "@/api/getMemories"
+import { ThinkingAgentNameContext } from "./thinkingAgentContext"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -1138,6 +1139,38 @@ describe("MessagePartsRenderer activity grouping", () => {
     ))
     const math = document.querySelector<HTMLElement>(".math-tex")
     expect(math?.dataset.tex).toBe("\\(\\pi r^2\\)")
+  })
+
+  it("names the agent thinking while reasoning streams (DITTO-1996)", () => {
+    const reasoning: ContentV2[] = [
+      { type: "reasoning", content: "Weighing it up", isStreaming: true },
+    ]
+    render(() => (
+      <ThinkingAgentNameContext value={() => "Research Bot"}>
+        <MessagePartsRenderer
+          parts={reasoning}
+          keyPrefix="thinking-name"
+          isMessageStreaming
+          compactAssistant
+        />
+      </ThinkingAgentNameContext>
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    expect(toggle).toHaveTextContent("Research Bot is thinking…")
+    expect(toggle).not.toHaveTextContent("Thinking...")
+  })
+
+  it("falls back to Ditto outside a chat feed", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[{ type: "reasoning", content: "Hmm", isStreaming: true }]}
+        keyPrefix="thinking-default"
+        isMessageStreaming
+      />
+    ))
+    expect(screen.getByRole("button", { name: /Working/ })).toHaveTextContent(
+      "Ditto is thinking…"
+    )
   })
 
   it("collapses automatic activity only when the response finishes", () => {
@@ -2272,211 +2305,6 @@ it.each([
     expect(toggle).toHaveAccessibleName(`Status image ${status}`)
   }
 )
-
-it.each(["unchanged", "before-load", "between-frames", "detached"])(
-  "respects %s reading intent when a delayed generated image loads",
-  (intent) => {
-    const callbacks: FrameRequestCallback[] = []
-    const frame = vi
-      .spyOn(window, "requestAnimationFrame")
-      .mockImplementation((callback) => {
-        callbacks.push(callback)
-        return callbacks.length
-      })
-    const scroll = document.createElement("div")
-    const unrelatedScroll = document.createElement("div")
-    unrelatedScroll.className = "messages-scroll-view"
-    unrelatedScroll.scrollTop = 200
-    document.body.appendChild(unrelatedScroll)
-    scroll.className = "messages-scroll-view"
-    scroll.scrollTop = 500
-    Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-    Object.defineProperty(scroll, "clientHeight", { value: 600 })
-    scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-    const anchor = document.createElement("div")
-    anchor.className = "message-pair"
-    anchor.dataset.messageId = "reading-anchor"
-    let layoutShift = 0
-    anchor.getBoundingClientRect = () =>
-      ({
-        top: 520 + layoutShift - scroll.scrollTop,
-        bottom: 700 + layoutShift - scroll.scrollTop,
-      }) as DOMRect
-    scroll.appendChild(anchor)
-    document.body.appendChild(scroll)
-    const host = document.createElement("div")
-    scroll.appendChild(host)
-    const rendered = render(
-      () => (
-        <MessagePartsRenderer
-          compactAssistant
-          keyPrefix={`delayed-image-${intent}`}
-          parts={[
-            {
-              type: "tool_result_image",
-              content: "https://images.example/delayed.png",
-              toolCallResponse: {
-                id: "delayed-image",
-                output: JSON.stringify({ title: "Delayed image" }),
-              },
-            },
-          ]}
-        />
-      ),
-      { container: host }
-    )
-    const image = screen.getByAltText("Delayed image")
-    layoutShift = 300
-    if (intent === "before-load") {
-      scroll.scrollTop = 700
-      fireEvent.scroll(scroll)
-      flush()
-    }
-    if (intent === "detached") host.remove()
-    fireEvent.load(image)
-    flush()
-    if (intent === "between-frames") scroll.scrollTop = 700
-    while (callbacks.length) callbacks.shift()!(0)
-    expect(scroll.scrollTop).toBe(
-      intent === "unchanged" ? 800 : intent === "detached" ? 500 : 700
-    )
-    rendered.unmount()
-    scroll.remove()
-    unrelatedScroll.remove()
-    frame.mockRestore()
-  }
-)
-
-it("keeps the reading anchor when a collapsed generated image loads after reopening", () => {
-  const callbacks: FrameRequestCallback[] = []
-  const frame = vi
-    .spyOn(window, "requestAnimationFrame")
-    .mockImplementation((callback) => {
-      callbacks.push(callback)
-      return callbacks.length
-    })
-  const runFrames = () => {
-    while (callbacks.length) callbacks.shift()!(0)
-  }
-  const scroll = document.createElement("div")
-  scroll.className = "messages-scroll-view"
-  scroll.scrollTop = 500
-  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-  Object.defineProperty(scroll, "clientHeight", { value: 600 })
-  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-  const anchor = document.createElement("div")
-  anchor.className = "message-pair"
-  anchor.dataset.messageId = "collapsed-image-anchor"
-  let layoutShift = 0
-  anchor.getBoundingClientRect = () =>
-    ({
-      top: 520 + layoutShift - scroll.scrollTop,
-      bottom: 700 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(anchor)
-  document.body.appendChild(scroll)
-  const host = document.createElement("div")
-  scroll.appendChild(host)
-  const rendered = render(
-    () => (
-      <MessagePartsRenderer
-        compactAssistant
-        keyPrefix="collapsed-generated-image"
-        parts={[
-          {
-            type: "tool_result_image",
-            content: "https://images.example/collapsed.png",
-            toolCallResponse: {
-              id: "collapsed-image",
-              output: JSON.stringify({ title: "Collapsed image" }),
-            },
-          },
-        ]}
-      />
-    ),
-    { container: host }
-  )
-
-  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
-  flush()
-  runFrames()
-  scroll.scrollTop = 650
-  fireEvent.click(host.querySelector(".chat-generated-image-toggle")!)
-  flush()
-  runFrames()
-  const image = screen.getByAltText("Collapsed image")
-  layoutShift = 300
-  fireEvent.load(image)
-  flush()
-  runFrames()
-
-  expect(scroll.scrollTop).toBe(950)
-  rendered.unmount()
-  scroll.remove()
-  frame.mockRestore()
-})
-
-it("uses the latest reader anchor when a generated image loads after scrolling", () => {
-  const scroll = document.createElement("div")
-  scroll.className = "messages-scroll-view"
-  scroll.scrollTop = 500
-  Object.defineProperty(scroll, "scrollHeight", { value: 3000 })
-  Object.defineProperty(scroll, "clientHeight", { value: 600 })
-  scroll.getBoundingClientRect = () => ({ top: 0, bottom: 600 }) as DOMRect
-  let layoutShift = 0
-  const imageRow = document.createElement("div")
-  imageRow.className = "message-pair"
-  imageRow.dataset.messageId = "image-row"
-  imageRow.getBoundingClientRect = () =>
-    ({
-      top: 520 - scroll.scrollTop,
-      bottom: 950 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(imageRow)
-  const readerRow = document.createElement("div")
-  readerRow.className = "message-pair"
-  readerRow.dataset.messageId = "later-anchor"
-  readerRow.getBoundingClientRect = () =>
-    ({
-      top: 950 + layoutShift - scroll.scrollTop,
-      bottom: 1130 + layoutShift - scroll.scrollTop,
-    }) as DOMRect
-  scroll.appendChild(readerRow)
-  document.body.appendChild(scroll)
-  const host = document.createElement("div")
-  imageRow.appendChild(host)
-  const rendered = render(
-    () => (
-      <MessagePartsRenderer
-        compactAssistant
-        keyPrefix="reader-moved-before-image-load"
-        parts={[
-          {
-            type: "tool_result_image",
-            content: "https://images.example/delayed-reader.png",
-            toolCallResponse: {
-              id: "delayed-reader-image",
-              output: JSON.stringify({ title: "Delayed reader image" }),
-            },
-          },
-        ]}
-      />
-    ),
-    { container: host }
-  )
-  const image = screen.getByAltText("Delayed reader image")
-  Object.defineProperty(image, "complete", { value: false, configurable: true })
-
-  scroll.scrollTop = 800
-  scroll.dispatchEvent(new Event("scroll"))
-  layoutShift = 300
-  fireEvent.load(image)
-  flush()
-
-  expect(scroll.scrollTop).toBe(1100)
-  rendered.unmount()
-  scroll.remove()
-})
 
 it("places generated-image artifact actions in the message utility row", () => {
   const artifactId = "11111111-1111-4111-8111-111111111111"

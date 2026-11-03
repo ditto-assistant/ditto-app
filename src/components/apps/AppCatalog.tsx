@@ -89,6 +89,7 @@ import {
   resumeComposioBundleRun,
   signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
+import { closeConnectionWindow } from "@/lib/connectionWindow"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAuth } from "@/hooks/useAuth"
@@ -108,6 +109,9 @@ import { DirectorySearch } from "../files/DirectorySearch"
 import "../shell/StudioDirectories.css"
 import "../shell/StudioConnections.css"
 import {
+  CATALOG_SEARCH_MISS,
+  catalogSearchRank,
+  catalogVendorKey,
   compareCatalogSearchResults,
   presentComposioApp,
 } from "./catalogPresentation"
@@ -442,6 +446,14 @@ export const AppCatalog: Component<{
     { key: "slug" }
   )
   const allNativeApps = () => nativeAppsStore
+  const nativeVendorKeys = createMemo(
+    () =>
+      new Set(
+        allNativeApps()
+          .filter((app) => app.status !== "coming-soon" && !app.manageOnly)
+          .map((app) => catalogVendorKey(app.name))
+      )
+  )
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
   const [query, setQuery] = createSignal("")
@@ -746,6 +758,13 @@ export const AppCatalog: Component<{
               app.connectionStatus === "needs_attention")
         )
         .map(presentComposioApp)
+        // A Composio variant of an app Ditto connects natively ("GitHub MCP")
+        // is a duplicate row unless the user connected it (DITTO-1892).
+        .filter(
+          (app) =>
+            app.connections.length > 0 ||
+            !nativeVendorKeys().has(catalogVendorKey(app.name))
+        )
 
       return query() && !props.connectionDirectory
         ? presented.toSorted((left, right) =>
@@ -758,19 +777,12 @@ export const AppCatalog: Component<{
   )
   const apps = () => appsStore
   const nativeApps = createMemo(() => {
-    const normalizedQuery = query().toLocaleLowerCase()
     return allNativeApps().filter((app) => {
       // A discovery-only entry must not count as connected, an issue, or an
       // available connector when a status filter is active.
       if (app.status === "coming-soon" && status()) return false
-      if (
-        normalizedQuery &&
-        !`${app.name} ${app.description}`
-          .toLocaleLowerCase()
-          .includes(normalizedQuery)
-      ) {
-        return false
-      }
+      // Same name-first rule as the server's catalog search (DITTO-1888).
+      if (catalogSearchRank(app, query()) === CATALOG_SEARCH_MISS) return false
       if (status()) {
         const nativeStatus =
           app.status === "attention"
@@ -858,6 +870,15 @@ export const AppCatalog: Component<{
       ? [...composio, ...native]
       : [...native, ...composio]
   })
+  // A prefix match ("Loom" → Loomio) must not read as "Ditto has Loom".
+  const showNoExactMatch = () =>
+    !!query() &&
+    !suggested() &&
+    !catalogPending() &&
+    directoryEntries().length > 0 &&
+    !directoryEntries().some(
+      (entry) => catalogSearchRank(entry.app, query()) === 0
+    )
   const managedApp = createMemo(
     () =>
       (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined) ??
@@ -900,8 +921,24 @@ export const AppCatalog: Component<{
         .filter((app) => issueSlugs.has(app.slug))
         .map((app) => app.slug)
     ).size
+    // Variants the list folds into a native app are in the server total.
+    const folded = new Set(
+      pages()
+        .flatMap((page) => page.apps)
+        .map(presentComposioApp)
+        .filter(
+          (app) =>
+            app.connections.length === 0 &&
+            nativeVendorKeys().has(catalogVendorKey(app.name))
+        )
+        .map((app) => app.slug)
+    ).size
     return (
-      total() + nativeApps().length + (issuePages()[0]?.total ?? 0) - overlap
+      total() +
+      nativeApps().length +
+      (issuePages()[0]?.total ?? 0) -
+      overlap -
+      folded
     )
   })
   const catalogPending = () =>
@@ -1283,9 +1320,9 @@ export const AppCatalog: Component<{
       navigate: (url) => {
         window.location.href = url
       },
-      close: () => window.close(),
+      close: () => closeConnectionWindow(),
     }).then((run) => {
-      if (!run) window.close()
+      if (!run) closeConnectionWindow()
       refreshCatalogs()
     })
     return cleanup
@@ -1698,6 +1735,13 @@ export const AppCatalog: Component<{
             </Show>
           </Show>
         </p>
+        <Show when={showNoExactMatch()}>
+          <p>
+            <T>
+              No app is named “<Var>{query()}</Var>”. These names are close.
+            </T>
+          </p>
+        </Show>
       </div>
 
       <Show
