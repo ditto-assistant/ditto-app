@@ -394,6 +394,27 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     )
   })
   const visibleWorkflowResults = createMemo(() => workflowResults().slice(0, 5))
+  // Until both lists answer, "no matches" would be a claim nobody checked
+  // (DITTO-2199): show a status row instead, and a retry row if one failed.
+  const workflowLists = [automationsList, recipesList]
+  const workflowsLoading = displayed(
+    () =>
+      presentedOpen() &&
+      workflowsEnabled() &&
+      workflowLists.some((list) => list.isPending)
+  )
+  const failedWorkflowLists = () =>
+    workflowLists.filter((list) => list.isError && !list.isRefetchError)
+  const workflowsFailed = displayed(
+    () =>
+      presentedOpen() &&
+      workflowsEnabled() &&
+      !workflowsLoading() &&
+      failedWorkflowLists().length > 0
+  )
+  const retryWorkflows = () => {
+    for (const list of failedWorkflowLists()) void list.refetch()
+  }
 
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
@@ -995,6 +1016,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 !unifiedSearch.isSearching &&
                 !filesLoading() &&
                 !(filesEnabled() && fileSearch.isError) &&
+                !workflowsLoading() &&
+                !workflowsFailed() &&
                 !hasResults()
               }
             >
@@ -1161,6 +1184,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </Show>
 
             {/* Workflows */}
+            <Show when={workflowsLoading()}>
+              <p class="px-4 py-3 text-xs text-muted-foreground" role="status">
+                <T>Searching workflows…</T>
+              </p>
+            </Show>
+            <Show when={workflowsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <T>Couldn't search workflows.</T>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  onClick={retryWorkflows}
+                >
+                  <T>Retry workflows</T>
+                </button>
+              </div>
+            </Show>
             <Show when={visibleWorkflowResults().length > 0}>
               <section class="px-3 pt-3 pb-1" aria-label={t(msg("Workflows"))}>
                 <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
