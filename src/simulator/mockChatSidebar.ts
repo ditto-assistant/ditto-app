@@ -150,10 +150,14 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
 
 export function simulatorSessionsForGraph(kgID: string) {
   const scope = MAIN_KG_SCOPES.has(kgID) ? "" : kgID
+  // The fixture arrays can change during a session, so build this index for
+  // each request. Preserve Array.find's first-match behavior for duplicate IDs.
+  const agentsById = new Map<string, (typeof simulatorChatAgentRows)[number]>()
+  for (const agent of simulatorChatAgentRows) {
+    if (!agentsById.has(agent.id)) agentsById.set(agent.id, agent)
+  }
   return simulatorSessions.filter((session) => {
-    const row = simulatorChatAgentRows.find(
-      (agent) => agent.id === simulatorSessionAgentId(session)
-    )
+    const row = agentsById.get(simulatorSessionAgentId(session))
     return (
       String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
       scope
