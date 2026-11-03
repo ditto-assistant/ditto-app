@@ -1776,7 +1776,13 @@ describe("OAuth consent connecting several accounts", () => {
     // app, yet the backend refuses to link accounts through it.
     mocks.params.client_id = "acme-graph-client"
     mocks.params.redirect_uri = "https://graph.acme.test/callback"
-    const base = { isApp: false, allowed: true, member: false, external: false, trusted: false }
+    const base = {
+      isApp: false,
+      allowed: true,
+      member: false,
+      external: false,
+      trusted: false,
+    }
     mocks.context = { ...base, canLinkAccounts: false }
     const refused = render(withQuery(() => <OAuthConsent />))
     // Continue enables only once the context has answered; before that no

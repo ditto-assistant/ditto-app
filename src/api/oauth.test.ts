@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 import type { User } from "firebase/auth"
 import {
-  ConsentContextSchema,
   consentAPIURL,
+  ConsentContextSchema,
   createOAuthAuthorize,
   denyOAuthAuthorize,
   getConsentProfile,
