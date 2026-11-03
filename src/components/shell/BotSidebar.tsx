@@ -750,6 +750,61 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
               )}
             </For>
           </Show>
+          {/* Connected chat apps open their chats here, in the pane. They
+              were only in the launcher, and people looking for their
+              Telegram chats ended up in Settings › Apps (DITTO-2191). */}
+          <Show when={pane.apps().length}>
+            <section aria-label={t(msg("Chat apps"))}>
+              <h3 class="bot-heading">
+                <span>
+                  <T>Chat apps</T>
+                </span>
+              </h3>
+              <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
+                <For each={pane.apps()} keyed={(app) => app.provider}>
+                  {(app) => (
+                    <li class="bot-row">
+                      <button
+                        type="button"
+                        class="bot-row__open"
+                        data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                        onClick={() =>
+                          setSidebarDrill({
+                            kind: "app",
+                            provider: app().provider,
+                          })
+                        }
+                      >
+                        <span class="bot-row__logo" aria-hidden="true">
+                          <ConnectorLogo provider={app().provider} size={20} />
+                        </span>
+                        <span class="bot-row__copy">
+                          <span class="bot-row__name">
+                            {APP_LABELS[app().provider] ?? app().provider}
+                          </span>
+                        </span>
+                        <Show when={(app().unread ?? 0) > 0}>
+                          <span
+                            class="bot-row__count"
+                            role="img"
+                            aria-label={
+                              app().unread === 1
+                                ? t(msg("1 unread message"))
+                                : t(msg("{{count}} unread messages"), {
+                                    count: app().unread ?? 0,
+                                  })
+                            }
+                          >
+                            {app().unread! > 99 ? "99+" : app().unread}
+                          </span>
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
+          </Show>
         </Match>
       </Switch>
     </div>

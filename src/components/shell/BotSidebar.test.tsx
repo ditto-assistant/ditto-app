@@ -449,10 +449,45 @@ describe("BotSidebar", () => {
     const agents = screen.getByRole("list", { name: "Agents" })
     expect(agents.textContent).toContain("Ops agent")
     expect(agents.textContent).toContain("Keeps the lights on")
-    // Ditto Code, coding clients and messaging apps are in the launcher.
-    for (const name of ["Ditto Code", "Claude Code", "Codex", "Telegram"])
+    // Ditto Code and coding clients are in the launcher; messaging apps
+    // have their own Chat apps list, never among the agents.
+    for (const name of ["Ditto Code", "Claude Code", "Codex"])
       expect(document.body.textContent).not.toContain(name)
+    expect(agents.textContent).not.toContain("Telegram")
     expect(agents.textContent).not.toContain("Main Ditto")
+  })
+
+  // DITTO-2191: connected chat apps were reachable only from the launcher,
+  // and people looking for their Telegram chats were sent to Settings.
+  it("lists connected chat apps in the pane and opens their chats", () => {
+    mocks.counts = {
+      providers: [
+        { provider: "telegram", total: 12, unread: 3 },
+        { provider: "slack", total: 4 },
+        { provider: "whatsapp", total: 0 },
+        { provider: "gmail", total: 9 },
+      ],
+    }
+    render(() => <BotSidebar />)
+    const apps = screen.getByRole("list", { name: "Chat apps" })
+    const names = [...apps.querySelectorAll(".bot-row__name")].map(
+      (el) => el.textContent
+    )
+    // Only messaging apps with synced chats.
+    expect(names).toEqual(["Telegram", "Slack"])
+    expect(screen.getByRole("img", { name: "3 unread messages" })).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Telegram" }).className
+    ).toContain("bot-threads")
+    expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
+  })
+
+  it("shows no Chat apps list before any app has synced chats", () => {
+    render(() => <BotSidebar />)
+    expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
+    expect(document.body.textContent).not.toContain("Chat apps")
   })
 
   // DITTO-2145: a new account has no Main row until its first message, and
