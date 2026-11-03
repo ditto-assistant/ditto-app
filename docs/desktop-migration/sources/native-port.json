@@ -179,8 +179,8 @@
     "destination": "desktop/runtime/src/memory.cjs",
     "sha256": "8bacab95316497948d78e3d09b67ad5383a73a758e5f1b2bf2dd1d2c9706314d",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "f0ca2bb111bab870b556444455dbfa3412a047ef1d0ce171391c30aa1fdecf65",
-    "adaptation": "Reject cloud bundle export on stream errors and remove the partial file (Ditto Review High)."
+    "destinationSha256": "f6cc7a66cb2619e1cf6d7dde63a47fc52177e91a6b86c0677d5aa4239e832817",
+    "adaptation": "Reject cloud bundle export on stream errors and remove the partial file (Ditto Review High); index Codex rollouts once and resume appended trajectories (ditto-app #3709)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
@@ -355,8 +355,8 @@
     "destination": "desktop/runtime/tests/memory.node-test.cjs",
     "sha256": "d01887b737e95de717589fbdeddab1710444d187d2ecfce4ab254dc9a010a740",
     "disposition": "Extracted native systems; original renderer/main/preload excluded. Runtime activation and remaining capability parity tracked separately.",
-    "destinationSha256": "79aa4850bfe1e0b43bd0a35bdc264117c98d8105528cda97f5f5f9c5f474b310",
-    "adaptation": "Add a write-failure export regression test (Ditto Review High)."
+    "destinationSha256": "9c8d1de2506b93c20b643daf1c9a8e6e6295ad03ac03d2157b4c1b2d062a7f62",
+    "adaptation": "Add a write-failure export regression test (Ditto Review High) and cover Codex rollout indexing and resumption (ditto-app #3709)."
   },
   {
     "repository": "ditto-assistant/ditto-desktop",
