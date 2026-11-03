@@ -352,9 +352,9 @@ export const RecipeDetail: Component<{
             <Show
               when={
                 props.schedules &&
-                props.schedules.length > 1 &&
-                (!props.onRefreshSchedules ||
-                  ambiguousFor() === props.recipe.id)
+                (props.onRefreshSchedules
+                  ? ambiguousFor() === props.recipe.id
+                  : props.schedules.length > 1)
               }
             >
               <p class={helperText}>

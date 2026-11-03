@@ -381,6 +381,19 @@ describe("a guide's page", () => {
     expect(mocks.editorProps).toBeUndefined()
   })
 
+  it("says so when a fresh read finds several schedules the cache missed", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    show(row({ runsInChat: false }), [], refresh)
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
   it("does not carry a several-schedules answer over to another workflow", async () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     const refresh = vi.fn(
