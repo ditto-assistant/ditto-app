@@ -63,6 +63,7 @@ import {
 import { useThreads } from "@/hooks/useThreads"
 import { chatHeaderTitle } from "./chatHeaderTitle"
 import { closeContextPane, toggleContextPane } from "./contextPaneNavigation"
+import { requestChatSearch } from "./chatSearchRequest"
 import {
   deferSurfaceLeave,
   runAfterSurfaceLeave,
@@ -1431,6 +1432,23 @@ function ShellHeader(props: {
       </Show>
       <ActivityIslandBoundary />
       <Show when={isThread()}>
+        <button
+          type="button"
+          class="studio-icon-button studio-chat-search-toggle"
+          aria-label={t(msg("Search this chat"))}
+          title={t(msg("Search this chat"))}
+          aria-controls="v2-context-right-pane"
+          aria-expanded={rightSidebarOpen() ? "true" : "false"}
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            // A file preview hides the overview the search lives in.
+            if (directory.previewTarget()) directory.showList()
+            requestChatSearch()
+            if (!rightSidebarOpen()) toggleContextPane(directory.showList)
+          }}
+        >
+          <BrandIcon name="search" />
+        </button>
         <button
           type="button"
           ref={(element) => {
