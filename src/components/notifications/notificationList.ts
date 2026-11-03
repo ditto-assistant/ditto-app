@@ -1036,6 +1036,7 @@ export function ingestSocketNotification(
       event.id ||
       String(timestamp)
     const count = data.foldedPairs
+    const graphId = notificationGraphId(event.graphID ?? "", taskScope?.userId)
     upsertNotification({
       id: `compaction:${event.graphID ?? ""}:${threadID}:${identity}`,
       kind: "memory",
@@ -1045,8 +1046,8 @@ export function ingestSocketNotification(
         count > 0
           ? `Ditto folded ${count} earlier ${count === 1 ? "turn" : "turns"} into a working summary.`
           : "Ditto folded the earlier conversation into a working summary.",
-      threadKey: `${event.graphID ?? ""}:${threadID}`,
-      thread: { graphId: event.graphID ?? "", sessionId: threadID },
+      threadKey: `${graphId}:${threadID}`,
+      thread: { graphId, sessionId: threadID },
       timestamp,
     })
     return

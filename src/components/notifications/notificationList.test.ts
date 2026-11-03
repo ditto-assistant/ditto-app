@@ -663,6 +663,61 @@ describe("Personal Main under the server's canonical graph id", () => {
     })
   })
 
+  it('a Main summary opens Main, which the client scopes as ""', () => {
+    setNotificationScope("user-1")
+    ingestSocketNotification(
+      {
+        type: "compaction.status",
+        graphID: "user_memories_user-1",
+        agentID: "main",
+        status: "completed",
+        data: {
+          sessionID: "main",
+          status: "completed",
+          compactionID: 3,
+          foldedPairs: 4,
+          compactedState: { summary: "Folded." },
+        },
+      },
+      { userId: "user-1" }
+    )
+    expect(notificationList()[0]).toEqual(
+      expect.objectContaining({
+        threadKey: ":main",
+        thread: { graphId: "", sessionId: "main" },
+      })
+    )
+  })
+
+  it("the inbox refresh re-keys a frame that arrived before the uid", () => {
+    setNotificationScope("user-1")
+    // No uid yet: the canonical id cannot be attributed to anyone.
+    ingestSocketNotification(frame("early", "user_memories_user-1"), {
+      userId: "",
+    })
+    expect(notificationList()[0].thread?.graphId).toBe("user_memories_user-1")
+    // Every socket frame is followed by an inbox refresh, which runs only with
+    // a uid and replaces the server row with the normalized one.
+    replaceServerNotifications([
+      {
+        id: "srv:early",
+        serverId: "early",
+        serverKind: "turn_completed",
+        kind: "agent_job",
+        title: "Ditto replied",
+        body: "hello",
+        threadKey: ":main",
+        thread: { graphId: "", sessionId: "main" },
+        timestamp: Date.now(),
+      },
+    ])
+    expect(notificationList()).toHaveLength(1)
+    expect(notificationList()[0].thread).toEqual({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
   it("a Main reply is still news while another chat is on screen", () => {
     setNotificationScope("user-1")
     setVisibleThread("", "thread-2", "user-1")
