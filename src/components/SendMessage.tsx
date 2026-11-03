@@ -8182,9 +8182,11 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   // Auto-resize when message changes (debounced)
+  // The stylesheet's max-height is the cap (200px on desktop, a third of the
+  // viewport on a phone), so the hook writes the content height uncapped.
   useAutoResizeTextarea(() => textAreaRef, {
-    value: composerText(),
-    maxHeight: 200,
+    value: composerText,
+    maxHeight: Number.POSITIVE_INFINITY,
     debounceMs: 100,
   })
 
@@ -9566,6 +9568,9 @@ export default function SendMessage(props: SendMessageProps) {
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
+                  // One row at rest where field-sizing is missing (WebKit
+                  // before 26); the default two rows would rest taller.
+                  rows={1}
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
