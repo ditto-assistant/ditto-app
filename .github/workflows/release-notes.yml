@@ -361,9 +361,10 @@ jobs:
       # New files must be in this job's own plan; the validator below checks
       # every file and the version line before any write token is minted.
       - name: Apply the draft
+        id: apply
         run: |
           set -euo pipefail
-          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft-plan/plan.json" "${RUNNER_TEMP}/draft"
+          bun scripts/release/apply-release-notes-draft.ts "${RUNNER_TEMP}/release-notes-input/plan.json" "${RUNNER_TEMP}/draft-plan/plan.json" "${RUNNER_TEMP}/draft" "${RUNNER_TEMP}/effective-plan.json" | tee -a "$GITHUB_OUTPUT"
 
       - name: Format the new notes
         run: |
@@ -377,8 +378,8 @@ jobs:
       - name: Check the draft
         id: diff
         env:
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
-          RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json
+          RELEASE_VERSION: ${{ steps.apply.outputs.version }}
+          RELEASE_NOTES_PLAN: ${{ runner.temp }}/effective-plan.json
         run: |
           set -euo pipefail
           bun scripts/release/check-release-notes-diff.ts | tee -a "$GITHUB_OUTPUT"
@@ -408,7 +409,7 @@ jobs:
       - name: Validate the combined generated diff
         id: generated
         env:
-          RELEASE_NOTES_PLAN: ${{ runner.temp }}/release-notes-input/plan.json
+          RELEASE_NOTES_PLAN: ${{ runner.temp }}/effective-plan.json
         run: bun scripts/release/check-generated-release-diff.ts | tee -a "$GITHUB_OUTPUT"
 
       - name: Check for release-notes GitHub App credentials
@@ -440,7 +441,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ steps.generated.outputs.version }}
-          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+          RELEASE_VERSION: ${{ steps.apply.outputs.version }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
