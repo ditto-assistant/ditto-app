@@ -42613,6 +42613,38 @@
     "Onboarding keeps the step count steady as you answer questions and remembers your role details if you go back. Choosing “Something else” brings the detail field into view and shows its character count.": {
       "hash": "4234440ba5f4e0d6",
       "source": "Onboarding keeps the step count steady as you answer questions and remembers your role details if you go back. Choosing “Something else” brings the detail field into view and shows its character count."
+    },
+    "Connecting an app is more resilient to repeated clicks, sign-in retries, and temporary refresh errors. Connection issues are clearer, with a retry option when the app list can't load.": {
+      "hash": "f379a82703e0e178",
+      "source": "Connecting an app is more resilient to repeated clicks, sign-in retries, and temporary refresh errors. Connection issues are clearer, with a retry option when the app list can't load."
+    },
+    "Continue with Microsoft": {
+      "hash": "8bb63cb3017dcce0",
+      "source": "Continue with Microsoft"
+    },
+    "Couldn't link your Microsoft account.": {
+      "hash": "e03d4d14409bc2f3",
+      "source": "Couldn't link your Microsoft account."
+    },
+    "Link Microsoft": {
+      "hash": "819aa2b8f362644b",
+      "source": "Link Microsoft"
+    },
+    "Link your Microsoft account?": {
+      "hash": "3881529a575a2c67",
+      "source": "Link your Microsoft account?"
+    },
+    "Microsoft account linked.": {
+      "hash": "1611b8d5fc7d3d0c",
+      "source": "Microsoft account linked."
+    },
+    "More reliable app connections": {
+      "hash": "dda2f3fa76a8ae72",
+      "source": "More reliable app connections"
+    },
+    "Next time you can sign in to this account with Microsoft too.": {
+      "hash": "484ffa3541c89ec1",
+      "source": "Next time you can sign in to this account with Microsoft too."
     }
   }
 }
