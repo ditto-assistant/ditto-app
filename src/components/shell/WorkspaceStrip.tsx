@@ -24,7 +24,7 @@ import { track } from "@/lib/analytics"
 const PERSONAL_GROUP_LABEL = "Personal"
 
 function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Your primary memory"
+  if (graph.isMain) return "Your own agents, chats, and memories"
   const parentPath = companyGraphParentPath(graph)
   if (parentPath) return `Inside ${parentPath}`
   return graph.alias.startsWith("@") ? graph.alias : ""

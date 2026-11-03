@@ -1499,8 +1499,8 @@ export default function KnowledgeGraphsTabContent() {
   return (
     <SettingsPage class="settings-groups-page">
       <SettingsGroup
-        title={<T>Active Memory</T>}
-        description={<T>Choose a Memory to manage its privacy and access.</T>}
+        title={<T>Active Space</T>}
+        description={<T>Choose a Space to manage its privacy and access.</T>}
         bodyClass="settings-form-body"
       >
         <GraphSwitcher />

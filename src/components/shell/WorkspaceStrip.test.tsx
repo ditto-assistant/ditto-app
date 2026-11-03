@@ -137,6 +137,8 @@ describe("WorkspaceStrip", () => {
     const menu = within(screen.getByRole("menu"))
     expect(menu.getByText("Personal")).toBeVisible()
     expect(menu.getByText("Personal Space")).toBeVisible()
+    // DITTO-1991: the subtitle says what the Space holds, not "memory".
+    expect(menu.getByText("Your own agents, chats, and memories")).toBeVisible()
     // Shared memory keeps its company heading, the same hierarchy prod shows.
     expect(menu.getByText("Acme")).toBeVisible()
     expect(menu.getByText("Acme Ops")).toBeVisible()
