@@ -2418,6 +2418,47 @@
       "source": "curated"
     },
     {
+      "id": "screen.chat-app-chats",
+      "title": "Your connected chat apps' chats",
+      "summary": "Read and reply to your Telegram, WhatsApp, Slack, Discord, Google Messages and GroupMe chats inside Ditto once the app is connected.",
+      "availability": "shipped",
+      "constraints": [],
+      "category": "chat",
+      "kind": "screen",
+      "exampleQueries": [
+        "where are my Telegram chats",
+        "open my WhatsApp chats",
+        "show my Slack messages",
+        "find my connected app chats",
+        "where did my Telegram chats go"
+      ],
+      "howTo": [
+        "Open the sidebar and pick the app under Chat apps, below your agents",
+        "Or open the Apps menu (the grid button at the top of the sidebar) and pick the app",
+        "An app appears there once it is connected and has synced chats; connect a new one in Customize → Connectors"
+      ],
+      "keywords": [
+        "telegram",
+        "whatsapp",
+        "slack",
+        "discord",
+        "google messages",
+        "groupme",
+        "chat apps",
+        "connected chats",
+        "messages",
+        "sidebar"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "settings.about",
       "title": "About Ditto",
       "summary": "App version, build info, and credits.",
@@ -2515,6 +2556,7 @@
         "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
         "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
         "Chat apps sync on demand, so press Sync on the row to pull new messages",
+        "This page connects apps; to read a connected chat app's chats, pick it under Chat apps in the sidebar",
         "With a large app catalog, Ditto switches to Code Mode automatically to discover and combine tools efficiently",
         "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'"
       ],
