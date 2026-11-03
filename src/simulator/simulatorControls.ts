@@ -70,6 +70,8 @@ import {
   isWorkflowFromChatScenario,
   WORKFLOW_FROM_CHAT_SESSION_ID,
 } from "./scenarios/workflowFromChat"
+import { LONG_THREAD_SESSION_ID } from "./scenarios/longThread"
+import { simulatorScenario } from "./simulatorScenario"
 import {
   clearSimulatorOverride,
   clearSimulatorOverrides,
@@ -1627,10 +1629,15 @@ export function installSimulatorControls(
         })),
   }
 
-  // ?scenario=workflow-from-chat lands on its seeded thread. Boot resets the
+  // ?scenario=workflow-from-chat and long-thread land on their seeded thread. Boot resets the
   // active thread once the active graph resolves, so re-open it until it has
   // stayed open for a second (never over a thread the tester picked).
-  if (isWorkflowFromChatScenario()) {
+  const launchThread = isWorkflowFromChatScenario()
+    ? WORKFLOW_FROM_CHAT_SESSION_ID
+    : simulatorScenario() === "long-thread"
+      ? LONG_THREAD_SESSION_ID
+      : null
+  if (launchThread) {
     let tries = 0
     let held = 0
     const open = () => {
@@ -1638,7 +1645,7 @@ export function installSimulatorControls(
         held = 0
         clearPendingAgentThread()
         requestMainAgent()
-        threads.setActiveThreadId(WORKFLOW_FROM_CHAT_SESSION_ID)
+        threads.setActiveThreadId(launchThread)
       } else held += 1
       if (held < 4 && ++tries < 40) window.setTimeout(open, 250)
     }
