@@ -506,6 +506,20 @@ describe("buildChatTimeline turn rows", () => {
     }
   })
 
+  it("keeps the Retry card when the failed turn's live row was already renamed to a saved pair", () => {
+    try {
+      rememberMessageRenderKey("pair-10", "remote-turn-10")
+      const timeline = buildChatTimeline(
+        [memory("pair-10", "2026-09-01T10:05:00Z")],
+        [failed("turn-10", "2026-09-01T10:05:00Z")]
+      )
+      expect(timeline.map((entry) => entry.kind)).toEqual(["failed"])
+      expect(timeline[0]!.key).toBe("memory:remote-turn-10")
+    } finally {
+      resetMessageRenderKeys()
+    }
+  })
+
   it("draws one row when two copies of a turn share a key", () => {
     try {
       rememberMessageRenderKey("pair-9", "remote-turn-9")

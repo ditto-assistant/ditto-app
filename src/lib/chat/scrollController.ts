@@ -146,13 +146,25 @@ const escapeId = (value: string) =>
 const bottomAnchorRow = (el: HTMLElement): HTMLElement | undefined => {
   const box = el.getBoundingClientRect()
   const rows = el.querySelectorAll<HTMLElement>(ROW_SELECTOR)
-  for (let index = rows.length - 1; index >= 0; index -= 1) {
-    const rect = rows[index].getBoundingClientRect()
-    if (rect.top < box.bottom - 1 && rect.bottom > box.top + 1) {
-      return rows[index]
+  // Rows run oldest to newest down the page, so the last one starting above
+  // the bottom edge is found by bisection: the WebKit fallback asks on every
+  // scroll event, and a reader deep in a long thread has many rows below.
+  let low = 0
+  let high = rows.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (rows[middle].getBoundingClientRect().top < box.bottom - 1) {
+      found = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
     }
   }
-  return undefined
+  const row = found >= 0 ? rows[found] : undefined
+  return row && row.getBoundingClientRect().bottom > box.top + 1
+    ? row
+    : undefined
 }
 
 const rowFromBottom = (el: HTMLElement, row: HTMLElement) =>

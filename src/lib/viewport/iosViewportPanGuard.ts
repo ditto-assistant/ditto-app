@@ -50,6 +50,14 @@ export const touchCanScroll = (
   return false
 }
 
+/**
+ * Controls whose own drag is the gesture (a slider thumb, a picker). Text
+ * fields stay guarded: a drag on a short composer is the very pan this exists
+ * to stop, and moving a caret or selection handle needs no page pan.
+ */
+export const isNativeDragControl = (target: EventTarget | null): boolean =>
+  target instanceof Element && !!target.closest('input[type="range"], select')
+
 const keyboardOpen = (): boolean => {
   const vv = window.visualViewport
   return !!vv && window.innerHeight - vv.height > KEYBOARD_THRESHOLD_PX
@@ -67,6 +75,7 @@ export function installIOSViewportPanGuard(): () => void {
     const dy = y - lastY
     lastY = y
     if (Math.abs(dy) < 1 || !event.cancelable || !keyboardOpen()) return
+    if (isNativeDragControl(event.target)) return
     if (!touchCanScroll(event.target, dy > 0 ? "down" : "up"))
       event.preventDefault()
   }

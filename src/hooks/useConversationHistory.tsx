@@ -2177,9 +2177,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // starts before the acknowledgement is, in practice, that turn: hold its
     // stand-in row back until the rename (or the failed send's removal)
     // instead of drawing the turn twice and removing one copy a moment later.
+    // A stream answering an acknowledged queued command is that command's
+    // turn, never the unacknowledged send's.
     if (
       pendingId.startsWith("remote-") &&
       !slot.localSend &&
+      !slot.queueTurnID &&
       shownItems.some((item) => item.id.startsWith("sending-"))
     )
       return shownItems

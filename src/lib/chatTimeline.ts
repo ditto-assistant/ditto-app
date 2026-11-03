@@ -129,15 +129,19 @@ export function buildChatTimeline(
   // A failed command turn has two representations: the live `remote-<turnID>`
   // row that streamed (and ended with the error text), and the durable failed
   // queue row with Retry. Show the actionable one only, or the prompt appears
-  // twice and the visible error row offers no way to recover.
-  const failedLiveRowIDs = new Set(
+  // twice and the visible error row offers no way to recover. Match by row
+  // key, not raw id: once the live row is renamed to a saved pair id it still
+  // renders under its `remote-<turnID>` key.
+  const failedLiveRowKeys = new Set(
     failedMessages.flatMap((message) => {
       const turnID = message.messageID || message.id
-      return turnID ? [`remote-${turnID}`] : []
+      return turnID ? [turnRowKey(`remote-${turnID}`)] : []
     })
   )
-  const visibleMessages = failedLiveRowIDs.size
-    ? messages.filter((message) => !failedLiveRowIDs.has(message.id))
+  const visibleMessages = failedLiveRowKeys.size
+    ? messages.filter(
+        (message) => !failedLiveRowKeys.has(turnRowKey(message.id))
+      )
     : messages
   const entries = [
     ...visibleMessages.map((message, index) => ({

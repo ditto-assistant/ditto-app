@@ -4235,6 +4235,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
+      // A Stop before the temporary stream starts would otherwise hold
+      // Submitting until the handoff grace timer runs out.
+      if (submitting?.agentID === TEMPORARY_SUBMIT_AGENT)
+        releaseSubmittingTurn(submitting.token)
       requestTemporaryChatStop()
       return
     }

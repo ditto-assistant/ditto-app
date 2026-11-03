@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest"
 
-import { canScrollFor, touchCanScroll } from "./iosViewportPanGuard"
+import {
+  canScrollFor,
+  isNativeDragControl,
+  touchCanScroll,
+} from "./iosViewportPanGuard"
 
 const scroller = (opts: {
   scrollTop: number
@@ -80,5 +84,25 @@ describe("touchCanScroll", () => {
     const header = document.createElement("header")
     document.body.appendChild(header)
     expect(touchCanScroll(header, "down")).toBe(false)
+  })
+})
+
+describe("isNativeDragControl", () => {
+  it("leaves a slider's and a picker's own drag alone", () => {
+    const range = document.createElement("input")
+    range.type = "range"
+    const select = document.createElement("select")
+    const option = document.createElement("option")
+    select.appendChild(option)
+    document.body.append(range, select)
+    expect(isNativeDragControl(range)).toBe(true)
+    expect(isNativeDragControl(option)).toBe(true)
+  })
+
+  it("still guards a short composer textarea", () => {
+    const textarea = document.createElement("textarea")
+    document.body.appendChild(textarea)
+    expect(isNativeDragControl(textarea)).toBe(false)
+    expect(isNativeDragControl(null)).toBe(false)
   })
 })

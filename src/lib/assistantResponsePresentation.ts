@@ -87,6 +87,10 @@ export function assistantResponsePresentation(options: {
         : "unknown",
     copyableText,
     hasVisibleOutput,
-    hasUnsupportedPart: parts.some((part) => !RENDERED_TYPES.has(part.type)),
+    // A part hidden by a setting (GenUI off) is a saved reply this view
+    // cannot show too, not a missing one.
+    hasUnsupportedPart:
+      parts.some((part) => !RENDERED_TYPES.has(part.type)) ||
+      (options.parts ?? []).some((part) => !!options.isHiddenPart?.(part)),
   }
 }

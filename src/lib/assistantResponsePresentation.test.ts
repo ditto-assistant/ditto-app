@@ -29,6 +29,23 @@ describe("assistant response presentation evidence", () => {
     })
   })
 
+  it("treats a reply hidden by a setting as saved, not missing", () => {
+    const genUI: ContentV2 = {
+      type: "tool_call",
+      content: "",
+      toolCall: { name: "gen_ui", args: {} },
+    } as ContentV2
+    const result = assistantResponsePresentation({
+      parts: [genUI],
+      isHiddenPart: (part) => part === genUI,
+    })
+    expect(result).toMatchObject({
+      kind: "unknown",
+      hasVisibleOutput: false,
+      hasUnsupportedPart: true,
+    })
+  })
+
   it("keeps active metadata-only output in streaming state", () => {
     expect(
       assistantResponsePresentation({ parts: metadata, isStreaming: true }).kind

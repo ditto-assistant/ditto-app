@@ -490,6 +490,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [mainFeedAtTop, setMainFeedAtTop] = createSignal(false)
   // The feed's single scroll owner (src/lib/chat/scrollController.ts).
   let feedScroll: ChatScrollController | null = null
+  // Whether that owner exists yet: the scroller hands it over when it
+  // settles, which can come after this component's first effects run. The
+  // handover runs inside the scroller's owned scope, hence ownedWrite.
+  const [feedScrollReady, setFeedScrollReady] = createSignal(false, {
+    ownedWrite: true,
+  })
   // The turn this device sent reserves the viewport (CSS, see ChatFeed.css)
   // so its prompt sits at the top with the reply below. Cleared per feed.
   const [reserveLatestTurn, setReserveLatestTurn] = createSignal(false)
@@ -854,6 +860,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // frame instead of after the acknowledgement's round trip.
   createEffect(
     () => {
+      // Wait for the scroll owner, or a restored send would be marked
+      // settled while toLatest and liftLatest had nothing to act on.
+      if (!feedScrollReady()) return undefined
       const latest = messages()[0]?.id
       return latest?.startsWith("sending-") ? latest : undefined
     },
@@ -1767,6 +1776,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   }
                   onController={(controller) => {
                     feedScroll = controller
+                    setFeedScrollReady(!!controller)
                   }}
                   onAtTopChange={setMainFeedAtTop}
                   overlay={(controls) => (

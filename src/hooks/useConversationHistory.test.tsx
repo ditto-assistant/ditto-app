@@ -4612,6 +4612,36 @@ describe("Ditto Router turns", () => {
     )
   })
 
+  it("draws the Router turn answering a queued command while another send awaits its acknowledgement", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const typed = "Rename the helper"
+    get().addCommandMessage(
+      [{ type: "text", content: typed }],
+      "main",
+      "queue-turn-2"
+    )
+    get().startRemoteStream("main", typed, "", { turnID: "queue-turn-2" })
+    flush()
+    // A second send from this device, not yet acknowledged by the server.
+    get().addSendingCommandMessage(
+      [{ type: "text", content: "And add a test" }],
+      "main",
+      "cmid-4"
+    )
+    flush()
+
+    const identity = routerIdentity("router-stream-2")
+    get().startRemoteStream("main", harnessPrompt(typed), "", identity)
+    flush()
+
+    const ids = get()
+      .messages()
+      .map((message) => message.id)
+    expect(ids).toContain("remote-router-stream-2")
+    expect(ids).toContain("sending-cmid-4")
+  })
+
   it("lets the answered queue row's completion finalize the Router turn", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

@@ -4574,7 +4574,6 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
           type="button"
           class="chat-jump-latest connector-jump-latest"
           data-testid="chat-jump-to-latest"
-          aria-label={t(msg("Jump to the newest message"))}
           // Keep focus (and the keyboard) in the composer: a press that blurs
           // it collapses the focused dock under the pointer, the pill moves
           // before the button is released, and the click never lands.
