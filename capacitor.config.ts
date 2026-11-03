@@ -42,7 +42,13 @@ const config: CapacitorConfig = {
       // (e.g. Google ID token) and returns them — the web Firebase SDK stays
       // in charge of session state, so onAuthStateChanged fires normally.
       skipNativeAuth: true,
-      providers: ["google.com", "github.com", "apple.com", "twitter.com"],
+      providers: [
+        "google.com",
+        "github.com",
+        "apple.com",
+        "twitter.com",
+        "microsoft.com",
+      ],
     },
     FirebaseMessaging: {
       // Foreground iOS notifications render through Ditto's liquid island. The
