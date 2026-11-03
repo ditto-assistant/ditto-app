@@ -11,6 +11,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { Loading } from "solid-js"
 import { connectionDurationSeconds } from "@/api/chatAgents"
 import OAuthConsent, {
+  consentCanLinkAccounts,
   consentScopeLabel,
   consentScopeLine,
   consentScopes,
@@ -85,6 +86,8 @@ const mocks = vi.hoisted(() => ({
   },
   switchAccount: vi.fn(),
   addAccount: vi.fn(),
+  approveLink: vi.fn(),
+  restoreUser: vi.fn(),
 }))
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
@@ -128,6 +131,10 @@ vi.mock("@/hooks/useAuth", async () => {
     }),
   }
 })
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/firebase")>()),
+  restoreAccountSessionUser: (...args: unknown[]) => mocks.restoreUser(...args),
+}))
 vi.mock("@/lib/authAccess", () => ({
   canAccessAuthenticatedRoutes: () => true,
 }))
@@ -146,6 +153,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 vi.mock("@/api/oauth", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
+  approveAccountLink: (...args: unknown[]) => mocks.approveLink(...args),
   denyOAuthAuthorize: (...args: unknown[]) => mocks.deny(...args),
   getConsentProfile: () =>
     (mocks.profileGate ?? Promise.resolve()).then(() => mocks.profile),
@@ -1602,5 +1610,146 @@ describe("OAuth consent connection name", () => {
     )
     await Promise.resolve()
     expect(name.value).toBe("Laptop inspector")
+  })
+})
+
+describe("OAuth consent connecting several accounts", () => {
+  const originalLocation = window.location
+  let assigned: string[]
+  const events: string[] = []
+
+  beforeEach(() => {
+    assigned = []
+    events.length = 0
+    mocks.context = null
+    mocks.contextGate = null
+    mocks.features = { mcp_multi_account: true }
+    mocks.setUid("user")
+    mocks.params.client_id = "https://claude.ai/oauth/mcp-oauth-client-metadata"
+    mocks.params.redirect_uri = "https://claude.ai/api/mcp/auth_callback"
+    mocks.params.scope = "mcp:read mcp:write offline_access"
+    mocks.params.resource = ""
+    mocks.params._api_base = ""
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      ok: {
+        redirect_url: "https://claude.ai/api/mcp/auth_callback?code=c",
+        account_links: [{ user_code: "WXYZ-2345" }],
+      },
+    })
+    mocks.restoreUser.mockReset()
+    mocks.restoreUser.mockResolvedValue({ uid: "work-uid" })
+    mocks.approveLink.mockReset()
+    mocks.approveLink.mockImplementation(async () => {
+      events.push("approved")
+      return { ok: { success: true } }
+    })
+    const fake = new URL(originalLocation.href)
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: {
+        ...originalLocation,
+        search: fake.search,
+        get href() {
+          return fake.href
+        },
+        set href(value: string) {
+          events.push("redirect")
+          assigned.push(value)
+        },
+      },
+    })
+  })
+  afterEach(() => {
+    cleanup()
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: originalLocation,
+    })
+    mocks.features = {}
+    mocks.params.client_id = "example-app"
+    mocks.params.redirect_uri = "https://example.com/callback"
+  })
+
+  it("approves each ticked account as that account before returning to the client", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const work = await screen.findByRole("checkbox", { name: /Work User/ })
+    expect(work).not.toBeChecked()
+    fireEvent.click(work)
+    flush()
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      link_accounts: 1,
+    })
+    expect(mocks.restoreUser).toHaveBeenCalledWith("work")
+    expect(mocks.approveLink).toHaveBeenCalledWith(
+      "WXYZ-2345",
+      { uid: "work-uid" },
+      undefined
+    )
+    expect(events).toEqual(["approved", "redirect"])
+  })
+
+  it("sends no link request when no other account is ticked", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("checkbox", { name: /Work User/ })
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.authorize.mock.calls[0][0].link_accounts).toBeUndefined()
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("still returns to the client when an account's session has ended", async () => {
+    mocks.restoreUser.mockResolvedValue(null)
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("never approves as an account other than the one ticked", async () => {
+    mocks.restoreUser.mockResolvedValue({ uid: "someone-else" })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await waitFor(() => expect(assigned).toHaveLength(1))
+    expect(mocks.approveLink).not.toHaveBeenCalled()
+  })
+
+  it("offers nothing without the rollout flag", async () => {
+    mocks.features = {}
+    render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    await waitFor(() => expect(mocks.featureFetch).toHaveBeenCalled())
+    expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+  })
+
+  it("only offers it on a writable MCP connection", () => {
+    expect(
+      consentCanLinkAccounts("mcp:read mcp:write offline_access", true, true)
+    ).toBe(true)
+    expect(consentCanLinkAccounts("", true, true)).toBe(true)
+    expect(consentCanLinkAccounts("mcp:read offline_access", true, true)).toBe(
+      false
+    )
+    expect(consentCanLinkAccounts("memory:read memory:write", true, true)).toBe(
+      false
+    )
+    expect(consentCanLinkAccounts("mcp:read mcp:write", false, true)).toBe(
+      false
+    )
+    expect(consentCanLinkAccounts("mcp:read mcp:write", true, false)).toBe(
+      false
+    )
+    expect(consentCanLinkAccounts("openid email profile", true, true)).toBe(
+      false
+    )
+    expect(
+      consentCanLinkAccounts("partner:guide offline_access", true, true)
+    ).toBe(false)
   })
 })

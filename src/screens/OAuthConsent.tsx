@@ -21,6 +21,7 @@ import {
   connectionDurationSeconds,
 } from "@/api/chatAgents"
 import {
+  approveAccountLink,
   consentAPIURL,
   createOAuthAuthorize,
   denyOAuthAuthorize,
@@ -31,6 +32,11 @@ import {
 } from "@/api/oauth"
 import { FeaturesResponseSchema } from "@/api/features"
 import { ActingAccountChooser } from "@/components/ActingAccountChooser"
+import {
+  AccountAvatar,
+  accountDetail,
+  accountLabel,
+} from "@/components/AccountIdentity"
 import {
   AgentConnectionForm,
   type AgentConnectionValue,
@@ -48,6 +54,10 @@ import { msg, T, type TranslateFn, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import {
+  type DittoAccountSession,
+  restoreAccountSessionUser,
+} from "@/lib/firebase"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
@@ -400,6 +410,62 @@ export function usesAgentConnection(scope?: string): boolean {
   )
 }
 
+/** Mirrors backend mcplink.MaxLinkedAccounts. */
+export const MAX_LINKED_ACCOUNTS = 9
+
+/**
+ * Whether this consent may also connect the person's other signed-in
+ * accounts: an MCP connection (not an app's sign-in or partner guidance)
+ * allowed to write, for an account in the multi-account rollout. The backend
+ * refuses the same cases (oauth canLinkAccounts); an empty scope is the
+ * default connector scope, which includes mcp:write.
+ */
+export function consentCanLinkAccounts(
+  scope: string,
+  bareClient: boolean,
+  multiAccount: boolean
+): boolean {
+  if (!multiAccount || !bareClient) return false
+  if (isPartnerGuideScope(scope) || !usesAgentConnection(scope)) return false
+  const scopes = scope.trim().split(/\s+/).filter(Boolean)
+  return (
+    scopes.length === 0 ||
+    (scopes.length === 1 && scopes[0] === "offline_access") ||
+    scopes.includes("mcp:write")
+  )
+}
+
+/**
+ * Approves each link the consent opened as the account it is for, using that
+ * account's own session on this browser. A link that cannot be approved here
+ * (the session ended meanwhile) stays pending, expires, and leaves the
+ * connection working with the other accounts; list_accounts shows it.
+ */
+async function approveAccountLinks(
+  accounts: readonly DittoAccountSession[],
+  codes: readonly { user_code: string }[],
+  actingUID: string,
+  apiBase: string | undefined
+): Promise<void> {
+  await Promise.allSettled(
+    accounts.map(async (account, i) => {
+      const code = codes[i]?.user_code
+      if (!code) return
+      const linked = await restoreAccountSessionUser(account.id)
+      // Another tab can sign a different account into the same slot: approve
+      // only as the account that was ticked.
+      if (!linked || linked.uid !== account.uid || linked.uid === actingUID) {
+        console.warn("[oauth consent] account link skipped: session ended")
+        return
+      }
+      const result = await approveAccountLink(code, linked, apiBase)
+      if (result.err) {
+        console.warn("[oauth consent] account link not approved", result.err)
+      }
+    })
+  )
+}
+
 /** Match backend oauth.ScopeSatisfied without changing the requested scopes. */
 function hasMemoryReadWriteScopes(scope: string): boolean {
   const scopes = consentScopes(scope)
@@ -491,7 +557,7 @@ export default function OAuthConsent() {
     resource?: string
     _api_base?: string
   }>()
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, accountSessions } = useAuth()
   const [consentState, setConsentState] = createSignal<ConsentState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const clientId = () => searchParams.client_id ?? ""
@@ -766,6 +832,31 @@ export default function OAuthConsent() {
     consentState() === "authorizing" ||
     consentState() === "denying"
 
+  // Other accounts signed in on this browser that the connection may also
+  // reach. Ticked ones get a link each, approved as that account on Allow.
+  const [linkAccountIDs, setLinkAccountIDs] = createSignal<string[]>([])
+  const multiAccount = () =>
+    consentFeatures.isSuccess &&
+    queryData(consentFeatures)?.features?.mcp_multi_account === true
+  const otherAccounts = createMemo(() =>
+    accountSessions().filter((account) => account.uid !== user()?.uid)
+  )
+  const canLinkAccounts = () =>
+    consentCanLinkAccounts(scope(), bareClient(), multiAccount()) &&
+    otherAccounts().length > 0
+  const accountsToLink = () =>
+    canLinkAccounts()
+      ? otherAccounts().filter((account) =>
+          linkAccountIDs().includes(account.id)
+        )
+      : []
+  const setLinkAccount = (id: string, checked: boolean) =>
+    setLinkAccountIDs((current) =>
+      checked
+        ? [...current.filter((selected) => selected !== id), id]
+        : current.filter((selected) => selected !== id)
+    )
+
   let cancelRequested = false
   const handleAllow = async () => {
     const body = request()
@@ -783,7 +874,12 @@ export default function OAuthConsent() {
     setConsentState("authorizing")
     setErrorMessage("")
 
-    const result = await createOAuthAuthorize(body, apiBase(), actingUser)
+    const linking = accountsToLink()
+    const result = await createOAuthAuthorize(
+      linking.length > 0 ? { ...body, link_accounts: linking.length } : body,
+      apiBase(),
+      actingUser
+    )
     // Cancel was pressed while this was in flight: the decline wins.
     if (cancelRequested) return
 
@@ -800,6 +896,17 @@ export default function OAuthConsent() {
       // (cursor://) the browser hands off to the app but leaves this
       // tab on the consent page, so the success screen tells the user they can
       // close it. For http(s) targets the tab navigates away before it renders.
+      // Linked accounts are approved first: navigating away would end the
+      // requests.
+      if (linking.length > 0) {
+        await approveAccountLinks(
+          linking,
+          result.ok.account_links ?? [],
+          actingUser.uid,
+          apiBase()
+        )
+        if (cancelRequested) return
+      }
       window.location.href = result.ok.redirect_url
       setConsentState("success")
       return
@@ -1006,6 +1113,7 @@ export default function OAuthConsent() {
                       setErrorMessage("")
                     }}
                     onSwitched={() => {
+                      setLinkAccountIDs([])
                       const kept = selectedAgentIds().filter(
                         (id) => !isAccountAgentID(id)
                       )
@@ -1019,6 +1127,70 @@ export default function OAuthConsent() {
                       )
                     }}
                   />
+                  <Show when={canLinkAccounts() && !accessDenied()}>
+                    <fieldset
+                      class="space-y-1 border-b border-border pb-3"
+                      data-testid="oauth-link-accounts"
+                    >
+                      <legend class="mb-1 px-2 text-xs text-muted-foreground">
+                        <T>Also connect</T>
+                      </legend>
+                      <For each={otherAccounts()}>
+                        {(account) => {
+                          const checked = () =>
+                            linkAccountIDs().includes(account.id)
+                          return (
+                            <label
+                              class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-2 hover:bg-accent"
+                              for={`oauth-link-${account.id}`}
+                            >
+                              <input
+                                id={`oauth-link-${account.id}`}
+                                type="checkbox"
+                                class="h-4 w-4 shrink-0 accent-primary"
+                                checked={checked()}
+                                disabled={
+                                  busy() ||
+                                  (!checked() &&
+                                    linkAccountIDs().length >=
+                                      MAX_LINKED_ACCOUNTS)
+                                }
+                                onChange={(event) =>
+                                  setLinkAccount(
+                                    account.id,
+                                    event.currentTarget.checked
+                                  )
+                                }
+                              />
+                              <AccountAvatar
+                                account={account}
+                                class="h-8 w-8"
+                              />
+                              <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-medium text-foreground">
+                                  {t(accountLabel(account))}
+                                </span>
+                                <Show when={accountDetail(account)}>
+                                  {(detail) => (
+                                    <span class="block truncate text-xs text-muted-foreground">
+                                      {detail()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </span>
+                            </label>
+                          )
+                        }}
+                      </For>
+                      <p class="px-2 text-xs text-muted-foreground">
+                        <T>
+                          <Var>{appName()}</Var> can also use the accounts you
+                          tick, with the same permissions. Each one approves
+                          with its own sign-in on this browser.
+                        </T>
+                      </p>
+                    </fieldset>
+                  </Show>
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
