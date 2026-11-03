@@ -2452,10 +2452,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     input: PromptV2Content[],
     sessionId: string | null,
     options: OptimisticMessageOptions,
-    renameFrom?: string
+    renameFrom?: string,
+    graphOverride?: string
   ): string => {
     const cacheSessionId = getConversationSessionId(sessionId)
-    const graphID = activeConversationGraphID()
+    const graphID = graphOverride ?? activeConversationGraphID()
     const timestamp = Date.now()
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
@@ -2570,20 +2571,26 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return pendingMessageId
   }
 
+  // The graph each pre-acknowledgement row was drawn in. Its rename and its
+  // removal must reach that same row even if the active graph has changed
+  // since, or the caller names the send's target graph.
+  const sendingRowGraphs = new Map<string, string>()
+
   const addSendingCommandMessage = (
     input: PromptV2Content[],
     sessionId: string | null,
     clientMessageID: string,
     options: OptimisticMessageOptions = {}
-  ): string =>
-    clientMessageID
-      ? writeCommandMessage(
-          sendingCommandMessageID(clientMessageID),
-          input,
-          sessionId,
-          options
-        )
-      : ""
+  ): string => {
+    if (!clientMessageID) return ""
+    sendingRowGraphs.set(clientMessageID, activeConversationGraphID())
+    return writeCommandMessage(
+      sendingCommandMessageID(clientMessageID),
+      input,
+      sessionId,
+      options
+    )
+  }
 
   const addCommandMessage = (
     input: PromptV2Content[],
@@ -2591,16 +2598,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     turnID: string,
     options: OptimisticMessageOptions = {},
     sendingClientMessageID = ""
-  ): string =>
-    writeCommandMessage(
+  ): string => {
+    const sendingGraph = sendingClientMessageID
+      ? sendingRowGraphs.get(sendingClientMessageID)
+      : undefined
+    if (sendingClientMessageID) sendingRowGraphs.delete(sendingClientMessageID)
+    return writeCommandMessage(
       `remote-${turnID}`,
       input,
       sessionId,
       options,
       sendingClientMessageID
         ? sendingCommandMessageID(sendingClientMessageID)
-        : undefined
+        : undefined,
+      sendingGraph
     )
+  }
 
   const discardSendingCommandMessage = (
     sessionId: string | null,
@@ -2608,9 +2621,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clientMessageID: string
   ): void => {
     if (!clientMessageID) return
+    const drawnIn = sendingRowGraphs.get(clientMessageID)
+    sendingRowGraphs.delete(clientMessageID)
     discardCommandRow(
       sessionId,
-      graphID,
+      drawnIn ?? graphID,
       sendingCommandMessageID(clientMessageID)
     )
   }

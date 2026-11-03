@@ -2904,6 +2904,8 @@ export default function SendMessage(props: SendMessageProps) {
     acked?: boolean
     /** Stop was pressed between turn.submit and its answer. */
     stopOnAck?: boolean
+    /** The composer scope that Stop was pressed in. */
+    stopScope?: string
   }
   let activeSubmission: ActiveSubmission | null = null
   const [stopRequest, setStopRequest] = createSignal<{
@@ -3118,7 +3120,8 @@ export default function SendMessage(props: SendMessageProps) {
       isContextFocused() ||
       isContextMenuOpen() ||
       isRecallMenuOpen() ||
-      isModelSwitchOpen()
+      isModelSwitchOpen() ||
+      isMobileModelPickerOpen()
       ? "context"
       : hasDrawerCompaction()
         ? "summary-preview"
@@ -4369,6 +4372,7 @@ export default function SendMessage(props: SendMessageProps) {
       isSubmittingVisible()
     ) {
       submission.stopOnAck = true
+      submission.stopScope = scope
       setStopRequest({
         scope,
         retryable: true,
@@ -4398,7 +4402,11 @@ export default function SendMessage(props: SendMessageProps) {
         const turnID =
           (runningRow && queueRowID(runningRow)) ||
           activeCommandTurnID() ||
-          (isSubmittingVisible() ? (submitting?.turnID ?? "") : "")
+          // Only a submitting turn in this chat: the cancel goes to this
+          // chat's topic and agent, not the chat the turn was sent to.
+          (isSubmittingVisible() && submitting?.agentID === activeAgentId()
+            ? (submitting?.turnID ?? "")
+            : "")
         const topic = activeThreadTopic()
         if (!turnID || !topic)
           throw new Error("The running response is not available to stop yet.")
@@ -6795,8 +6803,13 @@ export default function SendMessage(props: SendMessageProps) {
             // Stop was pressed while turn.submit was in flight. Its held
             // request is cleared by `finally`; stop the now-named turn after
             // that, from the state this answer just set.
+            // Only in the scope Stop was pressed in: by now the user may be
+            // on another chat or the temporary composer.
+            const heldScope = ownedSubmission.stopScope
             queueMicrotask(() => {
               if (!sameSubmissionAccount()) return
+              if (heldScope !== undefined && composerScopeKey() !== heldScope)
+                return
               flush()
               void handleStopGeneration()
             })

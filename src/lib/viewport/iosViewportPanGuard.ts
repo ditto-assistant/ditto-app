@@ -107,8 +107,9 @@ export function installIOSViewportPanGuard(): () => void {
     if (!touchCanScroll(event.target, dy > 0 ? "down" : "up"))
       event.preventDefault()
   }
-  const onEnd = () => {
-    lastY = null
+  // Lifting one finger of two leaves a one-finger drag to guard.
+  const onEnd = (event: TouchEvent) => {
+    lastY = event.touches.length === 1 ? event.touches[0].clientY : null
   }
   document.addEventListener("touchstart", onStart, { passive: true })
   document.addEventListener("touchmove", onMove, { passive: false })
