@@ -7,9 +7,9 @@ import {
 } from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
-  debugVisibleNotificationThread,
   isVisibleNotificationThread,
   nativeNotificationAppIsActive,
+  notificationGraphId,
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 import type { JSX } from "@solidjs/web"
@@ -749,8 +749,12 @@ export function setNotificationScope(scope: string): void {
  * often on a different instance than the worker running your turn. The client
  * CAN tell, exactly and cheaply, so the decision lives here.
  */
-export function setVisibleThread(graphId: string, sessionId: string): void {
-  setVisibleNotificationThread(graphId, sessionId)
+export function setVisibleThread(
+  graphId: string,
+  sessionId: string,
+  userId?: string
+): void {
+  setVisibleNotificationThread(graphId, sessionId, userId)
 }
 
 /**
@@ -761,12 +765,6 @@ export function setVisibleThread(graphId: string, sessionId: string): void {
  */
 function isAlreadyWitnessed(entry: Notification): boolean {
   if (entry.serverKind !== "turn_completed") return false
-  // TEMP DITTO-2156 diagnostic: removed by the fix commit.
-  console.info("[DITTO-2156 presence]", {
-    threadKey: entry.threadKey,
-    visible: debugVisibleNotificationThread(),
-    witnessed: isVisibleNotificationThread(entry.threadKey),
-  })
   return isVisibleNotificationThread(entry.threadKey)
 }
 
@@ -1081,7 +1079,7 @@ export function ingestSocketNotification(
     // legacy producers (workflow alerts) that carry no row.
     const serverId = data.notificationId ?? ""
     const serverKind = data.kind || data.type || "system"
-    const graphId = data.kgId ?? ""
+    const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: kindFromServerKind(serverKind),

@@ -611,6 +611,68 @@ describe("main-conversation thread key", () => {
   })
 })
 
+// Since the private-account encryption rollout the backend stamps a Personal
+// Main turn with the owner's canonical graph id, `user_memories_<uid>`, while
+// ChatFeed names Personal Main "". Compared raw, the reply you were watching
+// lit the bell and its row could not open Main (DITTO-2156, seen on a Pixel).
+describe("Personal Main under the server's canonical graph id", () => {
+  const frame = (notificationId: string, kgId: string) => ({
+    type: "notification",
+    data: {
+      notificationId,
+      kind: "turn_completed",
+      title: "Ditto replied",
+      body: "hello",
+      agentId: "main",
+      kgId,
+    },
+  })
+
+  it("a reply on the Main conversation you are reading arrives read", () => {
+    setNotificationScope("user-1")
+    const synced: string[][] = []
+    setNotificationReadSync((ids) => synced.push(ids))
+    // What ChatFeed publishes for Personal Main: graph "" plus the account.
+    setVisibleThread("", "main", "user-1")
+
+    ingestSocketNotification(frame("main-reply", "user_memories_user-1"), {
+      userId: "user-1",
+    })
+
+    expect(notificationList()).toHaveLength(1)
+    expect(unreadNotificationCount()).toBe(0)
+    expect(notificationPeekQueue()).toEqual([])
+    expect(synced).toEqual([["main-reply"]])
+    // And the row opens Main, which the client scopes as "".
+    expect(notificationList()[0].thread).toEqual({
+      graphId: "",
+      sessionId: "main",
+    })
+  })
+
+  it("another account's main graph is a shared graph, not your Main", () => {
+    setNotificationScope("user-1")
+    setVisibleThread("", "main", "user-1")
+    ingestSocketNotification(frame("shared-reply", "user_memories_user-2"), {
+      userId: "user-1",
+    })
+    expect(unreadNotificationCount()).toBe(1)
+    expect(notificationList()[0].thread).toEqual({
+      graphId: "user_memories_user-2",
+      sessionId: "main",
+    })
+  })
+
+  it("a Main reply is still news while another chat is on screen", () => {
+    setNotificationScope("user-1")
+    setVisibleThread("", "thread-2", "user-1")
+    ingestSocketNotification(frame("other-thread", "user_memories_user-1"), {
+      userId: "user-1",
+    })
+    expect(unreadNotificationCount()).toBe(1)
+  })
+})
+
 // A turn notification is ABOUT a conversation, so tapping it must be able to
 // open that conversation. The first version shipped without this: the backend
 // set no href and v2 selects threads by state, not URL, so the row closed the
