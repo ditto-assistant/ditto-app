@@ -143,18 +143,33 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
  * sign-in. That gives the active account a recent sign-in, which is all
  * re-authentication proves; `withReauth` re-reads the current user afterwards.
  * A Microsoft account that belongs to another Ditto user is refused before
- * anything is signed in.
+ * anything is signed in. Until the custom-token sign-in, only the native
+ * plugin's own session holds the Microsoft account (reset by the caller); the
+ * app's Firebase JS session is untouched.
+ *
+ * The native prompt and the exchange both await, so the active account can
+ * change meanwhile: the sign-in goes to the auth instance captured up front,
+ * and only while it is still the active one for the same user.
  */
 async function reauthenticateNativeMicrosoft(user: User): Promise<void> {
+  const auth = getActiveAuth()
+  const accountID = getActiveAccountID()
   const idToken = await nativeMicrosoftIdToken()
   const { userID, customToken } = await exchangeMicrosoftSignIn(idToken)
+  if (
+    getActiveAuth() !== auth ||
+    getActiveAccountID() !== accountID ||
+    auth.currentUser?.uid !== user.uid
+  ) {
+    throw new ActiveAccountChangedError()
+  }
   if (userID !== user.uid) {
     throw Object.assign(
       new Error("That Microsoft account belongs to a different user"),
       { code: "auth/user-mismatch" }
     )
   }
-  await signInWithCustomToken(getActiveAuth(), customToken)
+  await signInWithCustomToken(auth, customToken)
 }
 
 /**

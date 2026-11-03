@@ -88,14 +88,17 @@ vi.mock("firebase/auth", () => ({
   verifyBeforeUpdateEmail: mocks.verifyBeforeUpdateEmail,
 }))
 
-vi.mock("@/lib/firebase", () => ({
-  getActiveAuth: () => ({
+vi.mock("@/lib/firebase", () => {
+  const activeAuth = {
     get currentUser() {
       return mocks.state.currentUser
     },
-  }),
-  getActiveAccountID: () => mocks.state.accountID,
-}))
+  }
+  return {
+    getActiveAuth: () => activeAuth,
+    getActiveAccountID: () => mocks.state.accountID,
+  }
+})
 
 vi.mock("@/lib/microsoftSignIn", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/microsoftSignIn")>()),
@@ -443,6 +446,26 @@ describe("withReauth", () => {
     expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
     expect(op).toHaveBeenCalledOnce()
     expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not sign a native Microsoft reauth into an account switched to meanwhile", async () => {
+    mocks.state.isNativePlatform = true
+    signIn({ providers: ["microsoft.com"] })
+    mocks.exchangeMicrosoftSignIn.mockImplementationOnce(async () => {
+      // The person switches Ditto accounts while the exchange is in flight.
+      mocks.state.accountID = "second"
+      signIn({ uid: "uid-2", providers: ["google.com"] })
+      return { userID: "uid-1", customToken: "custom-ms" }
+    })
+    const op = vi
+      .fn()
+      .mockRejectedValue(codedError("auth/requires-recent-login"))
+
+    await expect(withReauth(op, withMicrosoft)).rejects.toBeInstanceOf(
+      ActiveAccountChangedError
+    )
+    expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+    expect(op).toHaveBeenCalledOnce()
   })
 
   it("resets the native session even when the provider flow fails", async () => {
