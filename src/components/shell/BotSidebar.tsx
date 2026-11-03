@@ -768,12 +768,18 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                         type="button"
                         class="bot-row__open"
                         data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
-                        onClick={() =>
+                        onClick={(event) => {
+                          // The list sits below the agents; open the app's
+                          // chats at their header, not at this offset.
+                          const scroller = event.currentTarget.closest(
+                            ".studio-sidebar-scroll"
+                          )
+                          if (scroller) scroller.scrollTop = 0
                           setSidebarDrill({
                             kind: "app",
                             provider: app().provider,
                           })
-                        }
+                        }}
                       >
                         <span class="bot-row__logo" aria-hidden="true">
                           <ConnectorLogo provider={app().provider} size={20} />

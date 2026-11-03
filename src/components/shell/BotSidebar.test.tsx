@@ -484,6 +484,27 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
   })
 
+  it("opens an app's chats at the top of the pane", () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    const scrolled: number[] = []
+    render(() => (
+      <div
+        class="studio-sidebar-scroll"
+        ref={(el) =>
+          Object.defineProperty(el, "scrollTop", {
+            get: () => scrolled.at(-1) ?? 480,
+            set: (value: number) => scrolled.push(value),
+          })
+        }
+      >
+        <BotSidebar />
+      </div>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Telegram/ }))
+    flush()
+    expect(scrolled).toEqual([0])
+  })
+
   it("shows no Chat apps list before any app has synced chats", () => {
     render(() => <BotSidebar />)
     expect(screen.queryByRole("list", { name: "Chat apps" })).toBeNull()
