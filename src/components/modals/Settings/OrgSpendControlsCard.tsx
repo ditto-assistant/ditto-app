@@ -37,8 +37,10 @@ const OrgSpendControlsCard: Component<{
   const t = useT()
   const rateReady = () =>
     Number.isSafeInteger(props.creditUnitsPerUSD) && props.creditUnitsPerUSD > 0
-  const dollars = (units: number) =>
-    rateReady() ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}` : "—"
+  const dollars = (units: number | undefined) =>
+    units !== undefined && rateReady()
+      ? `$${(units / props.creditUnitsPerUSD).toFixed(2)}`
+      : "—"
   const fundingBlocker = () => {
     switch (snapshot()?.fundingBlockedReason) {
       case "existing_plan":
@@ -74,7 +76,9 @@ const OrgSpendControlsCard: Component<{
           )
         )
       default:
-        return ""
+        return snapshot()?.fundingBlockedReason
+          ? t(msg("This org's funding needs attention. Contact support."))
+          : ""
     }
   }
   // Use integer division so prefills never contain exponent notation or round
@@ -483,7 +487,7 @@ const OrgSpendControlsCard: Component<{
                   <p class="text-sm">
                     <T>
                       Org credits to keep:{" "}
-                      <Var>{dollars(current().orgCreditUnits ?? 0)}</Var>.
+                      <Var>{dollars(current().orgCreditUnits)}</Var>.
                     </T>
                   </p>
                   <Show when={fundingBlocker()}>
@@ -528,9 +532,8 @@ const OrgSpendControlsCard: Component<{
                 <p class="text-sm">
                   <T>
                     Org credit balance:{" "}
-                    <Var>{dollars(current().orgCreditUnits ?? 0)}</Var>. Pro
-                    credits are used first, then org credits, then shared paid
-                    credits.
+                    <Var>{dollars(current().orgCreditUnits)}</Var>. Pro credits
+                    are used first, then org credits, then shared paid credits.
                   </T>
                 </p>
                 <p class="text-sm">

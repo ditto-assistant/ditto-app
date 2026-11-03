@@ -10,16 +10,7 @@ const remaining = z
 export const OrgSpendControlsSchema = z.object({
   orgCreditUnits: credits.optional(),
   orgCreditReservedUnits: credits.optional(),
-  fundingBlockedReason: z
-    .enum([
-      "",
-      "debt",
-      "existing_plan",
-      "payment_hold",
-      "pending_refill",
-      "reserved_work",
-    ])
-    .optional(),
+  fundingBlockedReason: z.string().optional(),
   ownerFunded: z.boolean(),
   ownerUID: z.string(),
   periodStart: z.string(),
