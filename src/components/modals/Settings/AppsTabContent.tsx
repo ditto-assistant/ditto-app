@@ -29,6 +29,7 @@ import {
 import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
+import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
@@ -233,6 +234,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
+  const officialMcpApps = useOfficialMcpApps()
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -287,6 +289,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
+    apps.push(...officialMcpApps())
     return apps
   })
 

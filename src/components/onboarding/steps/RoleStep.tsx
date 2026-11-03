@@ -14,7 +14,7 @@ import {
   Settings2,
   TrendingUp,
 } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createSignal, flush, For, Show } from "solid-js"
 import type { OnboardingRole } from "@/api/onboardingProfile"
 import StepFrame from "@/components/onboarding/StepFrame"
 import {
@@ -44,6 +44,28 @@ const ROLE_ICONS: Record<
   other: MoreHorizontal,
 }
 
+/** The backend keeps 80 characters of the "Something else" answer. */
+const ROLE_DETAIL_MAX = 80
+
+/**
+ * Bring the "In a few words" field fully into view and focus it. It appears
+ * below the role grid, which on a phone is below the fold, where the sticky
+ * action row covered half of it (DITTO-1769). The scroll margin is the row's
+ * own height, so a later focus scroll (the keyboard opening) keeps it clear
+ * too.
+ */
+function revealAboveFooter(input: HTMLInputElement) {
+  const field = input.closest("label") ?? input
+  const footer = input
+    .closest(".onboarding-step")
+    ?.querySelector<HTMLElement>(".onboarding-actions")
+  const margin = (footer?.offsetHeight ?? 0) + 16
+  field.style.scrollMarginBottom = `${margin}px`
+  input.style.scrollMarginBottom = `${margin}px`
+  field.scrollIntoView?.({ block: "nearest" })
+  input.focus({ preventScroll: true })
+}
+
 /**
  * "What do you do?" — the first real question. The answer is stored on the
  * account (not just this browser) because it decides which apps the next step
@@ -54,6 +76,8 @@ export default function RoleStep(props: {
   role: string
   roleDetail: string
   saving: boolean
+  /** Every change to the answer, so the parent can keep it across Back. */
+  onChange?: (role: OnboardingRole, detail: string) => void
   onSubmit: (role: OnboardingRole, detail: string) => void
   onSkip: () => void
 }) {
@@ -61,12 +85,26 @@ export default function RoleStep(props: {
   const [selected, setSelected] = createSignal<OnboardingRole | null>(
     isKnownRole(props.role) ? props.role : null
   )
-  const [detail, setDetail] = createSignal(props.roleDetail)
+  const [detail, setDetail] = createSignal(
+    props.roleDetail.slice(0, ROLE_DETAIL_MAX)
+  )
+  let detailInput: HTMLInputElement | undefined
+  const choose = (role: OnboardingRole) => {
+    setSelected(role)
+    props.onChange?.(role, detail())
+    if (role !== "other") return
+    // Commit now so the field exists to measure and focus.
+    flush()
+    if (detailInput) revealAboveFooter(detailInput)
+  }
 
   const submit = () => {
     const role = selected()
     if (!role) return
-    props.onSubmit(role, role === "other" ? detail().trim().slice(0, 80) : "")
+    props.onSubmit(
+      role,
+      role === "other" ? detail().trim().slice(0, ROLE_DETAIL_MAX) : ""
+    )
   }
 
   return (
@@ -109,7 +147,7 @@ export default function RoleStep(props: {
                   "hover:border-foreground/30 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   checked() && "border-foreground bg-muted/40"
                 )}
-                onClick={() => setSelected(option.id)}
+                onClick={() => choose(option.id)}
               >
                 <Icon class="h-5 w-5 text-foreground" aria-hidden="true" />
                 <span class="text-sm font-semibold leading-5">
@@ -132,19 +170,38 @@ export default function RoleStep(props: {
         </For>
       </div>
       <Show when={selected() === "other"}>
-        <label class="mt-5 block max-w-md">
+        <label class="mt-5 block max-w-md" data-testid="onboarding-role-detail">
           <span class="text-sm font-medium">
             <T>In a few words</T>
           </span>
           <input
+            ref={(element) => (detailInput = element)}
             type="text"
-            maxlength={80}
+            maxlength={ROLE_DETAIL_MAX}
             value={detail()}
-            onInput={(event) => setDetail(event.currentTarget.value)}
+            onInput={(event) => {
+              setDetail(event.currentTarget.value)
+              props.onChange?.("other", event.currentTarget.value)
+            }}
             placeholder={t(msg("e.g. Real estate agent"))}
             autocomplete="organization-title"
+            aria-describedby="onboarding-role-detail-count"
             class="mt-2 h-11 w-full rounded-lg border border-border bg-transparent px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
+          <span
+            id="onboarding-role-detail-count"
+            data-testid="onboarding-role-detail-count"
+            class={cn(
+              "mt-1.5 block text-right text-xs tabular-nums text-muted-foreground",
+              detail().length >= ROLE_DETAIL_MAX &&
+                "font-medium text-foreground"
+            )}
+          >
+            {t(msg("{{count}}/{{max}} characters"), {
+              count: detail().length,
+              max: ROLE_DETAIL_MAX,
+            })}
+          </span>
         </label>
       </Show>
     </StepFrame>
