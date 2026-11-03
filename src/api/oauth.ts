@@ -247,10 +247,10 @@ export function approveAccountLink(
   userCode: string,
   account: User,
   apiBaseOverride?: string
-): Promise<Result<unknown>> {
+): Promise<Result<{ success: boolean }>> {
   return fetchDittoAPI(
     consentAPIURL("/api/v2/mcp/device-verify", apiBaseOverride),
-    z.unknown(),
+    z.object({ success: z.boolean() }),
     { method: "POST", body: { user_code: userCode }, user: account }
   )
 }

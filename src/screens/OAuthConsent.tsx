@@ -74,6 +74,9 @@ type ConsentState =
   | "success"
   | "denied"
   | "error"
+  // Consent went through but some ticked accounts could not be added; the
+  // redirect waits for the person to read which.
+  | "linkIncomplete"
 
 /** The backend caps an authorization at 30 days, so `never` is not offered. */
 export const CONSENT_DURATIONS: readonly ConnectionDuration[] = [
@@ -437,33 +440,39 @@ export function consentCanLinkAccounts(
 
 /**
  * Approves each link the consent opened as the account it is for, using that
- * account's own session on this browser. A link that cannot be approved here
- * (the session ended meanwhile) stays pending, expires, and leaves the
- * connection working with the other accounts; list_accounts shows it.
+ * account's own session on this browser, and returns the accounts it could not
+ * add. Their links stay pending and expire; the connection works with the
+ * others.
  */
 async function approveAccountLinks(
   accounts: readonly DittoAccountSession[],
   codes: readonly { user_code: string }[],
   actingUID: string,
   apiBase: string | undefined
-): Promise<void> {
-  await Promise.allSettled(
-    accounts.map(async (account, i) => {
+): Promise<DittoAccountSession[]> {
+  const results = await Promise.allSettled(
+    accounts.map(async (account, i): Promise<boolean> => {
       const code = codes[i]?.user_code
-      if (!code) return
+      if (!code) return false
       const linked = await restoreAccountSessionUser(account.id)
       // Another tab can sign a different account into the same slot: approve
       // only as the account that was ticked.
       if (!linked || linked.uid !== account.uid || linked.uid === actingUID) {
         console.warn("[oauth consent] account link skipped: session ended")
-        return
+        return false
       }
       const result = await approveAccountLink(code, linked, apiBase)
-      if (result.err) {
+      if (result.err || result.ok?.success !== true) {
         console.warn("[oauth consent] account link not approved", result.err)
+        return false
       }
+      return true
     })
   )
+  return accounts.filter((_, i) => {
+    const result = results[i]
+    return result.status !== "fulfilled" || !result.value
+  })
 }
 
 /** Match backend oauth.ScopeSatisfied without changing the requested scopes. */
@@ -830,7 +839,8 @@ export default function OAuthConsent() {
   const busy = () =>
     accountChanging() ||
     consentState() === "authorizing" ||
-    consentState() === "denying"
+    consentState() === "denying" ||
+    consentState() === "linkIncomplete"
 
   // Other accounts signed in on this browser that the connection may also
   // reach. Ticked ones get a link each, approved as that account on Allow.
@@ -857,7 +867,21 @@ export default function OAuthConsent() {
         : current.filter((selected) => selected !== id)
     )
 
+  const [linkFailures, setLinkFailures] = createSignal<DittoAccountSession[]>(
+    []
+  )
+  const [pendingRedirect, setPendingRedirect] = createSignal("")
+  const continueWithoutFailedLinks = () => {
+    const target = pendingRedirect()
+    if (!target) return
+    window.location.href = target
+    setConsentState("success")
+  }
+
   let cancelRequested = false
+  // Set while approvals run: the grant already exists by then, so Deny must
+  // not race them (its buttons are disabled too, through busy()).
+  let approvingLinks = false
   const handleAllow = async () => {
     const body = request()
     const actingUser = user()
@@ -899,13 +923,22 @@ export default function OAuthConsent() {
       // Linked accounts are approved first: navigating away would end the
       // requests.
       if (linking.length > 0) {
-        await approveAccountLinks(
+        approvingLinks = true
+        const failed = await approveAccountLinks(
           linking,
           result.ok.account_links ?? [],
           actingUser.uid,
           apiBase()
-        )
+        ).finally(() => {
+          approvingLinks = false
+        })
         if (cancelRequested) return
+        if (failed.length > 0) {
+          setLinkFailures(failed)
+          setPendingRedirect(result.ok.redirect_url)
+          setConsentState("linkIncomplete")
+          return
+        }
       }
       window.location.href = result.ok.redirect_url
       setConsentState("success")
@@ -923,7 +956,8 @@ export default function OAuthConsent() {
   // a redirect_uri registered to this client, so a crafted link cannot turn
   // Deny into an open redirect or a javascript: navigation.
   const handleDeny = async () => {
-    if (!hasValidParams() || consentState() === "denying") return
+    if (!hasValidParams() || consentState() === "denying" || approvingLinks)
+      return
     cancelRequested = true
     setConsentState("denying")
     setErrorMessage("")
@@ -1190,6 +1224,37 @@ export default function OAuthConsent() {
                         </T>
                       </p>
                     </fieldset>
+                  </Show>
+                  <Show when={consentState() === "linkIncomplete"}>
+                    <div
+                      role="alert"
+                      class="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+                    >
+                      <p class="font-medium">
+                        <T>Connected, but these accounts could not be added:</T>
+                      </p>
+                      <ul class="list-disc space-y-1 pl-5">
+                        <For each={linkFailures()}>
+                          {(account) => (
+                            <li class="break-words">
+                              {account.email || t(accountLabel(account))}
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <p class="text-muted-foreground">
+                        <T>
+                          Sign in to them again on this browser and ask your
+                          agent to link an account, or continue without them.
+                        </T>
+                      </p>
+                      <Button
+                        class="w-full min-h-11"
+                        onClick={continueWithoutFailedLinks}
+                      >
+                        <T>Continue without them</T>
+                      </Button>
+                    </div>
                   </Show>
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>

@@ -1700,14 +1700,33 @@ describe("OAuth consent connecting several accounts", () => {
     expect(mocks.approveLink).not.toHaveBeenCalled()
   })
 
-  it("still returns to the client when an account's session has ended", async () => {
+  it("names an account it could not add, then continues on request", async () => {
     mocks.restoreUser.mockResolvedValue(null)
     render(withQuery(() => <OAuthConsent />))
     fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
     flush()
     await clickContinue()
-    await waitFor(() => expect(assigned).toHaveLength(1))
+    const alert = await screen.findByText(/could not be added/)
+    expect(alert.closest("[role=alert]")).toHaveTextContent("work@example.com")
     expect(mocks.approveLink).not.toHaveBeenCalled()
+    expect(assigned).toEqual([])
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue without them" })
+    )
+    expect(assigned).toEqual(["https://claude.ai/api/mcp/auth_callback?code=c"])
+  })
+
+  it("treats a refused approval as not added", async () => {
+    mocks.approveLink.mockResolvedValue({
+      ok: { success: false, message: "expired" },
+    })
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
+    flush()
+    await clickContinue()
+    await screen.findByText(/could not be added/)
+    expect(mocks.approveLink).toHaveBeenCalledOnce()
+    expect(assigned).toEqual([])
   })
 
   it("never approves as an account other than the one ticked", async () => {
@@ -1716,7 +1735,7 @@ describe("OAuth consent connecting several accounts", () => {
     fireEvent.click(await screen.findByRole("checkbox", { name: /Work User/ }))
     flush()
     await clickContinue()
-    await waitFor(() => expect(assigned).toHaveLength(1))
+    await screen.findByText(/could not be added/)
     expect(mocks.approveLink).not.toHaveBeenCalled()
   })
 
