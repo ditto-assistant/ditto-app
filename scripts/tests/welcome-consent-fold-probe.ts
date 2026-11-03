@@ -100,13 +100,19 @@ async function runCell(
       await page.addStyleTag({
         content: `html { font-size: ${variant.textScale * 100}% !important; }`,
       })
-    if (variant.longLabel)
-      await page.evaluate(() => {
+    if (variant.longLabel) {
+      // A selector that stopped matching must fail the cell, not measure the
+      // unmodified page and call it the long-label case.
+      const doubled = await page.evaluate(() => {
         const span = document.querySelector(
           'label[for="welcome-consent"] > span'
         )
-        if (span) span.textContent = `${span.textContent} ${span.textContent}`
+        if (!span) return false
+        span.textContent = `${span.textContent} ${span.textContent}`
+        return true
       })
+      if (!doubled) throw new Error("missing-structure:long-label span")
+    }
     // Let the open animation and fonts settle; nothing here scrolls.
     await page.evaluate(() => document.fonts.ready)
     await page.waitForTimeout(800)
@@ -229,7 +235,11 @@ async function runCell(
         bodyScrollTop: body?.scrollTop ?? -1,
       }
     })
-    if (measure.bodyScrollTop !== 0)
+    // -1 is "no scrolling body found", a structural failure: reported as a
+    // scroll position it slipped past the negative control's error check.
+    if (measure.bodyScrollTop === -1)
+      measure.failures.push("missing-structure:body")
+    else if (measure.bodyScrollTop !== 0)
       measure.failures.push(`body-scrolled:${measure.bodyScrollTop}`)
     if (measure.checked < 3)
       measure.failures.push(`coverage:${measure.checked}`)

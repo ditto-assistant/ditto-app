@@ -107,6 +107,9 @@ export default function WelcomeModal(props: {
   // Now the press shows the box and says what it needs.
   const [nudged, setNudged] = createSignal(false)
   const [lastChoice, setLastChoice] = createSignal<WelcomeChoice>("chat")
+  // Failed saves in a row: the footer keeps the first to one line and only
+  // spells out the connection advice once a retry has failed too.
+  const [failedSaves, setFailedSaves] = createSignal(0)
   const toggle = (panel: "terms" | "ai" | "email") =>
     setOpenPanel((current) => (current === panel ? null : panel))
 
@@ -133,13 +136,16 @@ export default function WelcomeModal(props: {
     consentBox?.focus({ preventScroll: true })
   }
 
-  // The footer's Terms link opens the full text in the scrolling body.
+  // The footer's Terms link opens the full text in the scrolling body, and
+  // focus goes with it so the keyboard and a screen reader land on what opened.
   const showTerms = () => {
     setOpenPanel("terms")
     flush()
-    consentSection
-      ?.querySelector('[aria-controls="welcome-full-terms"]')
-      ?.scrollIntoView({ block: "start", behavior: "smooth" })
+    const toggle = consentSection?.querySelector<HTMLElement>(
+      '[aria-controls="welcome-full-terms"]'
+    )
+    toggle?.scrollIntoView({ block: "start", behavior: "smooth" })
+    toggle?.focus({ preventScroll: true })
   }
 
   const choose = async (choice: WelcomeChoice) => {
@@ -156,6 +162,7 @@ export default function WelcomeModal(props: {
       flush()
       const accepted = await terms.accept(emailChoices())
       if (!accepted) {
+        setFailedSaves((count) => count + 1)
         setPendingChoice(null)
         flush()
         return
@@ -408,6 +415,7 @@ export default function WelcomeModal(props: {
               loading={terms.loading()}
               saving={terms.saving()}
               error={terms.saveError()}
+              repeated={failedSaves() > 1}
               onRetry={() => void choose(lastChoice())}
             />
           </Show>
@@ -503,13 +511,17 @@ function ConsentStatus(props: {
   nudged: boolean
   loading: boolean
   saving: boolean
+  /** The hook's message: the toast shows it; the footer keeps to one line. */
   error: string | null
+  /** A retry failed too: say what to check, not only to try again. */
+  repeated: boolean
   onRetry: () => void
 }) {
   return (
     // One line kept free: the line swaps between states (loading, the hint,
-    // saving) and the buttons below must not jump under a finger that is
-    // already on its way to them.
+    // saving, a failed save) and the footer must not jump under a finger that
+    // is already on its way to the buttons. Every state fits that line at a
+    // phone's width, so nothing is reserved that the body would pay for.
     <div
       id="welcome-consent-status"
       class="flex min-h-5 flex-col items-center justify-center text-center text-xs leading-5"
@@ -527,22 +539,36 @@ function ConsentStatus(props: {
           </p>
         </Match>
         <Match when={props.error}>
-          {(message) => (
-            <div
-              role="alert"
-              class="flex flex-col items-center gap-1 text-status-negative"
-              data-testid="welcome-consent-error"
+          {/*
+            Message and Try again share one line. The hook's full message
+            (with the VPN advice) wrapped to three lines on a phone and,
+            stacked over a 40px button, grew the footer by up to 130px
+            (DITTO-2166). The advice waits until a retry has failed too; the
+            toast still carries the hook's message.
+          */}
+          <p
+            role="alert"
+            class="text-status-negative"
+            data-testid="welcome-consent-error"
+          >
+            <Show
+              when={props.repeated}
+              fallback={<T>Couldn't save your agreement.</T>}
             >
-              <p>{message()}</p>
-              <button
-                type="button"
-                class="min-h-10 rounded-md px-3 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => props.onRetry()}
-              >
-                <T>Try again</T>
-              </button>
-            </div>
-          )}
+              <T>
+                Still couldn't save. Check your connection: a VPN or
+                firewall can block Ditto.
+              </T>
+            </Show>{" "}
+            {/* A 24px target; the negative margin keeps the line at 20px. */}
+            <button
+              type="button"
+              class="-my-0.5 rounded-sm px-1 py-0.5 font-medium text-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => props.onRetry()}
+            >
+              <T>Try again</T>
+            </button>
+          </p>
         </Match>
         <Match when={!props.agreed && props.nudged}>
           <p role="alert" class="font-medium text-foreground">

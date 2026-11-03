@@ -17,6 +17,10 @@ import {
 } from "./routes/chatToWorkflow"
 import { failNextSimulatorScheduleSaves } from "./routes/agentsAutomations"
 import {
+  failNextSimulatorTermsAccepts,
+  simulatorTermsAcceptFailuresLeft,
+} from "./mockFetchDittoAPI"
+import {
   failNextSimulatorRun,
   setSimulatorFirstRunCheck,
   type SimulatorRunFailure,
@@ -453,6 +457,10 @@ declare global {
       setDisconnectedApps: (apps: string[]) => Promise<void>
       /** Make the next `count` schedule saves fail (the workflow is created). */
       failNextScheduleSave: (count?: number) => void
+      /** Make the next `count` Terms acceptances fail, for the consent error. */
+      failNextTermsAccept: (count?: number) => void
+      /** How many of those failures are still to come. */
+      termsAcceptFailuresLeft: () => number
       /** The first-run check a chat workflow's first run gets (null: none). */
       setFirstRunCheck: (
         check: {
@@ -1606,6 +1614,8 @@ export function installSimulatorControls(
       await queryClient.invalidateQueries({ queryKey: ["automation-tools"] })
     },
     failNextScheduleSave: (count = 1) => failNextSimulatorScheduleSaves(count),
+    failNextTermsAccept: (count = 1) => failNextSimulatorTermsAccepts(count),
+    termsAcceptFailuresLeft: () => simulatorTermsAcceptFailuresLeft(),
     setFirstRunCheck: (check) => setSimulatorFirstRunCheck(check),
     failNextRun: (kind = "output_format") => failNextSimulatorRun(kind),
     workflowRequestLog: () => ({
