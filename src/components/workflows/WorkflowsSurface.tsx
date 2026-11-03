@@ -80,6 +80,7 @@ import {
   recipeToWriteSpec,
   simpleSeedSteps,
 } from "./workflowEditSeed"
+import { recipeSchedules } from "./recipeSchedules"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
@@ -94,6 +95,7 @@ import {
   SecondaryAction,
   viewStack,
 } from "./WorkflowActions"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -128,6 +130,7 @@ const WorkflowsSurface: Component = () => {
   // A recipe's linked schedule is in the personal main scope, not necessarily
   // the active workspace's list (see useMainAutomationsList).
   const mainAutomationsQ = useMainAutomationsList()
+  const activeGraph = useActiveGraphState()
   const recipesQ = useRecipesList()
   // Parked runs are the reason this surface exists in its current form: a
   // scheduled workflow can suspend for approval at any time, with nobody
@@ -1005,15 +1008,37 @@ const WorkflowsSurface: Component = () => {
                           >
                             <RecipeDetail
                               recipe={selectedRecipe() as Recipe}
-                              schedules={mainAutomationsData()?.automations.filter(
-                                (a) =>
-                                  a.executionMode === "recipe" &&
-                                  a.recipeId === selectedRecipeId()
+                              schedules={recipeSchedules(
+                                selectedRecipeId(),
+                                mainAutomationsData()?.automations,
+                                automationsData()?.automations
                               )}
                               schedulesError={mainAutomationsQ.isError}
                               onRetrySchedules={() =>
                                 void mainAutomationsQ.refetch()
                               }
+                              onRefreshSchedules={async () => {
+                                // A schedule can sit in either scope, so both are
+                                // read again. An unresolved workspace has no list
+                                // to read, so Edit waits for it.
+                                if (!activeGraph().ready) return undefined
+                                const [main, active] = await Promise.all([
+                                  mainAutomationsQ.refetch(),
+                                  automationsQ.refetch(),
+                                ])
+                                if (
+                                  main.isError ||
+                                  active.isError ||
+                                  !main.data ||
+                                  !active.data
+                                )
+                                  return undefined
+                                return recipeSchedules(
+                                  selectedRecipeId(),
+                                  main.data.automations,
+                                  active.data.automations
+                                )
+                              }}
                               onBack={() => openRecipe(null)}
                               onSelectRun={openRun}
                               onDeleted={() => openRecipe(null)}

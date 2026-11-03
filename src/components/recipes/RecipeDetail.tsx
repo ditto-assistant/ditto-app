@@ -118,6 +118,9 @@ export const RecipeDetail: Component<{
   schedules?: Automation[]
   schedulesError?: boolean
   onRetrySchedules?: () => void
+  // Reads the schedules again before Edit seeds from them. undefined = the read
+  // failed, so the editor does not open.
+  onRefreshSchedules?: () => Promise<Automation[] | undefined>
   onBack: () => void
   onSelectRun: (runId: string) => void
   onDeleted: () => void
@@ -179,12 +182,24 @@ export const RecipeDetail: Component<{
     return false
   })
 
-  const startEdit = () => {
-    if (!props.schedules || props.schedules.length > 1) return
-    // Only reachable when detail.isSuccess (the button is disabled otherwise),
-    // so detail.data is the fully-loaded recipe.
-    setEditSnapshot(snapshot(detail.isSuccess ? detail.data : props.recipe))
-    setEditSchedule(props.schedules[0])
+  const startEdit = async () => {
+    // The fully-loaded recipe. The form is never seeded from the partial list
+    // row, which lacks steps and edges.
+    const full = detail.isSuccess ? detail.data : undefined
+    if (!props.schedules || props.schedules.length > 1 || !full) return
+    // Taken before the read below, which is async: the selection may move
+    // while it is in flight.
+    const loaded = snapshot(full)
+    const recipeId = props.recipe.id
+    // The cached list can predate a schedule made elsewhere, so an empty one
+    // proves nothing. Seed only from a fresh read.
+    const schedules = props.onRefreshSchedules
+      ? await props.onRefreshSchedules()
+      : props.schedules
+    if (!schedules || schedules.length > 1 || props.recipe.id !== recipeId)
+      return
+    setEditSnapshot(loaded)
+    setEditSchedule(schedules[0])
     setEditing(true)
   }
   const stopEdit = () => {
@@ -314,7 +329,7 @@ export const RecipeDetail: Component<{
                 !props.schedules ||
                 props.schedules.length > 1
               }
-              onClick={startEdit}
+              onClick={() => void startEdit()}
             >
               <T>Edit</T>
             </SecondaryAction>
