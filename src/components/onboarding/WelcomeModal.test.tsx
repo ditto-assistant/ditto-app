@@ -262,4 +262,22 @@ describe("WelcomeModal", () => {
     )
     expect(terms.decline).toHaveBeenCalled()
   })
+
+  it("offers a waiting app update while consent is still owed", async () => {
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+    expect(screen.queryByTestId("gate-update-notice")).toBeNull()
+    window.dispatchEvent(
+      new CustomEvent("update-ready", {
+        detail: {
+          status: "update-ready",
+          currentVersion: "3.11.1",
+          needsRefresh: true,
+          justUpdated: false,
+        },
+      })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Update now" })
+    ).toBeInTheDocument()
+  })
 })
