@@ -33,10 +33,11 @@ describe("simulator agent model", () => {
   })
 
   it("refuses an unknown thread and an empty PUT", () => {
-    expect(
-      handleMockAgentModel("/api/v5/chat-threads/nope/model?kg=", {}, account)
-        ?.status
-    ).toBe(404)
+    for (const id of ["nope", "main%3A"])
+      expect(
+        handleMockAgentModel(`/api/v5/chat-threads/${id}/model?kg=`, {}, account)
+          ?.status
+      ).toBe(404)
     expect(
       handleMockAgentModel(
         "/api/v5/chat-agents/main/model?kg=",

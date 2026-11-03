@@ -37,7 +37,8 @@ export function handleMockAgentModel(
   const kg = rawKg === "user_memories_simulator" ? "" : rawKg
   const method = options.method ?? "GET"
   // The scoped personal Main id names the session the simulator calls "main".
-  if (kg === "" && requested === `main:${rawKg}`) requested = "main"
+  if (rawKg === "user_memories_simulator" && requested === `main:${rawKg}`)
+    requested = "main"
   const thread = simulatorSessionsForGraph(rawKg).find(
     (s) => s.id === requested
   )
