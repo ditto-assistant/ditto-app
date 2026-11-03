@@ -11,8 +11,9 @@
  * Drives `?scenario=empty` (a completely empty account) and `?scenario=new-user`
  * on a desktop viewport, gets past the welcome dialog the way a person would,
  * and checks the pane before any message. Clicking Ditto must keep the person
- * in Ditto's chat, and after the first message the pane still holds exactly
- * one Ditto.
+ * in Ditto's chat, its avatar must animate while the first reply streams
+ * (DITTO-2163), and after the first message the pane still holds exactly one
+ * Ditto.
  *
  * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
  * SIMULATOR_URL). Screenshots land in artifacts/new-account-sidebar/.
@@ -134,13 +135,28 @@ async function checkPane(
   // The first message writes Main; the pane keeps exactly one Ditto.
   const composer = page.getByRole("textbox", { name: /Message Ditto/ })
   await composer.fill("Hello Ditto")
+  // Watch from before the send: the first reply can be short.
+  const animated = page
+    .waitForSelector(".bot-primary__card .agent-avatar[data-working]", {
+      state: "attached",
+      timeout: 15_000,
+    })
+    .then(() => true)
+    .catch(() => false)
   await composer.press("Enter")
+  // Ditto's avatar works while its first reply streams, as a listed Main's
+  // does (DITTO-2163).
+  assert(
+    await animated,
+    `${scenario}: Ditto's avatar did not animate during its first reply`
+  )
+  await page.screenshot({ path: `${OUT}/${scenario}-3-working.png` })
   await page.getByText("Hello Ditto").first().waitFor({ timeout: 15_000 })
   await page.waitForTimeout(1_500)
   await assertDittoLeadsPane(
     page,
     `${scenario} after the first message`,
-    `${scenario}-3-sent`
+    `${scenario}-4-sent`
   )
   // No reload step: the simulator's empty account can drop its just-saved
   // Terms acceptance on an immediate reload and show the Terms gate instead,
