@@ -10,7 +10,9 @@ import {
   ConnectorSchema,
   deleteConnectorMessage,
   editConnectorMessage,
+  ErrorConnectorAvatarMissing,
   fetchConnectorAttachment,
+  fetchConnectorAvatar,
   sendConnectorMessage,
 } from "./connectors"
 
@@ -295,6 +297,43 @@ describe("connector attachments", () => {
     )
     const result = await fetchConnectorAttachment("/api/media/missing")
     expect(result.err?.message).toBe("attachment not found")
+  })
+})
+
+describe("connector avatars", () => {
+  const avatarURL = "/api/v5/users/u/connectors/whatsapp/avatars/g%40g.us"
+  const notFound = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 404,
+      headers: { "Content-Type": "application/json" },
+    })
+
+  it("recognizes the backend's definitive no-avatar answer", async () => {
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      notFound({ code: "no_avatar", status: 404 })
+    )
+    expect((await fetchConnectorAvatar(avatarURL)).err).toBe(
+      ErrorConnectorAvatarMissing
+    )
+    fetchWithDittoHeadersMock.mockResolvedValue(
+      notFound({ code: "no_avatar", status: 404 })
+    )
+    expect(
+      (await fetchConnectorAvatar((uid) => `/api/v5/users/${uid}/x`)).err
+    ).toBe(ErrorConnectorAvatarMissing)
+  })
+
+  it("keeps other failures retryable", async () => {
+    for (const response of [
+      notFound({ code: "not_found", status: 404 }),
+      new Response("not json", { status: 404 }),
+      new Response("{}", { status: 500 }),
+    ]) {
+      fetchWithDittoHeadersMock.mockResolvedValue(response)
+      const result = await fetchConnectorAvatar(avatarURL)
+      expect(result.err).toBeInstanceOf(Error)
+      expect(result.err).not.toBe(ErrorConnectorAvatarMissing)
+    }
   })
 })
 
