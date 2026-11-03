@@ -101,6 +101,9 @@ export const OAuthProvider = class {
   addScope() {
     return this
   }
+  setCustomParameters() {
+    return this
+  }
 }
 export const signInWithCredential = async () => ({ user: fakeUser })
 export const browserLocalPersistence = {}

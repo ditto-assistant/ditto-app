@@ -49,9 +49,9 @@ export class ReauthCancelledError extends Error {
  * Thrown when there is no way to re-authenticate this account: it has no
  * password, and none of its providers is one we can drive.
  *
- * `describeProviders` only recognises google/apple/github/twitter, so an
- * account on some other provider (microsoft.com, a generic OIDC tenant, phone)
- * lands here. Distinct from a cancellation so the UI reports it instead of
+ * `describeProviders` only recognises google/apple/github/twitter/microsoft,
+ * so an account on some other provider (a generic OIDC tenant, phone) lands
+ * here. Distinct from a cancellation so the UI reports it instead of
  * silently doing nothing.
  */
 export class ReauthUnavailableError extends Error {

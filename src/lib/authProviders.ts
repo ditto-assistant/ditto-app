@@ -8,23 +8,27 @@ import {
   OAuthProvider,
   TwitterAuthProvider,
 } from "firebase/auth"
+import { MICROSOFT_PROVIDER_ID, microsoftProvider } from "@/lib/microsoftSignIn"
 
 export const PROVIDER_GOOGLE = "google.com"
 export const PROVIDER_APPLE = "apple.com"
 export const PROVIDER_GITHUB = "github.com"
 export const PROVIDER_TWITTER = "twitter.com"
+export const PROVIDER_MICROSOFT = MICROSOFT_PROVIDER_ID
 
 export type FederatedProviderID =
   | typeof PROVIDER_GOOGLE
   | typeof PROVIDER_APPLE
   | typeof PROVIDER_GITHUB
   | typeof PROVIDER_TWITTER
+  | typeof PROVIDER_MICROSOFT
 
 const PROVIDER_LABELS: Record<FederatedProviderID, string> = {
   [PROVIDER_GOOGLE]: "Google",
   [PROVIDER_APPLE]: "Apple",
   [PROVIDER_GITHUB]: "GitHub",
   [PROVIDER_TWITTER]: "X",
+  [PROVIDER_MICROSOFT]: "Microsoft",
 }
 
 export function isFederatedProviderID(
@@ -58,6 +62,8 @@ export function webProviderFor(providerID: FederatedProviderID): AuthProvider {
       provider.addScope("name")
       return provider
     }
+    case PROVIDER_MICROSOFT:
+      return microsoftProvider()
   }
 }
 
@@ -89,7 +95,10 @@ function missingCredentialError(providerID: FederatedProviderID): Error {
  * Mirrors the per-provider quirks in Login.tsx: Google skips native auth and
  * bridges its tokens by hand, GitHub only populates its access token after the
  * native sign-in completes, Twitter is OAuth 1.0a and needs the token *and* its
- * secret, and Apple needs the raw nonce alongside the ID token.
+ * secret, and Apple needs the raw nonce alongside the ID token. Microsoft has
+ * no such credential: Firebase refuses Microsoft OAuth credentials in
+ * `signInWithCredential` and the reauthenticate/link calls built on it, so a
+ * native Microsoft account re-authenticates with its password or on the web.
  */
 export async function acquireNativeOAuthCredential(
   providerID: FederatedProviderID
@@ -133,5 +142,7 @@ export async function acquireNativeOAuthCredential(
         rawNonce: result.credential?.nonce,
       })
     }
+    case PROVIDER_MICROSOFT:
+      throw missingCredentialError(providerID)
   }
 }

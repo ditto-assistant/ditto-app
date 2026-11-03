@@ -8,11 +8,13 @@ import {
   GithubAuthProvider,
   GoogleAuthProvider,
   linkWithCredential,
+  linkWithPopup,
   OAuthCredential,
   OAuthProvider,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCredential,
+  signInWithCustomToken,
   signInWithEmailAndPassword,
   signInWithPopup,
   TwitterAuthProvider,
@@ -58,7 +60,13 @@ import { deviceFunnelIntent, deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
-import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
+import {
+  SiApple,
+  SiGithub,
+  SiGoogle,
+  SiMicrosoft,
+  SiTwitter,
+} from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import { auth, listAccountSessions } from "@/lib/firebase"
@@ -74,6 +82,15 @@ import {
   getPendingRedirect,
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
+import {
+  exchangeMicrosoftSignIn,
+  isMicrosoftSignInEnabled,
+  MICROSOFT_CUSTOM_PARAMETERS,
+  MICROSOFT_SCOPES,
+  microsoftProvider,
+  parseMicrosoftHandoffPayload,
+} from "@/lib/microsoftSignIn"
+import { resetNativeAuthBridge } from "@/lib/authProviders"
 import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import { cn } from "@/lib/utils"
@@ -87,6 +104,16 @@ import type { JSX } from "@solidjs/web"
 import type { DittoDesktopBrowserSignInProvider } from "@/types/desktop"
 
 type DesktopSignInMethod = DittoDesktopBrowserSignInProvider
+
+/**
+ * What the desktop browser sign-in hands back: an OAuth credential for most
+ * providers, or for Microsoft the Firebase ID token of the browser's sign-in
+ * (see parseMicrosoftHandoffPayload).
+ */
+type BrowserSignInOutcome =
+  | { ok: true; credential: OAuthCredential | null }
+  | { ok: true; microsoftIdToken: string | null }
+  | { ok: false; code: "cancelled" | "timeout" | "failed" }
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -121,6 +148,10 @@ const credentialFromProviderError = (error: FirebaseError, method: string) => {
       return GithubAuthProvider.credentialFromError(error)
     case "twitter":
       return TwitterAuthProvider.credentialFromError(error)
+    // Firebase refuses Microsoft credentials in linkWithCredential, so a
+    // Microsoft conflict is linked with a popup after sign-in instead.
+    case "microsoft":
+      return null
     default:
       return OAuthProvider.credentialFromError(error)
   }
@@ -197,6 +228,9 @@ const Login = () => {
   const [pendingCred, setPendingCred] = createSignal<OAuthCredential | null>(
     null
   )
+  // A Microsoft sign-in hit an existing account; offer to link Microsoft once
+  // the person signs in with their original method.
+  const [pendingMicrosoftLink, setPendingMicrosoftLink] = createSignal(false)
   const [authReasonShown, setAuthReasonShown] = createSignal(false)
   const [searchParams, setSearchParams] = useSearchParams<{
     redirect?: string
@@ -491,6 +525,10 @@ const Login = () => {
       }
       setPendingCred(null)
     }
+    if (pendingMicrosoftLink() && method !== "microsoft") {
+      setPendingMicrosoftLink(false)
+      offerMicrosoftLink(user)
+    }
 
     const userResult = await getUser()
     const isNewUser = userResult.err || !userResult.ok
@@ -653,6 +691,40 @@ const Login = () => {
     })
   }
 
+  /**
+   * Linking needs its own popup, and browsers only open one from a click, so
+   * the link is a toast action rather than a step of the sign-in. Native and
+   * desktop shells have no Microsoft link flow yet, so there the person is
+   * only told to use their original method.
+   */
+  const offerMicrosoftLink = (user: User) => {
+    if (Capacitor.isNativePlatform() || window.dittoDesktop) return
+    toast(t(msg("Link your Microsoft account?")), {
+      description: t(
+        msg("Next time you can sign in to this account with Microsoft too.")
+      ),
+      duration: 20000,
+      action: {
+        label: t(msg("Link Microsoft")),
+        onClick: () => {
+          void linkWithPopup(user, microsoftProvider()).then(
+            () => toast.success(t(msg("Microsoft account linked."))),
+            (error: unknown) => {
+              if (
+                error instanceof FirebaseError &&
+                error.code === "auth/provider-already-linked"
+              ) {
+                return
+              }
+              console.error("Error linking Microsoft:", error)
+              toast.error(t(msg("Couldn't link your Microsoft account.")))
+            }
+          )
+        },
+      },
+    })
+  }
+
   const handleSocialSignInError = (error: unknown, method: string) => {
     // Handle account-exists-with-different-credential:
     // User tried to sign in with Provider B but already has an account
@@ -663,8 +735,9 @@ const Login = () => {
       error.code === "auth/account-exists-with-different-credential"
     ) {
       const credential = credentialFromProviderError(error, method)
-      if (credential) {
-        setPendingCred(credential)
+      if (method === "microsoft") setPendingMicrosoftLink(true)
+      if (credential || method === "microsoft") {
+        if (credential) setPendingCred(credential)
         const conflictEmail =
           (error.customData?.email as string | undefined) ?? ""
         const title = conflictEmail
@@ -764,7 +837,7 @@ const Login = () => {
     const bridge = window.dittoDesktop?.auth
     // Only take over the button when the shell can also cancel the attempt;
     // otherwise a closed browser tab would leave sign-in stuck until timeout.
-    const run =
+    const run: ((pairingCode: string) => Promise<BrowserSignInOutcome>) | null =
       bridge?.browserSignIn && bridge.cancelBrowserSignIn
         ? async (pairingCode: string) => {
             const result = await bridge.browserSignIn!({
@@ -772,6 +845,14 @@ const Login = () => {
               pairingCode,
             })
             if (!result.ok) return result
+            if (method === "microsoft") {
+              return {
+                ok: true as const,
+                microsoftIdToken: parseMicrosoftHandoffPayload(
+                  result.credential
+                ),
+              }
+            }
             return {
               ok: true as const,
               credential: OAuthCredential.fromJSON(result.credential),
@@ -809,6 +890,17 @@ const Login = () => {
               ? "Sign-in in the browser timed out."
               : "Sign-in in the browser did not finish."
           )
+        }
+        if ("microsoftIdToken" in result) {
+          if (!result.microsoftIdToken) {
+            throw new Error("The browser returned an unreadable credential.")
+          }
+          const customToken = await exchangeMicrosoftSignIn(
+            result.microsoftIdToken
+          )
+          const { user } = await signInWithCustomToken(auth, customToken)
+          await handlePostSocialSignIn(user, method)
+          return
         }
         if (!result.credential) {
           throw new Error("The browser returned an unreadable credential.")
@@ -1004,10 +1096,63 @@ const Login = () => {
     }
   }
 
+  /**
+   * Firebase cannot take a Microsoft credential from another SDK, so the
+   * native plugin signs in natively and its ID token is exchanged with the
+   * backend for a custom token this app's Firebase instance signs in with.
+   * The desktop shell does the same with the default browser (see
+   * startDesktopBrowserSignIn); the web signs in with a popup.
+   */
+  const handleMicrosoftSignIn = async () => {
+    if (cancelDesktopBrowserSignIn("microsoft")) return
+    if (isAuthBusy()) return
+    if (startDesktopBrowserSignIn("microsoft")) return
+    if (!Capacitor.isNativePlatform()) {
+      await handleSocialSignIn(microsoftProvider(), "microsoft")
+      return
+    }
+    setSocialProviderLoading("microsoft")
+    try {
+      await resetNativeAuthBridge()
+      await FirebaseAuthentication.signInWithMicrosoft({
+        skipNativeAuth: false,
+        scopes: [...MICROSOFT_SCOPES],
+        customParameters: Object.entries(MICROSOFT_CUSTOM_PARAMETERS).map(
+          ([key, value]) => ({ key, value })
+        ),
+      })
+      const { token } = await FirebaseAuthentication.getIdToken()
+      if (!token) {
+        throw new Error(
+          "Microsoft sign-in failed: the native sign-in returned no ID token."
+        )
+      }
+      const customToken = await exchangeMicrosoftSignIn(token)
+      const { user } = await signInWithCustomToken(auth, customToken)
+      await handlePostSocialSignIn(user, "microsoft")
+    } catch (error) {
+      handleSocialSignInError(error, "microsoft")
+    } finally {
+      // The native session was only a means to the ID token.
+      await resetNativeAuthBridge()
+      setSocialProviderLoading(null)
+    }
+  }
+
+  // Older desktop shells reject providers they do not know, so Microsoft only
+  // appears in a shell that lists it.
+  const microsoftSignInAvailable = () => {
+    if (!isMicrosoftSignInEnabled()) return false
+    const desktopAuth = window.dittoDesktop?.auth
+    if (!desktopAuth?.browserSignIn) return true
+    return desktopAuth.browserSignInProviders?.includes("microsoft") ?? false
+  }
+
   // Sign-in provider order by platform:
   // - Mac OS / iOS: Apple first (native platform ecosystem)
   // - Android / default: Google first
   // - X and GitHub always come after the primary pair, with X above GitHub
+  // - Microsoft comes last while it is behind its flag (DITTO-2113)
   // Platform info is cached for the session, so compute once at render time.
   const { isIOS, isMac } = getPlatformInfo()
   // The "or continue with" divider above already provides that context,
@@ -1041,10 +1186,19 @@ const Login = () => {
     loadingKey: "github",
     onClick: handleGithubSignIn,
   }
-  const signInOptions =
-    isIOS || isMac
+  const microsoftOption = {
+    icon: SiMicrosoft,
+    label: "Microsoft",
+    ariaLabel: t(msg("Continue with Microsoft")),
+    loadingKey: "microsoft",
+    onClick: handleMicrosoftSignIn,
+  }
+  const signInOptions = [
+    ...(isIOS || isMac
       ? [appleOption, googleOption, twitterOption, githubOption]
-      : [googleOption, appleOption, twitterOption, githubOption]
+      : [googleOption, appleOption, twitterOption, githubOption]),
+    ...(microsoftSignInAvailable() ? [microsoftOption] : []),
+  ]
 
   const isWaitingOnBrowser = (loadingKey: string) =>
     socialProviderLoading() === `${loadingKey}-browser`
