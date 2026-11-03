@@ -37,6 +37,7 @@ import {
   discardSimulatorRequest,
   finishSimulatorRequest,
 } from "./simulatorLatency"
+import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -1496,8 +1497,6 @@ const getArtifactIdFromPath = (path: string) => {
   const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/?]+)/)
   return match ? decodeURIComponent(match[1]) : ""
 }
-
-const handlePattern = /^[a-zA-Z0-9_]{3,20}$/
 
 const reservedSimulatorHandles = new Set([
   "admin",

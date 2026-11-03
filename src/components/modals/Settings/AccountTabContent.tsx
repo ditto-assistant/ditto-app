@@ -34,7 +34,12 @@ import {
   AI_DATA_CONSENT_VERSION,
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
-import { setDittoHandle, validateDittoHandle } from "@/api/handle"
+import {
+  HANDLE_MAX_LENGTH,
+  handleFromInput,
+  setDittoHandle,
+  validateDittoHandle,
+} from "@/api/handle"
 import {
   deleteProfileAvatar,
   updateProfileDetails,
@@ -247,6 +252,16 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     () => [...profileForm.profileDescription].length
   )
   const currentHandle = () => userHandle(baseline())
+  // Checked as the person types, against the same rule the backend applies.
+  // The saved handle is not re-judged, and an empty field is only a problem
+  // when it would clear a handle already claimed.
+  const handleValidation = createMemo(() => {
+    const handle = profileForm.handle.trim()
+    if (handle === currentHandle()) return ""
+    return handle || currentHandle() ? validateDittoHandle(handle, t) : ""
+  })
+  const handleMessage = () => handleError() || handleValidation()
+  let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
   const updateCachedUser = (patch: Partial<User>) => {
@@ -277,10 +292,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       toast.error(t(msg("Both first and last name are required")))
       return
     }
-    const handleValidationMessage =
-      handle || currentHandle() ? validateDittoHandle(handle) : ""
-    if (handleValidationMessage) {
-      toast.error(handleValidationMessage)
+    // The reason is already showing under the field; send the person there.
+    if (handleValidation()) {
+      handleInput?.focus()
       return
     }
     if (descriptionLength() > MAX_PROFILE_DESCRIPTION_LENGTH) {
@@ -463,18 +477,24 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               @
             </span>
             <Input
+              ref={(element) => {
+                handleInput = element
+              }}
               value={profileForm.handle}
               onInput={(event) => {
-                const value = event.currentTarget.value
+                // Drop a typed "@" here so it never counts against the cap.
+                const value = handleFromInput(event.currentTarget.value)
+                if (value !== event.currentTarget.value)
+                  event.currentTarget.value = value
                 setProfileForm((form) => {
                   form.handle = value
                 })
                 setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
-              maxlength={20}
-              aria-invalid={handleError() ? "true" : undefined}
-              aria-describedby={handleError() ? handleErrorId : undefined}
+              maxlength={HANDLE_MAX_LENGTH}
+              aria-invalid={handleMessage() ? "true" : undefined}
+              aria-describedby={handleMessage() ? handleErrorId : undefined}
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
@@ -484,7 +504,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             />
           </div>
           <Show
-            when={handleError()}
+            when={handleMessage()}
             fallback={
               <p class="text-xs text-muted-foreground">
                 <T>Use 3-20 letters, numbers, or underscores.</T>
