@@ -94,14 +94,18 @@ export function isResponseStyleKey(key: string): boolean {
 
 /**
  * Whether a style control fully represents this entry, so it can be left out
- * of the free-form list: one of the control's choices, or a disabled opt-out.
- * Custom text under a style key stays a visible, editable instruction.
+ * of the free-form list: its text is one of the control's choices (enabled,
+ * or a disabled opt-out of that choice). Custom text under a style key, on or
+ * off, stays a visible, editable instruction.
  */
 export function isControlledResponseStyle(extension: Extension): boolean {
   const control = RESPONSE_STYLE_CONTROLS.find(
     (candidate) => candidate.key === extension.key
   )
-  return !!control && responseStyleValue([extension], control) !== "custom"
+  return (
+    !!control &&
+    control.options.some((option) => option.text === extension.text.trim())
+  )
 }
 
 /**

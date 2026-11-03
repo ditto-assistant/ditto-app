@@ -149,6 +149,11 @@ describe("response style (DITTO-2123)", () => {
     expect(
       isControlledResponseStyle(entry("writing.tone", "Talk like a pirate."))
     ).toBe(false)
+    expect(
+      isControlledResponseStyle(
+        entry("writing.tone", "Talk like a pirate.", { enabled: false })
+      )
+    ).toBe(false)
     expect(isControlledResponseStyle(entry("custom.x", "Hi"))).toBe(false)
   })
 })
