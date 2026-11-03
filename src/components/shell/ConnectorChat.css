@@ -2122,7 +2122,9 @@ button.connector-attachment-state {
    makes that overlap tall; the reserve (context chips included, app.css)
    sits above the dock's top. Jump to latest clears both, or the composer
    covers it. */
-.connector-jump-latest {
+/* Two classes so this wins over .chat-jump-latest whatever the stylesheet
+   order. */
+.connector-chat .connector-jump-latest {
   bottom: calc(
     var(--connector-dock-overlap, 0px) + var(--chat-feed-bottom-reserve, 72px) +
       12px

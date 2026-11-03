@@ -162,19 +162,36 @@ describe("ChatScrollController", () => {
     controller.dispose()
   })
 
-  it("registers itself as the active feed controller until disposed", () => {
+  it("registers the main feed's controller until disposed", () => {
     const { el, content } = feed()
-    const controller = createChatScrollController(el, content)
+    const controller = createChatScrollController(el, content, {
+      primary: true,
+    })
     expect(activeChatScrollController()).toBe(controller)
     controller.dispose()
     expect(activeChatScrollController()).toBeNull()
+  })
+
+  it("keeps the main feed's controller while a second scroller comes and goes", () => {
+    const main = feed()
+    const primary = createChatScrollController(main.el, main.content, {
+      primary: true,
+    })
+    const temporary = feed()
+    const second = createChatScrollController(temporary.el, temporary.content)
+    expect(activeChatScrollController()).toBe(primary)
+    second.dispose()
+    expect(activeChatScrollController()).toBe(primary)
+    primary.dispose()
   })
 })
 
 describe("leave-and-return reading position", () => {
   it("hands a mid-history departure back to the same feed, once", () => {
     const { el, content, state, addRow } = feed()
-    const controller = createChatScrollController(el, content)
+    const controller = createChatScrollController(el, content, {
+      primary: true,
+    })
     const row = addRow("r1", () => 1000 + state.top)
     row.dataset.turnKey = "pending-1"
     state.top = -900
@@ -196,7 +213,9 @@ describe("leave-and-return reading position", () => {
 
   it("remembers nothing for a reader at the latest message", () => {
     const { el, content } = feed()
-    const controller = createChatScrollController(el, content)
+    const controller = createChatScrollController(el, content, {
+      primary: true,
+    })
     setActiveChatFeedKey("u:kg:t1")
     rememberChatSurfaceDeparture()
     expect(takeChatSurfaceReturn("u:kg:t1")).toBeNull()
@@ -320,6 +339,28 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
         .getBoundingClientRect().top
     )
     expect(window.__dittoChatScrollWrites?.lift).toBe(1)
+  })
+
+  it("waits for the send's own row instead of lifting the previous turn", () => {
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let previousHeight = 900
+    const previous = latestTurn(content, state, () => previousHeight)
+    previous.dataset.turnKey = "memory:pair-1"
+    const controller = createChatScrollController(el, content)
+    controller.liftLatest("memory:sending-2")
+    resize()
+    // The previous turn is taller than the viewport but is not lifted.
+    expect(state.top).toBe(0)
+    previous.removeAttribute("data-latest-turn")
+    let turnHeight = 300
+    const own = latestTurn(content, state, () => turnHeight)
+    own.dataset.turnKey = "memory:sending-2"
+    turnHeight = 900
+    previousHeight = 0
+    resize()
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
   })
 
   it("never pulls a short turn down and ends on a wheel or Jump to latest", () => {

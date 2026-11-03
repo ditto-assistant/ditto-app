@@ -117,11 +117,23 @@ export function installSimulatorScrollProbe(): void {
       fractionFromTop: metrics.maxScroll > 0 ? fromTop / metrics.maxScroll : 0,
       wasAtBottom: metrics.atLatest,
       wasAtTop: metrics.maxScroll > 0 && fromTop <= 2,
+      // The anchor row's TOP edge below the viewport top, as before the
+      // column-reverse feed: a row that grows while its top moves must not
+      // read as still.
       anchor: position.anchor
-        ? {
-            messageId: position.anchor.messageId,
-            offsetTop: el.clientHeight - position.anchor.fromBottom,
-          }
+        ? (() => {
+            const { messageId, fromBottom } = position.anchor!
+            const row = el.querySelector<HTMLElement>(
+              `[data-message-id="${CSS.escape(messageId)}"]`
+            )
+            return {
+              messageId,
+              offsetTop: row
+                ? row.getBoundingClientRect().top -
+                  el.getBoundingClientRect().top
+                : el.clientHeight - fromBottom,
+            }
+          })()
         : undefined,
       visibleMessageIds: visibleRows(el)
         .map((row) => row.dataset.messageId)

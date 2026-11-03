@@ -419,10 +419,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   // A reply that is still pending already renders its parts renderer (empty),
   // so its footer lives there from the first frame rather than moving in
-  // when the first part arrives.
+  // when the first part arrives. The renderer only mounts with outputParts.
   const usesRendererFooter = () =>
     !props.isUser &&
-    ((props.outputParts?.length ?? 0) > 0 || !!props.isOptimistic) &&
+    ((props.outputParts?.length ?? 0) > 0 ||
+      (!!props.outputParts && !!props.isOptimistic)) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&

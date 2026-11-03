@@ -841,10 +841,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // A send from this device: reserve the viewport for the new turn, bring the
   // reader to the latest message (one write, and none when already there),
   // and hold the prompt at the top while the reply grows below it (Lifted).
-  const settleLocalSend = () => {
+  const settleLocalSend = (turnID: string) => {
     setReserveLatestTurn(true)
     feedScroll?.toLatest({ reason: "send" })
-    feedScroll?.liftLatest()
+    feedScroll?.liftLatest(turnRowKey(turnID))
   }
 
   // The turn (by render key: the id it was first drawn with) the last local
@@ -871,7 +871,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (activeCodeTask()) return
       setMainSurface("chat")
       settledForTurnKey = messageRenderKey(sendingId)
-      settleLocalSend()
+      settleLocalSend(sendingId)
     }
   )
 
@@ -893,23 +893,28 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           localSend: streamingAssistant()?.localSend,
           composerFocused: isComposerFocused(),
         })
+        // Before the scroll owner exists the localSend effect below
+        // settles the turn once it does.
         if (
           !isRemote &&
           slide &&
+          feedScrollReady() &&
           !activeCodeTask() &&
           !alreadySettled(pendingId)
         ) {
           settledForTurnKey = messageRenderKey(pendingId)
-          settleLocalSend()
+          settleLocalSend(pendingId)
         }
       }
     }
   )
 
   // The socket can announce a turn before the send's own acknowledgement
-  // marks it as sent from here; settle it when the mark arrives.
+  // marks it as sent from here; settle it when the mark arrives (or when the
+  // scroll owner does, if the mark came first).
   createEffect(
     () => {
+      if (!feedScrollReady()) return undefined
       const assistant = streamingAssistant()
       return assistant?.localSend ? assistant.pendingMessageId : undefined
     },
@@ -917,7 +922,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (!pendingId || alreadySettled(pendingId)) return
       if (activeCodeTask()) return
       settledForTurnKey = messageRenderKey(pendingId)
-      settleLocalSend()
+      settleLocalSend(pendingId)
     },
     { defer: true }
   )

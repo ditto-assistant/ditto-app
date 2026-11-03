@@ -85,6 +85,9 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
   onSettled(() => {
     controller = createChatScrollController(scrollRef, contentRef, {
       reducedMotion: () => prefersReducedMotion() === true,
+      // Only the main feed resumes a reading position, so only it is the
+      // primary controller a surface departure saves.
+      primary: !!props.resumeReadingPosition,
     })
     props.onController?.(controller)
     flushOpen()

@@ -58,9 +58,37 @@ export const touchCanScroll = (
 export const isNativeDragControl = (target: EventTarget | null): boolean =>
   target instanceof Element && !!target.closest('input[type="range"], select')
 
+const NON_TEXT_INPUTS = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+])
+
+/** A field that brings up the keyboard has focus. */
+const editableFocused = (): boolean => {
+  const active = document.activeElement
+  if (!(active instanceof HTMLElement)) return false
+  if (active.isContentEditable || active instanceof HTMLTextAreaElement)
+    return true
+  return active instanceof HTMLInputElement && !NON_TEXT_INPUTS.has(active.type)
+}
+
+// A pinch zoom shrinks the visual viewport too, so the height gap alone is
+// not a keyboard: without a focused field the reader is panning a zoom.
 const keyboardOpen = (): boolean => {
   const vv = window.visualViewport
-  return !!vv && window.innerHeight - vv.height > KEYBOARD_THRESHOLD_PX
+  return (
+    !!vv &&
+    editableFocused() &&
+    window.innerHeight - vv.height > KEYBOARD_THRESHOLD_PX
+  )
 }
 
 /** Install the guard; returns its cleanup. Call only for iOS Safari. */

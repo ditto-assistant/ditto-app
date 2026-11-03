@@ -175,7 +175,7 @@ export function installIOSViewportModel(
     window.removeEventListener(MOBILE_KEYBOARD_DISMISSED_EVENT, onDismissed)
     if (frame !== undefined) cancelAnimationFrame(frame)
     frame = undefined
-    body.classList.remove("ios-keyboard-open")
+    body.classList.remove("ios-keyboard-open", "kb-open")
     root.style.removeProperty("--ios-keyboard-height")
     root.style.removeProperty("--ios-visual-viewport-height")
     root.style.removeProperty("--ios-visual-viewport-offset-top")

@@ -262,7 +262,12 @@ export interface ChatScrollController {
    * Lifted: keep the latest turn's prompt at the top of the feed while its
    * reply grows below it, until the reader scrolls or asks to move.
    */
-  liftLatest: () => void
+  /**
+   * Hold the latest turn at the top while it grows. `turnKey` is that turn's
+   * `data-turn-key`: until a row with it holds the latest slot, the lift
+   * waits rather than binding the previous turn.
+   */
+  liftLatest: (turnKey?: string) => void
   /** Whether a send's turn is being held at the top (for tests and captures). */
   isLifted: () => boolean
   capture: () => ChatScrollPosition
@@ -273,6 +278,13 @@ export interface ChatScrollController {
 
 interface ControllerOptions {
   reducedMotion?: () => boolean
+  /**
+   * The main transcript's controller: the one a surface departure saves
+   * under the active feed key. A second scroller (the temporary chat) is
+   * registered too, so revealElement reaches it, but never stands in for
+   * the main feed.
+   */
+  primary?: boolean
 }
 
 export interface RevealOptions {
@@ -286,10 +298,11 @@ const supportsNativeAnchoring = () =>
   typeof CSS.supports === "function" &&
   CSS.supports("overflow-anchor", "auto")
 
-let activeController: ChatScrollController | null = null
+const liveControllers = new Set<ChatScrollController>()
+let primaryController: ChatScrollController | null = null
 
-/** The mounted feed's controller, if any. */
-export const activeChatScrollController = () => activeController
+/** The main feed's controller, if mounted. */
+export const activeChatScrollController = () => primaryController
 
 export function createChatScrollController(
   element: HTMLElement,
@@ -326,7 +339,7 @@ export function createChatScrollController(
      is answered here, before paint, by scrolling up by exactly that much.
      A finger, wheel, key or pointer on the feed ends it, as does any other
      request (Jump to latest, a thread opening, a restore). */
-  let lifted: { row: HTMLElement | null } | null = null
+  let lifted: { row: HTMLElement | null; turnKey?: string } | null = null
   let liftObserver: ResizeObserver | undefined
   const endLift = () => {
     lifted = null
@@ -338,6 +351,9 @@ export function createChatScrollController(
         ? lifted.row
         : content.querySelector<HTMLElement>(LATEST_TURN_SELECTOR)
     if (!row) return
+    // The send's own row is not drawn yet: wait for it.
+    if (!lifted.row && lifted.turnKey && row.dataset.turnKey !== lifted.turnKey)
+      return
     // A newer turn took over the latest slot (another device's message, say):
     // that is not the turn this device lifted.
     if (lifted.row && row !== lifted.row) return endLift()
@@ -464,8 +480,8 @@ export function createChatScrollController(
       write(top, "reveal", shouldSmooth(top, smooth))
       rememberFallbackAnchor()
     },
-    liftLatest: () => {
-      lifted = { row: null }
+    liftLatest: (turnKey) => {
+      lifted = { row: null, turnKey }
       if (!liftObserver && typeof ResizeObserver !== "undefined") {
         liftObserver = new ResizeObserver(holdLift)
         liftObserver.observe(content)
@@ -521,11 +537,13 @@ export function createChatScrollController(
       liftObserver?.disconnect()
       for (const type of userMoves)
         element.removeEventListener(type, onUserMove)
-      if (activeController === controller) activeController = null
+      liveControllers.delete(controller)
+      if (primaryController === controller) primaryController = null
     },
   }
 
-  activeController = controller
+  liveControllers.add(controller)
+  if (options.primary) primaryController = controller
   return controller
 }
 
@@ -538,8 +556,10 @@ export const revealElement = (
   target: HTMLElement,
   options: RevealOptions = {}
 ): void => {
-  const controller = activeController
-  if (controller?.element.contains(target)) {
+  const controller = [...liveControllers].find((live) =>
+    live.element.contains(target)
+  )
+  if (controller) {
     controller.reveal(target, options)
     return
   }
@@ -583,7 +603,7 @@ export const setActiveChatFeedKey = (key: string | null) => {
 /** Must run synchronously before the surface signal changes. */
 export const rememberChatSurfaceDeparture = () => {
   const key = activeChatFeedKey
-  const controller = activeController
+  const controller = primaryController
   if (key === null || !controller || !controller.element.isConnected) {
     chatSurfaceReturn = null
     return
