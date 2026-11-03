@@ -18,6 +18,7 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   EmailAuthProvider,
+  getAdditionalUserInfo,
   getAuth,
   GithubAuthProvider,
   GoogleAuthProvider,
@@ -55,6 +56,13 @@ vi.mock("@/lib/firebase", () => ({
   getActiveAccountID: () => "default",
 }))
 
+vi.mock("@/api/getUser", async () => {
+  const { DittoHTTPError } = await import("@/types/errors")
+  return {
+    getUserForAuth: async () => ({ err: new DittoHTTPError(404, "not found") }),
+  }
+})
+
 vi.mock("@capacitor/core", () => ({
   Capacitor: { isNativePlatform: () => false, getPlatform: () => "web" },
 }))
@@ -67,6 +75,8 @@ const reachable = await fetch(
 
 const { changePassword, createPassword, ReauthCancelledError } =
   await import("./authCredentials")
+const { prepareGitHubRecovery, removeUnprovisionedGitHubIdentity } =
+  await import("./githubUnprovisionedRecovery")
 
 /** A federated sign-in the emulator accepts without any real Google account. */
 async function signInWithSyntheticGoogle(email: string, sub: string) {
@@ -188,6 +198,35 @@ describe.skipIf(!reachable)(
           (provider) => provider.providerId === "github.com"
         )
       ).toBe(false)
+    })
+
+    it("releases a new no-email GitHub identity after explicit cleanup so an existing account can link it", async () => {
+      const credential = GithubAuthProvider.credential(
+        JSON.stringify({ sub: `github-no-email-${unique()}` })
+      )
+      const created = await signInWithCredential(auth, credential)
+      expect(getAdditionalUserInfo(created)?.isNewUser).toBe(true)
+      expect(created.user.email).toBeNull()
+      const grant = await prepareGitHubRecovery(created, "default", auth)
+      expect(grant).not.toBeNull()
+      await signOut(auth)
+      const existing = await createUserWithEmailAndPassword(
+        auth,
+        `existing-${unique()}@example.com`,
+        "original-password"
+      )
+      await expect(
+        linkWithCredential(existing.user, credential)
+      ).rejects.toMatchObject({ code: "auth/credential-already-in-use" })
+      await signOut(auth)
+      await removeUnprovisionedGitHubIdentity(grant!)
+      await signInWithEmailAndPassword(
+        auth,
+        existing.user.email!,
+        "original-password"
+      )
+      const linked = await linkWithCredential(auth.currentUser!, credential)
+      expect(linked.user.uid).toBe(existing.user.uid)
     })
 
     // ---------------------------------------------------------------------

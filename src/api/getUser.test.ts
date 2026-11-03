@@ -14,7 +14,8 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 // Imports (after mocks)
 // ============================================================================
 
-import { getUser, UserSchema } from "./getUser"
+import { getUser, getUserForAuth, UserSchema } from "./getUser"
+import type { User as FirebaseUser } from "firebase/auth"
 import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 
 // ============================================================================
@@ -670,4 +671,14 @@ describe("getUser", () => {
 
     await expect(getUser()).rejects.toThrow("Network error")
   })
+})
+
+it("binds the recovery profile lookup to the supplied Firebase user without caching", async () => {
+  const user = { uid: "candidate" } as FirebaseUser
+  mockFetchDittoAPI.mockResolvedValueOnce({ err: new Error("not found") })
+  await getUserForAuth(user)
+  const [url, schema, options] = mockFetchDittoAPI.mock.calls.at(-1)!
+  expect(url("candidate")).toBe("/api/v2/users/candidate")
+  expect(schema).toBe(UserSchema)
+  expect(options).toEqual({ user, cache: "no-store" })
 })
