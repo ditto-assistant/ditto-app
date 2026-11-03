@@ -41845,6 +41845,62 @@
     "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": {
       "hash": "4b7886a55e0737f3",
       "source": "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup."
+    },
+    "Couldn’t load this chat’s files.": {
+      "hash": "dcb0645a5eef967a",
+      "source": "Couldn’t load this chat’s files."
+    },
+    "Couldn’t load this chat’s media.": {
+      "hash": "0c2e3c41d2570c24",
+      "source": "Couldn’t load this chat’s media."
+    },
+    "Files sent in this chat will appear here.": {
+      "hash": "0e1cd217c4345c0d",
+      "source": "Files sent in this chat will appear here."
+    },
+    "Images sent in this chat will appear here.": {
+      "hash": "9e2b5d4593e420f3",
+      "source": "Images sent in this chat will appear here."
+    },
+    "Loading files…": {
+      "hash": "4aed40d2ff15066d",
+      "source": "Loading files…"
+    },
+    "Loading media…": {
+      "hash": "07a23e03ef5456be",
+      "source": "Loading media…"
+    },
+    "Media": {
+      "hash": "d357175cfe8978d3",
+      "source": "Media"
+    },
+    "Messages": {
+      "hash": "04d7b48339271ea6",
+      "source": "Messages"
+    },
+    "No messages match.": {
+      "hash": "d4b9708041aaf9ca",
+      "source": "No messages match."
+    },
+    "Open Chat details from the chat header to search messages in the current conversation and browse its images and files. Select a result to jump to the matching message.": {
+      "hash": "6f9e7647ea6c4dea",
+      "source": "Open Chat details from the chat header to search messages in the current conversation and browse its images and files. Select a result to jump to the matching message."
+    },
+    "Search messages and browse shared files": {
+      "hash": "8c6f1d13b6aa8192",
+      "source": "Search messages and browse shared files"
+    },
+    "Search older messages": {
+      "hash": "f654bab0e6fd97bb",
+      "source": "Search older messages"
+    },
+    "Search this chat": {
+      "hash": "69e92d66c46554a3",
+      "source": "Search this chat"
+    },
+    "Type to search the messages in this chat.": {
+      "hash": "ae16748f25e02dc2",
+      "source": "Type to search the messages in this chat."
     }
   }
 }
