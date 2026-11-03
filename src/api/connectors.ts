@@ -491,7 +491,8 @@ export function backfillWhatsAppThread(
  */
 export async function fetchConnectorAttachment(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  failure?: (response: Response) => Promise<Error>
 ): Promise<Result<Blob>> {
   if (!url.startsWith("/api/")) {
     return { err: new Error("Invalid attachment URL") }
@@ -499,6 +500,7 @@ export async function fetchConnectorAttachment(
   try {
     const response = await fetchWithDittoHeaders(() => url, { signal })
     if (!response.ok) {
+      if (failure) return { err: await failure(response) }
       let message = "Could not load attachment"
       try {
         const body = (await response.json()) as {
@@ -537,10 +539,29 @@ export async function fetchConnectorAvatar(
   if (typeof url === "function") {
     const { fetchWithDittoHeaders } = await import("@/lib/fetch")
     const response = await fetchWithDittoHeaders(url, { signal })
-    if (!response.ok) return { err: new Error("Could not load avatar") }
+    if (!response.ok) return { err: await avatarFailure(response) }
     return { ok: await response.blob() }
   }
-  return fetchConnectorAttachment(url, signal)
+  return fetchConnectorAttachment(url, signal, avatarFailure)
+}
+
+/**
+ * The backend's definitive "this conversation has no photo you may see"
+ * answer (a 404 with code `no_avatar`). It is not a transient failure: callers
+ * keep their fallback and stop asking for the rest of the session.
+ */
+export const ErrorConnectorAvatarMissing = new Error("No avatar")
+
+async function avatarFailure(response: Response): Promise<Error> {
+  if (response.status === 404) {
+    try {
+      const body = (await response.json()) as { code?: string }
+      if (body.code === "no_avatar") return ErrorConnectorAvatarMissing
+    } catch {
+      // A proxy 404 without the backend's body is not a definitive answer.
+    }
+  }
+  return new Error("Could not load avatar")
 }
 
 // Files a single send may carry, mirroring the backend's own caps. The size

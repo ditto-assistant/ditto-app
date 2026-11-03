@@ -4,9 +4,13 @@ import { useConnectorAvatar } from "./useConnectorAvatar"
 
 const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
+  missing: new Error("No avatar"),
 }))
 
-vi.mock("@/api/connectors", () => ({ fetchConnectorAvatar: mocks.fetch }))
+vi.mock("@/api/connectors", () => ({
+  fetchConnectorAvatar: mocks.fetch,
+  ErrorConnectorAvatarMissing: mocks.missing,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "avatar-test-user" }) }),
 }))
@@ -116,5 +120,64 @@ describe("useConnectorAvatar", () => {
     expect(screen.getByText("blob:full-photo")).toBeTruthy()
     expect(createURL).toHaveBeenCalledTimes(2)
     expect(revokeURL).toHaveBeenCalledWith("blob:thumbnail")
+  })
+
+  it("asks for a photo the backend says is missing once per session", async () => {
+    vi.useFakeTimers()
+    mocks.fetch.mockResolvedValue({ err: mocks.missing })
+    const Photo = () => {
+      const src = useConnectorAvatar(
+        () =>
+          "/api/v5/users/avatar-test-user/connectors/whatsapp/avatars/group:missing"
+      )
+      return <span>{src() ?? "initials"}</span>
+    }
+    const rows = () => (
+      <>
+        <Photo />
+        <Photo />
+        <Photo />
+        <Photo />
+        <Photo />
+      </>
+    )
+    const first = render(rows)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getAllByText("initials")).toHaveLength(5)
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+
+    // Revalidation, remounts and idle eviction all keep the answer.
+    await vi.advanceTimersByTimeAsync(10 * 65_000)
+    first.unmount()
+    await vi.advanceTimersByTimeAsync(6 * 60_000)
+    for (let i = 0; i < 5; i++) {
+      const again = render(rows)
+      await vi.advanceTimersByTimeAsync(65_000)
+      expect(screen.getAllByText("initials")).toHaveLength(5)
+      again.unmount()
+    }
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it("revalidates a loaded photo on the caller's interval", async () => {
+    vi.useFakeTimers()
+    mockDigest()
+    mocks.fetch.mockResolvedValue({ ok: new Blob(["photo"]) })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:hourly-avatar")
+    const Photo = () => {
+      const src = useConnectorAvatar(
+        () =>
+          "/api/v5/users/avatar-test-user/connectors/whatsapp/avatars/dm:hourly",
+        { revalidateMs: 60 * 60_000 }
+      )
+      return <span>{src() ?? "initials"}</span>
+    }
+    render(() => <Photo />)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByText("blob:hourly-avatar")).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(59 * 60_000)
+    expect(mocks.fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2 * 60_000)
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
   })
 })
