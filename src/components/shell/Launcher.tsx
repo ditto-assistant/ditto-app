@@ -24,6 +24,7 @@ import { BrandIcon, type IconName } from "./Brand"
 import { destinationIcon } from "./MobileNavigation"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
   setSidebarDrill,
   type SidebarDrill,
   useAgentPaneDirectory,
@@ -76,7 +77,11 @@ export default function Launcher(props: {
       surfaces.openPrimary("chats")
     setSidebarDrill(next)
   }
-  const clientName = (agent: ChatAgent) => agent.name || t(msg("Coding client"))
+  // An inbox made before DITTO-2192 is still titled "MCP Inbox".
+  const clientName = (agent: ChatAgent) =>
+    isOtherAppsContainer(agent)
+      ? t(msg("Other apps"))
+      : agent.name || t(msg("Coding client"))
 
   const Cell = (cell: {
     label: string

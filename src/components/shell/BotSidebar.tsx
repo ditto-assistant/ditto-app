@@ -42,6 +42,7 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
   PERSONAL_MAIN_AGENT,
   recentThreadsByAgent,
   setSidebarDrill,
@@ -912,6 +913,7 @@ function BotThreads(props: {
   }
   const title = () => {
     const current = agent()
+    if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
