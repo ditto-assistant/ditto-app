@@ -136,6 +136,10 @@ export const ConsentContextSchema = z.object({
   trusted: z.boolean().default(false),
   visibility: z.string().optional(),
   ownerName: z.string().optional(),
+  // Whether the client may also connect other accounts: false for an app
+  // signing someone in or an app id used as the client. Absent on older
+  // backends, which still refuse those links themselves.
+  canLinkAccounts: z.boolean().optional(),
 })
 
 export type ConsentContext = z.infer<typeof ConsentContextSchema>

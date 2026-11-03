@@ -65,6 +65,7 @@ const mocks = vi.hoisted(() => ({
     trusted: boolean
     visibility?: string
     ownerName?: string
+    canLinkAccounts?: boolean
   },
   params: {
     client_id: "example-app",
@@ -1764,6 +1765,25 @@ describe("OAuth consent connecting several accounts", () => {
 
   it("offers it whatever the feature flags say", async () => {
     mocks.features = {}
+    render(withQuery(() => <OAuthConsent />))
+    expect(
+      await screen.findByRole("checkbox", { name: /Work User/ })
+    ).toBeInTheDocument()
+  })
+
+  it("follows the backend on whether this client may link accounts", async () => {
+    // An app id (here a graph's) used as the OAuth client: not a registered
+    // app, yet the backend refuses to link accounts through it.
+    mocks.params.client_id = "acme-graph-client"
+    mocks.params.redirect_uri = "https://graph.acme.test/callback"
+    const base = { isApp: false, allowed: true, member: false, external: false, trusted: false }
+    mocks.context = { ...base, canLinkAccounts: false }
+    const refused = render(withQuery(() => <OAuthConsent />))
+    await screen.findByRole("button", { name: "Continue" })
+    expect(screen.queryByTestId("oauth-link-accounts")).toBeNull()
+    refused.unmount()
+
+    mocks.context = { ...base, canLinkAccounts: true }
     render(withQuery(() => <OAuthConsent />))
     expect(
       await screen.findByRole("checkbox", { name: /Work User/ })
