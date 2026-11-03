@@ -64,7 +64,7 @@ export function parseMicrosoftHandoffPayload(raw: string): string | null {
  */
 export async function exchangeMicrosoftSignIn(
   firebaseIdToken: string
-): Promise<string> {
+): Promise<{ userID: string; customToken: string }> {
   const response = await fetch(
     `${getAPIBaseURL()}/api/v5/auth/provider-handoff`,
     {
@@ -80,9 +80,17 @@ export async function exchangeMicrosoftSignIn(
       `Microsoft sign-in could not be completed (status ${response.status}).`
     )
   }
-  const body = (await response.json()) as { customToken?: unknown }
-  if (typeof body.customToken !== "string" || !body.customToken) {
+  const body = (await response.json()) as {
+    userID?: unknown
+    customToken?: unknown
+  }
+  if (
+    typeof body.customToken !== "string" ||
+    !body.customToken ||
+    typeof body.userID !== "string" ||
+    !body.userID
+  ) {
     throw new Error("Microsoft sign-in returned no session.")
   }
-  return body.customToken
+  return { userID: body.userID, customToken: body.customToken }
 }

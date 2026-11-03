@@ -5,6 +5,7 @@ import {
   reauthenticateWithPopup,
   sendEmailVerification,
   sendPasswordResetEmail,
+  signInWithCustomToken,
   updatePassword,
   type User,
   verifyBeforeUpdateEmail,
@@ -20,10 +21,13 @@ import {
   acquireNativeOAuthCredential,
   type FederatedProviderID,
   isFederatedProviderID,
+  nativeMicrosoftIdToken,
+  PROVIDER_MICROSOFT,
   providerLabel,
   resetNativeAuthBridge,
   webProviderFor,
 } from "@/lib/authProviders"
+import { exchangeMicrosoftSignIn } from "@/lib/microsoftSignIn"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import { remintActiveSession } from "@/lib/sharedSession"
@@ -122,11 +126,35 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   // session behind.
   await resetNativeAuthBridge()
   try {
+    if (input.providerID === PROVIDER_MICROSOFT) {
+      await reauthenticateNativeMicrosoft(user)
+      return
+    }
     const credential = await acquireNativeOAuthCredential(input.providerID)
     await reauthenticateWithCredential(user, credential)
   } finally {
     await resetNativeAuthBridge()
   }
+}
+
+/**
+ * Firebase has no native Microsoft credential to re-authenticate with, so this
+ * signs the same account in again with a custom token from a fresh Microsoft
+ * sign-in. That gives the active account a recent sign-in, which is all
+ * re-authentication proves; `withReauth` re-reads the current user afterwards.
+ * A Microsoft account that belongs to another Ditto user is refused before
+ * anything is signed in.
+ */
+async function reauthenticateNativeMicrosoft(user: User): Promise<void> {
+  const idToken = await nativeMicrosoftIdToken()
+  const { userID, customToken } = await exchangeMicrosoftSignIn(idToken)
+  if (userID !== user.uid) {
+    throw Object.assign(
+      new Error("That Microsoft account belongs to a different user"),
+      { code: "auth/user-mismatch" }
+    )
+  }
+  await signInWithCustomToken(getActiveAuth(), customToken)
 }
 
 /**

@@ -85,12 +85,13 @@ import {
 import {
   exchangeMicrosoftSignIn,
   isMicrosoftSignInEnabled,
-  MICROSOFT_CUSTOM_PARAMETERS,
-  MICROSOFT_SCOPES,
   microsoftProvider,
   parseMicrosoftHandoffPayload,
 } from "@/lib/microsoftSignIn"
-import { resetNativeAuthBridge } from "@/lib/authProviders"
+import {
+  nativeMicrosoftIdToken,
+  resetNativeAuthBridge,
+} from "@/lib/authProviders"
 import { getPlatformInfo } from "@/lib/platform"
 import { previewEnvironmentID } from "@/lib/previewEnvironment"
 import { cn } from "@/lib/utils"
@@ -453,6 +454,10 @@ const Login = () => {
         setVerificationMessage(VERIFICATION_MESSAGES.EMAIL_NOT_VERIFIED)
         return
       }
+      if (pendingMicrosoftLink()) {
+        setPendingMicrosoftLink(false)
+        offerMicrosoftLink(user)
+      }
 
       track("login", { method: "email" })
       // The navigation will be handled by the createEffect hook
@@ -707,7 +712,11 @@ const Login = () => {
       action: {
         label: t(msg("Link Microsoft")),
         onClick: () => {
-          void linkWithPopup(user, microsoftProvider()).then(
+          // The offer outlives the sign-in by a while; link only the account
+          // that is still signed in here.
+          const currentUser = auth.currentUser
+          if (!currentUser || currentUser.uid !== user.uid) return
+          void linkWithPopup(currentUser, microsoftProvider()).then(
             () => toast.success(t(msg("Microsoft account linked."))),
             (error: unknown) => {
               if (
@@ -895,7 +904,7 @@ const Login = () => {
           if (!result.microsoftIdToken) {
             throw new Error("The browser returned an unreadable credential.")
           }
-          const customToken = await exchangeMicrosoftSignIn(
+          const { customToken } = await exchangeMicrosoftSignIn(
             result.microsoftIdToken
           )
           const { user } = await signInWithCustomToken(auth, customToken)
@@ -1114,20 +1123,8 @@ const Login = () => {
     setSocialProviderLoading("microsoft")
     try {
       await resetNativeAuthBridge()
-      await FirebaseAuthentication.signInWithMicrosoft({
-        skipNativeAuth: false,
-        scopes: [...MICROSOFT_SCOPES],
-        customParameters: Object.entries(MICROSOFT_CUSTOM_PARAMETERS).map(
-          ([key, value]) => ({ key, value })
-        ),
-      })
-      const { token } = await FirebaseAuthentication.getIdToken()
-      if (!token) {
-        throw new Error(
-          "Microsoft sign-in failed: the native sign-in returned no ID token."
-        )
-      }
-      const customToken = await exchangeMicrosoftSignIn(token)
+      const token = await nativeMicrosoftIdToken()
+      const { customToken } = await exchangeMicrosoftSignIn(token)
       const { user } = await signInWithCustomToken(auth, customToken)
       await handlePostSocialSignIn(user, "microsoft")
     } catch (error) {

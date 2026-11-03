@@ -8,7 +8,12 @@ import {
   OAuthProvider,
   TwitterAuthProvider,
 } from "firebase/auth"
-import { MICROSOFT_PROVIDER_ID, microsoftProvider } from "@/lib/microsoftSignIn"
+import {
+  MICROSOFT_CUSTOM_PARAMETERS,
+  MICROSOFT_PROVIDER_ID,
+  MICROSOFT_SCOPES,
+  microsoftProvider,
+} from "@/lib/microsoftSignIn"
 
 export const PROVIDER_GOOGLE = "google.com"
 export const PROVIDER_APPLE = "apple.com"
@@ -97,8 +102,8 @@ function missingCredentialError(providerID: FederatedProviderID): Error {
  * native sign-in completes, Twitter is OAuth 1.0a and needs the token *and* its
  * secret, and Apple needs the raw nonce alongside the ID token. Microsoft has
  * no such credential: Firebase refuses Microsoft OAuth credentials in
- * `signInWithCredential` and the reauthenticate/link calls built on it, so a
- * native Microsoft account re-authenticates with its password or on the web.
+ * `signInWithCredential` and the reauthenticate/link calls built on it, so
+ * native Microsoft goes through `nativeMicrosoftIdToken` instead.
  */
 export async function acquireNativeOAuthCredential(
   providerID: FederatedProviderID
@@ -145,4 +150,22 @@ export async function acquireNativeOAuthCredential(
     case PROVIDER_MICROSOFT:
       throw missingCredentialError(providerID)
   }
+}
+
+/**
+ * Signs in with Microsoft through the native SDK and returns that sign-in's
+ * Firebase ID token, for `exchangeMicrosoftSignIn`. The native session exists
+ * only to produce the token; callers reset the bridge afterwards.
+ */
+export async function nativeMicrosoftIdToken(): Promise<string> {
+  await FirebaseAuthentication.signInWithMicrosoft({
+    skipNativeAuth: false,
+    scopes: [...MICROSOFT_SCOPES],
+    customParameters: Object.entries(MICROSOFT_CUSTOM_PARAMETERS).map(
+      ([key, value]) => ({ key, value })
+    ),
+  })
+  const { token } = await FirebaseAuthentication.getIdToken()
+  if (!token) throw missingCredentialError(PROVIDER_MICROSOFT)
+  return token
 }
