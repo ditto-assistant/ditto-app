@@ -125,7 +125,10 @@ import {
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  AccessibleKnowledgeGraphsContext,
+  useAccessibleKnowledgeGraphs,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
@@ -1877,58 +1880,62 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                             the same boundary where the reader encounters it. */}
                         {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
                         {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                        <MessagesList
-                          reserveLatestTurn={reserveLatestTurn()}
-                          messages={chatDisplayMessages()}
-                          failedPrompts={failedPrompts()}
-                          streamingAssistant={streamingAssistant()}
-                          userAvatarSrc={userAvatarSrc()}
-                          ownerName={ownerName()}
-                          resolveSender={resolveSenderTag()}
-                          actorUID={authUser()?.uid}
-                          kgID={activeKgID()}
-                          canModerate={canModerateActiveGraph()}
-                          genUIEnabled={genUIEnabled()}
-                          workflowFromChat={workflowFromChatEnabled()}
-                          workflowSuggestions={
-                            workflowFromChatEnabled() &&
-                            workflowSuggestionsEnabled()
-                          }
-                          sessionId={activeAgentID()}
-                          isStreaming={!!streamingAssistant()}
-                          isSummarizing={liveMode.isSummarizing()}
-                          compactions={
-                            hasMobileCompactionDrawer()
-                              ? []
-                              : threadCompaction.entries()
-                          }
-                          liveCompaction={
-                            hasMobileCompactionDrawer()
-                              ? null
-                              : threadCompaction.live()
-                          }
-                          hasEarlierMessages={
-                            conversationHistory.hasNextPage() ||
-                            conversationHistory.hasUnrevealedPages()
-                          }
-                          movingConversationPairId={moveConversation.movingPairId()}
-                          queuedConversationPairId={queuedMove()?.id ?? null}
-                          onMoveConversation={moveConversationFrom}
-                          movedFrom={movedFrom()}
-                          foldedThreads={foldedThreads()}
-                          onOpenFoldedThread={openFoldedThread}
-                          foldedThreadOrigin={foldedThreadOrigin() !== null}
-                          onBackToMainChat={backToMainChat}
-                          movingConversationBack={moveConversation.movingBack()}
-                          onMoveConversationBack={() =>
-                            void moveConversation.moveBack()
-                          }
-                          retryAvailable={chatSocket.supports(
-                            CHAT_FAILED_TURN_RETRY_CAPABILITY
-                          )}
-                          onRetryFailed={retryFailedPrompt}
-                          onDismissFailed={dismissFailedPrompt}
-                        />
+                        <AccessibleKnowledgeGraphsContext
+                          value={accessibleGraphs}
+                        >
+                          <MessagesList
+                            reserveLatestTurn={reserveLatestTurn()}
+                            messages={chatDisplayMessages()}
+                            failedPrompts={failedPrompts()}
+                            streamingAssistant={streamingAssistant()}
+                            userAvatarSrc={userAvatarSrc()}
+                            ownerName={ownerName()}
+                            resolveSender={resolveSenderTag()}
+                            actorUID={authUser()?.uid}
+                            kgID={activeKgID()}
+                            canModerate={canModerateActiveGraph()}
+                            genUIEnabled={genUIEnabled()}
+                            workflowFromChat={workflowFromChatEnabled()}
+                            workflowSuggestions={
+                              workflowFromChatEnabled() &&
+                              workflowSuggestionsEnabled()
+                            }
+                            sessionId={activeAgentID()}
+                            isStreaming={!!streamingAssistant()}
+                            isSummarizing={liveMode.isSummarizing()}
+                            compactions={
+                              hasMobileCompactionDrawer()
+                                ? []
+                                : threadCompaction.entries()
+                            }
+                            liveCompaction={
+                              hasMobileCompactionDrawer()
+                                ? null
+                                : threadCompaction.live()
+                            }
+                            hasEarlierMessages={
+                              conversationHistory.hasNextPage() ||
+                              conversationHistory.hasUnrevealedPages()
+                            }
+                            movingConversationPairId={moveConversation.movingPairId()}
+                            queuedConversationPairId={queuedMove()?.id ?? null}
+                            onMoveConversation={moveConversationFrom}
+                            movedFrom={movedFrom()}
+                            foldedThreads={foldedThreads()}
+                            onOpenFoldedThread={openFoldedThread}
+                            foldedThreadOrigin={foldedThreadOrigin() !== null}
+                            onBackToMainChat={backToMainChat}
+                            movingConversationBack={moveConversation.movingBack()}
+                            onMoveConversationBack={() =>
+                              void moveConversation.moveBack()
+                            }
+                            retryAvailable={chatSocket.supports(
+                              CHAT_FAILED_TURN_RETRY_CAPABILITY
+                            )}
+                            onRetryFailed={retryFailedPrompt}
+                            onDismissFailed={dismissFailedPrompt}
+                          />
+                        </AccessibleKnowledgeGraphsContext>
                       </Match>
                     </Switch>
                   </Loading>
