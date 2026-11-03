@@ -12122,9 +12122,11 @@ async function main() {
               throw new Error(
                 `Destination toggle moved when switching modes: ${JSON.stringify(toggleBefore)} -> ${JSON.stringify(after)}`
               )
+            // The private Ditto composer is a card whose action line sits
+            // under its field (DITTO-2180), so the toggle follows the card.
             const input = await page
               .locator(
-                `${CONNECTOR_FIELD}:visible, [data-testid="chat-composer-textarea"]:visible`
+                `${CONNECTOR_FIELD}:visible, .primary-compose-shell .composer-form-body:visible`
               )
               .boundingBox()
             if (!input || after.y < input.y + input.height)
