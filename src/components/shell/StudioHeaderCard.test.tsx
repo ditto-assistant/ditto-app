@@ -192,7 +192,7 @@ function fixture() {
       </div>
       <div class="header-history-deck" data-height="54">
         <div class="header-history-panel" data-active="false">
-          <button>Load older messages</button>
+          <button class="header-history-chip">Load older messages</button>
         </div>
       </div>
       <div class="quick-search is-header">
@@ -455,6 +455,25 @@ describe("shared header card motion lifecycle", () => {
     // it again; reserving its height would move the text in the feed below.
     expect(clearances).toEqual([0, 0, 0, 0, 0])
     expect(runningFor(view.header)).toHaveLength(0)
+  })
+
+  it("does not rescan panels for history button text while still observing deck resizes", async () => {
+    const view = fixture()
+    await view.activate("history")
+    await finishAnimations()
+    const scans = vi.spyOn(view.header, "querySelectorAll")
+    const button = view.header.querySelector(".header-history-chip")!
+    button.append(document.createTextNode(" loading"))
+    await flush()
+    expect(scans).not.toHaveBeenCalled()
+
+    const observer = resizeObservers.find((item) =>
+      item.observed.has(view.drawers.history)
+    )!
+    view.drawers.history.dataset.height = "70"
+    observer.resize(view.drawers.history)
+    await flush()
+    expect(scans).toHaveBeenCalled()
   })
 
   it("observes drawers inserted after mount and retargets when their contents grow", async () => {

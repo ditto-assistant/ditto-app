@@ -220,7 +220,23 @@ export default function StudioHeaderCard() {
     }
     // Mutation callbacks run before paint: the backing and content begin in the
     // same frame. New Suspense children are enrolled in resize observation too.
-    const observer = new MutationObserver(sync)
+    const observer = new MutationObserver((records) => {
+      // Loading older messages changes the history button's label and spinner
+      // repeatedly. Those child mutations cannot select a different panel;
+      // ResizeObserver already handles any resulting deck size change.
+      const onlyHistoryButtonContent = records.every((record) => {
+        if (record.type !== "childList" || !(record.target instanceof Element))
+          return false
+        if (!record.target.closest(".header-history-chip")) return false
+        return [...record.addedNodes, ...record.removedNodes].every(
+          (node) =>
+            !(node instanceof Element) ||
+            (!node.matches(PANEL_SELECTOR) &&
+              !node.querySelector(PANEL_SELECTOR))
+        )
+      })
+      if (!onlyHistoryButtonContent) sync()
+    })
     observer.observe(header, {
       attributes: true,
       attributeFilter: ["data-active", "data-history-layout", "class"],
