@@ -147,7 +147,10 @@ describe("owner-funded org spend controls", () => {
   })
 
   it("explains a payment hold after funding is active", () => {
-    mocks.snapshot = { ...mocks.snapshot!, fundingBlockedReason: "payment_hold" }
+    mocks.snapshot = {
+      ...mocks.snapshot!,
+      fundingBlockedReason: "payment_hold",
+    }
     card()
     expect(screen.getByRole("status")).toHaveTextContent(
       "Contact support to resolve the org's outstanding payment before continuing org work."
