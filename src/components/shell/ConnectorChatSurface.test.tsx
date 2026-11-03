@@ -463,15 +463,8 @@ describe("ConnectorChatSurface title ownership", () => {
 })
 
 describe("ConnectorChatSurface initial scroll", () => {
-  it("publishes a private jump control when the reader moves into history", async () => {
-    const onScrollControlChange = vi.fn()
-    render(() => (
-      <ConnectorChatSurface
-        session={session()}
-        privateMode
-        onScrollControlChange={onScrollControlChange}
-      />
-    ))
+  it("shows a private jump overlay when the reader moves into history", async () => {
+    render(() => <ConnectorChatSurface session={session()} privateMode />)
     const scroller = document.querySelector<HTMLElement>(
       ".connector-chat-scroll"
     )!
@@ -493,18 +486,14 @@ describe("ConnectorChatSurface initial scroll", () => {
     state.top = 200
     fireEvent.scroll(scroller)
     flush()
-    await waitFor(() => {
-      expect(onScrollControlChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ visible: true })
-      )
-    })
+    const jump = await screen.findByTestId("chat-jump-to-latest")
+    // The overlay is not part of the composer deck.
+    expect(jump.closest(".composer-context-deck")).toBeNull()
 
-    onScrollControlChange.mock.lastCall?.[0]?.activate()
+    fireEvent.click(jump)
     expect(state.top).toBe(500)
     await waitFor(() => {
-      expect(onScrollControlChange).toHaveBeenLastCalledWith(
-        expect.objectContaining({ visible: false })
-      )
+      expect(screen.queryByTestId("chat-jump-to-latest")).toBeNull()
     })
   })
 

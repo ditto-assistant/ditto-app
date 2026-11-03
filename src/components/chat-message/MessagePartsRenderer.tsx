@@ -143,10 +143,6 @@ import {
   type SaveAsWorkflowSource,
 } from "./SaveAsWorkflowButton"
 import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
-import {
-  captureChatScrollState,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -987,6 +983,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         shownViewCallIDs.has(part.toolCallResponse?.id ?? "")
     )
 
+    // Keyed by kind and place among parts of that kind, not by raw index: a
+    // saved reply can carry its recalled memories or usage differently from
+    // the stream that drew it (the conversation API returns seed memories as
+    // a field, not a part), and an index key rebuilt every part after the
+    // difference, including the whole rendered answer, as the reply finished.
+    const partKeys: string[] = []
+    const kindCounts: Record<string, number> = {}
+    nonImageParts().forEach((part, index) => {
+      const ordinal = kindCounts[part.type] ?? 0
+      kindCounts[part.type] = ordinal + 1
+      partKeys[index] = `${props.keyPrefix}-${part.type}-${ordinal}`
+    })
+
     nonImageParts().forEach((part, index) => {
       // A disabled experimental result must not leak raw generated JSON into
       // the generic tool log when an old conversation is reopened.
@@ -1023,7 +1032,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         flushActivity()
         items.push({
           type: "part",
-          key: `${props.keyPrefix}-part-${index}`,
+          key: partKeys[index]!,
           part,
           index,
         })
@@ -1037,7 +1046,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       flushActivity()
       items.push({
         type: "part",
-        key: `${props.keyPrefix}-part-${index}`,
+        key: partKeys[index]!,
         part,
         index,
       })
@@ -1098,7 +1107,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
           primary.push({
             type: "part",
-            key: `${props.keyPrefix}-part-${detail.index}`,
+            key: partKeys[detail.index]!,
             part,
             index: detail.index,
           })
@@ -1212,12 +1221,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // Use direct state setter instead of toggle to work correctly with Kobalte's onOpenChange
   const setOpenState = (key: string, isOpen: boolean) => {
-    const snapshot = props.compactAssistant ? captureChatScrollState() : null
     setCollapsedStates((prev) => ({
       ...prev,
       [key]: isOpen,
     }))
-    if (snapshot) restoreReaderScrollAfterLayout(snapshot, { frames: 2 })
   }
 
   const isToolCallDone = (part: ContentV2) =>
@@ -1288,6 +1295,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Orphan results (call missing from this message) keep their own card.
     if (!originToolName) return false
     if (isGenerativeToolResult(part)) return false
+    // Approval cards outside the generative registry (tool approval,
+    // browser action, feedback follow-up) are answered here: absorbed, they
+    // rendered as a JSON "Result" under the call and could not be approved.
+    if (getInteractiveToolResultRecord(part.toolCallResponse?.output))
+      return false
     const { parsedOutput, isStringFallback } = parseToolResultOutput(part)
     if (getToolResultError(parsedOutput, t, originToolName)) return true
     if (originToolName === "artifacts" && !isStringFallback) return false
@@ -1457,6 +1469,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
+  const textPartSource = (part: ContentV2) =>
+    props.isMessageStreaming
+      ? part.content
+      : removeInlineGeneratedImageArtifactLinks(part.content)
+
   const renderPart = (
     part: ContentV2,
     index: number,
@@ -1485,9 +1502,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "text":
         return (
           <MarkdownRenderer math streaming={props.isMessageStreaming}>
-            {props.isMessageStreaming
-              ? part.content
-              : removeInlineGeneratedImageArtifactLinks(part.content)}
+            {textPartSource(part)}
           </MarkdownRenderer>
         )
       // Note: "image" type is handled separately via ImageCarousel/renderSingleImage
@@ -1819,90 +1834,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const imageURL = () => part.content
         const isCompleted = () =>
           !!imageURL() && !imageURL()!.startsWith("data:")
-        let imageScrollSnapshot: ReturnType<typeof captureChatScrollState> =
-          null
-        let imageScrollContainer: HTMLElement | null = null
-        const [imageElement, setImageElement] = createSignal<HTMLImageElement>()
-        const captureImageReaderState = (
-          container: HTMLElement,
-          image: HTMLImageElement
-        ) => {
-          const snapshot = captureChatScrollState(container)
-          const imageRow = image.closest<HTMLElement>(
-            ".message-pair[data-message-id]"
-          )
-          if (
-            !snapshot?.anchor ||
-            !imageRow ||
-            snapshot.anchor.messageId !== imageRow.dataset.messageId
-          )
-            return snapshot
-
-          // The image row may still touch the viewport while the reader has
-          // moved to the next row. Anchor that nearby row before image decode.
-          const rows = Array.from(
-            container.querySelectorAll<HTMLElement>(
-              ".message-pair[data-message-id]"
-            )
-          )
-          const containerTop = container.getBoundingClientRect().top
-          const imageRowIndex = rows.indexOf(imageRow)
-          if (
-            imageRowIndex < 0 ||
-            imageRow.getBoundingClientRect().top >= containerTop + 4
-          )
-            return snapshot
-          const nearbyTopLimit = Math.min(240, container.clientHeight / 3)
-          const nextReader = rows.slice(imageRowIndex + 1).find((row) => {
-            const offsetTop = row.getBoundingClientRect().top - containerTop
-            return offsetTop >= 4 && offsetTop <= nearbyTopLimit
-          })
-          if (!nextReader?.dataset.messageId) return snapshot
-          return {
-            ...snapshot,
-            anchor: {
-              messageId: nextReader.dataset.messageId,
-              offsetTop: nextReader.getBoundingClientRect().top - containerTop,
-            },
-          }
-        }
-        // Image content can mount again after its disclosure is reopened.
-        // Track both the open state and the mounted element so a late load
-        // captures the reader's current feed, not a stale earlier position.
         const getImageOpen = () =>
           collapsedStates()[imageToolResultKey] !== undefined
             ? collapsedStates()[imageToolResultKey]
             : true
-        createEffect(
-          () => ({
-            image: imageElement(),
-            compact: props.compactAssistant,
-            open: getImageOpen(),
-            url: imageURL(),
-          }),
-          ({ image, compact, open, url }) => {
-            if (!compact || !open || !url || !image) return
-            const container = image.closest<HTMLElement>(
-              ".messages-scroll-view"
-            )
-            if (!container) return
-            const refreshSnapshot = () => {
-              if (!image.complete) {
-                imageScrollSnapshot = captureImageReaderState(container, image)
-              }
-            }
-            imageScrollContainer = container
-            refreshSnapshot()
-            container.addEventListener("scroll", refreshSnapshot, {
-              passive: true,
-            })
-            return () => {
-              container.removeEventListener("scroll", refreshSnapshot)
-              imageScrollSnapshot = null
-              imageScrollContainer = null
-            }
-          }
-        )
 
         // Parse metadata JSON from ToolCallResponse with Zod validation
         let metadata: z.infer<typeof CreateImageResultSchema> | null = null
@@ -1985,9 +1920,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   }
                 >
                   <img
-                    ref={(element) => {
-                      setImageElement(element)
-                    }}
                     src={imageURL()!}
                     alt={metadata?.title || t(msg("Generated image"))}
                     role="button"
@@ -1999,22 +1931,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       CHAT_GENERATED_IMAGE_OBJECT_CLASS
                     )}
                     draggable={false}
-                    onLoad={(event) => {
-                      const snapshot = imageScrollSnapshot
-                      const container = imageScrollContainer
-                      const image = event.currentTarget
-                      imageScrollSnapshot = null
-                      if (!snapshot || !container) return
-                      // Load changes image geometry before the next paint. A
-                      // current anchor preserves the reader even when the
-                      // browser provides no native scroll anchoring.
-                      if (!image.isConnected || !container.contains(image))
-                        return
-                      restoreReaderScrollAfterLayout(snapshot, {
-                        container,
-                        frames: 0,
-                      })
-                    }}
                     onKeyDown={(event) => {
                       if (event.key === "Enter" || event.key === " ") {
                         event.preventDefault()
@@ -3604,8 +3520,33 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <RenderedPart part={value.part} index={value.index} />
                 ) : null
               }
+              // A text part is the answer: it keeps ONE MarkdownRenderer for
+              // as long as its slot holds text, reading the latest part's
+              // content. Re-creating it whenever the item object changes (a
+              // finished reply swaps the stream's parts for the saved ones)
+              // rebuilt every rendered block of the reply.
+              const textItem = createMemo(() => {
+                const value = item()
+                return value.type === "part" && value.part.type === "text"
+              })
+              const textSource = () => {
+                const value = item()
+                return value.type === "part" ? textPartSource(value.part) : ""
+              }
               return (
-                <Show when={activity()} fallback={standalonePart()}>
+                <Show
+                  when={activity()}
+                  fallback={
+                    <Show when={textItem()} fallback={standalonePart()}>
+                      <MarkdownRenderer
+                        math
+                        streaming={props.isMessageStreaming}
+                      >
+                        {textSource()}
+                      </MarkdownRenderer>
+                    </Show>
+                  }
+                >
                   {(group) => (
                     <ActivityGroup
                       groupKey={group().key}

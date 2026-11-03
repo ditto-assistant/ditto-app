@@ -95,9 +95,9 @@ import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import type { AutomationWriteSpec } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
-import { holdChatElementInPlace } from "@/lib/chat-scroll"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -577,7 +577,8 @@ export const RecipeApprovalCard: Component<{
     const target = el.querySelector<HTMLElement>(
       "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex='-1'])"
     )
-    el.scrollIntoView?.({ block: "center", behavior: "smooth" })
+    // Cards render inside the feed: its controller is the only scroll writer.
+    revealElement(el, { block: "center", smooth: true })
     target?.focus({ preventScroll: true })
   }
   const setupNeeds = createMemo<SetupNeed[]>(() => {
@@ -772,13 +773,11 @@ export const RecipeApprovalCard: Component<{
   // it is written into the chat history. `edited` is the spec from the card's
   // Edit form, which applies through this same path. Resolves false on failure
   // so the edit form can stay open.
-  let cardRoot: HTMLDivElement | undefined
   const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     if (state() === "applying") return false
     if (state() === "applied") return true
     // The card changes shape twice (Creating…, then the live workflow card)
-    // and the chat refetches: keep it where the person clicked it.
-    if (cardRoot) holdChatElementInPlace(cardRoot, 2_500, { keepRoom: true })
+    // and the chat refetches; the feed's scroll anchoring keeps it in place.
     setState("applying")
     flush()
     try {
@@ -1548,7 +1547,7 @@ export const RecipeApprovalCard: Component<{
   )
 
   return (
-    <div ref={(el) => (cardRoot = el)} data-recipe-proposal-card>
+    <div data-recipe-proposal-card>
       <Show when={appliedCard()} fallback={proposalView}>
         {(card) => (
           <WorkflowCard

@@ -5,11 +5,17 @@ import { closeStreamingMarkdown } from "@/lib/streamingMarkdown"
 import {
   createEffect,
   createMemo,
+  createRenderEffect,
   createSignal,
   For,
   onCleanup,
   Show,
 } from "solid-js"
+import {
+  BlockHtmlCache,
+  patchMarkdownBlocks,
+  type PlacedBlock,
+} from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -759,21 +765,100 @@ const renderedMarkdownPurifyConfig: DOMPurifyConfig = {
   ADD_TAGS: ["semantics", "annotation"],
 }
 
-const renderMarkdownToHtml = (source: string) => {
-  const preprocessed = decorateContextMentionsForMarkdown(
-    sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
-  )
-  const parsed = marked.parse(preprocessed) as string
-  return DOMPurify.sanitize(
+const sanitizeRenderedMarkdown = (parsed: string) =>
+  DOMPurify.sanitize(
     repairStyledInlineSpansInParsedMarkdown(parsed),
     renderedMarkdownPurifyConfig
   )
+
+// Rendered HTML of one top-level block, by everything that decides it: the
+// block's source, whether math is on and typeset, and the document's link
+// reference definitions (the lexer resolves [text][ref] against them).
+const blockHtmlCache = new BlockHtmlCache()
+
+/**
+ * Render markdown as its top-level blocks, each lexed once with the whole
+ * source and then parsed and sanitized on its own (cached by its source), so
+ * a growing reply re-renders only its last block. Joined, the blocks are the
+ * same HTML a single marked.parse of the source produces: this marked
+ * instance has no hooks or walkTokens, and its parser renders tokens
+ * independently.
+ */
+export const renderMarkdownBlocks = (source: string, math = false) => {
+  const run = () => {
+    const preprocessed = decorateContextMentionsForMarkdown(
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
+    )
+    const tokens = marked.lexer(preprocessed)
+    const links = Object.keys(tokens.links ?? {}).length
+      ? JSON.stringify(tokens.links)
+      : ""
+    const mode = math ? (mathRendererReady() ? "math+" : "math") : "plain"
+    return tokens.map((token) =>
+      blockHtmlCache.get(`${mode}\u0000${links}\u0000${token.raw}`, () =>
+        sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      )
+    )
+  }
+  return math ? withMath(run) : run()
 }
 
 const markLoadedMarkdownImage = (event: Event) => {
   const target = event.target
   if (target instanceof HTMLImageElement && target.matches(".markdown-image"))
     target.classList.add("loaded")
+}
+
+// Mention ids of one rendered block. Blocks repeat across streaming passes, so
+// the parse is cached with the block.
+const blockMentionCache = new Map<string, string[]>()
+const blockMentionIds = (
+  html: string,
+  attribute: string,
+  read: (node: HTMLElement) => string
+): string[] => {
+  const key = `${attribute}\u0000${html}`
+  const hit = blockMentionCache.get(key)
+  if (hit) return hit
+  const template = document.createElement("template")
+  template.innerHTML = html
+  const ids = Array.from(
+    template.content.querySelectorAll<HTMLElement>(`[${attribute}]`)
+  ).map(read)
+  blockMentionCache.set(key, ids)
+  if (blockMentionCache.size > 500) {
+    const oldest = blockMentionCache.keys().next().value
+    if (oldest !== undefined) blockMentionCache.delete(oldest)
+  }
+  return ids
+}
+
+/**
+ * The rendered markdown container. Its children are written only here, block
+ * by block (patchMarkdownBlocks): a block whose HTML did not change keeps its
+ * DOM nodes, so finished paragraphs, tables and code blocks of a streaming
+ * reply stay mounted while the last block grows.
+ */
+function MarkdownBlocks(props: {
+  blocks: readonly string[]
+  class: string
+  onClick: (event: MouseEvent) => void
+  ref: (element: HTMLDivElement) => void
+}) {
+  const element = (
+    <div class={props.class} onClick={props.onClick} />
+  ) as HTMLDivElement
+  // load does not bubble, so listen in the capture phase.
+  element.addEventListener("load", markLoadedMarkdownImage, true)
+  props.ref(element)
+  let placed: PlacedBlock[] = []
+  createRenderEffect(
+    () => props.blocks,
+    (next) => {
+      placed = patchMarkdownBlocks(element, placed, next)
+    }
+  )
+  return element
 }
 
 interface MarkdownRendererProps {
@@ -836,48 +921,36 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     if (trailingTimer) clearTimeout(trailingTimer)
   })
 
-  // Use createMemo for reactive markdown parsing
-  const htmlContent = createMemo(() => {
+  // The rendered blocks. Math re-renders once KaTeX has loaded (until then
+  // it shows its TeX source); renderMarkdownBlocks reads that signal.
+  const blocks = createMemo(() => {
     const source = parseSource()
-    if (!source) return ""
+    if (!source) return [] as string[]
     const markdown = props.streaming ? closeStreamingMarkdown(source) : source
-    if (!props.math) return renderMarkdownToHtml(markdown)
-    // Re-render once KaTeX has loaded: until then math shows its TeX source.
-    mathRendererReady()
-    return withMath(() => renderMarkdownToHtml(markdown))
+    return renderMarkdownBlocks(markdown, !!props.math)
   })
+  // The whole rendered document; it changes whenever a block does, which is
+  // when the mention hydrators below must look at the DOM again.
+  const htmlContent = createMemo(() => blocks().join(""))
 
   let contentElement: HTMLDivElement | undefined
-  const memoryMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-memory-share-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-memory-share-id]"
-          )
-        ).map((node) => node.dataset.memoryShareId!)
-      ),
-    ]
-  })
-  const fileMentionIds = createMemo(() => {
-    const html = htmlContent()
-    if (!html.includes("data-context-file-id=")) return []
-    const template = document.createElement("template")
-    template.innerHTML = html
-    return [
-      ...new Set(
-        Array.from(
-          template.content.querySelectorAll<HTMLElement>(
-            "[data-context-file-id]"
-          )
-        ).map((node) => node.dataset.contextFileId!)
-      ),
-    ]
-  })
+  const mentionIds = (attribute: string, read: (node: HTMLElement) => string) =>
+    createMemo(() => {
+      const found = new Set<string>()
+      for (const html of blocks()) {
+        if (!html.includes(`${attribute}=`)) continue
+        for (const id of blockMentionIds(html, attribute, read)) found.add(id)
+      }
+      return [...found]
+    })
+  const memoryMentionIds = mentionIds(
+    "data-memory-share-id",
+    (node) => node.dataset.memoryShareId!
+  )
+  const fileMentionIds = mentionIds(
+    "data-context-file-id",
+    (node) => node.dataset.contextFileId!
+  )
 
   // Handle copy button clicks via event delegation
   const handleClick = async (e: MouseEvent) => {
@@ -999,15 +1072,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
 
   return (
     <Show when={hasContent()}>
-      <div
+      <MarkdownBlocks
+        blocks={blocks()}
+        class={`markdown-content ${cssClass()}`}
+        onClick={handleClick}
         ref={(element) => {
           contentElement = element
-          // load does not bubble, so listen in the capture phase.
-          element.addEventListener("load", markLoadedMarkdownImage, true)
         }}
-        class={`markdown-content ${cssClass()}`}
-        innerHTML={htmlContent()}
-        onClick={handleClick}
       />
       <For each={memoryMentionIds()}>
         {(shareId) => (

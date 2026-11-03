@@ -417,9 +417,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     !props.inference &&
     !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
 
+  // A reply that is still pending already renders its parts renderer (empty),
+  // so its footer lives there from the first frame rather than moving in
+  // when the first part arrives. The renderer only mounts with outputParts.
   const usesRendererFooter = () =>
     !props.isUser &&
-    (props.outputParts?.length ?? 0) > 0 &&
+    ((props.outputParts?.length ?? 0) > 0 ||
+      (!!props.outputParts && !!props.isOptimistic)) &&
     !connectorTranscript() &&
     !structuredOutput() &&
     !isRealtimeSummary() &&
@@ -685,7 +689,15 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             class="chat-response-unavailable"
                             data-testid="response-outcome-unknown"
                           >
-                            <T>No reply was saved.</T>
+                            <Show
+                              when={responsePresentation().hasUnsupportedPart}
+                              fallback={<T>No reply was saved.</T>}
+                            >
+                              <T>
+                                This reply has content this version of Ditto
+                                can't show.
+                              </T>
+                            </Show>
                           </p>
                         </Show>
                         {/* Render v2 parts if provided (images/files already presigned) */}

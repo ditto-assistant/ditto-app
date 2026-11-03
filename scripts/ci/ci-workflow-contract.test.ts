@@ -334,6 +334,7 @@ test("keyboard, composer, viewport and native changes select the iOS keyboard su
   }
   for (const file of [
     "src/lib/iosKeyboardState.ts",
+    "src/lib/viewport/iosViewportModel.ts",
     "src/lib/nativeKeyboardMotion.ts",
     "src/lib/platform.ts",
     "src/components/SendMessage.tsx",

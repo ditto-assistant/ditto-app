@@ -172,6 +172,11 @@ jobs:
 
       - name: Check notification surfaces
         run: bun run check:notification-surfaces
+      # Only src/lib/chat/scrollController.ts may move the chat feed.
+      - name: Check feed scroll writers
+        run: |
+          bun test ./scripts/check-feed-scroll-writers.test.ts
+          bun run check:feed-scroll-writers
 
       - name: Run typecheck (tsgo)
         run: bun typecheck

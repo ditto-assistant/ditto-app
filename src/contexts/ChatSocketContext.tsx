@@ -68,13 +68,6 @@ import {
 } from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
-  captureChatScrollState,
-  DEFAULT_CHAT_SCROLL_SELECTOR,
-  growIntoGestureBuffer,
-  holdChatElementInPlace,
-  restoreReaderScrollAfterLayout,
-} from "@/lib/chat-scroll"
-import {
   activeThreadChatTopicForGraph,
   chatEventInvalidations,
   chatQueueKey,
@@ -252,17 +245,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let disposeCapabilities: (() => void) | null = null
   const failedMessageToasts = new Set<string>()
 
-  // Write a batch of per-agent queue patches, wrapped in the chat-scroll
-  // capture/restore so a panel reflow never steals a mid-history reader's spot.
+  // Write a batch of per-agent queue patches. The column-reverse feed keeps
+  // a mid-history reader's spot through the panel reflow by itself.
   function applyQueuePatches(patches: QueueSnapshotPatch[]) {
-    const scrollSnapshot = captureChatScrollState()
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
         chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Trailing-coalesced invalidation of the sessions LIST. A completing queued
@@ -577,15 +568,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (event.type === "workflow.suggestion") {
           const suggestion = workflowSuggestionFromChatEvent(event, uid)
           if (!suggestion) return
-          // The chip lands under a reply the reader may be looking at, and an
-          // older offer above it stops asking: hold that reply where it is.
-          const reply = document.querySelector<HTMLElement>(
-            `${DEFAULT_CHAT_SCROLL_SELECTOR} .message-pair[data-message-id="${CSS.escape(suggestion.pairId)}"]`
-          )
-          if (reply) holdChatElementInPlace(reply, 800, { yieldToScroll: true })
-          const settle = reply ? growIntoGestureBuffer(reply) : undefined
+          // The chip lands under a reply the reader may be looking at; the
+          // feed's scroll anchoring keeps that reply where it is.
           applyWorkflowSuggestion(queryClient, suggestion)
-          settle?.()
           return
         }
 
