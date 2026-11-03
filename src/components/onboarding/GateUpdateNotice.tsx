@@ -47,6 +47,7 @@ export default function GateUpdateNotice(props: { class?: string }) {
       <div
         role="status"
         data-testid="gate-update-notice"
+        data-qa-build="deploy-boundary-1"
         class={cn(
           "flex items-center gap-3 rounded-xl border border-border bg-muted/40 px-4 py-2 text-left text-xs leading-5",
           props.class
