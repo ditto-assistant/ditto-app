@@ -61,6 +61,13 @@ const OrgSpendControlsCard: Component<{
         )
       case "payment_hold":
       case "debt":
+        if (snapshot()?.ownerFunded) {
+          return t(
+            msg(
+              "Contact support to resolve the org's outstanding payment before continuing org work."
+            )
+          )
+        }
         return t(
           msg(
             "Resolve the org's outstanding payment before switching funding. Your credit history will be preserved."
@@ -513,9 +520,14 @@ const OrgSpendControlsCard: Component<{
                 </Show>
               </Show>
               <Show when={current().ownerFunded}>
+                <Show when={fundingBlocker()}>
+                  <p role="status" class="text-sm">
+                    {fundingBlocker()}
+                  </p>
+                </Show>
                 <p class="text-sm">
                   <T>
-                    Remaining org credits:{" "}
+                    Org credit balance:{" "}
                     <Var>{dollars(current().orgCreditUnits ?? 0)}</Var>. Pro
                     credits are used first, then org credits, then shared paid
                     credits.

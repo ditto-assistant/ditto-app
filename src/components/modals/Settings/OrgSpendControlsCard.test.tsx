@@ -146,6 +146,14 @@ describe("owner-funded org spend controls", () => {
     expect(mocks.save).not.toHaveBeenCalled()
   })
 
+  it("explains a payment hold after funding is active", () => {
+    mocks.snapshot = { ...mocks.snapshot!, fundingBlockedReason: "payment_hold" }
+    card()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Contact support to resolve the org's outstanding payment before continuing org work."
+    )
+  })
+
   it("keeps a reset member display aligned with the edited default", async () => {
     card()
     fireEvent.click(
