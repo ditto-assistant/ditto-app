@@ -182,25 +182,34 @@ export const RecipeDetail: Component<{
     return false
   })
 
+  // One Edit read at a time. A second click while the first is in flight must
+  // not reopen the editor after the person has closed it.
+  let editStarting = false
   const startEdit = async () => {
-    // The fully-loaded recipe. The form is never seeded from the partial list
-    // row, which lacks steps and edges.
-    const full = detail.isSuccess ? detail.data : undefined
-    if (!props.schedules || props.schedules.length > 1 || !full) return
-    // Taken before the read below, which is async: the selection may move
-    // while it is in flight.
-    const loaded = snapshot(full)
-    const recipeId = props.recipe.id
-    // The cached list can predate a schedule made elsewhere, so an empty one
-    // proves nothing. Seed only from a fresh read.
-    const schedules = props.onRefreshSchedules
-      ? await props.onRefreshSchedules()
-      : props.schedules
-    if (!schedules || schedules.length > 1 || props.recipe.id !== recipeId)
-      return
-    setEditSnapshot(loaded)
-    setEditSchedule(schedules[0])
-    setEditing(true)
+    if (editStarting) return
+    editStarting = true
+    try {
+      // The fully-loaded recipe. The form is never seeded from the partial list
+      // row, which lacks steps and edges.
+      const full = detail.isSuccess ? detail.data : undefined
+      if (!props.schedules || !full) return
+      // Taken before the read below, which is async: the selection may move
+      // while it is in flight.
+      const loaded = snapshot(full)
+      const recipeId = props.recipe.id
+      // The cached list can predate a schedule made elsewhere, so its count and
+      // its emptiness both prove nothing. Decide from a fresh read.
+      const schedules = props.onRefreshSchedules
+        ? await props.onRefreshSchedules()
+        : props.schedules
+      if (!schedules || schedules.length > 1 || props.recipe.id !== recipeId)
+        return
+      setEditSnapshot(loaded)
+      setEditSchedule(schedules[0])
+      setEditing(true)
+    } finally {
+      editStarting = false
+    }
   }
   const stopEdit = () => {
     setEditing(false)
@@ -327,7 +336,9 @@ export const RecipeDetail: Component<{
               disabled={
                 !detail.isSuccess ||
                 !props.schedules ||
-                props.schedules.length > 1
+                // A cached count above one may be stale. With a fresh read
+                // available, Edit tries it and the fresh count decides.
+                (props.schedules.length > 1 && !props.onRefreshSchedules)
               }
               onClick={() => void startEdit()}
             >

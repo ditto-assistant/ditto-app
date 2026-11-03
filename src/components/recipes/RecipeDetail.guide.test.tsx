@@ -324,6 +324,45 @@ describe("a guide's page", () => {
     expect(mocks.editorProps).toBeUndefined()
   })
 
+  it("lets a fresh read clear a stale count of several schedules", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const schedule = {
+      id: "a1",
+      name: "Reminders",
+      recipeId: "r1",
+      executionMode: "recipe",
+      triggerType: "cron",
+      cronExpr: "0 9 * * *",
+      timezone: "UTC",
+    } as Automation
+    const refresh = vi.fn(async () => [schedule])
+    show(
+      row({ runsInChat: false }),
+      [{ id: "a1" }, { id: "a2" }] as Automation[],
+      refresh
+    )
+    const edit = screen.getByRole("button", {
+      name: "Edit",
+    }) as HTMLButtonElement
+    expect(edit.disabled).toBe(false)
+    fireEvent.click(edit)
+    await waitFor(() =>
+      expect(mocks.editorProps).toMatchObject({
+        existing: { automationId: "a1" },
+      })
+    )
+  })
+
+  it("starts one Edit read when Edit is clicked twice", () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(() => new Promise<Automation[] | undefined>(() => {}))
+    show(row({ runsInChat: false }), [], refresh)
+    const edit = screen.getByRole("button", { name: "Edit" })
+    fireEvent.click(edit)
+    fireEvent.click(edit)
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
   it("does not guess which schedule to change when more than one exists", () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     show(row({ runsInChat: false }), [
