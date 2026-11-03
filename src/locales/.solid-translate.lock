@@ -42661,6 +42661,10 @@
     "When enabled for your Ditto app, you can use your Microsoft account to sign in on web, desktop, and mobile.": {
       "hash": "5e33739b01342cc5",
       "source": "When enabled for your Ditto app, you can use your Microsoft account to sign in on web, desktop, and mobile."
+    },
+    "Other apps": {
+      "hash": "2f4115e8b1a8e819",
+      "source": "Other apps"
     }
   }
 }
