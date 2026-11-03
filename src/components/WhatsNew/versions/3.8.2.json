@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Desktop sign-in",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Sign in with Google in your browser",
+          "description": "Google sign-in now opens in your default browser, so you can use your existing Google session. Confirm the matching code in both the app and browser to finish signing in."
+        }
+      ]
+    }
+  ]
+}

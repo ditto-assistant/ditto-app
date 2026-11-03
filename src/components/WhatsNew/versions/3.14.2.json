@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connected apps",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find apps with more relevant search results",
+          "description": "Apps search now prioritizes names over descriptions and handles vendor names more consistently. When a native connection is available, Ditto hides its separate MCP variant unless you’ve connected it."
+        }
+      ]
+    }
+  ]
+}

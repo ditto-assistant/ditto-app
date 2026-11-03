@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know which agent is responding",
+          "description": "The in-progress message and sidebar now name the agent that’s thinking, including agents with custom names."
+        }
+      ]
+    }
+  ]
+}

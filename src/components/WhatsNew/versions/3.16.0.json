@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find your MCP keys in one place",
+          "description": "Your personal MCP keys are now managed in Customize under MCP servers & tools. The Developer console is for organization and endpoint keys, with a direct link from Settings."
+        }
+      ]
+    }
+  ]
+}

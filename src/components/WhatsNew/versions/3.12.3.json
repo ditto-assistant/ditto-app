@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Shared chat queues",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Queue controls reflect your access",
+          "description": "In a shared graph, members can see when a queued turn belongs to a teammate, while graph owners and admins can manage that turn without editing someone else’s message."
+        }
+      ]
+    },
+    {
+      "title": "Files",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clearer notice when file content can’t load",
+          "description": "If a file’s content can’t be read, its preview now explains the problem instead of showing an empty editor. Editing is unavailable until the content loads."
+        }
+      ]
+    }
+  ]
+}

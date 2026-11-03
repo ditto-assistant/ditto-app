@@ -125,6 +125,19 @@ describe("live destination registry", () => {
     }
   })
 
+  // Secrets and Private storage moved to Settings (DITTO-2126): a key from an
+  // older client context still finds the page.
+  it("resolves a pre-move destination key to the tab's current home", () => {
+    expect(findLiveDestination("connections.secrets")?.key).toBe(
+      "settings.secrets"
+    )
+    expect(findLiveDestination("connections.storage")?.key).toBe(
+      "settings.storage"
+    )
+    expect(findLiveDestination("connections.nope")).toBeNull()
+    expect(findLiveDestination("nope")).toBeNull()
+  })
+
   it("reports another agent's chat as chat, not Main's key", () => {
     expect(
       currentLiveSurfaceKey({ ...shellState("/chat/t-ops"), mainChat: false })

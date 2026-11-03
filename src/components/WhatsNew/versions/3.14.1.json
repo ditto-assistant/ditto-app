@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Welcome",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get help completing setup",
+          "description": "If a welcome-screen action needs your consent, Ditto now takes you to the required choice and explains what’s needed. If saving your choice fails or takes too long, you can see the issue and try again."
+        }
+      ]
+    }
+  ]
+}
