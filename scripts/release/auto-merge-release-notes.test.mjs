@@ -843,6 +843,50 @@ test("a changed head aborts recovery before dispatch", async () => {
   assert.equal(sent.length, 1)
 })
 
+test("the generated content commit is isolated from unrelated Husky failures", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/release-notes.yml", import.meta.url),
+    "utf8"
+  )
+  const command = workflow.match(
+    /HUSKY=0 git -c user\.name="ditto-bot"[^\n]*\\\n\s+commit -m "chore\(release\): v\$\{VERSION\} release notes and translations"/
+  )?.[0]
+  assert.ok(command, "expected the scoped generated-content commit")
+  const cwd = mkdtempSync(join(tmpdir(), "release-commit-"))
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd, stdio: "pipe" })
+    git("init", "-q")
+    mkdirSync(join(cwd, ".git/hooks"), { recursive: true })
+    const hook = join(cwd, ".git/hooks/pre-commit")
+    // Model Husky's HUSKY=0 handling followed by an unrelated failing check.
+    writeFileSync(
+      hook,
+      '#!/bin/sh\n[ "$HUSKY" = 0 ] && exit 0\necho unrelated-format-failure >&2\nexit 1\n'
+    )
+    chmodSync(hook, 0o755)
+    writeFileSync(join(cwd, "notes.json"), "{}\n")
+    git("add", "notes.json")
+    const run = (text) =>
+      execFileSync("bash", ["-c", text], {
+        cwd,
+        env: { ...process.env, VERSION: "3.24.4" },
+        stdio: "pipe",
+      })
+    assert.throws(
+      () => run(command.replace("HUSKY=0 ", "")),
+      (error) => error.stderr.toString().includes("unrelated-format-failure")
+    )
+    run(command)
+    assert.equal(
+      git("show", "--format=%s", "--no-patch").toString().trim(),
+      "chore(release): v3.24.4 release notes and translations"
+    )
+    assert.equal(git("show", "HEAD:notes.json").toString(), "{}\n")
+  } finally {
+    rmSync(cwd, { recursive: true, force: true })
+  }
+})
+
 test("the actual workflow gate lets the newest conflicted PR recover before older pending releases", () => {
   const workflow = readFileSync(
     new URL("../../.github/workflows/release-notes.yml", import.meta.url),
