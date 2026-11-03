@@ -126,7 +126,7 @@ describe("AgentModelField", () => {
       /^Account default$/
     )
     expect(screen.getByTestId("agent-space-name")).toHaveTextContent(
-      "Main Memory"
+      "Personal Space"
     )
     expect(
       screen.queryByRole("button", { name: "Use account default" })

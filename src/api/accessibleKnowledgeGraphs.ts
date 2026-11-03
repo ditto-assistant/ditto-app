@@ -49,7 +49,7 @@ export const MAIN_KG_ALIAS = "main"
 // Human-readable label for a KG in the selector. Prefers the friendly name (an
 // app/graph name, or a subscribed graph's title) over the bare alias.
 export function knowledgeGraphLabel(kg: AccessibleKnowledgeGraph): string {
-  if (kg.isMain || kg.alias === MAIN_KG_ALIAS) return "Main Memory"
+  if (kg.isMain || kg.alias === MAIN_KG_ALIAS) return "Personal Space"
   return kg.name?.trim() || kg.alias
 }
 

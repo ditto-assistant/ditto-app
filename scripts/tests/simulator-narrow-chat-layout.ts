@@ -1118,7 +1118,7 @@ export async function runNarrowChatLayout(
         `${destination} must retain only Open app menu navigation`
       )
     }
-    for (const label of ["Writing", "Main Memory"]) {
+    for (const label of ["Writing", "Personal Space"]) {
       await closeMobileAppMenu(page)
       const header = page.locator(".shell-header")
       const trigger = header.getByRole("button", {

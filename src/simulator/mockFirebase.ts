@@ -88,9 +88,9 @@ export async function listSignedInUsers(): Promise<
   return []
 }
 
-// The simulator has no other account whose saved session could be restored.
+// Mirrors lib/firebase: the single fake account is the only one that restores.
 export async function restoreAccountSessionUser(
-  _accountID: string
-): Promise<null> {
-  return null
+  accountID: string
+): Promise<unknown> {
+  return accountID === "default" ? fakeUser : null
 }

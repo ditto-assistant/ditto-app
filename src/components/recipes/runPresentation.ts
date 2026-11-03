@@ -899,3 +899,55 @@ export function runInputs(
   const inputs = asRecord(asRecord(run.context)?.inputs)
   return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
 }
+
+/** How the run history is ordered. Newest first is the default. */
+export type RunSortOrder = "newest" | "oldest" | "status"
+
+/** When a run happened, as the history shows it: started, else queued. */
+export function runTime(run: {
+  startedAt?: string | null
+  createdAt: string
+}): string {
+  return run.startedAt || run.createdAt
+}
+
+// Sorting by status puts what needs the person first, then what is still
+// moving, then how finished runs ended. Runs with the same status stay
+// newest first. Workflow runs and scheduled-automation runs share these.
+const STATUS_SORT_RANK: Record<string, number> = {
+  awaiting_approval: 0,
+  awaiting_input: 1,
+  failed: 2,
+  running: 3,
+  awaiting_child: 4,
+  pending: 5,
+  completed: 6,
+  cancelled: 7,
+}
+
+type SortableRun = {
+  id: string
+  status: string
+  startedAt?: string | null
+  createdAt: string
+}
+
+/**
+ * The run history in the chosen order, without touching the list given.
+ * `time` is the moment the history shows for a run.
+ */
+export function sortRuns<R extends SortableRun>(
+  runs: readonly R[],
+  order: RunSortOrder,
+  time: (run: R) => string = runTime
+): R[] {
+  const at = (r: R) => Date.parse(time(r)) || 0
+  const newestFirst = (a: R, b: R) =>
+    at(b) - at(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0)
+  const rank = (r: R) => STATUS_SORT_RANK[r.status] ?? 99
+  return [...runs].sort((a, b) => {
+    if (order === "oldest") return -newestFirst(a, b)
+    if (order === "status") return rank(a) - rank(b) || newestFirst(a, b)
+    return newestFirst(a, b)
+  })
+}

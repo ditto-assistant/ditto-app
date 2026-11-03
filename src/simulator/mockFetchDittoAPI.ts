@@ -526,6 +526,16 @@ function simulatorArtifactMatchesKind(
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 // The completely empty account has not accepted anything yet; onboarding asks.
 let simulatorTOSAccepted = !isEmptyAccountScenario()
+let simulatorTOSAcceptFailures = 0
+
+/** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
+export function failNextSimulatorTermsAccepts(count: number) {
+  simulatorTOSAcceptFailures = Math.max(0, count)
+}
+
+export function simulatorTermsAcceptFailuresLeft() {
+  return simulatorTOSAcceptFailures
+}
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /** Google Workspace services the empty account's onboarding bundle offers. */
@@ -5345,6 +5355,15 @@ const handleSimulatorRequest = (
         handled: true,
         status: 400,
         body: { error: "Age acknowledgement is required" },
+      }
+    }
+
+    if (simulatorTOSAcceptFailures > 0) {
+      simulatorTOSAcceptFailures--
+      return {
+        handled: true,
+        status: 500,
+        body: { error: "Simulated Terms save failure" },
       }
     }
 

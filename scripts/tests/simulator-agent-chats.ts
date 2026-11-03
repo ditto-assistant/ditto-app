@@ -1653,7 +1653,7 @@ export async function runSpaceMainAgentChat(page: Page) {
         })
         .waitFor({ timeout: 5000 })
       await page.waitForURL((url) =>
-        label === "Main Memory"
+        label === "Personal Space"
           ? !url.searchParams.has("graph")
           : url.searchParams.get("graph") === "writing"
       )
@@ -1788,7 +1788,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   // Return the shared stability-harness page to its original graph. This also
   // proves the saved Space name and child never overwrite personal Main.
-  await chooseSpace("Main Memory")
+  await chooseSpace("Personal Space")
   await directory(page)
   await root(page)
     .getByRole("button", { name: "Open Main Ditto details", exact: true })

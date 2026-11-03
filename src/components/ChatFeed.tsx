@@ -704,6 +704,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     graphId: activeKgID(),
     // null threadId is the default conversation, whose server id is "main".
     sessionId: activeAgentID(),
+    userId: authUser()?.uid,
     surface: mainSurface(),
     cardsOpen: cardSurfaceView() === "cards",
     // Connector transcripts (and their loading skeleton) hide Ditto replies.

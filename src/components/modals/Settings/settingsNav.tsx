@@ -162,10 +162,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Memory settings"),
+    label: msg("Spaces & sharing"),
     icon: <BrainCircuit size={16} />,
     section: "Ditto",
     aliases: [
+      "memory settings",
+      "sharing",
+      "personal space",
       "spaces",
       "dittos",
       "groups",
@@ -484,7 +487,7 @@ export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
-    // Memory settings owns everyday memory sharing. Dedicated graph tooling is
+    // Spaces & sharing owns everyday memory sharing. Dedicated graph tooling is
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true

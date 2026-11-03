@@ -10,7 +10,13 @@ import {
   Show,
   snapshot,
 } from "solid-js"
-import { emptyRunTone, isFirstCompletedRun } from "./runPresentation"
+import {
+  emptyRunTone,
+  isFirstCompletedRun,
+  type RunSortOrder,
+  runTime,
+  sortRuns,
+} from "./runPresentation"
 import {
   foundNothing,
   type InputParam,
@@ -34,6 +40,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { GoalText } from "@/components/workflows/GoalText"
+import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
   ActionRow,
@@ -153,6 +160,9 @@ export const RecipeDetail: Component<{
   const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
+  // One list, newest first unless the person picks another order.
+  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
 
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
@@ -479,9 +489,14 @@ export const RecipeDetail: Component<{
             isGuide() && (runs.isPending || guideHasNoRuns()) && "hidden"
           )}
         >
-          <h4 class={sectionHeading}>
-            <T>Run history</T>
-          </h4>
+          <div class="flex items-center justify-between gap-3">
+            <h4 class={sectionHeading} id="run-history-heading">
+              <T>Run history</T>
+            </h4>
+            <Show when={runsList().length > 1}>
+              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+            </Show>
+          </div>
           {/* isPending must be checked BEFORE reading runs.data: a cold or
               re-keyed query suspends on the .data read and blanks the whole
               Settings surface to its LazyShow skeleton (scroll reset). */}
@@ -514,67 +529,78 @@ export const RecipeDetail: Component<{
               </Show>
             }
           >
-            <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <For each={runsList()}>
+            {/* One run per row, in one list: easier to scan down than a
+                grid, and the order reads top to bottom. */}
+            <ul
+              class="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card"
+              aria-labelledby="run-history-heading"
+              data-testid="run-history-list"
+            >
+              <For each={sortedRuns()} keyed={(run) => run.id}>
                 {(r) => (
-                  <button
-                    type="button"
-                    class={cn(
-                      "flex items-center justify-between gap-2 text-left transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                      cardBox
-                    )}
-                    onClick={() => props.onSelectRun(r.id)}
-                  >
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2">
-                        <Show
-                          when={foundNothing(r)}
-                          fallback={<StatusBadge status={r.status} />}
-                        >
-                          <span
-                            class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
-                            data-run-outcome="empty"
+                  <li>
+                    <button
+                      type="button"
+                      class="flex min-h-11 w-full items-center justify-between gap-2 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-ring/50"
+                      data-run-id={r().id}
+                      onClick={() => props.onSelectRun(r().id)}
+                    >
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                          <Show
+                            when={foundNothing(r())}
+                            fallback={<StatusBadge status={r().status} />}
                           >
-                            {/* A later run with nothing to show is not a
-                                fault: only the first reads as one. */}
-                            <Show
-                              when={
-                                emptyRunTone(
-                                  r,
-                                  isFirstCompletedRun(r, runsList())
-                                ) === "fault"
-                              }
-                              fallback={<T>Nothing new</T>}
+                            <span
+                              class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                              data-run-outcome="empty"
                             >
-                              <T>Found nothing</T>
-                            </Show>
+                              {/* A later run with nothing to show is not a
+                                  fault: only the first reads as one. */}
+                              <Show
+                                when={
+                                  emptyRunTone(
+                                    r(),
+                                    isFirstCompletedRun(r(), runsList())
+                                  ) === "fault"
+                                }
+                                fallback={<T>Nothing new</T>}
+                              >
+                                <T>Found nothing</T>
+                              </Show>
+                            </span>
+                          </Show>
+                          <span class="truncate text-xs text-muted-foreground">
+                            {t(triggerLabel(r().trigger))} ·{" "}
+                            <time
+                              datetime={runTime(r())}
+                              title={fmtDateTime(runTime(r()))}
+                            >
+                              {fmtShortDateTime(runTime(r()))}
+                            </time>
                           </span>
-                        </Show>
-                        <span class="truncate text-xs text-muted-foreground">
-                          {t(triggerLabel(r.trigger))} ·{" "}
-                          <time
-                            datetime={r.startedAt || r.createdAt}
-                            title={fmtDateTime(r.startedAt || r.createdAt)}
-                          >
-                            {fmtShortDateTime(r.startedAt || r.createdAt)}
-                          </time>
-                        </span>
+                        </div>
+                        <p class={cn("mt-1", helperText)}>
+                          {fmtCost(r().costMillicents)} ·{" "}
+                          <T>
+                            <Var>
+                              {(
+                                r().inputTokens + r().outputTokens
+                              ).toLocaleString()}
+                            </Var>{" "}
+                            tokens
+                          </T>
+                        </p>
                       </div>
-                      <p class={cn("mt-1", helperText)}>
-                        {fmtCost(r.costMillicents)} ·{" "}
-                        <T>
-                          <Var>
-                            {(r.inputTokens + r.outputTokens).toLocaleString()}
-                          </Var>{" "}
-                          tokens
-                        </T>
-                      </p>
-                    </div>
-                    <ChevronRight size={15} class="text-muted-foreground" />
-                  </button>
+                      <ChevronRight
+                        size={15}
+                        class="shrink-0 text-muted-foreground"
+                      />
+                    </button>
+                  </li>
                 )}
               </For>
-            </div>
+            </ul>
           </Show>
         </section>
       </div>

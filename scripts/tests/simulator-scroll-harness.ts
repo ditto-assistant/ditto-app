@@ -1955,7 +1955,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
-        ["groups", "Memory settings"],
+        ["groups", "Spaces & sharing"],
         ["models", "Models"],
         // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
         ["ditto-code", "Ditto Code"],
@@ -5820,7 +5820,9 @@ async function main() {
               .click()
           }
           await memoriesFolder.first().click()
-          await page.getByRole("button", { name: "Open Main Memory" }).click()
+          await page
+            .getByRole("button", { name: "Open Personal Space" })
+            .click()
           await page
             .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
             .first()
@@ -6004,7 +6006,7 @@ async function main() {
             .getByRole("region", { name: "Memories and subjects" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("button", { name: "Open Main Memory" })
+            .getByRole("button", { name: "Open Personal Space" })
             .waitFor({ state: "visible" })
           await page
             .getByRole("button", { name: "Back to Library" })
@@ -9195,7 +9197,10 @@ async function main() {
             const scroller = document.querySelector(".messages-scroll-view")
             const header = document.querySelector(".shell-header")
             const backing = header?.querySelector(".studio-header-card")
-            const samples: { layout: string | null; clearance: number }[] = []
+            const samples: {
+              layout: string | null
+              clearance: number | null
+            }[] = []
             let sameMain = true
             let sameScroller = true
             let running = true
@@ -9215,11 +9220,25 @@ async function main() {
                 scroller &&
                 header.getAttribute("data-studio-card-visible") === "true"
               ) {
+                // The drawer overlays the feed; what it must never cover is
+                // the oldest message while the reader is at that end (the
+                // feed's top spacer keeps it clear). Elsewhere it covers
+                // text that is still scrolling past, like any overlay.
+                const atOldestEnd =
+                  scroller.scrollHeight -
+                    scroller.clientHeight +
+                    scroller.scrollTop <=
+                  1
+                const oldest = scroller.querySelector(
+                  ".message-pair[data-message-id]"
+                )
                 samples.push({
                   layout: header.getAttribute("data-history-layout"),
                   clearance:
-                    scroller.getBoundingClientRect().top -
-                    backing.getBoundingClientRect().bottom,
+                    atOldestEnd && oldest
+                      ? oldest.getBoundingClientRect().top -
+                        backing.getBoundingClientRect().bottom
+                      : null,
                 })
               }
               frame = requestAnimationFrame(() =>
@@ -9441,21 +9460,43 @@ async function main() {
             throw new Error("the chat header does not read as a card")
           }
 
-          if (
-            Math.abs(headerMetrics.scrollTop) > 1 ||
-            !headerMetrics.firstMessageVisible
-          ) {
+          // The feed is column-reverse: its raw scrollTop is negative at the
+          // oldest end, so read the normalized distance from the top.
+          const atTop = await readScroll(page)
+          if (atTop.scrollTop > 1 || !headerMetrics.firstMessageVisible) {
             throw new Error(
               `oldest loaded message is clipped at scroll zero: ${JSON.stringify(headerMetrics)}`
             )
           }
-          if (headerMetrics.transcriptTop < headerMetrics.shelfBottom - 1) {
+          // The shelf overlays the transcript (resizing the bottom-anchored
+          // feed would move the text being read); the feed's top spacer must
+          // keep the first message clear of it.
+          if (
+            headerMetrics.firstMessageTop !== null &&
+            headerMetrics.firstMessageTop < headerMetrics.shelfBottom - 1
+          ) {
             throw new Error(
-              `history shelf overlaps the transcript: ${JSON.stringify(headerMetrics)}`
+              `history shelf covers the first message: ${JSON.stringify(headerMetrics)}`
             )
           }
 
           const before = await readScroll(page)
+          // On screen, not relative to the scroller: a feed that grows from
+          // its top edge moves the text while its offsets stay the same.
+          const readOnScreen = () =>
+            page.evaluate((id) => {
+              const view = document.querySelector(".messages-scroll-view")
+              const row = id
+                ? document.querySelector(
+                    `.messages-scroll-view [data-message-id="${CSS.escape(id)}"]`
+                  )
+                : null
+              return {
+                feedTop: view?.getBoundingClientRect().top ?? null,
+                rowTop: row?.getBoundingClientRect().top ?? null,
+              }
+            }, before.anchor?.messageId ?? null)
+          const screenBefore = await readOnScreen()
           await clickLoadOlderMessages(page)
           await page.locator('[data-message-id="sim-long-35"]').waitFor({
             state: "attached",
@@ -9467,6 +9508,26 @@ async function main() {
             .waitFor({ state: "attached", timeout: 15_000 })
           const after = await readScroll(page)
           assertAnchorPreserved(before, after)
+          const screenAfter = await readOnScreen()
+          if (
+            screenBefore.feedTop === null ||
+            screenAfter.feedTop === null ||
+            Math.abs(screenAfter.feedTop - screenBefore.feedTop) > 1
+          ) {
+            throw new Error(
+              `the feed moved when older messages loaded: ${JSON.stringify({ screenBefore, screenAfter })}`
+            )
+          }
+          if (screenBefore.rowTop === null || screenAfter.rowTop === null) {
+            throw new Error(
+              `the message being read was not on screen before and after loading older messages: ${JSON.stringify({ anchor: before.anchor?.messageId ?? null, screenBefore, screenAfter })}`
+            )
+          }
+          if (Math.abs(screenAfter.rowTop - screenBefore.rowTop) > 2) {
+            throw new Error(
+              `the message being read moved ${(screenAfter.rowTop - screenBefore.rowTop).toFixed(1)}px on screen when older messages loaded`
+            )
+          }
           const collapsedHeaderHeight = await page
             .locator(".shell-header")
             .evaluate((header) => header.getBoundingClientRect().height)
@@ -9515,11 +9576,16 @@ async function main() {
           }
           if (headerMetrics.studio) {
             const occluded = painted.samples.filter(
-              (sample) => sample.clearance < -1
+              (sample) => sample.clearance !== null && sample.clearance < -1
             )
             if (occluded.length) {
               throw new Error(
-                `history drawer covered the transcript on ${occluded.length} painted frames: ${JSON.stringify(occluded.slice(0, 5))}`
+                `history drawer covered the oldest message on ${occluded.length} painted frames: ${JSON.stringify(occluded.slice(0, 5))}`
+              )
+            }
+            if (!painted.samples.some((sample) => sample.clearance !== null)) {
+              throw new Error(
+                "history clearance sampler never saw the oldest message under the open drawer"
               )
             }
             if (
@@ -9536,9 +9602,12 @@ async function main() {
             afterTop: after.scrollTop,
             firstMessageVisible: headerMetrics.firstMessageVisible,
             paintedFrames: painted.samples.length,
-            minimumClearance: painted.samples.length
-              ? Math.min(...painted.samples.map((sample) => sample.clearance))
-              : null,
+            minimumClearance: (() => {
+              const measured = painted.samples.flatMap((sample) =>
+                sample.clearance === null ? [] : [sample.clearance]
+              )
+              return measured.length ? Math.min(...measured) : null
+            })(),
             sameMain: painted.sameMain,
             sameScroller: painted.sameScroller,
             draftPreserved: true,

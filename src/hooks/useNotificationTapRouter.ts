@@ -167,7 +167,7 @@ export function useNotificationTapRouter() {
       ...target,
       workspaceName: graph
         ? graph.isMain
-          ? "Main Memory"
+          ? "Personal Space"
           : graph.name?.trim() || graph.alias
         : "this memory",
       canWrite: graph?.canWrite ?? false,
