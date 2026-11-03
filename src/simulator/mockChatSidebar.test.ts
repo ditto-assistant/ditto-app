@@ -29,14 +29,19 @@ describe("mock chat sidebar handler", () => {
       kgID: undefined,
       metadata: null,
     }
-    simulatorChatAgentRows.push(agent)
+    const duplicate = { ...agent, kgId: "app_test_duplicate" }
+    simulatorChatAgentRows.push(agent, duplicate)
     simulatorSessions.push(session)
     try {
       expect(simulatorSessionsForGraph("app_test_first")).toContain(session)
+      expect(simulatorSessionsForGraph("app_test_duplicate")).not.toContain(
+        session
+      )
       agent.kgId = "app_test_second"
       expect(simulatorSessionsForGraph("app_test_first")).not.toContain(session)
       expect(simulatorSessionsForGraph("app_test_second")).toContain(session)
     } finally {
+      simulatorChatAgentRows.pop()
       simulatorChatAgentRows.pop()
       simulatorSessions.pop()
     }
