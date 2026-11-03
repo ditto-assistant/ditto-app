@@ -2198,6 +2198,8 @@ const CatalogApp: Component<{
 }> = (props) => {
   const t = useT()
   const connected = () => props.app.connectionStatus === "connected"
+  const setupInstructions = () =>
+    connected() ? undefined : props.app.setupInstructions
   const needsAttention = () => props.app.connectionStatus === "needs_attention"
   const issueReason = () => {
     const reasons = new Set<string>()
@@ -2272,14 +2274,14 @@ const CatalogApp: Component<{
               <p
                 class={cn(
                   "mt-0.5 text-xs text-muted-foreground",
-                  props.app.setupInstructions
+                  setupInstructions()
                     ? "leading-5"
                     : props.view === "list"
                       ? "line-clamp-1 leading-5"
                       : "line-clamp-2 leading-4"
                 )}
               >
-                {props.app.setupInstructions || props.app.description}
+                {setupInstructions() || props.app.description}
               </p>
             </div>
           </div>
@@ -2367,7 +2369,7 @@ const CatalogApp: Component<{
                 ) : props.app.recommendationReason === "workflow" ? (
                   <T>Fits the work you do with Ditto.</T>
                 ) : (
-                  props.app.setupInstructions || props.app.description
+                  setupInstructions() || props.app.description
                 )
               }
             >

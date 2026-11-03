@@ -375,6 +375,26 @@ describe("AppCatalog", () => {
 
   afterEach(cleanup)
 
+  it("shows setup guidance only until the app is connected", () => {
+    const base = apps.find((app) => app.slug === "notion")!
+    const [catalog, setCatalog] = createSignal<ComposioApp[]>([
+      { ...base, setupInstructions: "Create a private token." },
+    ])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByText(/Create a private token/)).toBeVisible()
+    setCatalog([
+      {
+        ...base,
+        connectionStatus: "connected",
+        setupInstructions: "Create a private token.",
+      },
+    ])
+    flush()
+    expect(screen.queryByText(/Create a private token/)).toBeNull()
+    expect(screen.getByText(/Search and update pages/)).toBeVisible()
+  })
+
   it("hides and stops suggestions when the feature grant is absent or revoked", () => {
     const [granted, setGranted] = createSignal(false)
     mocks.recommendationsEnabled = granted

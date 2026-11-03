@@ -98,6 +98,34 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("button,a")).toBeNull()
 })
 
+it("labels setup guidance and hides it for connected apps", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "highlevel_mcp",
+          name: "HighLevel MCP",
+          source: "composio",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+          setupInstructions: "Create a token",
+        },
+        {
+          slug: "notion",
+          name: "Notion",
+          source: "composio",
+          connectionStatus: "connected",
+          setupInstructions: "Already connected guidance",
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByText("Create a token")).toBeVisible()
+  expect(screen.getByText("HighLevel MCP:")).toBeVisible()
+  expect(screen.queryByText("Already connected guidance")).toBeNull()
+})
+
 it("shows connected apps beside available apps without an OAuth action", () => {
   const popup = vi.spyOn(window, "open").mockReturnValue(null)
   render(() => (
