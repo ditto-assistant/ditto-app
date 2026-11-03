@@ -104,6 +104,28 @@ describe("explicit GitHub sign-in linking", () => {
     expect(mocks.linkWithPopup).toHaveBeenCalledTimes(1)
   })
 
+  it("reloads stale provider data before opening GitHub", async () => {
+    const current = mocks.user!
+    vi.mocked(current.reload).mockImplementationOnce(async () => {
+      Object.assign(current, {
+        providerData: user(["password", "github.com"]).providerData,
+      })
+    })
+    const authorize = await prepareGitHubSignInLink(resolve)
+    await authorize()
+    expect(current.reload).toHaveBeenCalledOnce()
+    expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+  })
+
+  it("rejects an account switch during the provider refresh", async () => {
+    vi.mocked(mocks.user!.reload).mockImplementationOnce(async () => {
+      mocks.user = user(["password"], "ditto-b")
+    })
+    const authorize = await prepareGitHubSignInLink(resolve)
+    await expect(authorize()).rejects.toThrow()
+    expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+  })
+
   it("rejects expired proof and a switch between confirmation and authorization", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(1000)
     const authorize = await prepareGitHubSignInLink(resolve)
@@ -199,6 +221,12 @@ describe("explicit GitHub sign-in linking", () => {
 })
 
 describe("removing GitHub sign-in", () => {
+  it("treats an already-removed provider as a successful retry", async () => {
+    mocks.user = user(["password"])
+    await expect(removeGitHubSignIn(resolve)).resolves.toBeUndefined()
+    expect(mocks.unlink).not.toHaveBeenCalled()
+  })
+
   it("refuses to remove the final method or leave an unverified password as the only method", async () => {
     mocks.user = user(["github.com"])
     await expect(removeGitHubSignIn(resolve)).rejects.toMatchObject({

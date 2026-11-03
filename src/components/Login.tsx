@@ -526,10 +526,32 @@ const Login = () => {
     }
 
     const userResult =
-      method === "github" && !user.email
-        ? await getUserForAuth(user)
-        : await getUser()
+      method === "github" ? await getUserForAuth(user) : await getUser()
     const isNewUser = userResult.err || !userResult.ok
+    const profileAbsent =
+      userResult.err instanceof DittoHTTPError && userResult.err.status === 404
+
+    if (method === "github" && isNewUser && !profileAbsent) {
+      // Do not let an unknown lookup result turn into account creation or
+      // navigation while the Firebase sign-in is still present.
+      setUnprovisionedGitHubUID(user.uid)
+      const sourceAuth = githubAuth ?? auth
+      if (sourceAuth.currentUser?.uid === user.uid) {
+        try {
+          await sourceAuth.signOut()
+        } catch {
+          console.warn("Couldn't clear an uncertain GitHub sign-in session")
+        }
+      }
+      showAuthErrorToast(t(msg("Couldn't check your account.")), {
+        code: "auth/github-lookup-failed",
+        message: t(
+          msg("We couldn't check your GitHub sign-in. Please try again.")
+        ),
+        copyText: "provider=github\ncode=auth/github-lookup-failed",
+      })
+      return
+    }
 
     if (isNewUser) {
       localStorage.removeItem("hasSeenTOS")
@@ -543,8 +565,7 @@ const Login = () => {
       if (
         githubResult &&
         githubSlot &&
-        userResult.err instanceof DittoHTTPError &&
-        userResult.err.status === 404 &&
+        profileAbsent &&
         getActiveAuth() === sourceAuth
       ) {
         try {

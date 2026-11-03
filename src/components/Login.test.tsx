@@ -355,7 +355,7 @@ describe("Login", () => {
         providerData: [{ providerId: "github.com" }],
       },
     })
-    mocks.getUser.mockResolvedValueOnce({ ok: { userID: "existing" } })
+    mocks.getUserForAuth.mockResolvedValueOnce({ ok: { userID: "existing" } })
     await fireEvent.click(
       screen.getByRole("button", { name: "Continue with GitHub" })
     )
@@ -504,6 +504,42 @@ describe("Login", () => {
     expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
+
+  it.each([null, "existing@example.test"])(
+    "fails closed on a profile lookup error for GitHub email %s",
+    async (email) => {
+      localStorage.setItem("hasSeenTOS", "true")
+      const user = {
+        uid: "github-no-email",
+        email,
+        emailVerified: false,
+        providerData: [{ providerId: "github.com" }],
+      }
+      mocks.signInWithPopup.mockImplementationOnce(async () => {
+        mocks.authUser = user
+        return { user }
+      })
+      mocks.getUserForAuth.mockResolvedValueOnce({
+        err: new DittoHTTPError(500, "lookup failed"),
+      })
+      render(() => <Login />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Continue with GitHub" })
+      )
+      await waitFor(() =>
+        expect(mocks.toastError).toHaveBeenCalledWith(
+          "Couldn't check your account.",
+          expect.anything()
+        )
+      )
+      expect(mocks.prepareGitHubRecovery).not.toHaveBeenCalled()
+      expect(mocks.removeGitHubRecovery).not.toHaveBeenCalled()
+      expect(mocks.signOut).toHaveBeenCalledOnce()
+      expect(mocks.createUser).not.toHaveBeenCalled()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(localStorage.getItem("hasSeenTOS")).toBe("true")
+    }
+  )
 
   it("requires a separate confirmation before removing a new unprovisioned GitHub sign-in", async () => {
     const user = {

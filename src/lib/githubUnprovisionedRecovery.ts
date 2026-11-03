@@ -129,7 +129,11 @@ export async function removeUnprovisionedGitHubIdentity(
     )
       throw new Error("Profile not confirmed absent")
     await deleteUser(user)
-  } finally {
-    await deleteApp(isolatedApp)
+  } catch (error) {
+    await deleteApp(isolatedApp).catch(() => {})
+    throw error
   }
+  // The Firebase identity has already been removed; teardown must not report
+  // that deletion failed and encourage a misleading retry.
+  await deleteApp(isolatedApp).catch(() => {})
 }

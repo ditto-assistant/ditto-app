@@ -112,6 +112,8 @@ export async function prepareGitHubSignInLink(
       })
     }
     used = true
+    await user.reload()
+    assertSameAccount()
     if (hasGitHubSignIn(user)) return
     requireWebCredentialManagement()
     // Firebase enforces provider identity uniqueness. A same-email collision
@@ -147,6 +149,7 @@ export async function removeGitHubSignIn(
   ) {
     throw new ActiveAccountChangedError()
   }
+  if (!hasGitHubSignIn(user)) return
   if (!canRemoveGitHubSignIn(user)) {
     throw Object.assign(new Error("Another sign-in method is required"), {
       code: "auth/last-sign-in-method",

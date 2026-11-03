@@ -123,6 +123,27 @@ describe("new GitHub identity recovery", () => {
     expect(mocks.deleteUser).not.toHaveBeenCalled()
   })
 
+  it("preserves the recovery failure if isolated app teardown also fails", async () => {
+    const grant = await prepareGitHubRecovery(result, "default", auth as never)
+    auth.currentUser = null
+    mocks.signIn.mockRejectedValueOnce(new Error("recovery failure"))
+    mocks.deleteApp.mockRejectedValueOnce(new Error("teardown failure"))
+    await expect(removeUnprovisionedGitHubIdentity(grant!)).rejects.toThrow(
+      "recovery failure"
+    )
+    expect(mocks.deleteUser).not.toHaveBeenCalled()
+  })
+
+  it("reports successful removal even if isolated app teardown fails", async () => {
+    const grant = await prepareGitHubRecovery(result, "default", auth as never)
+    auth.currentUser = null
+    mocks.deleteApp.mockRejectedValueOnce(new Error("teardown failure"))
+    await expect(
+      removeUnprovisionedGitHubIdentity(grant!)
+    ).resolves.toBeUndefined()
+    expect(mocks.deleteUser).toHaveBeenCalledWith(user)
+  })
+
   it("refuses deletion when the active account slot changes", async () => {
     const grant = await prepareGitHubRecovery(result, "default", auth as never)
     auth.currentUser = null
