@@ -70,6 +70,9 @@ describe("shared accessible graph observer", () => {
     setPending(true)
     await flush()
     expect(view.container.textContent).toBe("read-onlyread-only")
+    setPending(false)
+    await flush()
+    expect(view.container.textContent).toBe("writewrite")
   })
 
   it("creates independent observers outside a shared feed", () => {

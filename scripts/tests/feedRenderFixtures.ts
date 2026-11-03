@@ -841,6 +841,13 @@ export const FEED_FIXTURES: FeedFixture[] = [
     expect: {},
   },
   {
+    id: "folded-thread-marker",
+    covers: ["timeline:folded-thread"],
+    note: "Folded chat pills preserve rows, composer and draft across navigation.",
+    coveredBy: "folded-thread-pills-keep-composer-and-rows",
+    expect: {},
+  },
+  {
     id: "views-every-type",
     covers: ["card:view", "tool:show_*"],
     note: "Every served view type (facts, table, list, metric, compare, timeline).",
