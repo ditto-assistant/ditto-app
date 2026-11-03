@@ -538,7 +538,7 @@ it("edits Ditto Code's saved instructions as a scope", async () => {
 it("opens on the scope another page asked for", async () => {
   mocks.dittoCodeInstructions = "Prefer pnpm."
   const { openInstructionScope } = await import("@/lib/settingsDeepLinks")
-  openInstructionScope("ditto-code")
+  openInstructionScope("scope:ditto-code")
   mount()
   expect(
     await screen.findByRole("textbox", { name: "Ditto Code instructions" })

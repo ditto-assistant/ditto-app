@@ -6,8 +6,11 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 // scope of Instructions & style. Each request is pending until the target
 // page has shown it.
 
-/** Scope value Instructions & style uses for Ditto Code's instructions. */
-export const DITTO_CODE_INSTRUCTION_SCOPE = "ditto-code"
+/**
+ * Scope value Instructions & style uses for Ditto Code's instructions. The
+ * colon keeps it out of the chat-agent id space, so no agent can collide.
+ */
+export const DITTO_CODE_INSTRUCTION_SCOPE = "scope:ditto-code"
 
 // A plain value, not a signal: the Instructions page reads it once while it
 // mounts, and a signal write there would be a write inside an owned scope.

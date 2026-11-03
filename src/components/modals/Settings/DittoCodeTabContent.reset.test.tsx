@@ -216,7 +216,7 @@ describe("Ditto Code settings query resets", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Edit in Instructions & style" })
     )
-    expect(state.openInstructionScope).toHaveBeenCalledWith("ditto-code")
+    expect(state.openInstructionScope).toHaveBeenCalledWith("scope:ditto-code")
     const teleport = screen.getByRole("region", { name: "Teleport" })
     expect(teleport).toHaveAttribute("id", "teleport")
     expect(teleport).toHaveTextContent("Teleport content embedded=true")
