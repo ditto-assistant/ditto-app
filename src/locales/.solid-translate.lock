@@ -42581,6 +42581,22 @@
     "The consent screen now offers to connect additional Ditto accounts only for clients that can link them, avoiding an option that the connection would reject.": {
       "hash": "a80506371d780a80",
       "source": "The consent screen now offers to connect additional Ditto accounts only for clients that can link them, avoiding an option that the connection would reject."
+    },
+    "Extra step": {
+      "hash": "5ddd47d1566788d1",
+      "source": "Extra step"
+    },
+    "{{count}}/{{max}} characters": {
+      "hash": "8f9d19eb90599f9b",
+      "source": "{{count}}/{{max}} characters"
+    },
+    "Search your Granola meeting notes, transcripts and action items. Signs in with your Granola account.": {
+      "hash": "ff7ba493458b7ec8",
+      "source": "Search your Granola meeting notes, transcripts and action items. Signs in with your Granola account."
+    },
+    "{{name}} connected": {
+      "hash": "c0c3e375a1d968f8",
+      "source": "{{name}} connected"
     }
   }
 }
