@@ -139,7 +139,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main Memory",
+        label: "Personal Space",
         canWrite: true,
         canAdminister: true,
         ready: true,

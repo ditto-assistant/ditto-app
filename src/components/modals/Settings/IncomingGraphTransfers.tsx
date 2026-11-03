@@ -25,7 +25,7 @@ import { msg, T, useT, Var } from "@/i18n"
 
 // IncomingGraphTransfers — the recipient's inbox: graphs and agents another
 // account has offered to transfer to you. Accept reparents the graph (or moves
-// the agent into your Main Memory); decline dismisses it. Hidden when empty.
+// the agent into your personal Space); decline dismisses it. Hidden when empty.
 const IncomingGraphTransfers: Component = () => (
   <>
     <GraphTransfersInbox />
@@ -158,7 +158,7 @@ const GraphTransfersInbox: Component = () => {
 }
 
 // Agents offered to you. Accepting moves the agent — threads, memories,
-// sessions and connections — into your Main Memory.
+// sessions and connections — into your personal Space.
 const AgentTransfersInbox: Component = () => {
   const t = useT()
   const incoming = useIncomingAgentTransfers()
@@ -178,7 +178,7 @@ const AgentTransfersInbox: Component = () => {
       title: t(msg("Accept agent transfer")),
       content: t(
         msg(
-          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main Memory. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own.`
+          `Take over "{{name}}" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your personal Space. Its endpoint keys keep working and become yours to manage. MCP keys the sender connected stop working, so connect your own.`
         ),
         {
           name: transfer.agentName || transfer.agentId,

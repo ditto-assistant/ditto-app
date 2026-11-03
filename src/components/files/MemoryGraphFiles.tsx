@@ -7,7 +7,7 @@ import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { track } from "@/lib/analytics"
 
 function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Main Memory"
+  if (graph.isMain) return "Personal Space"
   return graph.name?.trim() || graph.alias.replace(/^@/, "")
 }
 
@@ -122,8 +122,8 @@ const MemoryGraphFiles: Component<{
                   type="button"
                   class="memory-file-share"
                   onClick={() => shareGraph(graph)}
-                  aria-label={`Share ${graphFileTitle(graph)}`}
-                  title={`Share ${graphFileTitle(graph)}`}
+                  aria-label={`Spaces & sharing: ${graphFileTitle(graph)}`}
+                  title={`Spaces & sharing: ${graphFileTitle(graph)}`}
                 >
                   <FolderShareIcon />
                 </button>

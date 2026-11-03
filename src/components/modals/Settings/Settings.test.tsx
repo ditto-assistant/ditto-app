@@ -246,8 +246,10 @@ vi.mock("@/components/model-preferences/ModelPreferencesModal", () => ({
 }))
 
 vi.mock("@/components/ui/buttons/ModalButton", () => ({
-  ModalButton: (props: { children: JSX.Element }) => (
-    <button>{props.children}</button>
+  ModalButton: (props: { children: JSX.Element; onClick?: () => void }) => (
+    <button type="button" onClick={() => props.onClick?.()}>
+      {props.children}
+    </button>
   ),
 }))
 
@@ -559,6 +561,19 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
+  // DITTO-2129: Privacy names the tab it opens the same way the nav does.
+  it("links Privacy to Spaces & sharing under the nav's name", async () => {
+    mocks.settingsTab = "danger"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Spaces & sharing")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Manage sharing" })
+    )
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("groups")
+  })
+
   // The user-facing Apps tab must render Apps content (not silently fall through
   // to Account when its <Match> is missing).
   it("renders the Apps tab content when the apps tab is active", () => {
@@ -776,7 +791,7 @@ describe("Studio settings navigation", () => {
     expect(navigation).toHaveAttribute("aria-orientation", "vertical")
     for (const label of [
       "Agent integrations",
-      "Memory settings",
+      "Spaces & sharing",
       "Workflows",
       "Models",
       "Connectors",

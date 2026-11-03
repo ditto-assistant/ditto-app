@@ -1301,7 +1301,7 @@ function SlugRenameCard(props: { graph: AppResponse }) {
 }
 
 // AppGraphsPanel lists the app knowledge graphs another app provisioned for the
-// user (not their own dedicated graphs, and not their main memory) and lets them
+// user (not their own dedicated graphs, and not their personal Space) and lets them
 // permanently delete their data in any one — the "delete the graph, not the app"
 // action. The app keeps existing and can re-provision a fresh empty graph if the
 // user uses it again. Hidden when the user has no such graphs.
@@ -1535,8 +1535,8 @@ export default function KnowledgeGraphsTabContent() {
         fallback={
           <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             <T>
-              You don't manage this Memory. Switch to your Main Memory or a
-              Memory you manage to change its settings.
+              You don't manage this Space. Switch to your personal Space or a
+              Space you manage to change its settings.
             </T>
           </p>
         }
@@ -1547,7 +1547,7 @@ export default function KnowledgeGraphsTabContent() {
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading Memory settings...</T>
+              <T>Loading Spaces & sharing...</T>
             </div>
           }
         >
@@ -1595,7 +1595,7 @@ export default function KnowledgeGraphsTabContent() {
           </Show>
 
           {/* Visibility + subscribers for the SELECTED graph (main or a graph you
-              own) — same controls as your main memory, per graph. */}
+              own) — same controls as your personal Space, per graph. */}
           <GraphSharingPanel kg={selectedAppId} />
           <SubscribersList kg={selectedAppId} />
         </Show>

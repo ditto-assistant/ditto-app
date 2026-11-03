@@ -168,7 +168,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "manage my Space keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Customize → Memory settings", "Create or manage Spaces"],
+    howTo: ["Open Customize → Spaces & sharing", "Create or manage Spaces"],
   },
   {
     tab: "feedback",
@@ -2007,7 +2007,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "how do friends see my memories",
     ],
     howTo: [
-      "Your Main Memory is private to you by default",
+      "Your personal Space is private to you by default",
       "Create additional Spaces for different contexts or to share",
       "Grant a friend or app access to a specific Space — they don't see your others",
       "You can change or revoke that access at any time",

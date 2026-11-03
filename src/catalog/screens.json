@@ -350,7 +350,7 @@
   },
   {
     "id": "ai-groups",
-    "label": "Memory settings",
+    "label": "Spaces & sharing",
     "group": "Customize",
     "route": "/ai/groups",
     "source": "src/components/modals/Settings/KnowledgeGraphsTabContent.tsx",

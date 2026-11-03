@@ -164,8 +164,8 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
                   <span class="mt-0.5 flex items-center gap-1 text-xs text-amber-500">
                     <AlertTriangle class="h-3.5 w-3.5" />
                     <T>
-                      High trust — your main memory. Only approve if you trust
-                      this app.
+                      High trust — your personal Space. Only approve if you
+                      trust this app.
                     </T>
                   </span>
                 </Show>

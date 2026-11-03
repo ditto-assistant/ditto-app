@@ -479,8 +479,8 @@ const OrgSpendControlsCard: Component<{
                   <T>
                     Limits reset{" "}
                     <Var>{new Date(current().periodEnd).toLocaleString()}</Var>.
-                    Org billing never grants access to the owner's personal Main
-                    memories. Raising a limit authorizes spending only when the
+                    Org billing never grants access to the owner's personal
+                    Space. Raising a limit authorizes spending only when the
                     shared wallet has funding.
                   </T>
                 </p>

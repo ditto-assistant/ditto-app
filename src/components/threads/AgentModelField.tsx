@@ -115,7 +115,7 @@ export const AgentModelField: Component<{
       kgId ? g.kgID === kgId : g.isMain || g.alias === MAIN_KG_ALIAS
     )
     if (graph) return knowledgeGraphLabel(graph)
-    return kgId ? kgId : t(msg("Main Memory"))
+    return kgId ? kgId : t(msg("Personal Space"))
   })
   const chatAgent = createMemo(() => {
     const id = view()?.agentId
