@@ -42561,6 +42561,26 @@
     "Your profile": {
       "hash": "528d89ad72cba22e",
       "source": "Your profile"
+    },
+    "Home navigation and desktop log privacy": {
+      "hash": "274cda0298ec93a2",
+      "source": "Home navigation and desktop log privacy"
+    },
+    "Home navigation works again. Desktop logs now redact credentials and sensitive query details in URLs, helping keep private information out of diagnostic logs.": {
+      "hash": "5b7776af0138c827",
+      "source": "Home navigation works again. Desktop logs now redact credentials and sensitive query details in URLs, helping keep private information out of diagnostic logs."
+    },
+    "Navigation and privacy": {
+      "hash": "f557cbcc928a0159",
+      "source": "Navigation and privacy"
+    },
+    "Show account linking only when a connection supports it": {
+      "hash": "e4b06d5af5d8a2f1",
+      "source": "Show account linking only when a connection supports it"
+    },
+    "The consent screen now offers to connect additional Ditto accounts only for clients that can link them, avoiding an option that the connection would reject.": {
+      "hash": "a80506371d780a80",
+      "source": "The consent screen now offers to connect additional Ditto accounts only for clients that can link them, avoiding an option that the connection would reject."
     }
   }
 }
