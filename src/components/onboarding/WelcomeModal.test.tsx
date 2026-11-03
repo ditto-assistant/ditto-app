@@ -46,6 +46,8 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 describe("WelcomeModal", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // A test that fails midway must not leave its queued failures behind.
+    terms.accept.mockReset().mockImplementation(async () => true)
     terms.status = { has_accepted: false, ever_accepted: false }
   })
 
@@ -158,6 +160,10 @@ describe("WelcomeModal", () => {
     ).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Full terms")).toBeInTheDocument()
     expect(scrollIntoView).toHaveBeenCalled()
+    // DITTO-2166: focus goes to what opened, not left on the footer link.
+    expect(
+      screen.getByRole("button", { name: "Read the full Terms of Service" })
+    ).toHaveFocus()
   })
 
   it("stays put when the consent could not be saved", async () => {
@@ -199,23 +205,42 @@ describe("WelcomeModal", () => {
 
   it("shows a failed save inside the modal with a way to try again", async () => {
     const onDone = vi.fn()
-    terms.accept.mockImplementationOnce(async () => {
-      terms.setSaveError("We couldn't save your agreement.")
+    const full =
+      "We couldn't save your agreement. Try again. If it keeps failing, check your connection."
+    const fail = async () => {
+      terms.setSaveError(full)
       return false
-    })
+    }
+    terms.accept.mockImplementationOnce(fail).mockImplementationOnce(fail)
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
     await fireEvent.click(screen.getByRole("checkbox"))
     await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
 
+    // DITTO-2166: the first failure is one line, Try again inside it, so the
+    // footer does not grow by the three-line message over a 40px button.
     const alert = await screen.findByTestId("welcome-consent-error")
-    expect(alert).toHaveTextContent("We couldn't save your agreement.")
+    expect(alert.tagName).toBe("P")
+    expect(alert).toHaveTextContent("Couldn't save your agreement. Try again")
+    expect(alert).not.toHaveTextContent("Check your connection")
+    expect(alert).toContainElement(
+      screen.getByRole("button", { name: "Try again" })
+    )
     expect(onDone).not.toHaveBeenCalled()
     expect(screen.getByTestId("welcome-connect-apps")).toBeEnabled()
+
+    // A retry that fails too spells out what to check.
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-consent-error")).toHaveTextContent(
+        "Still couldn't save. Check your connection"
+      )
+    )
 
     // Try again repeats the press that failed, Connect apps here.
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("apps"))
-    expect(terms.accept).toHaveBeenCalledTimes(2)
+    expect(terms.accept).toHaveBeenCalledTimes(3)
   })
 
   it("says it is saving while the agreement is in flight", async () => {
