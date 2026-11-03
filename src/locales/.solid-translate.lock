@@ -41405,6 +41405,70 @@
     "Sign in with Google in your browser": {
       "hash": "d73ce1d86aea786d",
       "source": "Sign in with Google in your browser"
+    },
+    "{{name}} didn't connect.": {
+      "hash": "43c2e3054bb53c6d",
+      "source": "{{name}} didn't connect."
+    },
+    "An account with this email already exists. In the Ditto app, sign in with the method you used before.": {
+      "hash": "8df3b7bc13ab6e1b",
+      "source": "An account with this email already exists. In the Ditto app, sign in with the method you used before."
+    },
+    "An earlier chat, now part of the main chat.": {
+      "hash": "a42057cba0c03a93",
+      "source": "An earlier chat, now part of the main chat."
+    },
+    "Back to main chat": {
+      "hash": "3fcde0623561affc",
+      "source": "Back to main chat"
+    },
+    "Close window": {
+      "hash": "8b9de9c0c0a0b3b3",
+      "source": "Close window"
+    },
+    "Codes match, continue with {{provider}}": {
+      "hash": "5d8fc5c0fd010b69",
+      "source": "Codes match, continue with {{provider}}"
+    },
+    "Finish signing in to {{name}} in the other window.": {
+      "hash": "97d6d0b6e44702f6",
+      "source": "Finish signing in to {{name}} in the other window."
+    },
+    "If you didn't just choose to sign in in the Ditto app, close this tab.": {
+      "hash": "f0d5b3e1cb3ac732",
+      "source": "If you didn't just choose to sign in in the Ditto app, close this tab."
+    },
+    "Open the chat “{{title}}” from {{day}}": {
+      "hash": "0fa497675f74a1f8",
+      "source": "Open the chat “{{title}}” from {{day}}"
+    },
+    "Opening {{provider}}…": {
+      "hash": "f8e0c14aa8424d35",
+      "source": "Opening {{provider}}…"
+    },
+    "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel.": {
+      "hash": "58484ba752889d3d",
+      "source": "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
+    },
+    "Sign-in couldn't finish. Go back to the Ditto app and try again.": {
+      "hash": "ad460ef77e73fd35",
+      "source": "Sign-in couldn't finish. Go back to the Ditto app and try again."
+    },
+    "Sign-in finished": {
+      "hash": "42b29dcde8071e7c",
+      "source": "Sign-in finished"
+    },
+    "Stay here": {
+      "hash": "ef8d633e03c42ae1",
+      "source": "Stay here"
+    },
+    "Try connecting {{name}} again": {
+      "hash": "8d59cd3d92a30850",
+      "source": "Try connecting {{name}} again"
+    },
+    "You can close this window and go back to Ditto.": {
+      "hash": "b5bcec28f6f84d58",
+      "source": "You can close this window and go back to Ditto."
     }
   }
 }
