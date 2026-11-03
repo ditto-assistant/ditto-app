@@ -121,6 +121,45 @@ describe("WelcomeModal", () => {
     )
   })
 
+  // DITTO-2164: the box sat at the bottom of the scrolling body, below the
+  // fold on a phone and on a laptop, and nobody knew to scroll for it. It
+  // belongs in the footer with the buttons, which never scrolls. jsdom does no
+  // layout, so this pins the structure; scripts/tests/welcome-consent-fold-probe.ts
+  // checks the geometry in a real browser.
+  it("keeps the consent box in the footer with the buttons, not in the scrolling body", async () => {
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+
+    const footer = screen.getByTestId("welcome-modal-footer")
+    const box = screen.getByRole("checkbox")
+    expect(footer).toContainElement(box)
+    expect(footer).toContainElement(screen.getByTestId("welcome-connect-apps"))
+    expect(footer).toContainElement(
+      screen.getByTestId("welcome-start-chatting")
+    )
+    expect(footer).toContainElement(
+      screen.getByRole("link", { name: "Privacy Policy" })
+    )
+    expect(screen.getByTestId("welcome-modal-consent")).not.toContainElement(
+      box
+    )
+    // The short label carries the full statement as its description.
+    expect(box).toHaveAccessibleDescription(
+      expect.stringContaining("selected AI providers")
+    )
+
+    // The footer's Terms link opens the full Terms in the body.
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Terms of Service" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Read the full Terms of Service" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Full terms")).toBeInTheDocument()
+    expect(scrollIntoView).toHaveBeenCalled()
+  })
+
   it("stays put when the consent could not be saved", async () => {
     terms.accept.mockResolvedValueOnce(false)
     const onDone = vi.fn()

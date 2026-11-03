@@ -101,6 +101,7 @@ export default function WelcomeModal(props: {
   let title: HTMLElement | undefined
   let consentLabel: HTMLLabelElement | undefined
   let consentBox: HTMLInputElement | undefined
+  let consentSection: HTMLDivElement | undefined
   // A press before the box is ticked used to hit a disabled button and do
   // nothing at all, with the box itself scrolled out of view (DITTO-2140).
   // Now the press shows the box and says what it needs.
@@ -123,10 +124,22 @@ export default function WelcomeModal(props: {
     (props.needsTerms && (terms.loading() || terms.saving()))
   const needsAgreement = () => props.needsTerms && !agreed()
 
+  // The box lives in the footer, which never scrolls away, so showing it is a
+  // focus and a ring; the scroll only matters if the footer itself overflows
+  // (very large text on a short screen).
   const showConsent = () => {
     setNudged(true)
-    consentLabel?.scrollIntoView({ block: "center" })
+    consentLabel?.scrollIntoView({ block: "nearest" })
     consentBox?.focus({ preventScroll: true })
+  }
+
+  // The footer's Terms link opens the full text in the scrolling body.
+  const showTerms = () => {
+    setOpenPanel("terms")
+    flush()
+    consentSection
+      ?.querySelector('[aria-controls="welcome-full-terms"]')
+      ?.scrollIntoView({ block: "start", behavior: "smooth" })
   }
 
   const choose = async (choice: WelcomeChoice) => {
@@ -246,51 +259,28 @@ export default function WelcomeModal(props: {
           </Show>
 
           <Show when={props.needsTerms}>
-            <div class="mt-7 space-y-2" data-testid="welcome-modal-consent">
-              <label
-                ref={(element: HTMLLabelElement) => (consentLabel = element)}
-                for="welcome-consent"
-                class={cn(
-                  "flex cursor-pointer gap-3 rounded-xl border border-border p-3.5 text-[13px] leading-5 has-[:checked]:border-foreground/40 has-[:checked]:bg-muted/30",
-                  nudged() &&
-                    !agreed() &&
-                    "border-foreground ring-2 ring-ring ring-offset-2 ring-offset-background"
-                )}
+            <div
+              ref={(element: HTMLDivElement) => (consentSection = element)}
+              class="mt-7 space-y-2"
+              data-testid="welcome-modal-consent"
+            >
+              {/* What the box in the footer agrees to, in full. The box itself
+                  sits in the footer so it is never below the fold
+                  (DITTO-2164); this stays here, where there is room for it. */}
+              <div
+                id="welcome-consent-statement"
+                class="rounded-xl border border-border p-3.5 text-[13px] leading-5 text-muted-foreground"
               >
-                <input
-                  ref={(element: HTMLInputElement) => (consentBox = element)}
-                  id="welcome-consent"
-                  aria-describedby="welcome-consent-status"
-                  type="checkbox"
-                  checked={agreed()}
-                  onChange={(event) => {
-                    terms.setSaveError(null)
-                    setNudged(false)
-                    setAgreed(event.currentTarget.checked)
-                  }}
-                  disabled={terms.loading() || terms.saving()}
-                  class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
-                />
-                <span>
-                  <T>
-                    I agree to the Terms of Service and consent to Ditto sending
-                    my messages, uploads, voice data, and relevant app context
-                    to Ditto and selected AI providers to provide the service,
-                    as described here.
-                  </T>{" "}
-                  <a
-                    href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="font-medium text-foreground underline underline-offset-4"
-                  >
-                    <T>Privacy Policy</T>
-                  </a>
-                  <span class="mt-1 block text-muted-foreground">
-                    <T>Continuing also confirms you're 18 or older.</T>
-                  </span>
+                <T>
+                  I agree to the Terms of Service and consent to Ditto sending
+                  my messages, uploads, voice data, and relevant app context to
+                  Ditto and selected AI providers to provide the service, as
+                  described here.
+                </T>
+                <span class="mt-1 block">
+                  <T>Continuing also confirms you're 18 or older.</T>
                 </span>
-              </label>
+              </div>
               <Disclosure
                 id="welcome-full-terms"
                 label={<T>Read the full Terms of Service</T>}
@@ -353,21 +343,71 @@ export default function WelcomeModal(props: {
         </div>
 
         <DialogFooter
+          data-testid="welcome-modal-footer"
           class={cn(
-            "shrink-0 flex-col gap-2 border-t bg-background px-5 pt-3 sm:flex-col sm:px-8"
+            "shrink-0 flex-col gap-2 border-t bg-background px-5 pt-3 sm:flex-col sm:px-8 [@media(max-height:700px)]:gap-1.5 [@media(max-height:700px)]:pt-2"
           )}
           style={{
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
           <Show when={props.needsTerms}>
+            <div class="flex flex-col" data-testid="welcome-consent-row">
+              <label
+                ref={(element: HTMLLabelElement) => (consentLabel = element)}
+                for="welcome-consent"
+                class={cn(
+                  "flex min-h-11 cursor-pointer items-start gap-3 rounded-lg px-1 py-1.5 text-[13px] leading-5 font-medium",
+                  nudged() &&
+                    !agreed() &&
+                    "ring-2 ring-ring ring-offset-2 ring-offset-background"
+                )}
+              >
+                <input
+                  ref={(element: HTMLInputElement) => (consentBox = element)}
+                  id="welcome-consent"
+                  aria-describedby="welcome-consent-statement welcome-consent-status"
+                  type="checkbox"
+                  checked={agreed()}
+                  onChange={(event) => {
+                    terms.setSaveError(null)
+                    setNudged(false)
+                    setAgreed(event.currentTarget.checked)
+                  }}
+                  disabled={terms.loading() || terms.saving()}
+                  class="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+                />
+                <span>
+                  <T>
+                    I agree to the Terms of Service and to AI processing, and
+                    I'm 18 or older.
+                  </T>
+                </span>
+              </label>
+              <p class="flex flex-wrap gap-x-3 pl-8 text-xs leading-5 text-muted-foreground">
+                <button
+                  type="button"
+                  class="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={showTerms}
+                >
+                  <T>Terms of Service</T>
+                </button>
+                <a
+                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <T>Privacy Policy</T>
+                </a>
+              </p>
+            </div>
             <ConsentStatus
               agreed={agreed()}
               nudged={nudged()}
               loading={terms.loading()}
               saving={terms.saving()}
               error={terms.saveError()}
-              onShowConsent={showConsent}
               onRetry={() => void choose(lastChoice())}
             />
           </Show>
@@ -452,11 +492,11 @@ export default function WelcomeModal(props: {
 }
 
 /**
- * One line above the buttons that always says what stands between the person
- * and the next screen: the box to tick, the save in progress, or a failed
- * save with a way to try again. It lives in the footer, which never scrolls,
- * because the consent box itself is often below the fold on a phone, and a
- * toast can sit behind the modal.
+ * One line between the consent box and the buttons that says what stands
+ * between the person and the next screen: the box to tick after a press, the
+ * save in progress, or a failed save with a way to try again. It lives in the
+ * footer with the box, which never scrolls, because a toast can sit behind the
+ * modal. Before any press it is empty: the box right above says it all.
  */
 function ConsentStatus(props: {
   agreed: boolean
@@ -464,16 +504,15 @@ function ConsentStatus(props: {
   loading: boolean
   saving: boolean
   error: string | null
-  onShowConsent: () => void
   onRetry: () => void
 }) {
   return (
-    // A fixed minimum height: the line swaps between states (loading, the
-    // hint, saving) and the buttons below must not jump under a finger
-    // that is already on its way to them.
+    // One line kept free: the line swaps between states (loading, the hint,
+    // saving) and the buttons below must not jump under a finger that is
+    // already on its way to them.
     <div
       id="welcome-consent-status"
-      class="flex min-h-10 flex-col items-center justify-center text-center text-xs leading-5"
+      class="flex min-h-5 flex-col items-center justify-center text-center text-xs leading-5"
     >
       <Switch>
         <Match when={props.saving || props.loading}>
@@ -511,17 +550,6 @@ function ConsentStatus(props: {
               Tick the box above to agree to the Terms, then press the button
               again.
             </T>
-          </p>
-        </Match>
-        <Match when={!props.agreed}>
-          <p class="text-muted-foreground">
-            <button
-              type="button"
-              class="min-h-10 rounded-md px-1 underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onClick={() => props.onShowConsent()}
-            >
-              <T>Agree to the Terms to continue</T>
-            </button>
           </p>
         </Match>
       </Switch>
