@@ -68,8 +68,14 @@ export const AutomationDetail: Component<{
   // Newest first unless the person picks another order. The list shows when
   // each run was queued, so that is what it sorts by.
   const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  // Check isPending before reading data: a cold or re-keyed query read here
+  // would suspend the whole page, not just the run history below.
   const sortedRuns = createMemo(() =>
-    sortRuns(queryData(runs)?.runs ?? [], runOrder(), (r) => r.createdAt)
+    sortRuns(
+      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
+      runOrder(),
+      (r) => r.createdAt
+    )
   )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
