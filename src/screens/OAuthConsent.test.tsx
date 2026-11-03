@@ -1739,6 +1739,30 @@ describe("OAuth consent connecting several accounts", () => {
     expect(mocks.approveLink).not.toHaveBeenCalled()
   })
 
+  it("asks again rather than trusting flags restored from an earlier visit", async () => {
+    // Signed in only after the page mounts, as on a real load.
+    mocks.setUid("")
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (client) =>
+          // What the persisted cache restored: an answer from before the
+          // rollout reached this account, never stale.
+          client.setQueryData(
+            ["oauth-consent-features", "", "user"],
+            { features: { partner_program: false } },
+            { updatedAt: Date.now() - 7 * 24 * 60 * 60 * 1000 }
+          )
+      )
+    )
+    mocks.setUid("user")
+    flush()
+    expect(
+      await screen.findByRole("checkbox", { name: /Work User/ })
+    ).toBeInTheDocument()
+    expect(mocks.featureFetch).toHaveBeenCalled()
+  })
+
   it("offers nothing without the rollout flag", async () => {
     mocks.features = {}
     render(withQuery(() => <OAuthConsent />))
