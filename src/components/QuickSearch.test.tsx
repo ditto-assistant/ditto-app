@@ -23,6 +23,43 @@ const fileMocks = vi.hoisted(() => ({
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
 }))
+const workflowMocks = vi.hoisted(() => ({
+  automations: [] as Array<Record<string, unknown>>,
+  recipes: [] as Array<Record<string, unknown>>,
+  automationsEnabled: undefined as (() => boolean) | undefined,
+  recipesEnabled: undefined as (() => boolean) | undefined,
+  openWorkflowTarget: vi.fn(),
+}))
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationsList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.automationsEnabled = opts.enabled
+    return {
+      isPending: false,
+      isSuccess: true,
+      isError: false,
+      get data() {
+        return { automations: workflowMocks.automations }
+      },
+    }
+  },
+}))
+vi.mock("@/hooks/useRecipes", () => ({
+  useRecipesList: (opts: { enabled?: () => boolean } = {}) => {
+    workflowMocks.recipesEnabled = opts.enabled
+    return {
+      isPending: false,
+      isSuccess: true,
+      isError: false,
+      get data() {
+        return { recipes: workflowMocks.recipes }
+      },
+    }
+  },
+}))
+vi.mock("@/components/workflows/workflowNavigation", () => ({
+  openWorkflowTarget: (...args: unknown[]) =>
+    workflowMocks.openWorkflowTarget(...args),
+}))
 const motionPolicy = vi.hoisted(() => ({ spatial: true }))
 vi.mock("@/lib/interfaceMotion", () => ({
   interfaceSpatialMotionAllowed: () => motionPolicy.spatial,
@@ -112,6 +149,7 @@ vi.mock("lucide-solid", () => {
     Pin: Icon,
     Search: Icon,
     Sparkles: Icon,
+    Workflow: Icon,
     X: Icon,
     XIcon: Icon,
   }
@@ -328,6 +366,7 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.pending = false
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
+    workflowMocks.openWorkflowTarget.mockReset()
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
     mockRegisterThreadMetadata.mockReset()
@@ -442,6 +481,95 @@ describe("QuickSearch keyboard navigation", () => {
       expect(screen.queryByText("Hidden Search Card")).toBeNull()
     } finally {
       mockSessions.pop()
+    }
+  })
+
+  it("finds workflows by name and opens the selected one", async () => {
+    workflowMocks.automations = [
+      {
+        id: "auto-1",
+        name: "Weekly invoice digest",
+        status: "active",
+        executionMode: "agentic",
+        recipeId: "",
+        updatedAt: "2026-10-01T00:00:00Z",
+      },
+    ]
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Invoice triage",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+      {
+        id: "recipe-2",
+        name: "Lead sync",
+        status: "active",
+        updatedAt: "2026-11-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+      await Promise.resolve()
+      // Nothing is fetched until a term is typed.
+      expect(workflowMocks.automationsEnabled?.()).toBe(false)
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+
+      fireEvent.input(searchInput(), { target: { value: "invoice" } })
+      flush()
+      expect(workflowMocks.automationsEnabled?.()).toBe(true)
+      expect(workflowMocks.recipesEnabled?.()).toBe(true)
+      const section = screen.getByRole("region", { name: "Workflows" })
+      expect(section).toHaveTextContent("Workflows (2)")
+      expect(section).toHaveTextContent("Invoice triage")
+      expect(section).toHaveTextContent("Weekly invoice digest")
+      expect(section).not.toHaveTextContent("Lead sync")
+
+      // Enter opens the top result: the name that starts with the term.
+      fireEvent.keyDown(searchInput(), { key: "Enter" })
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenCalledWith({
+        recipeId: "recipe-1",
+      })
+      expect(mockOnClose).toHaveBeenCalledOnce()
+      expect(mockTrack).toHaveBeenCalledWith("quick_search", {
+        action: "workflow_click",
+      })
+
+      fireEvent.click(
+        screen.getByRole("button", { name: /Weekly invoice digest/ })
+      )
+      flush()
+      expect(workflowMocks.openWorkflowTarget).toHaveBeenLastCalledWith({
+        automationId: "auto-1",
+      })
+    } finally {
+      workflowMocks.automations = []
+      workflowMocks.recipes = []
+    }
+  })
+
+  it("leaves workflows out of chat-scoped search", async () => {
+    workflowMocks.recipes = [
+      {
+        id: "recipe-1",
+        name: "Ditto digest",
+        status: "active",
+        updatedAt: "2026-09-01T00:00:00Z",
+      },
+    ]
+    try {
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+      ))
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: "ditto" } })
+      flush()
+      expect(workflowMocks.recipesEnabled?.()).toBe(false)
+      expect(screen.queryByRole("region", { name: "Workflows" })).toBeNull()
+    } finally {
+      workflowMocks.recipes = []
     }
   })
 
