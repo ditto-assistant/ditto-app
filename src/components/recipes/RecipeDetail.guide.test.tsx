@@ -363,6 +363,51 @@ describe("a guide's page", () => {
     expect(refresh).toHaveBeenCalledTimes(1)
   })
 
+  it("says so once a fresh read still finds several schedules", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    show(
+      row({ runsInChat: false }),
+      [{ id: "a1" }, { id: "a2" }] as Automation[],
+      refresh
+    )
+    expect(screen.queryByText(/multiple schedules/)).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
+  it("does not carry a several-schedules answer over to another workflow", async () => {
+    mocks.detail = { ...loaded("Read my email"), runsInChat: false }
+    const refresh = vi.fn(
+      async () => [{ id: "a1" }, { id: "a2" }] as Automation[]
+    )
+    const [recipe, setRecipe] = createSignal<Recipe>(row({ runsInChat: false }))
+    render(() => (
+      <ConfirmationDialogProvider>
+        <RecipeDetail
+          recipe={recipe()}
+          schedules={[{ id: "a1" }, { id: "a2" }] as Automation[]}
+          onRefreshSchedules={refresh}
+          onBack={() => {}}
+          onSelectRun={() => {}}
+          onDeleted={() => {}}
+        />
+      </ConfirmationDialogProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(screen.getByText(/multiple schedules/)).toBeTruthy()
+    )
+    setRecipe(row({ id: "r2", runsInChat: false }))
+    flush()
+    expect(screen.queryByText(/multiple schedules/)).toBeNull()
+  })
+
   it("does not guess which schedule to change when more than one exists", () => {
     mocks.detail = { ...loaded("Read my email"), runsInChat: false }
     show(row({ runsInChat: false }), [

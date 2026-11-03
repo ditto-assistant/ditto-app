@@ -134,6 +134,9 @@ export const RecipeDetail: Component<{
   // seeding from that and saving would wipe the whole graph.
   const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
   const [editSchedule, setEditSchedule] = createSignal<Automation>()
+  // The recipe whose last fresh read still found several schedules. The cached
+  // count alone may be stale, so the message waits for this when a read exists.
+  const [ambiguousFor, setAmbiguousFor] = createSignal<string>()
   // The list omits steps/edges, so fetch the full recipe for the flow graph and
   // step bodies — falling back to the list row for read-only display only
   // (never for editing). InputSchema is present on list rows so the list-level
@@ -202,8 +205,10 @@ export const RecipeDetail: Component<{
       const schedules = props.onRefreshSchedules
         ? await props.onRefreshSchedules()
         : props.schedules
-      if (!schedules || schedules.length > 1 || props.recipe.id !== recipeId)
-        return
+      if (!schedules || props.recipe.id !== recipeId) return
+      // A read that still finds several schedules says so beside Edit.
+      setAmbiguousFor(schedules.length > 1 ? recipeId : undefined)
+      if (schedules.length > 1) return
       setEditSnapshot(loaded)
       setEditSchedule(schedules[0])
       setEditing(true)
@@ -344,7 +349,14 @@ export const RecipeDetail: Component<{
             >
               <T>Edit</T>
             </SecondaryAction>
-            <Show when={props.schedules && props.schedules.length > 1}>
+            <Show
+              when={
+                props.schedules &&
+                props.schedules.length > 1 &&
+                (!props.onRefreshSchedules ||
+                  ambiguousFor() === props.recipe.id)
+              }
+            >
               <p class={helperText}>
                 <T>
                   This workflow has multiple schedules. Edit it from the
