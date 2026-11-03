@@ -51,9 +51,10 @@ const MemoryGraphFiles: Component<{
       const total = props.activeSubjectCount()
       return `${total} ${total === 1 ? "subject" : "subjects"}`
     }
-    if (graph.companyID) return graph.companyName || "Company graph"
-    if (!graph.canWrite) return "Shared graph"
-    return "Memory"
+    if (graph.companyID) return graph.companyName || "Company Space"
+    if (!graph.canWrite) return "Shared Space"
+    if (graph.isMain) return "Your own agents, chats, and memories"
+    return "Your Space"
   }
 
   const openGraph = (graph: AccessibleKnowledgeGraph): void => {

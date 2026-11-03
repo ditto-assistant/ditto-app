@@ -68,12 +68,10 @@ export function scopeLabel(scope: string): string {
 export function scopeDescription(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return msg(
-        "The app can read everything in your personal memory — your main, private workspace."
-      )
+      return msg("The app can read everything in your personal Space.")
     case "memories:create:main":
       return msg(
-        "The app can save NEW memories into your personal main workspace. It cannot change or remove existing ones."
+        "The app can save NEW memories into your personal Space. It cannot change or remove existing ones."
       )
     case "memories:update:main":
       return msg(
@@ -81,11 +79,11 @@ export function scopeDescription(scope: string): string {
       )
     case "memories:delete:main":
       return msg(
-        "The app can permanently DELETE memories from your main workspace. This is sensitive."
+        "The app can permanently DELETE memories from your personal Space. This is sensitive."
       )
     case "memories:archive:main":
       return msg(
-        "The app can ARCHIVE memories in your main workspace, removing them from active use."
+        "The app can ARCHIVE memories in your personal Space, removing them from active use."
       )
     case "memories:read:app":
       return msg(
@@ -109,9 +107,7 @@ export function scopeDescription(scope: string): string {
       )
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return msg(
-        "The app can add to and change your personal memory — your main, private workspace."
-      )
+      return msg("The app can add to and change your personal Space.")
     case "memories:write:app":
       return msg(
         "The app can write to the isolated memory it keeps just for you. It cannot touch your personal Space."

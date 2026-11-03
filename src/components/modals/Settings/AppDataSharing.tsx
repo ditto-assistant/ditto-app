@@ -90,14 +90,14 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     )
     if (grantsMain) {
       showConfirmationDialog({
-        title: t(msg("Grant access to your main workspace?")),
+        title: t(msg("Grant access to your personal Space?")),
         content: t(
           msg(
-            "{{name}} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel."
+            "{{name}} will be able to read your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel."
           ),
           { name: appName() }
         ),
-        confirmLabel: t(msg("Grant main access")),
+        confirmLabel: t(msg("Grant access")),
         cancelLabel: t(msg("Cancel")),
         variant: "destructive",
         onConfirm: () => approve.mutate({ appID: props.appID, scopes }),

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 // user-facing name is "personal Space". Identifiers, API fields and comments
 // keep "main"; only copy is checked here.
 const SRC = resolve("src")
-const MAIN_MEMORY = /\bmain\s+memor(?:y|ies)\b/i
+const MAIN_MEMORY = /\bmain\s+(?:memor(?:y|ies)|workspace)\b/i
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -36,7 +36,7 @@ describe("personal Space copy", () => {
     )
     // Also catch copy wrapped across JSX lines ("your main\n memory").
     const wrapped = files.filter((file) =>
-      /\bmain\s*\n\s*memor(?:y|ies)\b/i.test(
+      /\bmain\s*\n\s*(?:memor(?:y|ies)|workspace)\b/i.test(
         withoutComments(readFileSync(file, "utf8"))
       )
     )
