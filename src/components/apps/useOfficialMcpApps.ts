@@ -1,4 +1,10 @@
-import { type Accessor, createMemo, createSignal, onCleanup } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+} from "solid-js"
 import type { MCPServer } from "@/api/mcpServers"
 import type { NativeCatalogApp } from "@/components/apps/AppCatalog"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -14,19 +20,29 @@ import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
   findOfficialMcpServer,
+  forgetOfficialMcpRedirect,
   OFFICIAL_MCP_APPS,
   type OfficialMcpApp,
   officialMcpAppStatus,
   officialMcpServerRequest,
+  pendingOfficialMcpRedirect,
+  rememberOfficialMcpRedirect,
 } from "./officialMcpApps"
+
+export type OfficialMcpApps = {
+  apps: Accessor<NativeCatalogApp[]>
+  /** The person's server list failed to load or refresh. */
+  isError: Accessor<boolean>
+  retry: () => void
+}
 
 /**
  * Catalog entries for vendors' own MCP servers (see officialMcpApps.ts).
  * Empty until the person's server list has really loaded: the list query's
  * placeholder is an empty list, which is not evidence that nothing is
- * connected.
+ * connected. A failed refresh keeps the last loaded list.
  */
-export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
+export function useOfficialMcpApps(): OfficialMcpApps {
   const t = useT()
   const serversQuery = useMCPServersList()
   const createServer = useCreateMCPServer()
@@ -38,7 +54,9 @@ export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
     stops.clear()
   })
 
-  const loaded = () => serversQuery.isSuccess && !serversQuery.isPlaceholderData
+  const loaded = () =>
+    !serversQuery.isPlaceholderData &&
+    (serversQuery.isSuccess || serversQuery.isRefetchError)
   const servers = (): MCPServer[] => queryData(serversQuery)?.servers ?? []
 
   const description = (app: OfficialMcpApp): string => {
@@ -72,11 +90,37 @@ export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
     })
   }
 
+  // Back from a full-page sign-in (see rememberOfficialMcpRedirect): announce
+  // it once the list shows the result, then forget it either way.
+  const redirectedSlug = pendingOfficialMcpRedirect()
+  createEffect(
+    () => {
+      if (!redirectedSlug || !loaded()) return undefined
+      const app = OFFICIAL_MCP_APPS.find((each) => each.slug === redirectedSlug)
+      if (!app) return { app: undefined, connected: false }
+      const connected =
+        officialMcpAppStatus(findOfficialMcpServer(app, servers())) ===
+        "connected"
+      return { app, connected }
+    },
+    (result) => {
+      if (!result) return
+      forgetOfficialMcpRedirect()
+      if (result.app && result.connected)
+        toast.success(t(msg("{{name}} connected"), { name: result.app.name }))
+    }
+  )
+
   const connect = async (app: OfficialMcpApp) => {
+    if (busySlug() === app.slug) return
     const existing = findOfficialMcpServer(app, servers())
-    // A server saved without OAuth cannot be signed in from here; its
-    // settings are where it can be fixed or removed.
-    if (existing && existing.config.auth_type !== "oauth") {
+    // A server saved without OAuth cannot be signed in from here, and signing
+    // in to a disabled one would never finish; its settings are where either
+    // can be fixed or removed.
+    if (
+      existing &&
+      (existing.config.auth_type !== "oauth" || !existing.enabled)
+    ) {
       requestSettings("mcp")
       return
     }
@@ -86,13 +130,20 @@ export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
     setBusySlug(app.slug)
     try {
       track("apps", { action: "official_mcp_connect", app: app.slug })
-      const server =
-        existing ?? (await createServer.mutate(officialMcpServerRequest(app)))
+      let server = existing
+      if (!server) {
+        server = await createServer.mutate(officialMcpServerRequest(app))
+        // Wait for the list to show the new server before another click can
+        // happen, so a retry (after a failed sign-in start, say) reuses it
+        // instead of creating a second one.
+        await serversQuery.refetch()
+      }
       const result = await startOAuth.mutate(server.id)
       if (popup && !popup.closed) {
         popup.location.href = result.authorization_url
         watch(app)
       } else {
+        rememberOfficialMcpRedirect(app.slug)
         window.location.assign(result.authorization_url)
       }
     } catch {
@@ -103,7 +154,7 @@ export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
     }
   }
 
-  return createMemo<NativeCatalogApp[]>(() => {
+  const apps = createMemo<NativeCatalogApp[]>(() => {
     if (!loaded()) return []
     return OFFICIAL_MCP_APPS.map((app) => {
       const status = officialMcpAppStatus(findOfficialMcpServer(app, servers()))
@@ -120,4 +171,10 @@ export function useOfficialMcpApps(): Accessor<NativeCatalogApp[]> {
       }
     })
   })
+
+  return {
+    apps,
+    isError: () => serversQuery.isError,
+    retry: () => void serversQuery.refetch(),
+  }
 }
