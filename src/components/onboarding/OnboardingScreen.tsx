@@ -32,6 +32,7 @@ import {
   type OnboardingStepID,
   ROLE_OPTIONS,
   safeReturnPath,
+  stepProgress,
   wantsCodingAgentStep,
 } from "@/components/onboarding/onboardingModel"
 import { FLAG_CHAT_ONBOARDING } from "@/api/features"
@@ -305,20 +306,14 @@ export default function OnboardingScreen() {
   )
 
   const index = () => steps().findIndex((step) => step.id === current())
-  const progressSteps = () => steps().filter((step) => step.id !== "done")
-  const progressIndex = () =>
-    Math.max(
-      0,
-      Math.min(
-        progressSteps().length - 1,
-        progressSteps().findIndex((step) => step.id === current())
-      )
-    )
+  const progress = () => stepProgress(steps(), current())
   const eyebrow = () => {
     if (current() === "done" || mode() === "terms-only") return undefined
+    // A step an earlier answer added is not numbered, so the total holds.
+    if (progress().extra) return t(msg("Extra step"))
     return t(msg("Step {{step}} of {{total}}"), {
-      step: progressIndex() + 1,
-      total: progressSteps().length,
+      step: progress().index + 1,
+      total: progress().total,
     })
   }
 
@@ -397,6 +392,19 @@ export default function OnboardingScreen() {
     }
     acquisitionSent = true
     goNext()
+  }
+
+  // What the About you step shows, owned here because the step unmounts on
+  // Back/forward and its own signals go with it: an answer changed but not
+  // sent was gone on return (DITTO-1767).
+  const [roleDraft, setRoleDraft] = createSignal<{
+    uid: string
+    role: OnboardingRole
+    detail: string
+  } | null>(null)
+  const draftFor = () => {
+    const draft = roleDraft()
+    return draft && draft.uid === uid() ? draft : null
   }
 
   const submitRole = (role: OnboardingRole, detail: string) => {
@@ -532,10 +540,7 @@ export default function OnboardingScreen() {
         <Show when={mode() === "full" && current() && current() !== "done"}>
           {/* The brand dots set their own display, so hide the wrapper. */}
           <span class="lg:hidden">
-            <DittoStepDots
-              count={progressSteps().length}
-              active={progressIndex()}
-            />
+            <DittoStepDots count={progress().total} active={progress().index} />
           </span>
         </Show>
         <div class="ml-auto flex items-center gap-2">
@@ -687,11 +692,20 @@ export default function OnboardingScreen() {
                       <Match when={step() === "role"}>
                         <RoleStep
                           eyebrow={eyebrow()}
-                          role={effective().role}
-                          roleDetail={effective().roleDetail}
+                          role={draftFor()?.role ?? effective().role}
+                          roleDetail={
+                            draftFor()?.detail ?? effective().roleDetail
+                          }
+                          onChange={(role, detail) =>
+                            setRoleDraft({ uid: uid(), role, detail })
+                          }
                           saving={false}
                           onSubmit={submitRole}
-                          onSkip={() => answer("role", "skipped")}
+                          onSkip={() => {
+                            // Skipping drops the unsent choice with it.
+                            setRoleDraft(null)
+                            answer("role", "skipped")
+                          }}
                         />
                       </Match>
                       <Match when={step() === "handle"}>

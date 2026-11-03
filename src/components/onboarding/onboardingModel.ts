@@ -29,17 +29,23 @@ export type OnboardingStepMeta = {
   label: string
   /** Terms is the only step that cannot be skipped. */
   required: boolean
+  /**
+   * Whether "Step N of M" counts it. A step that an answer inside the flow
+   * adds or removes (the coding-agent step follows the role) is shown as an
+   * extra instead, so the total never moves under someone mid-flow.
+   */
+  counted: boolean
 }
 
 const STEP_META: Record<OnboardingStepID, Omit<OnboardingStepMeta, "id">> = {
-  terms: { label: "Terms & privacy", required: true },
-  role: { label: "About you", required: false },
-  handle: { label: "Your @handle", required: false },
-  apps: { label: "Connect apps", required: false },
-  template: { label: "Your agent", required: false },
-  agent: { label: "Coding agent", required: false },
-  notifications: { label: "Notifications", required: false },
-  done: { label: "Finish", required: false },
+  terms: { label: "Terms & privacy", required: true, counted: true },
+  role: { label: "About you", required: false, counted: true },
+  handle: { label: "Your @handle", required: false, counted: true },
+  apps: { label: "Connect apps", required: false, counted: true },
+  template: { label: "Your agent", required: false, counted: true },
+  agent: { label: "Coding agent", required: false, counted: false },
+  notifications: { label: "Notifications", required: false, counted: true },
+  done: { label: "Finish", required: false, counted: false },
 }
 
 export function buildOnboardingSteps(input: {
@@ -63,6 +69,27 @@ export function buildOnboardingSteps(input: {
           "done",
         ]
   return ids.map((id) => ({ id, ...STEP_META[id] }))
+}
+
+/**
+ * Where `current` sits in the numbered steps. Only steps decided before the
+ * flow starts are numbered (DITTO-1767): the coding-agent step follows the role
+ * answer, and counting it made "Step 3 of 5" turn into "3 of 4" as someone
+ * changed their answer. An extra step reports the numbered step before it, so
+ * the progress dots hold still while it is open.
+ */
+export function stepProgress(
+  steps: OnboardingStepMeta[],
+  current: OnboardingStepID | null
+): { index: number; total: number; extra: boolean } {
+  const total = steps.filter((step) => step.counted).length
+  const at = steps.findIndex((step) => step.id === current)
+  const reached = steps.slice(0, at + 1).filter((step) => step.counted).length
+  return {
+    index: Math.max(0, Math.min(total - 1, reached - 1)),
+    total,
+    extra: at >= 0 && !steps[at].counted,
+  }
 }
 
 // ---------------------------------------------------------------------------
