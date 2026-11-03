@@ -13,6 +13,10 @@ import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
  * feed, so a focus no longer shrinks the feed (Stage 1 measured 792 -> 724).
  * While it is shown the latest row must still end above it: the list
  * reserves the room in its own padding, not in the scroller's height.
+ *
+ * DITTO-2180 moved the chips into the composer's action line, so the context
+ * stage now only proves a focus changes nothing; a growing draft is the stage
+ * that lifts the composer over the feed, and it must keep the feed's height.
  */
 type Sample = {
   feed: number
@@ -28,6 +32,14 @@ type Sample = {
 type Stages = { before: Sample; open: Sample; after: Sample }
 
 const SETTLE_MS = 400
+
+const GROWING_DRAFT = [
+  "Can you help me plan a trip to Lisbon next spring? I want to see the old town, eat well, and take a day trip to Sintra.",
+  "Budget is moderate.",
+  "Two adults.",
+  "Five nights.",
+  "We like walking, museums and seafood.",
+].join("\n")
 
 const sample = (page: Page): Promise<Sample> =>
   page.evaluate(() => {
@@ -194,6 +206,20 @@ export async function runComposerOverlayFeedHeight(
     after: summaryAfter,
   }
 
+  // DITTO-2180: a growing draft rises over the bottom of the feed. The feed
+  // keeps its height and the latest row still ends above the composer.
+  await composer.focus()
+  const draftBefore = await settled(page)
+  await composer.fill(GROWING_DRAFT)
+  const draftOpen = await settled(page)
+  await composer.fill("")
+  const draftAfter = await settled(page)
+  results.draftGrowth = {
+    before: draftBefore,
+    open: draftOpen,
+    after: draftAfter,
+  }
+
   const feedClientHeight = Object.fromEntries(
     Object.entries(results).map(([panel, stages]) => [
       panel,
@@ -205,6 +231,7 @@ export async function runComposerOverlayFeedHeight(
     modelDrawer: "model",
     modelPicker: "picker",
     summary: "summary",
+    draftGrowth: "context",
   }
   const failures: string[] = []
   for (const [panel, layout] of Object.entries(expectLayout)) {
@@ -228,6 +255,21 @@ export async function runComposerOverlayFeedHeight(
   )
     failures.push(
       `the latest row ends ${Math.round(contextShown.lastRowBottom - contextShown.deckTop)}px under the context row`
+    )
+  const grown = results.draftGrowth!.open
+  const rest = results.draftGrowth!.before
+  if (
+    grown.composerTop === null ||
+    rest.composerTop === null ||
+    grown.composerTop > rest.composerTop - 40
+  )
+    failures.push("the draft did not grow the composer")
+  else if (
+    grown.lastRowBottom !== null &&
+    grown.lastRowBottom > grown.composerTop + 1
+  )
+    failures.push(
+      `the latest row ends ${Math.round(grown.lastRowBottom - grown.composerTop)}px under the grown composer`
     )
   if (summaryGeometry.top < summaryGeometry.headerBottom - 1)
     failures.push("summary overlay runs under the header")
