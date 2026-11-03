@@ -802,7 +802,7 @@ describe("Studio settings navigation", () => {
     expect(activeTab()).toBe("instructions")
     await waitFor(() =>
       expect(
-        within(navigation).getByRole("tab", { name: "Instructions" })
+        within(navigation).getByRole("tab", { name: "Instructions & style" })
       ).toHaveFocus()
     )
   })
