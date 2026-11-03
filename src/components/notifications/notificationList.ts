@@ -7,6 +7,7 @@ import {
 } from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
+  debugVisibleNotificationThread,
   isVisibleNotificationThread,
   nativeNotificationAppIsActive,
   setVisibleNotificationThread,
@@ -760,6 +761,12 @@ export function setVisibleThread(graphId: string, sessionId: string): void {
  */
 function isAlreadyWitnessed(entry: Notification): boolean {
   if (entry.serverKind !== "turn_completed") return false
+  // TEMP DITTO-2156 diagnostic: removed by the fix commit.
+  console.info("[DITTO-2156 presence]", {
+    threadKey: entry.threadKey,
+    visible: debugVisibleNotificationThread(),
+    witnessed: isVisibleNotificationThread(entry.threadKey),
+  })
   return isVisibleNotificationThread(entry.threadKey)
 }
 

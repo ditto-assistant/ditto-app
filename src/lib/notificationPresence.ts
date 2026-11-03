@@ -50,6 +50,11 @@ export function useChatNotificationPresence(
   })
 }
 
+// TEMP DITTO-2156 diagnostic: removed by the fix commit.
+export function debugVisibleNotificationThread(): string {
+  return visibleThread
+}
+
 export function setNotificationAppActive(active: boolean): void {
   nativeAppActive = active
 }
