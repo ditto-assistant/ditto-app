@@ -29,7 +29,6 @@ import RoleStep from "@/components/onboarding/steps/RoleStep"
 import TermsStep from "@/components/onboarding/steps/TermsStep"
 import {
   buildOnboardingSteps,
-  formatTokens,
   type OnboardingStepID,
   ROLE_OPTIONS,
   safeReturnPath,
@@ -60,6 +59,7 @@ import { isWebPushSupported } from "@/lib/webPush"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import TemplateOnboarding, {
   useTemplateAgentOpener,
 } from "@/screens/TemplateOnboarding"
@@ -635,10 +635,10 @@ export default function OnboardingScreen() {
                 </p>
                 <p class="mt-1 text-sm text-muted-foreground">
                   {t(msg("{{have}} of {{cap}} — connect apps to earn more."), {
-                    have: formatTokens(
+                    have: formatDollarBalance(
                       (credits()?.signupGrant ?? 0) + (credits()?.earned ?? 0)
                     ),
-                    cap: formatTokens(credits()?.cap ?? 0),
+                    cap: formatDollarBalance(credits()?.cap ?? 0),
                   })}
                 </p>
               </div>

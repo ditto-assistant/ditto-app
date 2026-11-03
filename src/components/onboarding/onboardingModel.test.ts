@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import type { OnboardingCredits } from "@/api/onboardingProfile"
 import {
   buildOnboardingSteps,
-  formatTokens,
   ONBOARDING_APPS,
   orderAppsForRole,
   rewardFor,
@@ -170,14 +169,6 @@ describe("rewardFor", () => {
     ).toBe(0)
     expect(rewardFor(credits({ eligible: false }), "slack")).toBe(0)
     expect(rewardFor(null, "slack")).toBe(0)
-  })
-})
-
-describe("formatTokens", () => {
-  it("prints the token amounts the way the copy says them", () => {
-    expect(formatTokens(1_000_000_000)).toBe("1B")
-    expect(formatTokens(2_500_000_000)).toBe("2.5B")
-    expect(formatTokens(750_000_000)).toBe("750M")
   })
 })
 

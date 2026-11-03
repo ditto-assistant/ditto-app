@@ -414,7 +414,7 @@ describe("useChatApps connector thread refresh", () => {
     })
     await chatApps?.handleConnect("googlemessages", {})
     expect(success).toHaveBeenCalledWith(
-      expect.stringMatching(/1B free credits for connecting/)
+      expect.stringMatching(/\$1\.00 free credits for connecting/)
     )
     expect(mocks.listConnectors).toHaveBeenCalledTimes(catalogLoads + 1)
     success.mockRestore()
