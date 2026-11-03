@@ -6,7 +6,7 @@ import {
 
 describe("knowledgeGraphLabel", () => {
   it.each([true, false])(
-    "labels the personal main alias Main Memory (isMain=%s)",
+    "labels the personal main alias Personal Space (isMain=%s)",
     (isMain) => {
       const graph = AccessibleKnowledgeGraphSchema.parse({
         alias: "main",
@@ -16,7 +16,7 @@ describe("knowledgeGraphLabel", () => {
         role: "owner",
       })
 
-      expect(knowledgeGraphLabel(graph)).toBe("Main Memory")
+      expect(knowledgeGraphLabel(graph)).toBe("Personal Space")
     }
   )
 

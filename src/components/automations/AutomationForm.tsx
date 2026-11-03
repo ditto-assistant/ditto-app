@@ -681,7 +681,7 @@ export const AutomationForm: Component<{
     if (f.executionMode === "recipe" && recipeUnavailable())
       return t(
         msg(
-          "Multi-step workflows can only be scheduled from your Main workspace."
+          "Multi-step workflows can only be scheduled from your personal Space."
         )
       )
     if (f.executionMode === "recipe" && !f.recipeId)
@@ -1002,7 +1002,7 @@ export const AutomationForm: Component<{
                 disabled={recipeUnavailable()}
               >
                 {recipeUnavailable() ? (
-                  <T>Multi-step workflow (Main workspace only)</T>
+                  <T>Multi-step workflow (personal Space only)</T>
                 ) : (
                   <T>Multi-step workflow</T>
                 )}
@@ -1014,8 +1014,8 @@ export const AutomationForm: Component<{
         <Show when={recipeUnavailable()}>
           <p class="text-xs text-muted-foreground">
             <T>
-              Multi-step workflows can only be scheduled from your Main
-              workspace.
+              Multi-step workflows can only be scheduled from your personal
+              Space.
             </T>
           </p>
         </Show>

@@ -33,7 +33,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Memory settings")
+    expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
     expect(settingsNavTitleForTab("consoles")).toBe(

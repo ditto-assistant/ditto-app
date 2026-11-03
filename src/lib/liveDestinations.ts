@@ -134,9 +134,16 @@ const TAB_DESTINATIONS: Record<
     aliases: ["agent settings", "integrations", "claude code", "codex"],
   },
   groups: {
-    label: "Memory settings",
-    description: "Memory spaces, groups and how memory is shared.",
-    aliases: ["memory settings", "memory spaces", "groups", "graphs"],
+    label: "Spaces & sharing",
+    description: "Your personal Space, other Spaces and who can access them.",
+    aliases: [
+      "memory settings",
+      "spaces",
+      "sharing",
+      "memory spaces",
+      "groups",
+      "graphs",
+    ],
   },
   workflows: {
     label: "Workflows",

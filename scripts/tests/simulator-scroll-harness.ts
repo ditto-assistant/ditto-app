@@ -1955,7 +1955,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       tabs: [
         ["agents", "Agents"],
         ["workflows", "Workflows"],
-        ["groups", "Memory settings"],
+        ["groups", "Spaces & sharing"],
         ["models", "Models"],
         // Ditto Code joined the Ditto group, Teleport inside it (DITTO-2124).
         ["ditto-code", "Ditto Code"],
@@ -5820,7 +5820,9 @@ async function main() {
               .click()
           }
           await memoriesFolder.first().click()
-          await page.getByRole("button", { name: "Open Main Memory" }).click()
+          await page
+            .getByRole("button", { name: "Open Personal Space" })
+            .click()
           await page
             .getByRole("button", { name: /^Explore .+, \d+ subjects$/ })
             .first()
@@ -6004,7 +6006,7 @@ async function main() {
             .getByRole("region", { name: "Memories and subjects" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("button", { name: "Open Main Memory" })
+            .getByRole("button", { name: "Open Personal Space" })
             .waitFor({ state: "visible" })
           await page
             .getByRole("button", { name: "Back to Library" })

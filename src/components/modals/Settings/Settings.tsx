@@ -178,7 +178,7 @@ function useSettingsContent(
     <SettingsPage>
       <SettingsGroup title={<T>Privacy</T>}>
         <SettingsRow
-          title={<T>Memory sharing</T>}
+          title={<T>Spaces & sharing</T>}
           description={
             <T>Review who can access your memories and shared graphs.</T>
           }

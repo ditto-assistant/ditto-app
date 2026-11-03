@@ -462,7 +462,7 @@
         "how do friends see my memories"
       ],
       "howTo": [
-        "Your Main Memory is private to you by default",
+        "Your personal Space is private to you by default",
         "Create additional Spaces for different contexts or to share",
         "Grant a friend or app access to a specific Space — they don't see your others",
         "You can change or revoke that access at any time"
@@ -2873,7 +2873,7 @@
     },
     {
       "id": "settings.groups",
-      "title": "Memory settings",
+      "title": "Spaces & sharing",
       "summary": "Create and manage Spaces for agents, chats, and memories, with separate access controls, keys, and transfers between accounts.",
       "availability": "shipped",
       "constraints": [],
@@ -2887,12 +2887,15 @@
         "manage my graph keys"
       ],
       "howTo": [
-        "Open Customize → Memory settings",
+        "Open Customize → Spaces & sharing",
         "Create or manage Spaces"
       ],
       "keywords": [
-        "memory settings",
+        "spaces & sharing",
         "groups",
+        "memory settings",
+        "sharing",
+        "personal space",
         "spaces",
         "dittos",
         "graphs",
