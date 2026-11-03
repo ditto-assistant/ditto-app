@@ -407,7 +407,10 @@ describe("RemoteControlComposer", () => {
         session,
         () => ({
           permissionReason,
-          capabilities: { ...noRemoteSessionCapabilities, canPrompt: canPrompt() },
+          capabilities: {
+            ...noRemoteSessionCapabilities,
+            canPrompt: canPrompt(),
+          },
         }),
         () => true,
         view
@@ -419,12 +422,16 @@ describe("RemoteControlComposer", () => {
       expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
         "This coding session is closed."
       )
-      expect(screen.queryByText("Your access to this session has changed.")).toBeNull()
+      expect(
+        screen.queryByText("Your access to this session has changed.")
+      ).toBeNull()
       expect(screen.queryByRole("button", { name: "Check access" })).toBeNull()
       expect(screen.getByTestId("remote-control-send")).toBeDisabled()
       fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
       fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
-      await waitFor(() => expect(mocks.checkConnection).toHaveBeenCalledTimes(1))
+      await waitFor(() =>
+        expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+      )
       expect(input().value).toBe("keep this unsent draft")
       expect(
         readLocalDraft({
@@ -446,12 +453,18 @@ describe("RemoteControlComposer", () => {
   )
 
   it("keeps a closed unshared session behind the access gate", () => {
-    renderComposer({ ...localOnline, online: false, status: "closed" }, session, () => ({
-      capabilities: { ...noRemoteSessionCapabilities },
-      permissionReason: "not_shared",
-    }))
+    renderComposer(
+      { ...localOnline, online: false, status: "closed" },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "not_shared",
+      })
+    )
     expect(screen.queryByTestId("remote-control-closed")).toBeNull()
-    expect(screen.getByTestId("remote-control-permission-denied")).toHaveTextContent(
+    expect(
+      screen.getByTestId("remote-control-permission-denied")
+    ).toHaveTextContent(
       "The session owner has not shared remote control with you."
     )
     expect(screen.getByRole("button", { name: "Check access" })).toBeTruthy()
