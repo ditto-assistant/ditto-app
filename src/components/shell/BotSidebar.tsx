@@ -42,6 +42,7 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  PERSONAL_MAIN_AGENT,
   recentThreadsByAgent,
   setSidebarDrill,
   sidebarDrill,
@@ -119,15 +120,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
-  // Every agent with a reply in flight animates, not just the open one.
-  const working = createMemo(() =>
-    workingAgentIds(
+  // Every agent with a reply in flight animates, not just the open one. The
+  // fallback Ditto is not in the directory yet, but its first reply streams
+  // on "main" like any other (DITTO-2163); it is only ever Personal Main, so
+  // a Space's Main threads cannot land on it.
+  const working = createMemo(() => {
+    const main = primary()
+    return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      agents(),
+      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
       threadAgentId
     )
-  )
+  })
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()

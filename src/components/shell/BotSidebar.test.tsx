@@ -508,6 +508,43 @@ describe("BotSidebar", () => {
     ).toBe(true)
   })
 
+  // DITTO-2163: the fallback Ditto's avatar stayed still while its first
+  // reply streamed, though the live mark said "Ditto is thinking…".
+  it("animates the fallback Ditto while its first reply streams", () => {
+    mocks.agents = () => []
+    mocks.streaming = ["main"]
+    render(() => <BotSidebar />)
+    const card = document.querySelector(".bot-primary__card")!
+    expect(card.querySelector(".agent-avatar[data-working]")).not.toBeNull()
+    expect(screen.getByLabelText("Ditto is thinking…")).toBeInTheDocument()
+  })
+
+  it("keeps the fallback Ditto still when only another thread streams", () => {
+    mocks.agents = () => []
+    mocks.streaming = ["stranger-thread"]
+    render(() => <BotSidebar />)
+    const card = document.querySelector(".bot-primary__card")!
+    expect(card.querySelector(".agent-avatar[data-working]")).toBeNull()
+  })
+
+  it("hands the working state to the listed Main once it exists", () => {
+    const [listed, setListed] = createSignal<ChatAgent[]>([])
+    mocks.agents = listed
+    mocks.streaming = ["main"]
+    render(() => <BotSidebar />)
+    setListed([
+      agent("main-uuid", {
+        kind: "main",
+        name: "Main Ditto",
+        mainThreadId: "",
+      }),
+    ])
+    flush()
+    const cards = document.querySelectorAll(".bot-primary__card")
+    expect(cards).toHaveLength(1)
+    expect(cards[0].querySelector(".agent-avatar[data-working]")).not.toBeNull()
+  })
+
   it("does not invent a Main for a Space the directory lists none in", () => {
     mocks.agents = () => []
     mocks.graphAlias = "team-space"

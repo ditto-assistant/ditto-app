@@ -87,3 +87,10 @@ export async function listSignedInUsers(): Promise<
 > {
   return []
 }
+
+// The simulator has no other account whose saved session could be restored.
+export async function restoreAccountSessionUser(
+  _accountID: string
+): Promise<null> {
+  return null
+}
