@@ -11,6 +11,12 @@ import {
   LARGE_ACCOUNT_SCENARIO,
   largeAccountFixture,
 } from "./scenarios/largeAccount"
+import {
+  LONG_THREAD_SCENARIO,
+  LONG_THREAD_SESSION_ID,
+  longThreadFixture,
+  longThreadPageSize,
+} from "./scenarios/longThread"
 import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
 import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import servedViews from "@/components/chat-message/served-views.json"
@@ -1786,7 +1792,9 @@ export const listSimulatorConversations = (
   sessionId: string,
   params: URLSearchParams
 ) => {
-  const limit = Math.max(Number(params.get("limit") ?? "5") || 5, 1)
+  const limit =
+    (sessionId === LONG_THREAD_SESSION_ID ? longThreadPageSize() : null) ??
+    Math.max(Number(params.get("limit") ?? "5") || 5, 1)
   const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
   const items = isNewUserScenario()
     ? (newUserConversations.get(sessionId) ?? [])
@@ -2938,4 +2946,11 @@ if (simulatorScenario() === LARGE_ACCOUNT_SCENARIO) {
   const large = largeAccountFixture()
   simulatorChatAgentRows.push(...large.agents)
   simulatorSessions.push(...large.sessions)
+}
+
+// ?scenario=long-thread: one very long chat (scenarios/longThread.ts).
+if (simulatorScenario() === LONG_THREAD_SCENARIO) {
+  const long = longThreadFixture()
+  simulatorSessions.unshift(long.session)
+  simulatorConversationsBySession.set(long.session.id, long.history)
 }
