@@ -735,7 +735,8 @@ export default function OAuthConsent() {
   // did not ask for it; anyone sees the boxes for CRM scopes a client asked for.
   // The query cache is persisted, so the key names this visit: a never-stale
   // answer restored from an earlier one would hide every flag turned on since.
-  const featuresVisit = crypto.randomUUID()
+  // (Not crypto.randomUUID: it is missing on plain-HTTP origins.)
+  const featuresVisit = `${Date.now()}-${Math.random()}`
   const consentFeatures = useDittoQuery({
     queryKey: () => ["oauth-consent-features", apiBase() ?? "", featuresVisit],
     url: () => consentAPIURL("/api/v5/features", apiBase()),
