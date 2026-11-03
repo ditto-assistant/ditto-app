@@ -33,15 +33,27 @@ export const OFFICIAL_MCP_APPS: readonly OfficialMcpApp[] = [
   },
 ]
 
-/** Compares server URLs the way a person means them: case-insensitive host, no trailing slash. */
+/**
+ * Compares server URLs the way a person means them: case-insensitive host, no
+ * trailing slash, and https assumed when the scheme was left off.
+ */
 export function normalizeMcpServerURL(url: string): string {
   const trimmed = url.trim()
+  const parsed =
+    parseURL(trimmed) ??
+    (/^[a-z][a-z0-9+.-]*:/i.test(trimmed)
+      ? undefined
+      : parseURL(`https://${trimmed}`))
+  if (!parsed) return trimmed
+  const path = parsed.pathname.replace(/\/+$/, "")
+  return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`
+}
+
+function parseURL(text: string): URL | undefined {
   try {
-    const parsed = new URL(trimmed)
-    const path = parsed.pathname.replace(/\/+$/, "")
-    return `${parsed.protocol}//${parsed.host.toLowerCase()}${path}${parsed.search}`
+    return new URL(text)
   } catch {
-    return trimmed
+    return undefined
   }
 }
 
@@ -102,5 +114,57 @@ export function officialMcpAppStatus(
       return "attention"
     default:
       return "available"
+  }
+}
+
+/**
+ * When the sign-in window is blocked the whole tab goes to the vendor, so the
+ * watch that would announce the result is gone by the time the person is back.
+ * The app being signed in to is remembered across that navigation instead.
+ */
+const PENDING_REDIRECT_KEY = "ditto.officialMcp.pendingRedirect"
+export const PENDING_REDIRECT_TTL_MS = 15 * 60_000
+
+export function rememberOfficialMcpRedirect(slug: string, now = Date.now()) {
+  try {
+    localStorage.setItem(
+      PENDING_REDIRECT_KEY,
+      JSON.stringify({ slug, at: now })
+    )
+  } catch {
+    // Storage blocked: the connection still works, only the toast is lost.
+  }
+}
+
+/** The app a full-page sign-in left for, if it is recent enough to announce. */
+export function pendingOfficialMcpRedirect(
+  now = Date.now()
+): string | undefined {
+  try {
+    const raw = localStorage.getItem(PENDING_REDIRECT_KEY)
+    if (!raw) return undefined
+    const value: unknown = JSON.parse(raw)
+    if (
+      typeof value === "object" &&
+      value !== null &&
+      "slug" in value &&
+      "at" in value &&
+      typeof value.slug === "string" &&
+      typeof value.at === "number" &&
+      now - value.at < PENDING_REDIRECT_TTL_MS
+    )
+      return value.slug
+    localStorage.removeItem(PENDING_REDIRECT_KEY)
+  } catch {
+    // Unreadable or blocked storage reads as nothing pending.
+  }
+  return undefined
+}
+
+export function forgetOfficialMcpRedirect() {
+  try {
+    localStorage.removeItem(PENDING_REDIRECT_KEY)
+  } catch {
+    // Nothing to forget when storage is blocked.
   }
 }

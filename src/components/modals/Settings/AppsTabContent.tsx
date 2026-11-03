@@ -234,7 +234,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
     return `${accountPart} · ${servicePart}`
   }
 
-  const officialMcpApps = useOfficialMcpApps()
+  const officialMcp = useOfficialMcpApps()
   const nativeApps = createMemo<NativeCatalogApp[]>(() => {
     const apps: NativeCatalogApp[] = chatAppsEnabled()
       ? chat.apps().map((app) => ({
@@ -289,7 +289,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         status: googleStatus.isError ? "attention" : "connected",
         onManage: () => setOpenAppId(GOOGLE_APP_ID),
       })
-    apps.push(...officialMcpApps())
+    apps.push(...officialMcp.apps())
     return apps
   })
 
@@ -306,7 +306,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
       >
         <div
@@ -328,6 +329,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
               void githubStatus.refetch()
               void googleStatus.refetch()
               workspace.refetch()
+              officialMcp.retry()
             }}
           >
             <T>Try again</T>
@@ -347,6 +349,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           void githubStatus.refetch()
           void googleStatus.refetch()
           workspace.refetch()
+          officialMcp.retry()
         }}
         nativePending={
           features.isPending ||
@@ -359,7 +362,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
           (chatAppsEnabled() && !!chat.error()) ||
           githubStatus.isError ||
           googleStatus.isError ||
-          workspace.isError()
+          workspace.isError() ||
+          officialMcp.isError()
         }
         onComposioGoogleConnected={
           googleAccounts().length > 0

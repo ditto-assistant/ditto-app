@@ -52,6 +52,17 @@ describe("official MCP apps", () => {
       config: { url: "https://MCP.granola.ai/mcp/", auth_type: "oauth" },
     })
     expect(findOfficialMcpServer(granola, [typed])?.id).toBe("srv-1")
+    expect(normalizeMcpServerURL("mcp.granola.ai/mcp")).toBe(
+      "https://mcp.granola.ai/mcp"
+    )
+    expect(
+      findOfficialMcpServer(granola, [
+        server({ config: { url: "MCP.granola.ai/mcp/", auth_type: "oauth" } }),
+      ])?.id
+    ).toBe("srv-1")
+    expect(normalizeMcpServerURL("ftp://mcp.granola.ai/mcp")).toBe(
+      "ftp://mcp.granola.ai/mcp"
+    )
     expect(
       findOfficialMcpServer(granola, [
         server({ config: { url: "https://mcp.granola.ai/other" } }),
