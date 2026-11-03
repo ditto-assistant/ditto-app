@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.27.1",
+  "version": "3.29.0",
   "private": true,
   "type": "module",
   "main": "dist-electron/main/main.js",
