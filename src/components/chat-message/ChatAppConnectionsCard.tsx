@@ -17,7 +17,7 @@ import { findStructuredOutputRecord } from "@/lib/structuredToolOutput"
 import { ChatComposioConnectButton } from "./ChatComposioConnectButton"
 
 const AppSchema = z.object({
-  setupInstructions: z.string().max(2000).optional(),
+  setupInstructions: z.string().optional(),
   slug: z.string().min(1).max(64),
   name: z.string().trim().min(1).max(200),
   source: z.enum(["ditto", "composio"]),
@@ -137,6 +137,18 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         return t(msg("Connect"))
     }
   }
+  const effectiveStatus = (app: ChatAppDiscoveryApp) => {
+    if (app.source !== "composio") return app.connectionStatus
+    const current =
+      liveApps().get(app.slug)?.connectionStatus ?? app.connectionStatus
+    const uid = user()?.uid
+    const attempt = uid ? pendingComposioAppReconnect(uid, app.slug) : undefined
+    return current === "connected" && attempt
+      ? attempt.verifying
+        ? "connecting"
+        : "needs_attention"
+      : current
+  }
   return (
     <Show when={enabled() && props.apps.length > 0}>
       <section
@@ -159,18 +171,7 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
                   : undefined
               }
               const status = () => {
-                if (app.source !== "composio") return app.connectionStatus
-                const current =
-                  liveApps().get(app.slug)?.connectionStatus ??
-                  app.connectionStatus
-                // A reconnect can retain an old ACTIVE ledger entry. Do not
-                // turn it green before the explicit attempt is verified.
-                const attempt = reconnectAttempt()
-                return current === "connected" && attempt
-                  ? attempt.verifying
-                    ? "connecting"
-                    : "needs_attention"
-                  : current
+                return effectiveStatus(app)
               }
               const reconnectId = () => {
                 const live = liveApps().get(app.slug)
@@ -281,12 +282,12 @@ export function ChatAppConnectionsCard(props: { apps: ChatAppDiscoveryApp[] }) {
         <For
           each={props.apps.filter(
             (app) =>
-              app.setupInstructions && app.connectionStatus !== "connected"
+              app.setupInstructions && effectiveStatus(app) !== "connected"
           )}
         >
           {(app) => (
             <p class="mt-3 text-sm leading-relaxed text-muted-foreground">
-              {app.setupInstructions}
+              <strong>{app.name}:</strong> {app.setupInstructions}
             </p>
           )}
         </For>
