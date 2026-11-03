@@ -1,5 +1,8 @@
 /* Approved studio layout, using the application's actual navigation and data. */
 .studio-shell.product-shell {
+  /* The "Load older messages" deck under the header. It overlays the chat
+     feed, which reserves this much space at its top (ChatFeed.css). */
+  --header-history-height: 45px;
   --app-bar-border: color-mix(in srgb, var(--app-ink) 15%, var(--app-line));
   --app-header-surface: var(--app-surface);
   gap: 0;
@@ -1297,7 +1300,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   top: 100%;
   left: 0;
   right: 0;
-  height: 45px;
+  height: var(--header-history-height);
   background: transparent;
   pointer-events: none;
 }
@@ -1305,7 +1308,7 @@ html .product-shell.studio-shell .settings-header-trigger {
   .shell-header[data-history-layout="history"]
   .header-history-deck {
   visibility: visible;
-  height: 45px;
+  height: var(--header-history-height);
   top: calc(100% - 1px);
   right: -1px;
   left: -1px;
