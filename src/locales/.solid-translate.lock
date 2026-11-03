@@ -42597,6 +42597,22 @@
     "{{name}} connected": {
       "hash": "c0c3e375a1d968f8",
       "source": "{{name}} connected"
+    },
+    "A clearer role step in onboarding": {
+      "hash": "36c2061eb3ebd1d7",
+      "source": "A clearer role step in onboarding"
+    },
+    "Connect Granola": {
+      "hash": "c01829c9a96dbdec",
+      "source": "Connect Granola"
+    },
+    "Find Granola in the apps catalog and connect your account through its official sign-in flow.": {
+      "hash": "638077df45f4f289",
+      "source": "Find Granola in the apps catalog and connect your account through its official sign-in flow."
+    },
+    "Onboarding keeps the step count steady as you answer questions and remembers your role details if you go back. Choosing “Something else” brings the detail field into view and shows its character count.": {
+      "hash": "4234440ba5f4e0d6",
+      "source": "Onboarding keeps the step count steady as you answer questions and remembers your role details if you go back. Choosing “Something else” brings the detail field into view and shows its character count."
     }
   }
 }
