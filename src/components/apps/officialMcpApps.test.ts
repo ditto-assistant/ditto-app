@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest"
+import type { MCPServer } from "@/api/mcpServers"
+import {
+  findOfficialMcpServer,
+  normalizeMcpServerURL,
+  OFFICIAL_MCP_APPS,
+  officialMcpAppStatus,
+  officialMcpServerRequest,
+} from "./officialMcpApps"
+
+const granola = OFFICIAL_MCP_APPS.find((app) => app.slug === "granola")!
+
+const server = (overrides: Partial<MCPServer> = {}): MCPServer => ({
+  id: "srv-1",
+  user_id: "u1",
+  name: "Granola",
+  transport: "sse",
+  config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+  enabled: true,
+  created_at: new Date(0),
+  updated_at: new Date(0),
+  oauth_status: "connected",
+  ...overrides,
+})
+
+describe("official MCP apps", () => {
+  it("lists Granola's official server over https with unique slugs", () => {
+    expect(granola).toBeDefined()
+    expect(granola.url).toBe("https://mcp.granola.ai/mcp")
+    for (const app of OFFICIAL_MCP_APPS) {
+      expect(new URL(app.url).protocol).toBe("https:")
+    }
+    const slugs = OFFICIAL_MCP_APPS.map((app) => app.slug)
+    expect(new Set(slugs).size).toBe(slugs.length)
+  })
+
+  it("creates an OAuth server, never a header one", () => {
+    expect(officialMcpServerRequest(granola)).toEqual({
+      name: "Granola",
+      transport: "sse",
+      config: { url: "https://mcp.granola.ai/mcp", auth_type: "oauth" },
+      enabled: true,
+      metadata: { official_app: "granola" },
+    })
+  })
+
+  it("matches an existing server however its URL was typed", () => {
+    expect(normalizeMcpServerURL(" https://MCP.Granola.ai/mcp/ ")).toBe(
+      "https://mcp.granola.ai/mcp"
+    )
+    const typed = server({
+      config: { url: "https://MCP.granola.ai/mcp/", auth_type: "oauth" },
+    })
+    expect(findOfficialMcpServer(granola, [typed])?.id).toBe("srv-1")
+    expect(
+      findOfficialMcpServer(granola, [
+        server({ config: { url: "https://mcp.granola.ai/other" } }),
+      ])
+    ).toBeUndefined()
+  })
+
+  it("prefers the connected OAuth server among duplicates", () => {
+    const headers = server({
+      id: "headers",
+      config: { url: granola.url, auth_type: "headers" },
+      oauth_status: undefined,
+    })
+    const expired = server({ id: "expired", oauth_status: "expired" })
+    const connected = server({ id: "connected" })
+    expect(
+      findOfficialMcpServer(granola, [headers, expired, connected])?.id
+    ).toBe("connected")
+    expect(findOfficialMcpServer(granola, [headers, expired])?.id).toBe(
+      "expired"
+    )
+  })
+
+  it("reads connected only from a working OAuth sign-in", () => {
+    expect(officialMcpAppStatus(undefined)).toBe("available")
+    expect(officialMcpAppStatus(server())).toBe("connected")
+    expect(
+      officialMcpAppStatus(server({ oauth_status: "not_connected" }))
+    ).toBe("available")
+    expect(officialMcpAppStatus(server({ oauth_status: "expired" }))).toBe(
+      "attention"
+    )
+    expect(officialMcpAppStatus(server({ enabled: false }))).toBe("attention")
+    expect(
+      officialMcpAppStatus(
+        server({ config: { url: granola.url, auth_type: "headers" } })
+      )
+    ).toBe("attention")
+  })
+})

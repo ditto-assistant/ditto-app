@@ -67,6 +67,19 @@ vi.mock("@/components/apps/AppCatalog", () => ({
     </>
   ),
 }))
+vi.mock("@/components/apps/useOfficialMcpApps", () => ({
+  useOfficialMcpApps: () => () => [
+    {
+      slug: "mcp-granola",
+      name: "Granola",
+      description: "",
+      categories: ["Productivity"],
+      connected: false,
+      status: "available",
+      onManage: vi.fn(),
+    },
+  ],
+}))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
   default: () => null,
 }))
@@ -271,6 +284,21 @@ describe("Linked connector retries", () => {
       expect(state.retryChatLists).toHaveBeenCalledTimes(enabled ? 1 : 0)
     }
   )
+})
+
+describe("Official MCP apps", () => {
+  it("lists vendors' own MCP servers beside the native apps", () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppsTabContent />
+      </QueryClientProvider>
+    ))
+    const granola = screen.getByRole("button", { name: "Open Granola" })
+    expect(granola.dataset.status).toBe("available")
+  })
 })
 
 describe("GitHub access recovery", () => {
