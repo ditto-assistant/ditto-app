@@ -180,4 +180,49 @@ describe("useConnectorAvatar", () => {
     await vi.advanceTimersByTimeAsync(2 * 60_000)
     expect(mocks.fetch).toHaveBeenCalledTimes(2)
   })
+
+  it("drops a shown photo when revalidation says it is gone", async () => {
+    vi.useFakeTimers()
+    mockDigest()
+    mocks.fetch
+      .mockResolvedValueOnce({ ok: new Blob(["photo"]) })
+      .mockResolvedValue({ err: mocks.missing })
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:removed-avatar")
+    const revokeURL = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockImplementation(() => {})
+    const Photo = () => {
+      const src = useConnectorAvatar(
+        () =>
+          "/api/v5/users/avatar-test-user/connectors/whatsapp/avatars/dm:removed"
+      )
+      return <span>{src() ?? "initials"}</span>
+    }
+    render(() => <Photo />)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(screen.getByText("blob:removed-avatar")).toBeTruthy()
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(screen.getByText("initials")).toBeTruthy()
+    expect(revokeURL).toHaveBeenCalledWith("blob:removed-avatar")
+    await vi.advanceTimersByTimeAsync(10 * 65_000)
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("retries soon when a loaded photo cannot be fingerprinted", async () => {
+    vi.useFakeTimers()
+    vi.spyOn(crypto.subtle, "digest").mockRejectedValue(new Error("no digest"))
+    mocks.fetch.mockResolvedValue({ ok: new Blob(["photo"]) })
+    const Photo = () => {
+      const src = useConnectorAvatar(
+        () =>
+          "/api/v5/users/avatar-test-user/connectors/whatsapp/avatars/dm:digest",
+        { revalidateMs: 60 * 60_000 }
+      )
+      return <span>{src() ?? "initials"}</span>
+    }
+    render(() => <Photo />)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(65_000)
+    expect(mocks.fetch).toHaveBeenCalledTimes(2)
+  })
 })

@@ -66,10 +66,23 @@ async function refreshAvatar(url: string, entry: AvatarEntry): Promise<void> {
   let failed = true
   try {
     const result = await fetchConnectorAvatar(url)
-    if (result.err === ErrorConnectorAvatarMissing) missingAvatars.add(url)
+    if (result.err === ErrorConnectorAvatarMissing) {
+      missingAvatars.add(url)
+      failed = false
+      // A photo removed since it was shown gives way to the fallback in the
+      // rows still showing it, matching rows that mount from now on.
+      if (avatarCache.get(url) === entry && entry.src) {
+        const oldSrc = entry.src
+        entry.src = null
+        entry.fingerprint = null
+        for (const listener of entry.listeners) listener(null)
+        URL.revokeObjectURL(oldSrc)
+      }
+      return
+    }
     if (avatarCache.get(url) !== entry || result.err) return
-    failed = false
     const nextFingerprint = await fingerprint(result.ok)
+    failed = false
     if (avatarCache.get(url) !== entry || nextFingerprint === entry.fingerprint)
       return
     const oldSrc = entry.src
@@ -92,7 +105,9 @@ async function refreshAvatar(url: string, entry: AvatarEntry): Promise<void> {
 function evictUnusedAvatars(): void {
   for (const [key, entry] of avatarCache) {
     if (avatarCache.size <= MAX_CACHED_AVATARS) break
-    if (entry.users > 0) continue
+    // An in-flight fetch stays, so its answer (above all a missing photo)
+    // still lands where a remount will look for it.
+    if (entry.users > 0 || entry.fetching) continue
     clearRefresh(entry)
     if (entry.src) URL.revokeObjectURL(entry.src)
     avatarCache.delete(key)
@@ -109,7 +124,12 @@ function acquireAvatar(
     return () => {}
   }
   let entry = avatarCache.get(url)
-  if (entry && entry.users === 0 && entry.unusedUntil <= Date.now()) {
+  if (
+    entry &&
+    entry.users === 0 &&
+    !entry.fetching &&
+    entry.unusedUntil <= Date.now()
+  ) {
     clearRefresh(entry)
     if (entry.src) URL.revokeObjectURL(entry.src)
     avatarCache.delete(url)
