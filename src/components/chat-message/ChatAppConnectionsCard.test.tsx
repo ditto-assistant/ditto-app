@@ -178,6 +178,27 @@ it("admits connected snapshots without trusting a supplied connect URL", () => {
   ])
 })
 
+it("keeps a valid app when its setup instructions are long", () => {
+  const instructions = "x".repeat(2001)
+  const apps = parseChatAppDiscoveryApps({
+    kind: "chat_discovery",
+    showConnectActions: true,
+    apps: [
+      {
+        slug: "highlevel_mcp",
+        name: "HighLevel MCP",
+        source: "composio",
+        connectionStatus: "available",
+        connectUrl:
+          "/connections/apps?connect=highlevel_mcp&connectSource=composio",
+        setupInstructions: instructions,
+      },
+    ],
+  })
+  expect(apps).toHaveLength(1)
+  expect(apps[0].setupInstructions).toBe(instructions)
+})
+
 it("keeps connected-only panels behind the existing flag", () => {
   setTestFlags({})
   render(() => (
