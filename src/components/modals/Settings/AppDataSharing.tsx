@@ -93,7 +93,7 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
         title: t(msg("Grant access to your personal Space?")),
         content: t(
           msg(
-            "{{name}} will be able to read your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel."
+            "{{name}} will be able to access your personal Space and its memories, not just its own app data. You can revoke this anytime in this panel."
           ),
           { name: appName() }
         ),

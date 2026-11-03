@@ -52,8 +52,8 @@ const MemoryGraphFiles: Component<{
       return `${total} ${total === 1 ? "subject" : "subjects"}`
     }
     if (graph.companyID) return graph.companyName || "Company Space"
-    if (!graph.canWrite) return "Shared Space"
     if (graph.isMain) return "Your own agents, chats, and memories"
+    if (!graph.canWrite) return "Shared Space"
     return "Your Space"
   }
 
