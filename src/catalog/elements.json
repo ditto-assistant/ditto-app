@@ -4536,7 +4536,7 @@
     "line": 129,
     "endLine": 148,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-ditto-code-tab-content-model-row",
@@ -4548,7 +4548,7 @@
     "line": 162,
     "endLine": 206,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-ditto-code-tab-content-ditto-code-tab-content",
@@ -4562,7 +4562,7 @@
     "line": 208,
     "endLine": 650,
     "screenId": "connections-ditto-code",
-    "route": "/connections/ditto-code"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-feedback-tab-content-feedback-tab-content",
@@ -5735,7 +5735,7 @@
     "line": 82,
     "endLine": 117,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-capsule-card",
@@ -5748,7 +5748,7 @@
     "line": 119,
     "endLine": 250,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-teleport-tab-content-teleport-tab-content",
@@ -5772,7 +5772,7 @@
     "line": 252,
     "endLine": 667,
     "screenId": "connections-teleport",
-    "route": "/connections/teleport"
+    "route": "/ai/ditto-code"
   },
   {
     "id": "element-modals-settings-usage-tab-content-usage-tab-content",
@@ -6196,7 +6196,7 @@
     "states": ["Default", "Selected"],
     "line": 22,
     "endLine": 70,
-    "route": "/connections/ditto-code",
+    "route": "/ai/ditto-code",
     "screenId": "connections-ditto-code",
     "contextDepth": 1
   },

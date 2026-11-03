@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import type { JSX } from "@solidjs/web"
 import {
   Check,
   ClipboardCopy,
@@ -263,7 +264,25 @@ const CapsuleCard: Component<{
   )
 }
 
-const TeleportTabContent: Component = () => {
+/**
+ * Teleport renders as a section of the Ditto Code page (DITTO-2124); the
+ * standalone page frame is kept for direct renders.
+ */
+const TeleportFrame: Component<{
+  embedded?: boolean
+  children: JSX.Element
+}> = (props) =>
+  props.embedded ? (
+    <div class="teleport-settings-section grid grid-cols-1 gap-4">
+      {props.children}
+    </div>
+  ) : (
+    <SettingsPage class="teleport-settings-page grid-cols-1">
+      {props.children}
+    </SettingsPage>
+  )
+
+const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const capsulesQuery = useTeleportCapsules()
   const targetsQuery = useTeleportTargets()
@@ -388,7 +407,7 @@ const TeleportTabContent: Component = () => {
   }
 
   return (
-    <SettingsPage class="teleport-settings-page grid-cols-1">
+    <TeleportFrame embedded={props.embedded}>
       <Show when={window.dittoDesktop?.identity}>
         <Loading fallback={null}>
           <DesktopTeleport />
@@ -683,7 +702,7 @@ const TeleportTabContent: Component = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SettingsPage>
+    </TeleportFrame>
   )
 }
 

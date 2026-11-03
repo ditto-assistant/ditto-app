@@ -1865,6 +1865,44 @@
       "source": "curated"
     },
     {
+      "id": "code.teleport",
+      "title": "Teleport",
+      "summary": "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
+      "availability": "shipped",
+      "constraints": [],
+      "category": "files",
+      "kind": "screen",
+      "deepLink": "/ai/ditto-code",
+      "exampleQueries": [
+        "teleport my project to the cloud",
+        "resume my coding session in ditto code",
+        "offload this repo to free disk space",
+        "show my teleport capsules"
+      ],
+      "howTo": [
+        "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+        "Open Customize → Ditto Code → Teleport to see the capsule, its generations and mirrors",
+        "Click Open in Ditto Code to resume the session in the cloud",
+        "Run npx -y @heyditto/cli offload once every mirror shows verified"
+      ],
+      "keywords": [
+        "teleport",
+        "capsule",
+        "offload",
+        "cloud session",
+        "backup my repo",
+        "move my project"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "discovery.edge-swipe-nav",
       "title": "Swipe to go back",
       "summary": "On the iOS and Android apps, swipe in from the left edge to go back — the same native gesture you use elsewhere on your phone.",
@@ -2689,25 +2727,33 @@
     {
       "id": "settings.ditto-code",
       "title": "Ditto Code",
-      "summary": "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
+      "summary": "Configure Ditto Code agent jobs: the harness and model used for coding tasks, plus Teleport capsules. Ditto Code's custom instructions are edited in Instructions & style.",
       "availability": "shipped",
       "constraints": [],
       "category": "code",
       "kind": "settings-tab",
-      "deepLink": "/connections/ditto-code",
+      "deepLink": "/ai/ditto-code",
       "exampleQueries": [
         "change the coding model",
-        "set custom instructions for code tasks"
+        "set custom instructions for code tasks",
+        "show my teleport capsules"
       ],
       "howTo": [
         "Open Customize → Ditto Code",
-        "Pick a model and add instructions"
+        "Pick a harness and model",
+        "Edit Ditto Code's instructions in Customize → Instructions & style, with Apply to set to Ditto Code"
       ],
       "keywords": [
         "ditto code",
         "ditto-code",
         "code",
-        "developer"
+        "developer",
+        "teleport",
+        "capsule",
+        "offload",
+        "cloud session",
+        "backup my repo",
+        "move my project"
       ],
       "requires": [],
       "requiresAny": [],
@@ -3346,45 +3392,6 @@
         "uploads",
         "files",
         "private files"
-      ],
-      "requires": [],
-      "requiresAny": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
-      "id": "settings.teleport",
-      "title": "Teleport",
-      "summary": "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
-      "availability": "shipped",
-      "constraints": [],
-      "category": "files",
-      "kind": "settings-tab",
-      "deepLink": "/connections/teleport",
-      "exampleQueries": [
-        "teleport my project to the cloud",
-        "resume my coding session in ditto code",
-        "offload this repo to free disk space",
-        "show my teleport capsules"
-      ],
-      "howTo": [
-        "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-        "Open Customize → Teleport to see the capsule, its generations and mirrors",
-        "Click Open in Ditto Code to resume the session in the cloud",
-        "Run npx -y @heyditto/cli offload once every mirror shows verified"
-      ],
-      "keywords": [
-        "teleport",
-        "capsule",
-        "offload",
-        "cloud session",
-        "ditto code",
-        "backup my repo",
-        "move my project"
       ],
       "requires": [],
       "requiresAny": [],

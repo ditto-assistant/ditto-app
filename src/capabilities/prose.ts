@@ -310,12 +310,17 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "ditto-code",
     category: "code",
     summary:
-      "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
+      "Configure Ditto Code agent jobs: the harness and model used for coding tasks, plus Teleport capsules. Ditto Code's custom instructions are edited in Instructions & style.",
     exampleQueries: [
       "change the coding model",
       "set custom instructions for code tasks",
+      "show my teleport capsules",
     ],
-    howTo: ["Open Customize → Ditto Code", "Pick a model and add instructions"],
+    howTo: [
+      "Open Customize → Ditto Code",
+      "Pick a harness and model",
+      "Edit Ditto Code's instructions in Customize → Instructions & style, with Apply to set to Ditto Code",
+    ],
   },
   {
     tab: "workflows",
@@ -410,24 +415,6 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "byo storage",
       "private files",
       "uploads",
-    ],
-  },
-  {
-    tab: "teleport",
-    category: "files",
-    summary:
-      "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
-    exampleQueries: [
-      "teleport my project to the cloud",
-      "resume my coding session in ditto code",
-      "offload this repo to free disk space",
-      "show my teleport capsules",
-    ],
-    howTo: [
-      "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-      "Open Customize → Teleport to see the capsule, its generations and mirrors",
-      "Click Open in Ditto Code to resume the session in the cloud",
-      "Run npx -y @heyditto/cli offload once every mirror shows verified",
     ],
   },
   {
@@ -1672,6 +1659,36 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Approve queued jobs, then watch step-by-step progress and logs",
     ],
     keywords: ["agent tasks", "jobs", "progress", "queue", "logs"],
+  },
+  {
+    // Teleport is a section of the Ditto Code page, not a tab (DITTO-2124).
+    id: "code.teleport",
+    title: "Teleport",
+    summary:
+      "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
+    category: "files",
+    kind: "screen",
+    deepLink: "/ai/ditto-code",
+    exampleQueries: [
+      "teleport my project to the cloud",
+      "resume my coding session in ditto code",
+      "offload this repo to free disk space",
+      "show my teleport capsules",
+    ],
+    howTo: [
+      "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+      "Open Customize → Ditto Code → Teleport to see the capsule, its generations and mirrors",
+      "Click Open in Ditto Code to resume the session in the cloud",
+      "Run npx -y @heyditto/cli offload once every mirror shows verified",
+    ],
+    keywords: [
+      "teleport",
+      "capsule",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
   },
   {
     id: "code.byok",

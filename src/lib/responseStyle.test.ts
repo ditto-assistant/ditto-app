@@ -129,7 +129,11 @@ describe("response style (DITTO-2123)", () => {
         context: [{ memoryId: "m", text: "t", observedAt: "2026-11-01" }],
       }),
     ]
-    const [choice] = withResponseStyle(learned, control("writing.length"), "concise")
+    const [choice] = withResponseStyle(
+      learned,
+      control("writing.length"),
+      "concise"
+    )
     expect(choice).toMatchObject({ origin: "user", evidence: [] })
     expect(choice.syncQuery).toBeUndefined()
     expect(choice.syncKind).toBeUndefined()

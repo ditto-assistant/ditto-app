@@ -134,6 +134,10 @@ describe("live destination registry", () => {
     expect(findLiveDestination("connections.storage")?.key).toBe(
       "settings.storage"
     )
+    // Teleport is a section of Ditto Code (DITTO-2124).
+    expect(findLiveDestination("connections.teleport")?.key).toBe(
+      "ai.ditto-code"
+    )
     expect(findLiveDestination("connections.nope")).toBeNull()
     expect(findLiveDestination("nope")).toBeNull()
   })

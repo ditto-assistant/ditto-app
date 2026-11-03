@@ -172,13 +172,15 @@ const TAB_DESTINATIONS: Record<
   },
   "ditto-code": {
     label: "Ditto Code settings",
-    description: "Repositories and settings for Ditto Code.",
-    aliases: ["code settings", "github", "repositories"],
-  },
-  teleport: {
-    label: "Teleport",
-    description: "Move sessions between devices with Teleport.",
-    aliases: ["teleport", "capsules"],
+    description:
+      "Ditto Code's harness and model, and Teleport for moving sessions between devices.",
+    aliases: [
+      "code settings",
+      "github",
+      "repositories",
+      "teleport",
+      "capsules",
+    ],
   },
   storage: {
     label: "Private storage",
@@ -383,8 +385,10 @@ export function findLiveDestination(key: unknown): LiveDestination | null {
   if (exact) return exact
   // A key from before a tab moved between Settings and Customize (an older
   // client context, say "connections.secrets") resolves to the tab's home.
-  const tab = key.slice(key.indexOf(".") + 1)
-  if (!key.includes(".") || !tab) return null
+  const raw = key.slice(key.indexOf(".") + 1)
+  if (!key.includes(".") || !raw) return null
+  // Teleport became a section of Ditto Code (DITTO-2124).
+  const tab = raw === "teleport" ? "ditto-code" : raw
   return (
     liveDestinations().find((entry) => entry.key.endsWith(`.${tab}`)) ?? null
   )
