@@ -45,6 +45,17 @@ describe("githubOAuth helpers", () => {
     expect(isAllowedGitHubReturnOrigin("https://attacker.example")).toBe(false)
   })
 
+  it("rejects preview origin lookalikes in the callback handshake", () => {
+    for (const origin of [
+      "http://ditto-app-dev--preview.web.app",
+      "https://ditto-app-dev--preview.web.app:444",
+      "https://user@ditto-app-dev--preview.web.app",
+      "https://ditto-app-dev--preview.web.app/extra",
+    ]) {
+      expect(isAllowedGitHubReturnOrigin(origin)).toBe(false)
+    }
+  })
+
   it("parses the hosted callback URL", () => {
     expect(
       parseGitHubOAuthCallbackURL(
