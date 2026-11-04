@@ -177,6 +177,7 @@ jobs:
     needs: release
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DESKTOP_RELEASE_AUTOMATION_ENABLED == 'true' && needs.release.result == 'success' }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: write
@@ -188,12 +189,35 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 1
-          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha)"
+          # Rerunning this workflow must not enqueue another copy while the
+          # first build is still running. Recover a failed build by dispatching
+          # desktop-release.yml explicitly with the original tag and commit.
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            echo "Skipping desktop dispatch on a workflow rerun."
+            exit 0
+          fi
+          err="$RUNNER_TEMP/desktop-release-api-error"
+          if ! tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/commits/v$VERSION" --jq .sha 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No semantic release tag for this commit."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
           if [ "$tag_sha" != "$GITHUB_SHA" ]; then
             echo "No semantic release for this commit."
             exit 0
           fi
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq 'select(.draft == false and .prerelease == false) | .tag_name' | grep -Fx "v$VERSION"
+          if ! release_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" --jq 'select(.draft == false and .prerelease == false) | .tag_name' 2> "$err")"; then
+            if grep -q 'HTTP 404' "$err"; then
+              echo "No published GitHub Release for v$VERSION."
+              exit 0
+            fi
+            cat "$err" >&2
+            exit 1
+          fi
+          [ "$release_tag" = "v$VERSION" ] || { echo "No published stable release for v$VERSION."; exit 0; }
           gh workflow run desktop-release.yml -R "$GITHUB_REPOSITORY" --ref main \
             -f ref="$GITHUB_SHA" -f signed=true -f prerelease=false -f release_version="$VERSION"
 

@@ -103,7 +103,7 @@
     "test:desktop-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs",
     "test:desktop-simulator-smoke": "bun run desktop:build && node scripts/tests/desktop-smoke.mjs --simulator",
     "test:desktop-security": "bun run desktop:build && node scripts/tests/desktop-security-audit.mjs",
-    "test:desktop-release": "node scripts/tests/desktop-release-audit.mjs",
+    "test:desktop-release": "node scripts/tests/desktop-release-audit.mjs && node --test scripts/tests/desktop-release-dispatch.test.mjs",
     "generate:desktop-icons": "node scripts/generate-desktop-icons.mjs",
     "desktop:build:providers": "node scripts/build-desktop-provider-runtime.mjs",
     "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
