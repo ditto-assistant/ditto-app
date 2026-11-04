@@ -501,7 +501,7 @@ class CapabilityRuntime {
         store.get().setSetting("omnisynthAccess", args[0])
         return args[0]
       case "omnisynth.launch":
-        if (this.setting(context, "omnisynthAccess", false) !== true)
+        if (this.setting(context, "omnisynthAccess", false) !== true && this.setting(context, "omnisynthChatAccess", false) !== true)
           throw new Error("Turn on OmniSynth access first.")
         return this.omnisynth.launch()
       default:

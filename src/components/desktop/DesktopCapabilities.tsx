@@ -721,7 +721,7 @@ export default function DesktopCapabilities() {
           </span>
           <Show
             when={
-              omnisynth()?.access &&
+              (omnisynth()?.access || omnisynth()?.chatAccess) &&
               omnisynth()?.installed &&
               !omnisynth()?.running
             }
@@ -752,7 +752,7 @@ export default function DesktopCapabilities() {
             />
             <span class="text-sm"><T>Let chat agents write and play Strudel</T></span>
             <Show when={omnisynth()?.chatAccess}>
-              <span class="text-sm text-muted-foreground">{omnisynth()?.cloudConnected ? t(msg("Connected to chat.")) : t(msg("Connecting to chat…"))}</span>
+              <span class="text-sm text-muted-foreground">{omnisynth()?.cloudConnected ? t(msg("Connected to chat.")) : t(msg("Chat connection unavailable."))}</span>
             </Show>
           </div>
         </Show>
