@@ -68,6 +68,10 @@ vi.mock("@/lib/haptics", () => ({
 
 import DOMPurify from "dompurify"
 import { marked } from "marked"
+import {
+  MarkdownRenderCache,
+  MarkdownRenderCacheContext,
+} from "@/lib/markdownRenderCache"
 import MarkdownRenderer, {
   copyButtonPayload,
   getAccessibleLinkText,
@@ -76,6 +80,37 @@ import MarkdownRenderer, {
   renderSafeStyledHtml,
   repairStyledInlineSpansInParsedMarkdown,
 } from "./MarkdownRenderer"
+
+describe("long completed markdown reuse", () => {
+  it("reuses sanitized output after a remount and excludes streaming content", () => {
+    const cache = new MarkdownRenderCache()
+    const scope = () => ({
+      uid: "test-user",
+      accountID: "test-account",
+      accountVersion: 1,
+      apiBase: "https://example.test",
+    })
+    const text = `${"safe words ".repeat(1600)}\n\n<img src=x onerror=alert(1)>`
+    const view = (streaming = false) =>
+      render(() => (
+        <MarkdownRenderCacheContext value={{ cache, scope }}>
+          <MarkdownRenderer streaming={streaming}>{text}</MarkdownRenderer>
+        </MarkdownRenderCacheContext>
+      ))
+    const first = view()
+    const html = first.container.innerHTML
+    expect(html).not.toContain("onerror")
+    expect(cache.size().entries).toBe(1)
+    first.unmount()
+    const second = view()
+    expect(second.container.innerHTML).toBe(html)
+    expect(cache.size().entries).toBe(1)
+    second.unmount()
+    cache.clear()
+    view(true)
+    expect(cache.size().entries).toBe(0)
+  })
+})
 
 describe("persisted editor formatting", () => {
   it.each(["1", "1.15", "1.5", "2", "3"])(

@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "gradient-text",
+        "value": "*",
+        "files": [
+          "src/components/MarkdownRenderer.test.tsx"
+        ],
+        "createdAt": "2026-11-04T12:53:30.946Z",
+        "reason": "Existing sanitizer regression fixtures intentionally test gradient style handling"
+      }
+    ]
+  }
+}
