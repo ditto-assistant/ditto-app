@@ -40,9 +40,12 @@ export function createVirtualRows(enabled: boolean) {
   const elements = new WeakMap<Element, TurnState>()
   let root: HTMLElement | undefined
   let observer: IntersectionObserver | undefined
+  let observerMargin = 0
   let resizeObserver: ResizeObserver | undefined
   let tailKey: string | undefined
   let interactionVersion = 0
+  let deferredSelectionWork = false
+  let selectionWasInFeed = false
 
   const selected = (element: HTMLElement) => {
     const selection = document.getSelection()
@@ -84,7 +87,9 @@ export function createVirtualRows(enabled: boolean) {
       )
     )
       return true
-    return selected(element)
+    const hasSelection = selected(element)
+    if (hasSelection) selectionWasInFeed = true
+    return hasSelection
   }
 
   // A find match can land in a placeholder's clipped text. Restore that
@@ -209,7 +214,9 @@ export function createVirtualRows(enabled: boolean) {
       // view. The real content can mount alongside it without invalidating
       // the browser's range; it is excluded from selection until release.
       if (!turn.mounted && turn.element && selected(turn.element)) {
+        selectionWasInFeed = true
         if (turn.near) {
+          deferredSelectionWork = true
           turn.retainedProxy = true
           turn.setRetainedProxy(true)
           turn.mounted = true
@@ -242,9 +249,13 @@ export function createVirtualRows(enabled: boolean) {
 
   const observe = () => {
     if (!root || !active) return
-    observer?.disconnect()
     // IO percentages are relative to root width, so use viewport height in px.
     const margin = Math.max(1, Math.round(root.clientHeight * 1.5))
+    // ResizeObserver emits even if only width changes. The existing observer
+    // already follows the root's geometry; rebuild only when overscan changes.
+    if (observer && observerMargin === margin) return
+    observer?.disconnect()
+    observerMargin = margin
     observer = new IntersectionObserver(
       (entries) => {
         const changed: TurnState[] = []
@@ -294,6 +305,9 @@ export function createVirtualRows(enabled: boolean) {
           }
           refreshChangedTurn(turn)
         }
+        deferredSelectionWork = [...turns.values()].some(
+          (turn) => turn.dirty || turn.retainedProxy
+        )
         reconcile(turns.values())
       })
     // A queued find restoration must not steal the user's newer click or key.
@@ -327,6 +341,12 @@ export function createVirtualRows(enabled: boolean) {
     document.addEventListener(
       "selectionchange",
       () => {
+        // Cursor movement in the composer also fires document selectionchange.
+        // Avoid walking every turn unless a feed selection exists or just ended.
+        const selectionIsInFeed = selected(element)
+        if (!selectionIsInFeed && !selectionWasInFeed && !deferredSelectionWork)
+          return
+        selectionWasInFeed = selectionIsInFeed
         if (!restoreFindMatch()) refreshPins()
       },
       {
@@ -342,6 +362,8 @@ export function createVirtualRows(enabled: boolean) {
       observer?.disconnect()
       resizeObserver?.disconnect()
       observer = undefined
+      observerMargin = 0
+      selectionWasInFeed = false
       resizeObserver = undefined
       root = undefined
     }
@@ -385,6 +407,7 @@ export function createVirtualRows(enabled: boolean) {
       searchableText,
       invalidate() {
         turn.dirty = true
+        if (turn.element && selected(turn.element)) deferredSelectionWork = true
         refreshChangedTurn(turn)
       },
       revealForKeyboard() {

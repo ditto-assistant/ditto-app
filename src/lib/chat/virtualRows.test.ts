@@ -202,12 +202,90 @@ describe("experimental virtual turn window", () => {
       await flush()
       expect(turn.mounted()).toBe(false)
       menu.removeAttribute("aria-hidden")
-      document.dispatchEvent(new Event("selectionchange"))
+      root.dispatchEvent(new Event("focusin", { bubbles: true }))
       await Promise.resolve()
       await flush()
       expect(turn.mounted()).toBe(true)
       detach()
       turn.dispose()
+      dispose()
+    })
+  })
+
+  it("does not rescan turns for selection changes outside the feed", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    const selectionRow = document.createElement("div")
+    const outside = document.createElement("div")
+    row.textContent = "feed text"
+    selectionRow.textContent = "selected feed text"
+    outside.textContent = "outside text"
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    root.append(row, selectionRow)
+    document.body.append(root, outside)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const mayUnmount = vi.fn(() => true)
+      const turn = windowing.register("row", mayUnmount)
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      mayUnmount.mockClear()
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(outside)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+      await Promise.resolve()
+      expect(mayUnmount).not.toHaveBeenCalled()
+      range.selectNodeContents(selectionRow)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+      await Promise.resolve()
+      expect(mayUnmount).toHaveBeenCalled()
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("rebuilds its observer only when the overscan height changes", () => {
+    let resize: (() => void) | undefined
+    let observerCount = 0
+    class CountingObserver extends Observer {
+      constructor(callback: IntersectionObserverCallback) {
+        super(callback)
+        observerCount++
+      }
+    }
+    class Resize {
+      constructor(callback: ResizeObserverCallback) {
+        resize = () => callback([], this as unknown as ResizeObserver)
+      }
+      observe() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("IntersectionObserver", CountingObserver)
+    vi.stubGlobal("ResizeObserver", Resize)
+    const root = document.createElement("div")
+    let height = 600
+    Object.defineProperty(root, "clientHeight", { get: () => height })
+    document.body.append(root)
+    createRoot((dispose) => {
+      const windowing = createVirtualRows(true)
+      const detach = windowing.attach(root)
+      expect(observerCount).toBe(1)
+      resize?.()
+      expect(observerCount).toBe(1)
+      height = 700
+      resize?.()
+      expect(observerCount).toBe(2)
+      detach()
       dispose()
     })
   })
