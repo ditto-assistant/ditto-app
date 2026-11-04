@@ -42721,6 +42721,14 @@
     "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in.": {
       "hash": "f0418f375ddaee51",
       "source": "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in."
+    },
+    "See the full autocomplete suggestion": {
+      "hash": "0f6c723d60998132",
+      "source": "See the full autocomplete suggestion"
+    },
+    "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading.": {
+      "hash": "97d38eceaa29f074",
+      "source": "When an autocomplete suggestion extends beyond the composer, the field now grows and scrolls to keep the suggestion visible. If you’ve scrolled up in your draft, a new suggestion won’t pull you away from where you’re reading."
     }
   }
 }
