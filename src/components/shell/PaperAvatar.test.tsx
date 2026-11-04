@@ -70,10 +70,11 @@ describe("PaperAvatar", () => {
 })
 
 // DITTO-1901: avatars stay crisp on high-density screens.
-const css = readFileSync(
-  new URL("./BotSidebar.css", import.meta.url),
-  "utf8"
-).replace(/\/\*[\s\S]*?\*\//g, "")
+// vitest runs from the repository root; jsdom's import.meta.url is not a file URL.
+const css = readFileSync("src/components/shell/BotSidebar.css", "utf8").replace(
+  /\/\*[\s\S]*?\*\//g,
+  ""
+)
 describe("PaperAvatar sharpness", () => {
   it("centres a mark on whole pixels at every avatar size", () => {
     for (let box = 16; box <= 96; box++)
@@ -113,7 +114,9 @@ describe("PaperAvatar sharpness", () => {
     const keyframes = css.slice(css.indexOf("@keyframes paper-work-body"))
     const body = keyframes.slice(0, keyframes.indexOf("@keyframes", 1))
     expect(body).toMatch(/transform:/)
-    expect(body).not.toMatch(/rotate[XY]|3d|perspective|translateZ/i)
+    expect(body).not.toMatch(
+      /rotate[XYZ]|rotate3d|matrix3d|perspective|translate[Z3]|scale[Z3]/i
+    )
     const users = [
       ...css.matchAll(/([^{}]+)\{[^}]*animation:\s*paper-work-body/g),
     ]
@@ -122,5 +125,20 @@ describe("PaperAvatar sharpness", () => {
       for (const part of selector.split(","))
         expect(part.trim(), "animated selector").toMatch(/\[data-sway\]$/)
     expect(css).not.toMatch(/perspective\s*:/)
+  })
+
+  it("stops every sway for reduced motion", () => {
+    // The reduced-motion override must name each animated selector itself; a
+    // broader `*` rule loses to the more specific rule that starts it.
+    const stop = [...css.matchAll(/([^{}]+)\{\s*animation:\s*none/g)].find(
+      ([, selector]) => selector.includes(".paper-avatar--working *")
+    )
+    expect(stop).toBeDefined()
+    const stopped = stop![1].split(",").map((part) => part.trim())
+    const animated = [
+      ...css.matchAll(/([^{}]+)\{[^}]*animation:\s*paper-work-body/g),
+    ].flatMap(([, selector]) => selector.split(",").map((part) => part.trim()))
+    expect(animated.length).toBeGreaterThan(0)
+    for (const selector of animated) expect(stopped).toContain(selector)
   })
 })

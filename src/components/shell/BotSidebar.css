@@ -422,7 +422,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* Each sway selector is repeated as is: `.paper-avatar--working *` alone
+     is less specific than the rule that starts the animation. */
   .paper-avatar--working *,
+  .paper-avatar--working [data-sway],
   .agent-avatar[data-working]:not([data-paper]) [data-sway] {
     animation: none;
   }
