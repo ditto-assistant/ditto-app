@@ -2386,15 +2386,13 @@ export default function SendMessage(props: SendMessageProps) {
               skill.name.toLowerCase().includes(q) ||
               skill.description.toLowerCase().includes(q))
         )
-        .map(
-          (skill): MentionOption => ({
-            key: `skill:${skill.name}`,
-            kind: "artifact",
-            label: `/${skill.name}`,
-            detail: skill.description,
-            token: `/${skill.name} `,
-          })
-        )
+        .map((skill): MentionOption => ({
+          key: `skill:${skill.name}`,
+          kind: "artifact",
+          label: `/${skill.name}`,
+          detail: skill.description,
+          token: `/${skill.name} `,
+        }))
     }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
@@ -2511,6 +2509,11 @@ export default function SendMessage(props: SendMessageProps) {
     ...activeComposerContextMentions(value, composerMentions()),
     ...(memoryReferencesEnabled() ? memoryComposerMentions(value) : []),
   ]
+  // The chips in the field right now. Read on every keystroke by the overlay,
+  // the textarea's styling and prompt suggestions, so it is parsed once.
+  const visibleMentions = createMemo(() =>
+    visibleComposerMentions(composerText())
+  )
 
   const transportMessage = (value: string) =>
     serializeComposerMentions(value, composerMentions())
@@ -7622,27 +7625,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (
-      e.key === "Backspace" &&
-      e.currentTarget instanceof HTMLTextAreaElement &&
-      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
-    ) {
-      const removal = removeComposerMentionBeforeCaret(
-        e.currentTarget.value,
-        e.currentTarget.selectionStart,
-        visibleComposerMentions(e.currentTarget.value)
-      )
-      if (removal) {
-        e.preventDefault()
-        setComposerText(removal.message)
-        scheduleMentionTextareaFocus({
-          force: true,
-          caretPosition: removal.caret,
-        })
-        return
-      }
-    }
-
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -7704,9 +7686,12 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
-    setComposerMentions((current) =>
-      activeComposerContextMentions(val, current)
-    )
+    // Keep the same list while every mention is still in the text: a new
+    // array on each keystroke re-notifies everything that reads mentions.
+    setComposerMentions((current) => {
+      const active = activeComposerContextMentions(val, current)
+      return active.length === current.length ? current : active
+    })
 
     // A temporary chat sends plain text. Typing "@" here must not open the
     // chat-only repository mention palette or mutate chat draft state.
@@ -8120,7 +8105,7 @@ export default function SendMessage(props: SendMessageProps) {
       images().length > 0 ||
       documents().length > 0 ||
       audios().length > 0 ||
-      visibleComposerMentions(composerText()).length > 0,
+      visibleMentions().length > 0,
     busy: () =>
       isUploading() ||
       (!pendingAgentThread() &&
@@ -9532,8 +9517,9 @@ export default function SendMessage(props: SendMessageProps) {
                 </Loading>
                 <ComposerMentionOverlay
                   message={composerText()}
-                  mentions={visibleComposerMentions(composerText())}
+                  mentions={visibleMentions()}
                   scrollTop={composerScrollTop()}
+                  textarea={composerFieldElement()}
                 />
                 <Textarea
                   ref={attachTextarea}
@@ -9566,9 +9552,7 @@ export default function SendMessage(props: SendMessageProps) {
                     updatePromptSelection(event.currentTarget)
                   }
                   data-has-composer-mentions={
-                    visibleComposerMentions(composerText()).length > 0
-                      ? "true"
-                      : "false"
+                    visibleMentions().length > 0 ? "true" : "false"
                   }
                   data-has-prompt-suggestion={
                     promptSuggestions.suggestion() ? "true" : "false"
@@ -9641,7 +9625,7 @@ export default function SendMessage(props: SendMessageProps) {
                   disabled={isUploading()}
                   class={cn(
                     textareaClass(),
-                    visibleComposerMentions(composerText()).length > 0 &&
+                    visibleMentions().length > 0 &&
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
@@ -9652,7 +9636,7 @@ export default function SendMessage(props: SendMessageProps) {
                       ? `${promptGhostHeight()}px`
                       : undefined,
                     "background-color":
-                      visibleComposerMentions(composerText()).length > 0
+                      visibleMentions().length > 0
                         ? "transparent"
                         : effectiveTheme() === "light"
                           ? "var(--card)"
