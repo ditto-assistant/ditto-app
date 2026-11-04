@@ -148,8 +148,12 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
-import { notifyError } from "@/lib/errors"
-import { isConnectorSendRejected } from "@/types/errors"
+import {
+  isExpectedConnectorConflict,
+  notifyError,
+  toUserFacingError,
+} from "@/lib/errors"
+import { getErrorCode, isConnectorSendRejected } from "@/types/errors"
 import {
   GROUPME_MESSAGE_CHARACTERS,
   groupMeMessageParts,
@@ -2691,6 +2695,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     createSignal<DraftMeta["connectorRetry"]>()
   const [preparingSend, setPreparingSend] = createSignal(false)
   const [failedSendActionId, setFailedSendActionId] = createSignal<string>()
+  // Why the send behind the recovery banner failed, keyed by its actionId so a
+  // later send's banner never shows an earlier failure (DITTO-1228).
+  const [failedSendReason, setFailedSendReason] = createSignal<{
+    actionId: string
+    expected?: string
+    ref?: string
+  }>()
   // Use the same persisted payload identity as submit. A retry banner must
   // never submit an edit or a draft changed since the failed operation.
   const recoveryActionId = (
@@ -2995,7 +3006,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // Even an edited draft can have a late receipt for the captured send.
     // Observe it so delivered files come out of the tray; the payload check
     // still limits the recovery banner to the unchanged intent.
-    if (currentOwner) setFailedSendActionId(actionId)
+    if (currentOwner) {
+      setFailedSendActionId(actionId)
+      const failure = toUserFacingError(error, t)
+      setFailedSendReason({
+        actionId,
+        expected: isExpectedConnectorConflict(failure.code)
+          ? `${failure.title}. ${failure.message}`
+          : undefined,
+        ref: failure.referenceId,
+      })
+    }
     if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
@@ -3370,6 +3391,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
+  const [whatsAppBackfillFailure, setWhatsAppBackfillFailure] = createSignal<
+    { syncing: boolean; message: string; ref?: string } | undefined
+  >()
   let attemptedWhatsAppThread = ""
   const requestWhatsAppHistory = async () => {
     const sessionID = props.session.id
@@ -3379,6 +3403,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const result = await backfillWhatsAppThread(sessionID, threadID)
     if (props.session.id !== sessionID) return
     if (result.err) {
+      // A sync already running is an expected refusal with its own copy; any
+      // other failure keeps the generic one. Both show the reference.
+      const failure = toUserFacingError(result.err, t)
+      setWhatsAppBackfillFailure({
+        syncing: getErrorCode(result.err) === "connection_sync_running",
+        message: failure.message,
+        ref: failure.referenceId,
+      })
       setWhatsAppBackfill("error")
       return
     }
@@ -3396,6 +3428,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (key !== whatsAppHistoryThread) {
         whatsAppHistoryThread = key
         setWhatsAppBackfill("idle")
+        setWhatsAppBackfillFailure(undefined)
       }
     }
   )
@@ -4868,8 +4901,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               fallback={
                 <p>
                   {whatsAppBackfill() === "error"
-                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                    ? whatsAppBackfillFailure()?.syncing
+                      ? whatsAppBackfillFailure()?.message
+                      : "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
                     : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
+                  <Show
+                    when={
+                      whatsAppBackfill() === "error" &&
+                      whatsAppBackfillFailure()?.ref
+                    }
+                  >
+                    {(ref) => (
+                      <>
+                        {" "}
+                        <span class="connector-history-ref">
+                          {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                        </span>
+                      </>
+                    )}
+                  </Show>
                 </p>
               }
             >
@@ -5220,7 +5270,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               data-testid="connector-send-recovery"
             >
               <span class="connector-draft-restored-text">
-                {t(msg("Send not confirmed. Your draft is still here."))}
+                {(() => {
+                  const reason = failedSendReason()
+                  const own =
+                    reason && reason.actionId === recoveryActionId()
+                      ? reason
+                      : undefined
+                  const copy = own?.expected
+                    ? `${own.expected} ${t(msg("Your draft is still here."))}`
+                    : t(msg("Send not confirmed. Your draft is still here."))
+                  return own?.ref
+                    ? `${copy} ${t(msg("Reference: {{ref}}"), { ref: own.ref })}`
+                    : copy
+                })()}
               </span>
               <button
                 type="button"

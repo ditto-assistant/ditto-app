@@ -156,6 +156,22 @@ type Verdict = Omit<
   "code" | "status" | "referenceId" | "technical"
 >
 
+const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
+  "connection_sync_running",
+  "connection_busy",
+  "send_in_progress",
+  "send_receipt_pending",
+])
+
+/**
+ * A connected-chat refusal the backend sends on purpose while a connection is
+ * syncing, reconnecting or still settling a send. It clears on its own, so a
+ * surface shows its own copy instead of a generic failure (DITTO-1228).
+ */
+export function isExpectedConnectorConflict(code: string | undefined): boolean {
+  return !!code && EXPECTED_CONNECTOR_CONFLICTS.has(code)
+}
+
 /**
  * Turn anything thrown into copy a person can act on. Classification reads the
  * backend's machine fields (`code`, `action`, `retryable`, status) — never its
@@ -513,6 +529,65 @@ function classify(
         )
       ),
       retryable: false,
+      reportable: false,
+    }
+  }
+  // A connected chat app mid-lifecycle (DITTO-1228). These 409s protect the
+  // connection on purpose; each clears on its own, so the copy says to wait
+  // rather than "something changed" (the generic 409 below).
+  if (code === "connection_sync_running") {
+    return {
+      title: t(msg("This connection is already syncing")),
+      message: t(msg("Try again in a moment, once the sync finishes.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connection_busy") {
+    return {
+      title: t(msg("This connection is reconnecting or disconnecting")),
+      message: t(msg("Wait for it to finish, then try again in a moment.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_in_progress") {
+    return {
+      title: t(msg("Still sending your message")),
+      message: t(msg("Wait a moment before sending it again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_receipt_pending") {
+    return {
+      title: t(msg("Your message may already be sent")),
+      message: t(
+        msg(
+          "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_send_rejected") {
+    return {
+      title: t(msg("Nothing was sent")),
+      message: t(msg("The chat app didn't accept the message. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_delete_rejected") {
+    return {
+      title: t(msg("The delete didn't go through")),
+      message: t(msg("The chat app didn't accept it. Try again.")),
+      retryable: true,
       reportable: false,
     }
   }
