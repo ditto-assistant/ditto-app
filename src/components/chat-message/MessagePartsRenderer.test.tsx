@@ -6,6 +6,7 @@ import {
   fireEvent,
   render as renderWithoutClient,
   screen,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -3684,7 +3685,134 @@ describe("MessagePartsRenderer view rows", () => {
 
     expect(screen.queryByTestId("view-card")).not.toBeInTheDocument()
     openActivity()
-    expect(screen.getAllByText("Laid out a table").length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText("Couldn't show this as a card").length
+    ).toBeGreaterThan(0)
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  // DITTO-1229: the backend's refusal, with the turn's error reference.
+  const refusal = {
+    error:
+      "show_table was not shown: a table needs at least one column. Fix it and call show_table again, or answer in prose.",
+    ref: "d4f1refused0000000000",
+  }
+
+  it("gives a reply that ends on a refused view a fallback with its reference", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused"
+        compactAssistant
+      />
+    ))
+
+    const fallback = screen.getByTestId("view-refused-fallback")
+    expect(fallback).toHaveTextContent(
+      "Ditto couldn't show this answer as a card"
+    )
+    expect(fallback).toHaveTextContent("Reference: d4f1refused0000000000")
+    // The model-facing repair text is not the user's copy: the refused call
+    // stays in the collapsed Details log instead of standing as the reply.
+    expect(fallback).not.toHaveTextContent("call show_table again")
+    expect(screen.queryByText(/call show_table again/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Laid out a table")).not.toBeInTheDocument()
+  })
+
+  it("sends feedback carrying the refused view's reference", () => {
+    const prompts: string[] = []
+    const listener = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ prompt: string; handled: boolean }>
+      ).detail
+      detail.handled = true
+      prompts.push(detail.prompt)
+    }
+    window.addEventListener("ditto:error-feedback", listener)
+    try {
+      render(() => (
+        <MessagePartsRenderer
+          parts={viewParts(refusal)}
+          keyPrefix="view-refused-feedback"
+          compactAssistant
+        />
+      ))
+      fireEvent.click(
+        within(screen.getByTestId("view-refused-fallback")).getByRole(
+          "button",
+          { name: "Send feedback" }
+        )
+      )
+    } finally {
+      window.removeEventListener("ditto:error-feedback", listener)
+    }
+    expect(prompts).toHaveLength(1)
+    expect(prompts[0]).toContain("Reference: d4f1refused0000000000")
+  })
+
+  it("needs no fallback when the model answered in prose after the refusal", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          { type: "text", content: "Here are the flights in prose." },
+        ]}
+        keyPrefix="view-refused-prose"
+        compactAssistant
+      />
+    ))
+
+    expect(
+      screen.getByText("Here are the flights in prose.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("needs no fallback when the model repaired the card", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          ...viewParts(refusal),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: { id: "view-2", name: "show_table", args: "{}" },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "view-2",
+              output: JSON.stringify(servedViews[1]),
+            },
+          },
+        ]}
+        keyPrefix="view-refused-repaired"
+        compactAssistant
+      />
+    ))
+
+    expect(screen.getByTestId("view-card")).toBeInTheDocument()
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
+  })
+
+  it("waits for the turn to finish before falling back", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={viewParts(refusal)}
+        keyPrefix="view-refused-streaming"
+        compactAssistant
+        isMessageStreaming
+      />
+    ))
+
+    expect(
+      screen.queryByTestId("view-refused-fallback")
+    ).not.toBeInTheDocument()
   })
 })
 
