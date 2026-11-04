@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Chat composer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Typing stays responsive as suggestions update",
+          "description": "The composer now updates prompt suggestions with less work across the rest of the app, helping typing stay responsive as suggestions appear and change."
+        }
+      ]
+    }
+  ]
+}
