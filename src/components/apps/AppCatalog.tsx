@@ -1182,56 +1182,58 @@ export const AppCatalog: Component<{
         ...(connection ? { connectionId: connection.id } : {}),
         ...(alias.trim() ? { alias: alias.trim() } : {}),
       })
-      .then(
-        ({ redirectUrl, connectedAccountId }) => {
-          popup.location.href = redirectUrl
+      .then(({ redirectUrl, connectedAccountId }) => {
+        popup.location.href = redirectUrl
 
-          const flow: ActiveConnectionPopup = {
-            connectionId: connectedAccountId,
-            slug: app.slug,
-            pollTimer: 0,
-            verifyReconnect:
-              connection && app.slug === "confluence"
-                ? () => {
-                    if (authUser()?.uid === initiatingUID)
-                      handleCheckConnection(app, connection)
-                  }
-                : undefined,
-          }
-          flow.pollTimer = window.setInterval(() => {
-            if (!popup.closed) return
-
-            window.clearInterval(flow.pollTimer)
-            releaseComposioAuthorization(
-              authUser()?.uid ?? "",
-              connectedAccountId
-            )
-            // COOP can make a still-authorizing popup appear closed. Retain
-            // reconnect correlation for its later same-origin callback.
-            if (activeConnectionPopup === flow && !connection) {
-              activeConnectionPopup = undefined
-            }
-            // A successful provider callback can close the hosted window before
-            // its same-origin storage event reaches this tab. Never delete the
-            // new account based only on popup closure: doing so can revoke a
-            // completed connection. Refresh status instead; the backend hides
-            // genuinely abandoned pending accounts after its bounded timeout.
-            refreshCatalogs()
-            // Closing a cancelled window is not success. Only the exact-account
-            // validator can clear its reconnect warning and notification.
-            flow.verifyReconnect?.()
-          }, 250)
-          activeConnectionPopup = flow
-        },
-        () => {
-          popup.close()
-          toast.error(
-            t(msg("Couldn't start the {{name}} connection."), {
-              name: app.name,
-            })
-          )
+        const flow: ActiveConnectionPopup = {
+          connectionId: connectedAccountId,
+          slug: app.slug,
+          pollTimer: 0,
+          verifyReconnect:
+            connection && app.slug === "confluence"
+              ? () => {
+                  if (authUser()?.uid === initiatingUID)
+                    handleCheckConnection(app, connection)
+                }
+              : undefined,
         }
-      )
+        flow.pollTimer = window.setInterval(() => {
+          if (!popup.closed) return
+
+          window.clearInterval(flow.pollTimer)
+          releaseComposioAuthorization(
+            authUser()?.uid ?? "",
+            connectedAccountId
+          )
+          // COOP can make a still-authorizing popup appear closed. Retain
+          // reconnect correlation for its later same-origin callback.
+          if (activeConnectionPopup === flow && !connection) {
+            activeConnectionPopup = undefined
+          }
+          // A successful provider callback can close the hosted window before
+          // its same-origin storage event reaches this tab. Never delete the
+          // new account based only on popup closure: doing so can revoke a
+          // completed connection. Refresh status instead; the backend hides
+          // genuinely abandoned pending accounts after its bounded timeout.
+          refreshCatalogs()
+          // Closing a cancelled window is not success. Only the exact-account
+          // validator can clear its reconnect warning and notification.
+          flow.verifyReconnect?.()
+        }, 250)
+        activeConnectionPopup = flow
+      })
+      // One handler for both a failed request and a failure while handing the
+      // window over (navigating a window the user closed meanwhile can throw):
+      // as a second `.then` argument it would miss the second, leaving a blank
+      // window open, no message, and an unhandled rejection (DITTO-1788).
+      .catch(() => {
+        popup.close()
+        toast.error(
+          t(msg("Couldn't start the {{name}} connection."), {
+            name: app.name,
+          })
+        )
+      })
   }
 
   const handleDisconnect = (
