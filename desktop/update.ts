@@ -1,7 +1,11 @@
 import { app, autoUpdater, dialog, net, Notification } from "electron"
 import type { MacUpdater } from "electron-updater"
 import { join } from "node:path"
-import { UpdateController, type UpdateInfo } from "./updateController"
+import {
+  UpdateController,
+  type UpdateInfo,
+  UpdateStagingTimeout,
+} from "./updateController"
 import { selectUpdateRelease } from "./updateRelease"
 
 const LATEST =
@@ -14,9 +18,12 @@ export function installDesktopUpdater(options: {
   nativeRequire: (id: string) => unknown
   releaseChannel: string
   appOrigin: string
+  signedBuild: boolean
+  logError: (message: string, error?: unknown) => void
 }): { check: () => Promise<void> } | undefined {
   if (
     !app.isPackaged ||
+    !options.signedBuild ||
     process.platform !== "darwin" ||
     process.arch !== "arm64" ||
     !["", "production"].includes(options.releaseChannel.trim().toLowerCase()) ||
@@ -26,9 +33,11 @@ export function installDesktopUpdater(options: {
 
   let updater: MacUpdater | undefined
   let dialogOpen = false
+  let declinedVersion: string | undefined
   const controller = new UpdateController(
     async () => {
       const response = await net.fetch(LATEST, {
+        credentials: "omit",
         headers: { Accept: "application/vnd.github+json" },
         signal: AbortSignal.timeout(20_000),
       })
@@ -61,7 +70,10 @@ export function installDesktopUpdater(options: {
         // Squirrel stages only after the person accepts download. Once staged,
         // it installs on a normal quit/reopen; no updater-initiated quit occurs.
         updater.autoInstallOnAppQuit = true
-        updater.on("error", () => {})
+        updater.logger = null
+        updater.on("error", (error) =>
+          options.logError("Desktop updater error", error)
+        )
       } else {
         updater.setFeedURL({
           provider: "generic",
@@ -84,11 +96,17 @@ export function installDesktopUpdater(options: {
           // validation; wait for Squirrel's event as well before saying ready.
           let removeListeners = () => {}
           const staged = new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(
+              () =>
+                reject(new UpdateStagingTimeout("Native staging timed out")),
+              15 * 60_000
+            )
             const onReady = () => resolve()
             const onError = () => reject(new Error("Native update failed"))
             autoUpdater.once("update-downloaded", onReady)
             autoUpdater.once("error", onError)
             removeListeners = () => {
+              clearTimeout(timer)
               autoUpdater.removeListener("update-downloaded", onReady)
               autoUpdater.removeListener("error", onError)
             }
@@ -100,15 +118,23 @@ export function installDesktopUpdater(options: {
           }
         },
       }
-    }
+    },
+    (error) => options.logError("Desktop update failed", error)
   )
 
   async function check(manual: boolean) {
     if (dialogOpen) {
-      if (manual && controller.state.kind === "downloading") {
+      if (
+        manual &&
+        (controller.state.kind === "downloading" ||
+          controller.state.kind === "checking")
+      ) {
         await dialog.showMessageBox({
           type: "info",
-          message: "Downloading the update",
+          message:
+            controller.state.kind === "checking"
+              ? "Checking for updates"
+              : "Downloading the update",
           detail: "Ditto will let you know when it is ready.",
         })
       }
@@ -118,6 +144,7 @@ export function installDesktopUpdater(options: {
     try {
       const state = await controller.check()
       if (state.kind === "available") {
+        if (!manual && declinedVersion === state.version) return
         const answer = await dialog.showMessageBox({
           type: "info",
           title: "Ditto update",
@@ -128,7 +155,10 @@ export function installDesktopUpdater(options: {
           defaultId: 1,
           cancelId: 0,
         })
-        if (answer.response !== 1) return
+        if (answer.response !== 1) {
+          declinedVersion = state.version
+          return
+        }
         if (Notification.isSupported()) {
           new Notification({
             title: "Downloading Ditto update",
@@ -142,6 +172,13 @@ export function installDesktopUpdater(options: {
             message: "Update ready",
             detail:
               "Quit and reopen Ditto when you are ready. Your active work will not be interrupted by the updater.",
+          })
+        } else if (downloaded.kind === "uncertain") {
+          await dialog.showMessageBox({
+            type: "warning",
+            message: "Couldn’t confirm the update",
+            detail:
+              "The update may finish in the background. Quit and reopen Ditto when convenient, then check the version before trying again.",
           })
         } else {
           await dialog.showMessageBox({
@@ -168,12 +205,22 @@ export function installDesktopUpdater(options: {
           message: "Couldn’t check for updates",
           detail: "Check your connection and try again.",
         })
+      } else if (manual && state.kind === "uncertain") {
+        await dialog.showMessageBox({
+          type: "warning",
+          message: "Couldn’t confirm the update",
+          detail:
+            "Quit and reopen Ditto when convenient, then check the version before trying again.",
+        })
       }
     } finally {
       dialogOpen = false
     }
   }
-  const run = (manual: boolean) => check(manual).catch(() => {})
+  const run = (manual: boolean) =>
+    check(manual).catch((error) =>
+      options.logError("Desktop update dialog failed", error)
+    )
   setTimeout(() => void run(false), 30_000).unref()
   setInterval(() => void run(false), CHECK_INTERVAL).unref()
   return { check: () => run(true) }

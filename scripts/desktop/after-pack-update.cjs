@@ -25,4 +25,17 @@ module.exports = async function afterPack(context) {
   ).trim()
   if (value !== "false")
     throw new Error("Desktop app must not allow arbitrary network loads")
+  for (const key of [
+    "NSAllowsLocalNetworking",
+    "NSExceptionDomains:localhost:NSTemporaryExceptionAllowsInsecureHTTPLoads",
+    "NSExceptionDomains:127.0.0.1:NSTemporaryExceptionAllowsInsecureHTTPLoads",
+  ]) {
+    const local = execFileSync(
+      buddy,
+      ["-c", `Print :NSAppTransportSecurity:${key}`, plist],
+      { encoding: "utf8" }
+    ).trim()
+    if (local !== "true")
+      throw new Error(`Desktop update proxy needs a loopback exception: ${key}`)
+  }
 }

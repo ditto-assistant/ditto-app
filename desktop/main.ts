@@ -61,6 +61,7 @@ const desktopMainDir = dirname(fileURLToPath(import.meta.url))
 
 declare const __DITTO_DESKTOP_URL__: string | undefined
 declare const __DITTO_DESKTOP_RELEASE_CHANNEL__: string | undefined
+declare const __DITTO_DESKTOP_SIGNED_RELEASE__: boolean | undefined
 
 installUserDataDirOverride()
 
@@ -795,11 +796,14 @@ app.whenReady().then(async () => {
   const updater = installDesktopUpdater({
     nativeRequire,
     releaseChannel:
-      process.env.DITTO_DESKTOP_RELEASE_CHANNEL ??
-      process.env.DITTO_DESKTOP_CHANNEL ??
-      __DITTO_DESKTOP_RELEASE_CHANNEL__ ??
-      "",
+      typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
+        ? __DITTO_DESKTOP_RELEASE_CHANNEL__
+        : "",
+    signedBuild:
+      typeof __DITTO_DESKTOP_SIGNED_RELEASE__ === "boolean" &&
+      __DITTO_DESKTOP_SIGNED_RELEASE__,
     appOrigin: desktopAppURL.origin,
+    logError: logDesktopError,
   })
   createAppMenu(updater?.check)
   createMainWindow()

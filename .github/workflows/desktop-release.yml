@@ -98,7 +98,10 @@ jobs:
           elif [ "$status" = 404 ]; then
             repository="$RUNNER_TEMP/desktop-release-repository.json"
             repo_status="$(curl --silent --show-error --location --output "$repository" --write-out '%{http_code}' --max-time 30 https://api.github.com/repos/ditto-assistant/ditto-desktop-releases)"
-            [ "$repo_status" = 200 ] && jq -e '.private == false' "$repository" > /dev/null
+            if [ "$repo_status" != 200 ] || ! jq -e '.private == false' "$repository" > /dev/null; then
+              echo "::error::Cannot confirm the public release host."
+              exit 1
+            fi
             node scripts/desktop-update-version-check.mjs "$VERSION"
           else
             echo "::error::Cannot verify the published release version (HTTP $status)."
@@ -132,6 +135,7 @@ jobs:
       - name: Verify artifacts
         env:
           SIGNED: ${{ inputs.signed }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
           cd release/desktop
@@ -140,10 +144,29 @@ jobs:
           app="mac-arm64/Ditto.app"
           ats="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Contents/Info.plist")"
           [ "$ats" = false ] || { echo "::error::Desktop app allows arbitrary network loads"; exit 1; }
+          local_network="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsLocalNetworking' "$app/Contents/Info.plist")"
+          [ "$local_network" = true ] || { echo "::error::Desktop update proxy lacks local networking"; exit 1; }
+          for host in localhost 127.0.0.1; do
+            local_http="$(/usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity:NSExceptionDomains:$host:NSTemporaryExceptionAllowsInsecureHTTPLoads" "$app/Contents/Info.plist")"
+            [ "$local_http" = true ] || { echo "::error::Desktop update proxy lacks loopback exception for $host"; exit 1; }
+          done
           if [ "$SIGNED" = "true" ]; then
             codesign --verify --deep --strict --verbose=2 "$app"
             spctl --assess --type execute --verbose=2 "$app"
             xcrun stapler validate "$app"
+            # Verify the exact archive shipped to Squirrel, not only the
+            # neighboring unpacked app that electron-builder produced.
+            zip="Ditto-$VERSION-mac-arm64.zip"
+            extracted="$RUNNER_TEMP/desktop-update-zip"
+            mkdir -p "$extracted"
+            ditto -x -k "$zip" "$extracted"
+            zipped_app="$extracted/Ditto.app"
+            [ -d "$zipped_app" ]
+            bundled_version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$zipped_app/Contents/Info.plist")"
+            [ "$bundled_version" = "$VERSION" ] || { echo "::error::ZIP bundle version does not match the release version"; exit 1; }
+            codesign --verify --deep --strict --verbose=2 "$zipped_app"
+            spctl --assess --type execute --verbose=2 "$zipped_app"
+            xcrun stapler validate "$zipped_app"
           fi
           shasum -a 256 Ditto-*-mac-arm64.dmg Ditto-*-mac-arm64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt

@@ -6,12 +6,13 @@ test("macOS packaging fails if arbitrary network loads remain enabled", async ()
   const originalLoad = Module._load
   const commands = []
   let setting = "false\n"
+  let loopback = "true\n"
   Module._load = function (id, ...args) {
     if (id === "node:child_process")
       return {
         execFileSync: (_file, argv) => {
           commands.push(argv)
-          return setting
+          return argv[1].includes("NSAllowsArbitraryLoads") ? setting : loopback
         },
       }
     return originalLoad.call(this, id, ...args)
@@ -34,6 +35,9 @@ test("macOS packaging fails if arbitrary network loads remain enabled", async ()
   )
   setting = "true\n"
   await assert.rejects(afterPack(mac), /arbitrary network loads/)
+  setting = "false\n"
+  loopback = "false\n"
+  await assert.rejects(afterPack(mac), /loopback exception/)
   const count = commands.length
   await afterPack({ electronPlatformName: "linux" })
   assert.equal(commands.length, count)

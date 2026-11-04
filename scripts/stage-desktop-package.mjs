@@ -113,7 +113,7 @@ for (const module of ["channels", "memory", "devices", "ws"]) {
 }
 // The updater depends on Node libraries absent from the slim snapshot. Bundle
 // its closure, preserving Electron as the runtime supplied by the app.
-await build({
+const updaterBundle = await build({
   entryPoints: [resolve("desktop/runtime/updater-entry.cjs")],
   outfile: join(app, "desktop/runtime/updater.cjs"),
   bundle: true,
@@ -122,7 +122,39 @@ await build({
   target: "node22",
   external: ["electron"],
   legalComments: "eof",
+  metafile: true,
 })
+// Preserve the notices from the exact package versions esbuild resolved,
+// including nested Bun dependencies (which can differ from the top-level one).
+const updaterPackages = new Set()
+for (const input of Object.keys(updaterBundle.metafile.inputs)) {
+  if (!input.includes("node_modules/")) continue
+  let dir = dirname(resolve(input))
+  while (
+    dir.startsWith(join(root, "node_modules")) &&
+    !existsSync(join(dir, "package.json"))
+  )
+    dir = dirname(dir)
+  if (existsSync(join(dir, "package.json"))) updaterPackages.add(dir)
+}
+for (const dir of updaterPackages) {
+  const info = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"))
+  const target = join(
+    resources,
+    "licenses",
+    "updater",
+    `${info.name.replaceAll("/", "_")}@${info.version}`
+  )
+  copy(join(dir, "package.json"), join(target, "package.json"))
+  const notices = readdirSync(dir).filter((name) =>
+    /^(licen[cs]e|copying)(\.|$)/i.test(name)
+  )
+  // lazy-val 1.0.5 publishes MIT metadata without a license file; preserve its
+  // README as well so that omission stays visible in the shipped notices.
+  if (!notices.length && existsSync(join(dir, "readme.md")))
+    notices.push("readme.md")
+  for (const name of notices) copy(join(dir, name), join(target, name))
+}
 // electron-updater reads this even when its feed URL is set programmatically.
 writeFileSync(
   join(app, "desktop/runtime/update-config.yml"),

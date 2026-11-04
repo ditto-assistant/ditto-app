@@ -17,7 +17,14 @@ interface Updater {
 
 export type UpdateState =
   | {
-      kind: "idle" | "checking" | "current" | "downloading" | "ready" | "error"
+      kind:
+        | "idle"
+        | "checking"
+        | "current"
+        | "downloading"
+        | "ready"
+        | "error"
+        | "uncertain"
     }
   | { kind: "available"; version: string }
 
@@ -49,11 +56,16 @@ export class UpdateController {
   private updater?: Updater
   constructor(
     private discover: () => Promise<UpdateRelease | null>,
-    private createUpdater: (release: UpdateRelease) => Updater
+    private createUpdater: (release: UpdateRelease) => Updater,
+    private onError: (error: unknown) => void = () => {}
   ) {}
 
   async check(): Promise<UpdateState> {
-    if (["checking", "downloading", "ready"].includes(this.state.kind))
+    if (
+      ["checking", "downloading", "ready", "uncertain"].includes(
+        this.state.kind
+      )
+    )
       return this.state
     this.state = { kind: "checking" }
     this.updater = undefined
@@ -67,7 +79,8 @@ export class UpdateController {
       validateUpdateInfo(release, result.updateInfo)
       this.updater = updater
       return (this.state = { kind: "available", version: release.version })
-    } catch {
+    } catch (error) {
+      this.onError(error)
       return (this.state = { kind: "error" })
     }
   }
@@ -79,9 +92,15 @@ export class UpdateController {
     try {
       await updater.downloadUpdate()
       return (this.state = { kind: "ready" })
-    } catch {
+    } catch (error) {
       this.updater = undefined
-      return (this.state = { kind: "error" })
+      this.onError(error)
+      return (this.state = {
+        kind: error instanceof UpdateStagingTimeout ? "uncertain" : "error",
+      })
     }
   }
 }
+
+// Squirrel may still finish after timing out; don't start a competing update.
+export class UpdateStagingTimeout extends Error {}

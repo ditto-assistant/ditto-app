@@ -1,5 +1,9 @@
 import { describe, expect, it, vi } from "vitest"
-import { UpdateController, validateUpdateInfo } from "./updateController"
+import {
+  UpdateController,
+  UpdateStagingTimeout,
+  validateUpdateInfo,
+} from "./updateController"
 
 const release = {
   version: "3.30.0",
@@ -82,5 +86,22 @@ describe("desktop update controller", () => {
       { ...info, files: [...info.files, info.files[0]] },
     ])
       expect(() => validateUpdateInfo(release, bad)).toThrow()
+  })
+
+  it("does not retry in the same session when native staging may still complete", async () => {
+    const download = vi
+      .fn()
+      .mockRejectedValue(new UpdateStagingTimeout("timeout"))
+    const controller = new UpdateController(
+      async () => release,
+      () => ({
+        checkForUpdates: async () => ({ updateInfo: info }),
+        downloadUpdate: download,
+      })
+    )
+    expect((await controller.check()).kind).toBe("available")
+    expect((await controller.download()).kind).toBe("uncertain")
+    expect((await controller.check()).kind).toBe("uncertain")
+    expect(download).toHaveBeenCalledTimes(1)
   })
 })

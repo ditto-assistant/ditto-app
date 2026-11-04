@@ -3,7 +3,6 @@
 import { createHash } from "node:crypto"
 import { createReadStream, statSync, writeFileSync } from "node:fs"
 import { basename } from "node:path"
-import { stringify } from "yaml"
 
 const [version, zip, output] = process.argv.slice(2)
 if (!version || !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version))
@@ -19,11 +18,15 @@ const sha512 = hash.digest("base64")
 const name = basename(zip)
 writeFileSync(
   output,
-  stringify({
-    version,
-    files: [{ url: name, sha512, size: stat.size }],
-    path: name,
-    sha512,
-    releaseDate: new Date().toISOString(),
-  })
+  JSON.stringify(
+    {
+      version,
+      files: [{ url: name, sha512, size: stat.size }],
+      path: name,
+      sha512,
+      releaseDate: new Date().toISOString(),
+    },
+    null,
+    2
+  ) + "\n"
 )

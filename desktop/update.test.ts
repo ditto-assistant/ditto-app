@@ -98,10 +98,13 @@ describe("desktop updater wiring", () => {
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "production",
       appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
     })!
     fake.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
     await api.check()
     expect(download).not.toHaveBeenCalled()
+    expect(fake.net.fetch.mock.calls[0][1].credentials).toBe("omit")
     fake.dialog.showMessageBox
       .mockResolvedValueOnce({ response: 1 })
       .mockResolvedValueOnce({ response: 0 })
@@ -125,6 +128,8 @@ describe("desktop updater wiring", () => {
         nativeRequire: require,
         releaseChannel: "staging",
         appOrigin: "https://assistant.heyditto.ai",
+        signedBuild: true,
+        logError: vi.fn(),
       })
     ).toBeUndefined()
     expect(
@@ -132,9 +137,44 @@ describe("desktop updater wiring", () => {
         nativeRequire: require,
         releaseChannel: "",
         appOrigin: "https://staging-app.heyditto.ai",
+        signedBuild: true,
+        logError: vi.fn(),
       })
     ).toBeUndefined()
     expect(require).not.toHaveBeenCalled()
+    expect(
+      installDesktopUpdater({
+        nativeRequire: require,
+        releaseChannel: "",
+        appOrigin: "https://assistant.heyditto.ai",
+        signedBuild: false,
+        logError: vi.fn(),
+      })
+    ).toBeUndefined()
+  })
+
+  it("does not automatically prompt again for a declined version during the session", async () => {
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 0 })
+    await api.check()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(1)
+    await api.check()
+    expect(fake.dialog.showMessageBox).toHaveBeenCalledTimes(2)
   })
 
   it("shows verification failures instead of reporting an update ready", async () => {
@@ -154,6 +194,8 @@ describe("desktop updater wiring", () => {
       nativeRequire: () => ({ MacUpdater: FakeUpdater }),
       releaseChannel: "",
       appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
     })!
     fake.dialog.showMessageBox
       .mockResolvedValueOnce({ response: 1 })
@@ -167,5 +209,35 @@ describe("desktop updater wiring", () => {
         ([options]) => options.message === "Update ready"
       )
     ).toBe(false)
+  })
+
+  it("reports an uncertain result when Squirrel never responds and does not retry", async () => {
+    const download = vi.fn(async () => {})
+    class FakeUpdater extends EventEmitter {
+      updateConfigPath = ""
+      setFeedURL = vi.fn()
+      checkForUpdates = vi.fn(async () => ({
+        isUpdateAvailable: true,
+        updateInfo: info,
+      }))
+      downloadUpdate = download
+    }
+    const api = installDesktopUpdater({
+      nativeRequire: () => ({ MacUpdater: FakeUpdater }),
+      releaseChannel: "",
+      appOrigin: "https://assistant.heyditto.ai",
+      signedBuild: true,
+      logError: vi.fn(),
+    })!
+    fake.dialog.showMessageBox.mockResolvedValue({ response: 1 })
+    const pending = api.check()
+    await vi.waitFor(() => expect(download).toHaveBeenCalledOnce())
+    await vi.advanceTimersByTimeAsync(15 * 60_000)
+    await pending
+    expect(fake.dialog.showMessageBox.mock.calls.at(-1)?.[0].message).toBe(
+      "Couldn’t confirm the update"
+    )
+    await api.check()
+    expect(download).toHaveBeenCalledOnce()
   })
 })

@@ -43,11 +43,14 @@ addons need, plus microphone access for Live mode.
    builds also carry `latest-mac.yml`, generated from that exact ZIP. Unsigned
    builds must be prereleases and do not carry update metadata.
 3. Verify the draft's source SHA, signatures, notarization, checksums and
-   metadata against the attached ZIP. Immediately before publication, compare
-   its version with the latest published stable release again: another draft
-   may have been published since the build-time check. Publish only a strictly
-   newer version and only with release
-   authorization. All assets are uploaded while the release is a draft;
+   metadata against the attached ZIP. The manually dispatched **Publish verified
+   desktop release** workflow rechecks these, including the reviewed ZIP digest,
+   signing team and latest stable version, just before publication. It is disabled
+   until the owner explicitly sets `DESKTOP_RELEASE_PUBLISH_ENABLED=true`; enabling
+   and dispatching it require release authorization. Coordinate one release
+   operator and do not edit assets or publish another release concurrently: the
+   GitHub API does not provide an atomic compare-and-publish operation. All assets
+   are uploaded while the release is a draft;
    publishing the complete release makes the feed visible in one step. Never
    replace assets or reuse a stable version after publication.
 4. Update the landing page download data (`src/site/data/desktop-download.ts`
@@ -81,7 +84,8 @@ Add these repository secrets to ditto-app:
 - `APPLE_API_KEY_P8`: the contents of the App Store Connect `.p8` key
 - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
 - `DESKTOP_RELEASES_TOKEN`: a fine-grained token with Contents read/write on
-  `ditto-assistant/ditto-desktop-releases` only
+  `ditto-assistant/ditto-desktop-releases` only. Give it a bounded expiry and
+  rotate the repository secret before it expires.
 
 Not configured yet: the passkey platform-authenticator entitlement
 (`DITTO_DESKTOP_WEBAUTHN_KEYCHAIN_GROUP`), Intel/universal builds
