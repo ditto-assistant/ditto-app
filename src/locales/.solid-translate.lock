@@ -42737,6 +42737,18 @@
     "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar.": {
       "hash": "b045e4a697d7cca5",
       "source": "Mentions in the composer now wrap with your text, keeping each chip aligned with the caret. This also works in long drafts and when the text field has a scrollbar."
+    },
+    "Continue app setup in the right chat": {
+      "hash": "ea682267b70496f6",
+      "source": "Continue app setup in the right chat"
+    },
+    "Open a writable chat to connect this app.": {
+      "hash": "17f0f670beb9475d",
+      "source": "Open a writable chat to connect this app."
+    },
+    "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started.": {
+      "hash": "88c14cff80799ad4",
+      "source": "When you connect or reconnect an app from a conversation, Ditto now returns the setup response to the chat where you started."
     }
   }
 }
