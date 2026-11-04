@@ -103,29 +103,31 @@ interface SimTurn {
   retried: boolean
   /** Its reply has begun: the thread is this turn's until it ends. */
   claimed: boolean
+  /** Queue position: submit order. A retry keeps it (re-queued in place). */
+  order: number
 }
 
-/** Another turn's reply holds the thread (the backend runs one at a time). */
-function threadClaimedBesides(
-  turns: Map<string, SimTurn>,
-  turn: SimTurn
-): boolean {
+const isLiveTurn = (turn: SimTurn) =>
+  !turn.finished && !turn.canceled && !turn.failed
+
+/**
+ * The queue worker runs one turn per thread, oldest first: a turn may start
+ * when no other live turn holds the thread and none older is waiting. One rule
+ * for submits and retries, so neither can overtake the other and nothing
+ * waits on a turn that is waiting on it.
+ */
+function mayStartTurn(turns: Map<string, SimTurn>, turn: SimTurn): boolean {
   for (const other of turns.values()) {
-    if (
-      other !== turn &&
-      other.threadID === turn.threadID &&
-      other.claimed &&
-      !other.finished &&
-      !other.canceled &&
-      !other.failed
-    )
-      return true
+    if (other === turn || other.threadID !== turn.threadID) continue
+    if (!isLiveTurn(other)) continue
+    if (other.claimed || other.order < turn.order) return false
   }
-  return false
+  return true
 }
 
 function agentChatStreams(timing: Timing) {
   const turns = new Map<string, SimTurn>()
+  let nextTurnOrder = 0
   return [
     ws(AGENT_CHAT_WS_PATH, {
       protocols: ["ditto-agent-chat"],
@@ -321,7 +323,7 @@ function agentChatStreams(timing: Timing) {
                 retried: true,
                 claimed: false,
               })
-              const retryWaits = threadClaimedBesides(turns, turn)
+              const retryWaits = !mayStartTurn(turns, turn)
               const requeued = {
                 type: "message",
                 id: turn.messageID,
@@ -360,7 +362,7 @@ function agentChatStreams(timing: Timing) {
               // already running in the thread rather than streaming beside it.
               const startRetry = () => {
                 if (turn.canceled) return
-                if (threadClaimedBesides(turns, turn)) {
+                if (!mayStartTurn(turns, turn)) {
                   ctx.clock.after(timing.chunkMs, startRetry, "retried turn")
                   return
                 }
@@ -393,15 +395,11 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
-            // turn.submit's depth: a turn starts at once only when no earlier
+            // turn.submit's depth: a turn starts at once only when no other
             // turn in its thread is still queued or running. Otherwise it
             // waits in the queue, and its row stays `queued`, until they end.
-            const turnsAhead = [...turns.values()].filter(
-              (turn) =>
-                turn.threadID === threadID &&
-                !turn.finished &&
-                !turn.canceled &&
-                !turn.failed
+            const threadBusy = [...turns.values()].some(
+              (turn) => turn.threadID === threadID && isLiveTurn(turn)
             )
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
@@ -441,7 +439,7 @@ function agentChatStreams(timing: Timing) {
                 turnID,
                 messageID,
                 disposition: (
-                  routerThread ? routerStarts : turnsAhead.length === 0
+                  routerThread ? routerStarts : !threadBusy
                 )
                   ? "starting"
                   : "queued",
@@ -481,16 +479,12 @@ function agentChatStreams(timing: Timing) {
               failed: false,
               retried: false,
               claimed: false,
+              order: nextTurnOrder++,
             }
             turns.set(turnID, turn)
             const startWhenFree = () => {
               if (turn.canceled) return
-              if (
-                threadClaimedBesides(turns, turn) ||
-                turnsAhead.some(
-                  (ahead) => !ahead.finished && !ahead.canceled && !ahead.failed
-                )
-              ) {
+              if (!mayStartTurn(turns, turn)) {
                 ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
                 return
               }

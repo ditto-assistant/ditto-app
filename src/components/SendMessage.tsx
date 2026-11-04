@@ -3401,19 +3401,36 @@ export default function SendMessage(props: SendMessageProps) {
     startingMarks.set(clientMessageID, mark)
     publishStartingMarks()
   }
-  const linkQueueMessageStart = (clientMessageID: string, turnID: string) => {
+  // Turns whose end arrived recently. A short turn can end before its
+  // turn.submit answer names it, and that answer must not mark a finished turn.
+  const endedQueueTurnIDs = new Set<string>()
+  const ENDED_QUEUE_TURN_IDS_KEPT = 64
+  // The server answered `starting`: mark the send if dispatch did not (a turn
+  // ahead of it ended in the meantime), then key the mark by the turn id the
+  // stream frames carry.
+  const linkQueueMessageStart = (
+    agentID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => {
+    if (!turnID) return
+    if (endedQueueTurnIDs.has(turnID)) {
+      forgetQueueMessageStart(clientMessageID)
+      return
+    }
+    if (!startingMarks.has(clientMessageID))
+      expectQueueMessageToStart(agentID, clientMessageID)
     const mark = startingMarks.get(clientMessageID)
-    if (!mark || !turnID || mark.ids.includes(turnID)) return
+    if (!mark || mark.ids.includes(turnID)) return
     mark.ids.push(turnID)
     publishStartingMarks()
   }
   // A turn that ended, in any thread (the composer may be showing another).
   const forgetEndedQueueMessageStart = (event: ChatSocketEvent) => {
     if (
-      startingMarks.size === 0 ||
-      (event.type !== "stream.done" &&
-        event.type !== "stream.error" &&
-        !isTerminalQueueMessage(event))
+      event.type !== "stream.done" &&
+      event.type !== "stream.error" &&
+      !isTerminalQueueMessage(event)
     )
       return
     const ids = [
@@ -3422,6 +3439,15 @@ export default function SendMessage(props: SendMessageProps) {
       event.id,
       event.clientMessageID,
     ].filter((id): id is string => typeof id === "string" && id.length > 0)
+    for (const id of ids) {
+      endedQueueTurnIDs.delete(id)
+      endedQueueTurnIDs.add(id)
+    }
+    while (endedQueueTurnIDs.size > ENDED_QUEUE_TURN_IDS_KEPT) {
+      const oldest = endedQueueTurnIDs.values().next().value
+      if (oldest === undefined) break
+      endedQueueTurnIDs.delete(oldest)
+    }
     for (const [clientMessageID, mark] of startingMarks) {
       if (mark.ids.some((id) => ids.includes(id)))
         forgetQueueMessageStart(clientMessageID)
@@ -6905,6 +6931,7 @@ export default function SendMessage(props: SendMessageProps) {
           // The server queued it behind another turn after all: show it.
           if (result.command.disposition === "starting")
             linkQueueMessageStart(
+              targetAgentID,
               interactiveClientMessageID,
               result.command.turnID
             )
