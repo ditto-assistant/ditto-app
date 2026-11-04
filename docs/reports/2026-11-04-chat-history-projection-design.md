@@ -100,6 +100,12 @@ an untrusted cross-device cache can avoid after its security checks.
 
 ## Required validation
 
+The simulator renderer inventory currently contains 67 synthetic fixtures,
+including 22 with tool results, one non-array output, and unknown future part
+types. It includes direct and orphaned approvals, generative cards, browser
+sessions, tool errors and malformed envelopes. This is a useful parity corpus,
+not a production distribution or an estimate of real byte savings.
+
 Compare bytes, server read/decrypt time, client parse and render time,
 keystroke-to-paint, scrolling, and memory before and after on mobile-sized
 fixtures and actual devices. Include direct and Code Mode calls, multiple
