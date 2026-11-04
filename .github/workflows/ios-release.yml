@@ -199,6 +199,7 @@ jobs:
         with:
           artifact-ids: ${{ needs.build.outputs.artifact_id }}
           path: ${{ runner.temp }}/ios-export
+          merge-multiple: true
       - name: Verify upload prerequisites
         env:
           API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY_BASE64 }}
