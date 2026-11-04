@@ -3352,6 +3352,121 @@ export default function SendMessage(props: SendMessageProps) {
   ) => {
     addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
   }
+  // A send this composer expects to start at once, because nothing in its chat
+  // was running or queued. The server still inserts the turn as `queued`,
+  // publishes that row and returns it in the turn.submit result before its
+  // scheduler claims the turn, so for a moment the cache holds one queued row
+  // that is about to run, and the queue panel flashed in the composer for it
+  // on most sends. Keyed by the clientMessageID the
+  // row echoes, and dropped once the turn ends, when the server answers that
+  // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
+  // that really waits is never hidden.
+  // Keyed by clientMessageID. Each mark owns its timer, so an expired timer
+  // can never clear a newer mark for the same id. `ids` gains the turn id once
+  // the server names it, which is what the turn's stream frames carry.
+  type StartingMark = {
+    agentID: string
+    ids: string[]
+    seen: boolean
+    timer: ReturnType<typeof setTimeout>
+  }
+  const startingMarks = new Map<string, StartingMark>()
+  const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
+    QueueMessageRef[]
+  >([])
+  const publishStartingMarks = () =>
+    setStartingQueueMessageRefs(
+      [...startingMarks.values()].flatMap((mark) =>
+        mark.ids.map((id) => ({ agentID: mark.agentID, id }))
+      )
+    )
+  const forgetQueueMessageStart = (clientMessageID: string) => {
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark) return
+    clearTimeout(mark.timer)
+    startingMarks.delete(clientMessageID)
+    publishStartingMarks()
+  }
+  const expectQueueMessageToStart = (
+    agentID: string,
+    clientMessageID: string
+  ) => {
+    forgetQueueMessageStart(clientMessageID)
+    const mark: StartingMark = {
+      agentID,
+      ids: [clientMessageID],
+      seen: false,
+      timer: setTimeout(() => {
+        if (startingMarks.get(clientMessageID) === mark)
+          forgetQueueMessageStart(clientMessageID)
+      }, SUBMIT_HANDOFF_GRACE_MS),
+    }
+    startingMarks.set(clientMessageID, mark)
+    publishStartingMarks()
+  }
+  // Turns whose end arrived recently. A short turn can end before its
+  // turn.submit answer names it, and that answer must not mark a finished turn.
+  const endedQueueTurnIDs = new Set<string>()
+  const ENDED_QUEUE_TURN_IDS_KEPT = 64
+  // The server answered `starting`: mark the send if dispatch did not (a turn
+  // ahead of it ended in the meantime), then key the mark by the turn id the
+  // stream frames carry.
+  const linkQueueMessageStart = (
+    agentID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => {
+    if (!turnID) return
+    if (endedQueueTurnIDs.has(turnID)) {
+      forgetQueueMessageStart(clientMessageID)
+      return
+    }
+    if (!startingMarks.has(clientMessageID))
+      expectQueueMessageToStart(agentID, clientMessageID)
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark || mark.ids.includes(turnID)) return
+    mark.ids.push(turnID)
+    publishStartingMarks()
+  }
+  // A turn that ended, in any thread (the composer may be showing another).
+  const forgetEndedQueueMessageStart = (event: ChatSocketEvent) => {
+    if (
+      event.type !== "stream.done" &&
+      event.type !== "stream.error" &&
+      !isTerminalQueueMessage(event)
+    )
+      return
+    const ids = [
+      event.turnID,
+      event.messageID,
+      event.id,
+      event.clientMessageID,
+    ].filter((id): id is string => typeof id === "string" && id.length > 0)
+    // Only turn ids are remembered (a late answer looks up its turn id), so
+    // other ids never crowd one out. As in the listener below, a frame
+    // without turnID names its turn by messageID; a queue row shares its id.
+    const endedTurnID =
+      event.turnID ||
+      event.messageID ||
+      (event.type === "message" ? event.id : "")
+    if (endedTurnID) {
+      endedQueueTurnIDs.delete(endedTurnID)
+      endedQueueTurnIDs.add(endedTurnID)
+    }
+    while (endedQueueTurnIDs.size > ENDED_QUEUE_TURN_IDS_KEPT) {
+      const oldest = endedQueueTurnIDs.values().next().value
+      if (oldest === undefined) break
+      endedQueueTurnIDs.delete(oldest)
+    }
+    for (const [clientMessageID, mark] of startingMarks) {
+      if (mark.ids.some((id) => ids.includes(id)))
+        forgetQueueMessageStart(clientMessageID)
+    }
+  }
+  onCleanup(() => {
+    for (const mark of startingMarks.values()) clearTimeout(mark.timer)
+    startingMarks.clear()
+  })
   const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
     queueRowHasTrackedID(
       row,
@@ -3371,15 +3486,20 @@ export default function SendMessage(props: SendMessageProps) {
   const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
   )
+  const activeStartingQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
+  )
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
+    const startingIDs = activeStartingQueueMessageIDs()
     return (activeQueueState()?.items ?? [])
       .filter(
         (item) =>
           item.status === "queued" &&
           !queueRowHasTrackedID(item, locallyRunningIDs) &&
-          !queueRowHasTrackedID(item, locallyCompletedIDs)
+          !queueRowHasTrackedID(item, locallyCompletedIDs) &&
+          !queueRowHasTrackedID(item, startingIDs)
       )
       .slice()
       .sort(compareQueueRows)
@@ -3600,6 +3720,36 @@ export default function SendMessage(props: SendMessageProps) {
           stateAgentID,
           removeCompletedIDs
         )
+      }
+    }
+  )
+  // Keep the mark while the turn runs: a duplicate of the inserted row (the
+  // thread-topic copy, or a command answer that lands after `running`) can
+  // still write `queued` over it. Drop it once the turn ends or leaves the
+  // queue, so a later re-queue of the same row (a retry) is a real wait and
+  // shows. A thread out of view is covered by the stream frames instead.
+  createEffect(
+    () =>
+      [
+        activeQueueState(),
+        activeAgentId(),
+        startingQueueMessageRefs(),
+      ] as const,
+    ([state, agentID]) => {
+      if (!state) return
+      const stateAgentID = state.agentID || agentID
+      for (const [clientMessageID, mark] of startingMarks) {
+        if (mark.agentID !== stateAgentID) continue
+        const row = state.items.find((item) =>
+          mark.ids.some((id) => queueRowMatchesID(item, id))
+        )
+        if (!row) {
+          if (mark.seen) forgetQueueMessageStart(clientMessageID)
+          continue
+        }
+        mark.seen = true
+        if (row.status !== "queued" && row.status !== "running")
+          forgetQueueMessageStart(clientMessageID)
       }
     }
   )
@@ -4061,6 +4211,7 @@ export default function SendMessage(props: SendMessageProps) {
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
+        forgetEndedQueueMessageStart(event)
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -6729,6 +6880,21 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
+          // Decided now, after any card or upload wait, from what this send
+          // has not touched: its own row already reads as streaming. A turn
+          // the server answers `queued` after all is shown on that answer.
+          const targetQueue = queryClient.getQueryData<ChatQueueState>(
+            chatQueueKey(target.kgID, targetAgentID)
+          )
+          const targetBusy =
+            isThreadWaiting(targetAgentID) ||
+            (targetQueue?.items ?? []).some(
+              (row) =>
+                (row.status === "queued" || row.status === "running") &&
+                !queueRowMatchesID(row, interactiveClientMessageID)
+            )
+          if (!targetBusy)
+            expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -6772,6 +6938,14 @@ export default function SendMessage(props: SendMessageProps) {
           )
           sendingRow = null
           announceHomePlacement()
+          // The server queued it behind another turn after all: show it.
+          if (result.command.disposition === "starting")
+            linkQueueMessageStart(
+              targetAgentID,
+              interactiveClientMessageID,
+              result.command.turnID
+            )
+          else forgetQueueMessageStart(interactiveClientMessageID)
           applyQueueCommandEvent(result.event)
           if (result.command.disposition !== "starting") {
             // Queued: the turn is the server's but has not started. Stay at

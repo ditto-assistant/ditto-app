@@ -20,6 +20,10 @@ import {
   prepareComposerSendMachines,
   runComposerSendMachines,
 } from "./simulator-composer-send-machines"
+import {
+  prepareQueuePanelFlash,
+  runQueuePanelFlash,
+} from "./simulator-queue-panel-flash"
 import { runMobileKeyboardDock } from "./simulator-mobile-keyboard-dock"
 import {
   prepareFeedRenderCoverage,
@@ -2327,6 +2331,14 @@ async function main() {
         id: "composer-send-has-no-idle-frame-and-ime-clear-sticks",
         prepare: () => prepareComposerSendMachines(page),
         run: () => runComposerSendMachines(page, viewport.id),
+      },
+      {
+        id: "ordinary-send-never-draws-the-queue-panel",
+        // Main, where the device capture was taken; the long history thread
+        // never mounts the queue panel in the simulator.
+        skipLongThread: true,
+        prepare: () => prepareQueuePanelFlash(page),
+        run: () => runQueuePanelFlash(page, viewport.id),
       },
       {
         id: "send-keeps-one-row-per-turn-and-finished-blocks",
