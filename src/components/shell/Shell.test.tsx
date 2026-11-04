@@ -1,4 +1,10 @@
 import { flush } from "solid-js"
+vi.mock("@/hooks/useHasConnectedApps", () => ({
+  useHasConnectedApps: () => () => true,
+}))
+vi.mock("@/hooks/useStartFeedbackReport", () => ({
+  useStartFeedbackReport: () => () => {},
+}))
 vi.mock("@/hooks/useChatSections", () => ({
   useChatSections: () => ({
     sections: () => [],
@@ -958,8 +964,8 @@ describe("Shell desktop sidebar", () => {
       within(sidebar).queryByRole("button", { name: "New chat" })
     ).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: /^Connect apps/ })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: /^Connect apps/ })
+    ).toBeNull()
     expect(within(sidebar).queryByRole("button", { name: "Create" })).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Settings" })
@@ -2101,8 +2107,8 @@ describe("Shell desktop sidebar", () => {
         within(menu).getByRole("button", { name: "New chat" })
       ).toBeVisible()
       expect(
-        within(menu).getByRole("button", { name: /^Connect apps/ })
-      ).toBeVisible()
+        within(menu).queryByRole("button", { name: /^Connect apps/ })
+      ).toBeNull()
       expect(
         within(menu).queryByRole("region", {
           name: /Sidebar context|Settings sections/,
