@@ -13,6 +13,7 @@ test("music relay only sends owner login to approved Ditto origins", async () =>
   assert.equal(relayURL("https://be-12-api.heyditto.ai").pathname, "/api/v5/desktop/tools/ws")
   const relay = new OmniSynthRelay({ enabled: () => true, omnisynth: {} })
   await assert.rejects(relay.link("owner", token("other"), "https://api.heyditto.ai"), /Sign in/)
+  await assert.rejects(relay.link("owner", "fixture.bnVsbA.signature", "https://api.heyditto.ai"), /Sign in/)
 })
 
 test("music relay scopes turns, allowlists tools, deduplicates actions and revokes", async (t) => {
@@ -22,10 +23,12 @@ test("music relay scopes turns, allowlists tools, deduplicates actions and revok
   await once(server, "listening")
   t.after(() => { ws.close(); server.close() })
   let enabled = true
+  let statusFails = false
+  let largeState = false
   const calls = []
   const relay = new OmniSynthRelay({ enabled: () => enabled, allowLocal: true, omnisynth: {
-    status: async () => ({ running: true }),
-    state: async () => ({ musicEngine: "strudel" }),
+    status: async () => { if (statusFails) throw new Error("probe failed"); return { running: true } },
+    state: async () => ({ musicEngine: "strudel", data: largeState ? "x".repeat(130 * 1024) : "" }),
     callTool: async (name, args) => { calls.push({ name, args }); return '{"playing":true}' },
   } })
   t.after(() => relay.stop())
@@ -46,6 +49,12 @@ test("music relay scopes turns, allowlists tools, deduplicates actions and revok
   }
   assert.equal((await request("call", { name: "evaluate_strudel", arguments: { code: "s('sbd')" } })).reply.result.ok, false)
   assert.equal(calls.length, 0)
+  statusFails = true
+  for (let i = 0; i < 4; i++) {
+    assert.equal((await request("open", undefined, randomUUID())).reply.result.ok, false)
+    assert.equal(relay.turns.size, 0)
+  }
+  statusFails = false
   assert.equal((await request("open")).reply.result.ok, true)
   assert.equal((await request("call", { name: "read_file", arguments: {} })).reply.result.ok, false)
   assert.equal((await request("call", { name: "stop", arguments: { path: "/private" } })).reply.result.ok, false)
@@ -54,10 +63,42 @@ test("music relay scopes turns, allowlists tools, deduplicates actions and revok
   socket.send(JSON.stringify(frame))
   await new Promise((resolve) => setTimeout(resolve, 30))
   assert.equal(calls.length, 1, "An identical request id must not replay a musical action")
+  largeState = true
+  assert.equal((await request("call", { name: "state" })).reply.result.ok, false)
+  assert.equal(relay.status().connected, true)
+  assert.equal((await request("call", { name: "strudel_status" })).reply.result.ok, true)
   await request("close")
   assert.equal((await request("call", { name: "stop", arguments: {} })).reply.result.ok, false)
   enabled = false
   relay.stop()
   assert.equal(relay.status().connected, false)
   assert.equal(relay.turns.size, 0)
+})
+
+test("changed owner or refreshed credentials establish a newly authenticated socket", async (t) => {
+  const server = createServer(), ws = new WebSocketServer({ server })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  const relay = new OmniSynthRelay({ enabled: () => true, allowLocal: true, omnisynth: {} })
+  t.after(() => { relay.stop(); ws.close(); server.close() })
+  const base = `http://127.0.0.1:${server.address().port}`
+  const firstToken = token("owner")
+  async function connect(uid, value) {
+    const connected = once(ws, "connection"), linking = relay.link(uid, value, base)
+    const [socket, request] = await connected
+    assert.equal(request.headers.authorization, `Bearer ${value}`)
+    const leaseID = randomUUID()
+    socket.send(JSON.stringify({ type: "ready", leaseID }))
+    assert.equal((await linking).leaseID, leaseID)
+    return leaseID
+  }
+  const firstLease = await connect("owner", firstToken)
+  assert.equal((await relay.link("owner", firstToken, base)).leaseID, firstLease)
+  const refreshedLease = await connect("owner", firstToken.replace(/signature-verified-by-server$/, "new-signature"))
+  assert.notEqual(refreshedLease, firstLease)
+  const otherLease = await connect("other", token("other"))
+  assert.notEqual(otherLease, refreshedLease)
+  relay.stop()
+  assert.equal(relay.uid, "")
+  assert.equal(relay.token, "")
 })

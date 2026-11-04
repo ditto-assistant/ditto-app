@@ -14,6 +14,7 @@ import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
 import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
+import { bundleNativeRuntime, verifyNativeRuntime } from "./desktop-native-runtime.mjs"
 
 const root = resolve(".")
 if (
@@ -109,17 +110,8 @@ writeFileSync(
 
 // Main and provider workers are already bundled. These activated native CJS
 // modules need QR and archive libraries; bundle those closures into the snapshot.
-for (const module of ["channels", "memory", "devices", "ws"]) {
-  await build({
-    entryPoints: [resolve(`desktop/runtime/src/${module}.cjs`)],
-    outfile: join(app, `desktop/runtime/src/${module}.cjs`),
-    bundle: true,
-    platform: "node",
-    format: "cjs",
-    target: "node22",
-    legalComments: "eof",
-  })
-}
+await bundleNativeRuntime(root, app)
+verifyNativeRuntime(app)
 // The updater depends on Node libraries absent from the slim snapshot. Bundle
 // its closure, preserving Electron as the runtime supplied by the app.
 const updaterBundle = await build({

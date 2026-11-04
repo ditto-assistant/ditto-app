@@ -30,3 +30,17 @@ it("does not reconnect an old native account when token refresh finishes after a
   expect(link.mock.calls).toHaveLength(1)
   expect(unlink).toHaveBeenCalledWith("old")
 })
+
+it("retries an access change received while the previous link is finishing", async () => {
+  mock.user = () => ({ uid: "owner", getIdToken: async () => "token" })
+  let finish!: (result: unknown) => void
+  const pending = new Promise((resolve) => { finish = resolve })
+  let event!: (value: unknown) => void
+  const link = vi.fn().mockResolvedValue({ ok: true, value: { connected: true, leaseID: "lease" } }).mockReturnValueOnce(pending)
+  window.dittoDesktop = { capabilities: { omnisynthRelayLink: link, omnisynthRelayUnlink: async () => ({}), onEvent: (callback: typeof event) => { event = callback; return () => {} } } } as unknown as typeof window.dittoDesktop
+  render(() => <DesktopMusicController />)
+  await waitFor(() => expect(link).toHaveBeenCalledTimes(1))
+  event({ scope: "omnisynth", type: "access", enabled: true })
+  finish({ ok: true, value: { connected: false } })
+  await waitFor(() => expect(link).toHaveBeenCalledTimes(2))
+})

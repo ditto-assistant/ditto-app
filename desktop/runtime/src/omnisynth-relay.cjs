@@ -19,12 +19,16 @@ class OmniSynthRelay {
     this.seen = new Map()
     this.pending = new Set()
     this.leaseID = ""
+    this.uid = ""
+    this.token = ""
   }
   status() { return { leaseID: this.leaseID, connected: Boolean(this.leaseID) } }
   stop() {
     const socket = this.socket
     this.socket = null
     this.leaseID = ""
+    this.uid = ""
+    this.token = ""
     this.turns.clear()
     this.seen.clear()
     this.pending.clear()
@@ -39,11 +43,13 @@ class OmniSynthRelay {
     try { claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) } catch { throw new Error("Sign in again to connect OmniSynth.") }
     // This check binds local account settings to the token. The API verifies
     // the signature and trusted owner; a decoded claim alone grants nothing.
-    if ((claims.sub || claims.user_id) !== uid || claims.exp * 1000 <= Date.now() || !Number.isFinite(claims.exp)) throw new Error("Sign in again to connect OmniSynth.")
+    if (!claims || typeof claims !== "object" || Array.isArray(claims) || (claims.sub || claims.user_id) !== uid || claims.exp * 1000 <= Date.now() || !Number.isFinite(claims.exp)) throw new Error("Sign in again to connect OmniSynth.")
     const url = relayURL(base, this.allowLocal)
-    if (this.socket?.readyState === this.WebSocket.OPEN && this.leaseID && this.base === base) return this.status()
+    if (this.socket?.readyState === this.WebSocket.OPEN && this.leaseID && this.base === base && this.uid === uid && this.token === token) return this.status()
     this.stop()
     this.base = base
+    this.uid = uid
+    this.token = token
     const socket = new this.WebSocket(url, { headers: { Authorization: `Bearer ${token}` }, maxPayload: 128 * 1024, handshakeTimeout: 10000 })
     this.socket = socket
     let pong = Date.now()
@@ -84,11 +90,13 @@ class OmniSynthRelay {
     this.pending.add(frame.id)
     const lease = this.leaseID
     let result
+    let reserved = false
     try {
       for (const [turn, expiry] of this.turns) if (expiry < Date.now()) this.turns.delete(turn)
       if (frame.method === "open") {
         if (this.turns.size >= 4 || this.turns.has(frame.turnID)) throw new Error("Too many active music turns.")
         this.turns.set(frame.turnID, Date.now() + 120000)
+        reserved = true
         if (!(await this.omnisynth.status({ includeTools: false })).running) { this.turns.delete(frame.turnID); throw new Error("Open OmniSynth first.") }
         if (this.socket !== socket || !this.enabled()) return
         this.turns.set(frame.turnID, Date.now() + 120000)
@@ -98,7 +106,7 @@ class OmniSynthRelay {
         result = { ok: true }
       } else if (frame.method === "call") {
         if (!this.turns.has(frame.turnID) || !TOOLS.has(frame.params?.name)) throw new Error("Local tool is unavailable for this turn.")
-        const { name, arguments: args } = frame.params
+        const { name, arguments: args = {} } = frame.params
         if (!args || typeof args !== "object" || Array.isArray(args) || Object.keys(args).some((key) => name !== "evaluate_strudel" || key !== "code")) throw new Error("Invalid local tool arguments.")
         if (name === "evaluate_strudel" && (typeof args.code !== "string" || args.code.length > 32000)) throw new Error("Provide Strudel code under 32,000 characters.")
         this.turns.set(frame.turnID, Date.now() + 120000)
@@ -106,6 +114,7 @@ class OmniSynthRelay {
         result = { ok: true, result: value }
       } else throw new Error("Unsupported local operation.")
     } catch (error) {
+      if (reserved && this.socket === socket && this.leaseID === lease) this.turns.delete(frame.turnID)
       result = { ok: false, retryable: false, error: String(error.message || "OmniSynth could not complete the call.").slice(0, 800) }
     } finally {
       if (this.socket === socket && this.leaseID === lease) {
@@ -116,8 +125,8 @@ class OmniSynthRelay {
       }
     }
     if (this.socket !== socket || this.leaseID !== lease || !this.enabled()) return
-    const response = JSON.stringify({ id: frame.id, result })
-    if (Buffer.byteLength(response) > 128 * 1024) { socket.terminate(); return }
+    let response = JSON.stringify({ id: frame.id, result })
+    if (Buffer.byteLength(response) > 128 * 1024) response = JSON.stringify({ id: frame.id, result: { ok: false, retryable: false, error: "OmniSynth's result is too large. Request a smaller project result before continuing." } })
     if (socket.readyState === this.WebSocket.OPEN) socket.send(response)
   }
 }

@@ -11,8 +11,10 @@ export default function DesktopMusicController() {
     if (!user) return
     let disposed = false
     let connecting = false
+    let reconnect = false
     async function connect() {
-      if (disposed || connecting) return
+      if (disposed) return
+      if (connecting) { reconnect = true; return }
       connecting = true
       try {
         const base = getAPIBaseURL()
@@ -26,7 +28,10 @@ export default function DesktopMusicController() {
         else clearDesktopMusicLease(user!.uid)
       } catch {
         if (!disposed) clearDesktopMusicLease(user!.uid)
-      } finally { connecting = false }
+      } finally {
+        connecting = false
+        if (reconnect && !disposed) { reconnect = false; void connect() }
+      }
     }
     const off = api!.onEvent((event) => {
       if (!event || typeof event !== "object" || !("scope" in event) || event.scope !== "omnisynth") return

@@ -35,7 +35,7 @@ import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
-import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
+import { desktopMusicLease, withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
 
@@ -491,10 +491,11 @@ function newChatCommandID(): string {
 }
 
 function musicCommand(command: ChatCommandRequest): ChatCommandRequest {
-  if (command.name !== "turn.submit") return command
+  if (command.name !== "turn.submit" && command.name !== "turn.edit.commit") return command
   const value = command.payload.metadata
   const metadata = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined
-  return { ...command, payload: { ...command.payload, metadata: withDesktopMusicMetadata(metadata, getAPIBaseURL()) } }
+  const current = withDesktopMusicMetadata(metadata, getAPIBaseURL())
+  return { ...command, payload: { ...command.payload, metadata: command.name === "turn.edit.commit" ? { ...current, desktopToolsLease: desktopMusicLease(getAPIBaseURL()) } : current } }
 }
 
 // ---------------------------------------------------------------------------
@@ -1478,7 +1479,7 @@ export function createChatSocketClient(
         topic,
         messageID,
         content: input.content,
-        metadata: input.metadata,
+        metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL(), options.userID), desktopToolsLease: desktopMusicLease(getAPIBaseURL(), options.userID) },
       })
     },
     sendStatus(topic, messageID, statusValue) {
@@ -1677,7 +1678,7 @@ export function editQueuedChatMessageREST(
         agentID || "main"
       )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
-    { method: "PATCH", body: input }
+    { method: "PATCH", body: { ...input, metadata: { ...withDesktopMusicMetadata(input.metadata, getAPIBaseURL()), desktopToolsLease: desktopMusicLease(getAPIBaseURL()) } } }
   )
 }
 
