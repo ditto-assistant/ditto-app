@@ -66,6 +66,7 @@ export const SessionControlSchema = z.object({
   online: z.boolean().optional(),
   harness: z.string().optional(),
   mode: z.enum(["tui", "headless"]).optional(),
+  status: z.string().optional(),
   lastTurn: z
     .object({
       turnId: z.string(),

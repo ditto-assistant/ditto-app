@@ -390,6 +390,111 @@ describe("RemoteControlComposer", () => {
     expect(input().value).toBe("keep this draft")
   })
 
+  it.each(["owner", "granted"] as const)(
+    "distinguishes a closed %s session from lost access and retains its draft",
+    async (permissionReason) => {
+      const [view, setView] = createSignal<SessionControl>(localOnline)
+      const [canPrompt, setCanPrompt] = createSignal(true)
+      const closed: SessionControl = {
+        ...localOnline,
+        online: false,
+        status: "closed",
+        host: { ...localOnline.host!, online: false },
+      }
+      mocks.checkConnection.mockResolvedValue(closed)
+      renderComposer(
+        localOnline,
+        session,
+        () => ({
+          permissionReason,
+          capabilities: {
+            ...noRemoteSessionCapabilities,
+            canPrompt: canPrompt(),
+          },
+        }),
+        () => true,
+        view
+      )
+      fireEvent.input(input(), { target: { value: "keep this unsent draft" } })
+      setView(closed)
+      setCanPrompt(false)
+      flush()
+      expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
+        "This coding session is closed."
+      )
+      expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
+        "Reopen it with heyditto on the device to reconnect."
+      )
+      expect(
+        screen.queryByText("Your access to this session has changed.")
+      ).toBeNull()
+      expect(screen.queryByRole("button", { name: "Check access" })).toBeNull()
+      expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+      fireEvent.keyDown(input(), { key: "Enter", ctrlKey: true })
+      fireEvent.click(screen.getByRole("button", { name: "Check connection" }))
+      await waitFor(() =>
+        expect(mocks.checkConnection).toHaveBeenCalledTimes(1)
+      )
+      expect(input().value).toBe("keep this unsent draft")
+      expect(
+        readLocalDraft({
+          uid: "test-user",
+          accountVersion: 1,
+          agentID: "remote-control:external:inference-abc",
+          kgID: "",
+          localOnly: true,
+        })?.prompt
+      ).toBe("keep this unsent draft")
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+      setView(localOnline)
+      setCanPrompt(true)
+      flush()
+      expect(screen.queryByTestId("remote-control-closed")).toBeNull()
+      expect(input().value).toBe("keep this unsent draft")
+      expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps a closed unshared session behind the access gate", () => {
+    renderComposer(
+      { ...localOnline, online: false, status: "closed" },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "not_shared",
+      })
+    )
+    expect(screen.queryByTestId("remote-control-closed")).toBeNull()
+    expect(
+      screen.getByTestId("remote-control-permission-denied")
+    ).toHaveTextContent(
+      "The session owner has not shared remote control with you."
+    )
+    expect(screen.getByRole("button", { name: "Check access" })).toBeTruthy()
+    expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+  })
+
+  it("does not suggest device recovery for a closed cloud session", () => {
+    renderComposer(
+      {
+        ...localOnline,
+        online: false,
+        status: "closed",
+        placement: { kind: "cloud", executionRef: "cloud" },
+      },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "owner",
+      })
+    )
+    const status = screen.getByTestId("remote-control-closed")
+    expect(status).toHaveTextContent("This coding session is closed.")
+    expect(status).not.toHaveTextContent(
+      "Reopen it with heyditto on the device"
+    )
+  })
+
   it("retains a failed session's marker through A → B → A and checks without resending", async () => {
     const a: RemoteSessionScope = {
       threadId: "external:inference-abc",

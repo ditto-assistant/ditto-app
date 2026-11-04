@@ -85,6 +85,12 @@ export default function RemoteControlComposer(
       permissionReason: "not_shared" as const,
     }
   const canPrompt = () => control().capabilities.canPrompt
+  const sessionClosed = () =>
+    !props.remote.query.isPending &&
+    !props.remote.query.isError &&
+    control().status === "closed" &&
+    (control().permissionReason === "owner" ||
+      control().permissionReason === "granted")
   const canAttach = () => canPrompt() && control().permissionReason === "owner"
   const files = useRemoteAttachments({
     scope: props.remote.scope,
@@ -1143,7 +1149,9 @@ export default function RemoteControlComposer(
                 ? "remote-control-ended"
                 : props.remote.query.isError || !props.remote.control()
                   ? "remote-control-unavailable"
-                  : "remote-control-permission-denied"
+                  : sessionClosed()
+                    ? "remote-control-closed"
+                    : "remote-control-permission-denied"
           }
         >
           <span>
@@ -1153,21 +1161,40 @@ export default function RemoteControlComposer(
                 ? t(msg("This session has ended or is no longer available."))
                 : props.remote.query.isError || !props.remote.control()
                   ? t(msg("Remote control is unavailable for this session."))
-                  : control().permissionReason === "not_shared"
-                    ? t(
-                        msg(
-                          "The session owner has not shared remote control with you."
+                  : sessionClosed()
+                    ? control().placement.kind === "local"
+                      ? t(
+                          msg(
+                            "This coding session is closed. Reopen it with heyditto on the device to reconnect."
+                          )
                         )
-                      )
-                    : t(msg("Your access to this session has changed."))}
+                      : t(msg("This coding session is closed."))
+                    : control().permissionReason === "not_shared"
+                      ? t(
+                          msg(
+                            "The session owner has not shared remote control with you."
+                          )
+                        )
+                      : t(msg("Your access to this session has changed."))}
           </span>
           <Show when={!props.remote.query.isPending}>
             <button
               type="button"
               class="min-h-11 underline"
-              onClick={() => void props.remote.refetch()}
+              onClick={() =>
+                void (sessionClosed()
+                  ? refreshConnection()
+                  : props.remote.refetch())
+              }
+              disabled={
+                sessionClosed() && connectionCheck()?.key === connectionKey()
+              }
             >
-              <T>Check access</T>
+              {sessionClosed()
+                ? connectionCheck()?.key === connectionKey()
+                  ? t(msg("Checking…"))
+                  : t(msg("Check connection"))
+                : t(msg("Check access"))}
             </button>
           </Show>
         </div>
