@@ -42,6 +42,7 @@ import { notifyError } from "@/lib/errors"
 import { isClientPlaceholderPairId } from "@/lib/memory-utils"
 import { canLinkMemoryInGraph } from "@/lib/memoryLinks"
 import MemoryShareDialog from "./MemoryShareDialog"
+import ForwardToAgentMenu from "./ForwardToAgentMenu"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 import { useResponseDocument } from "./useResponseDocument"
@@ -83,6 +84,11 @@ interface MessageActionsProps {
   copyUnformattedSource?: string
   /** Save the actual answer, never rendered tool metadata. */
   saveResponseSource?: string
+  /**
+   * The message text another agent can be handed ("Send to another agent").
+   * Only the chat feed passes it: the menu needs the chat shell around it.
+   */
+  forwardSource?: string
   pairID: string
   /** Immutable canonical KG of the rendered source pair. */
   kgID?: string
@@ -778,6 +784,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   <T>Share</T>
                 </span>
               </DropdownMenuItem>
+            </Show>
+
+            <Show when={props.forwardSource?.trim()}>
+              <ForwardToAgentMenu
+                text={() => props.forwardSource ?? ""}
+                disabled={props.isOptimistic}
+              />
             </Show>
 
             <Show

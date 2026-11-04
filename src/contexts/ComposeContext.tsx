@@ -12,6 +12,7 @@ import { createStore } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  consumeAppendComposerPrefill,
   consumeComposerPrefill,
   discardBlockedComposerPrefill,
 } from "@/lib/pendingComposerPrefill"
@@ -260,6 +261,22 @@ export function ComposeProvider(props: { children: JSX.Element }) {
           )
         }
         if (typed || editing) return
+        // A forwarded message joins a draft already waiting here rather than
+        // being held back by it.
+        const existing = resolved.prompt || message
+        const forwarded =
+          initialHydration && existing
+            ? consumeAppendComposerPrefill(
+                user()?.uid ?? "",
+                promptStorage.agentId()
+              )
+            : ""
+        if (forwarded) {
+          const next = `${existing.trimEnd()}\n\n${forwarded}`
+          setLocalMessage(next)
+          promptStorage.savePrompt(next)
+          return
+        }
         const starter =
           initialHydration && !resolved.prompt && !message
             ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())

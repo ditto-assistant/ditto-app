@@ -365,6 +365,47 @@ describe("ComposeProvider graph-scoped drafts", () => {
     ).toBeNull()
   })
 
+  it("appends a forwarded message to an existing draft instead of holding it back", async () => {
+    promptStorageMock.hydration = {
+      prompt: "My unfinished request  ",
+      updatedAt: 1,
+      source: "local",
+    }
+    queueComposerPrefill("user-a", "main", "Forwarded message:\n\nHandoff", {
+      onBlocked: "append",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe(
+        "My unfinished request\n\nForwarded message:\n\nHandoff"
+      )
+    )
+
+    flush()
+    expect(promptStorageMock.savePrompt).toHaveBeenCalledWith(
+      "My unfinished request\n\nForwarded message:\n\nHandoff"
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
+  it("seeds a forwarded message as the whole draft when the destination is empty", async () => {
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    queueComposerPrefill("user-a", "main", "Forwarded message:\n\nHandoff", {
+      onBlocked: "append",
+    })
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("Forwarded message:\n\nHandoff")
+    )
+    expect(
+      sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+    ).toBeNull()
+  })
+
   it("keeps an existing draft and discards a blocked report starter", async () => {
     promptStorageMock.hydration = {
       prompt: "My unfinished request",
