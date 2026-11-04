@@ -208,7 +208,7 @@ jobs:
           [[ ${#ipas[@]} == 1 ]]
           xcrun altool --upload-app -f "${ipas[0]}" -t ios --apiKey "$KEY_ID" --apiIssuer "$ISSUER"
       - name: Explain uncertain upload
-        if: failure() && steps.claim.outcome == 'success'
+        if: (failure() || cancelled()) && steps.claim.outcome == 'success'
         run: echo "::error::The claim remains. Check App Store Connect and follow docs/ios-release.md before retrying."
       - name: Remove App Store Connect key
         if: always()
