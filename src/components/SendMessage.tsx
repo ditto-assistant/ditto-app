@@ -3353,8 +3353,8 @@ export default function SendMessage(props: SendMessageProps) {
   // was running or queued. The server still inserts the turn as `queued`,
   // publishes that row and returns it in the turn.submit result before its
   // scheduler claims the turn, so for a moment the cache holds one queued row
-  // that is about to run. Drawn, that row grew the phone composer by the whole
-  // queue panel for a frame on most sends. Keyed by the clientMessageID the
+  // that is about to run, and the queue panel flashed in the composer for it
+  // on most sends. Keyed by the clientMessageID the
   // row echoes, and dropped once the turn ends, when the server answers that
   // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
   // that really waits is never hidden.
