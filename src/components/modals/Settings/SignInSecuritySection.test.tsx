@@ -146,6 +146,27 @@ describe("SignInSecuritySection", () => {
     ).toBeDisabled()
   })
 
+  it("explains disabled removal when another method is unavailable in this desktop shell", () => {
+    signedInAs({ providers: ["google.com", "microsoft.com"] })
+    window.dittoDesktop = {
+      auth: { browserSignIn: vi.fn(), browserSignInProviders: ["google"] },
+    } as unknown as typeof window.dittoDesktop
+    try {
+      renderSection()
+      expect(
+        screen.getByRole("button", { name: "Remove Google sign-in" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Remove Microsoft sign-in" })
+      ).toBeEnabled()
+      expect(
+        screen.getByText(/Some sign-in methods can only be removed/)
+      ).toBeInTheDocument()
+    } finally {
+      delete window.dittoDesktop
+    }
+  })
+
   it("offers email and password changes to a password account", () => {
     signedInAs({ providers: ["password"] })
     renderSection()

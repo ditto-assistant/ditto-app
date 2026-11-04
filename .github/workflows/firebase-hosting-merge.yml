@@ -230,7 +230,6 @@ jobs:
           VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
           VITE_FIREBASE_MEASUREMENT_ID: ${{ secrets.VITE_FIREBASE_MEASUREMENT_ID }}
           VITE_GOOGLE_REDIRECT_HOSTS: ${{ vars.GOOGLE_REDIRECT_HOSTS }}
-          # Off until the owner enables Microsoft in Firebase (DITTO-2113).
           VITE_WEBSOCKET_URL: ${{ secrets.VITE_WEBSOCKET_URL }}
 
       - uses: omniaura/firebase-action-hosting-deploy@v1

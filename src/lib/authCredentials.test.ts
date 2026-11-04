@@ -202,6 +202,35 @@ describe("unlinkSignInProvider", () => {
     })
     expect(user.reload).toHaveBeenCalledOnce()
     expect(mocks.unlink).toHaveBeenCalledWith(user, "microsoft.com")
+    expect(mocks.remintActiveSession).toHaveBeenCalledExactlyOnceWith(user)
+  })
+
+  it("does not refresh the shared session if unlink fails", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    mocks.unlink.mockRejectedValueOnce(
+      codedError("auth/network-request-failed")
+    )
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toThrow()
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+  })
+
+  it("does not reactivate an account switched during unlink", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    mocks.unlink.mockImplementationOnce(async () => {
+      mocks.state.currentUser = fakeUser({ uid: "other" })
+      mocks.state.accountID = "other-account"
+      return {}
+    })
+    await unlinkSignInProvider("microsoft.com", {
+      uid: user.uid,
+      accountID: "default",
+    })
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
   })
 
   it("refuses to remove the last usable method after refreshing", async () => {

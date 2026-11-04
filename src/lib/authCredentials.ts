@@ -156,6 +156,14 @@ export async function unlinkSignInProvider(
     )
   }
   await unlink(current, providerID)
+  // The shared cookie is a separate snapshot of the user's token claims.
+  // Re-mint it on a best-effort basis only if this account remains active.
+  if (
+    getActiveAccountID() === accountID &&
+    getActiveAuth().currentUser === current
+  ) {
+    await remintActiveSession(current)
+  }
 }
 
 function requireActiveUser(): User {

@@ -1185,6 +1185,7 @@ describe("Login", () => {
       )
       expect(await screen.findByRole("alert")).toHaveTextContent("didn't match")
       expect(mocks.navigate).not.toHaveBeenCalled()
+      expect(mocks.getUser).not.toHaveBeenCalled()
       await waitFor(() =>
         expect(
           screen.getByRole("button", { name: "Continue with Google" })
@@ -1199,6 +1200,38 @@ describe("Login", () => {
       expect(mocks.googleCustomParameters).toHaveBeenCalledWith({
         prompt: "select_account",
       })
+    })
+
+    it("initializes a missing Ditto profile before completing social account linking", async () => {
+      mocks.signInWithPopup
+        .mockRejectedValueOnce(conflict())
+        .mockImplementationOnce(async () => {
+          mocks.authUser = {
+            uid: "existing",
+            email: "person@example.com",
+            emailVerified: true,
+            providerData: [],
+          }
+          return { user: mocks.authUser }
+        })
+      mocks.getUser.mockResolvedValueOnce({ err: "profile missing" })
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with Google" })
+      )
+      await waitFor(() =>
+        expect(mocks.createUser).toHaveBeenCalledWith(
+          expect.objectContaining({
+            userID: "existing",
+            email: "person@example.com",
+          })
+        )
+      )
+      expect(
+        await screen.findByRole("button", { name: "Link Microsoft" })
+      ).toBeInTheDocument()
     })
 
     it("refuses to link if the active account changes before the link click", async () => {

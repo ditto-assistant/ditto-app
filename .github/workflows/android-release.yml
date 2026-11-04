@@ -278,7 +278,6 @@ jobs:
           # package.json at the release commit can lag the tag; bake the
           # released version into the bundled web app as the deploy does.
           VITE_APP_VERSION: ${{ needs.gate.outputs.version }}
-          # Off until the owner enables Microsoft in Firebase (DITTO-2113).
         run: bun run cap:build:android
 
       - name: Decode signing keystore

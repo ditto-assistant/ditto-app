@@ -554,12 +554,17 @@ const Login = () => {
       }
       setPendingCred(null)
     }
-    if (await prepareProviderLink(user)) {
-      track("login", { method })
+    const pending = pendingLink()
+    if (pending && !matchesPendingLink(user, pending)) {
+      await prepareProviderLink(user)
       return
     }
 
     const userResult = await getUser()
+    if (pending && !matchesPendingLink(user, pending)) {
+      await prepareProviderLink(user)
+      return
+    }
     const isNewUser = userResult.err || !userResult.ok
 
     if (isNewUser) {
@@ -579,15 +584,10 @@ const Login = () => {
       }
     }
 
-    if (isNewUser) {
-      track("signup_completed", { method })
-      // No Terms pop-up here: the welcome modal in the app asks for them.
-      navigate(redirectTo())
-      return
-    }
-
-    track("login", { method })
-    navigate(redirectTo())
+    const linkInProgress = await prepareProviderLink(user)
+    track(isNewUser ? "signup_completed" : "login", { method })
+    // No Terms pop-up here: the welcome modal in the app asks for them.
+    if (!linkInProgress) navigate(redirectTo())
   }
 
   const copyAuthDebugText = async (text: string, label: string) => {
@@ -720,17 +720,18 @@ const Login = () => {
     })
   }
 
+  const matchesPendingLink = (user: User, pending: PendingLink): boolean =>
+    user.emailVerified &&
+    user.email?.trim().toLowerCase() === pending.email.trim().toLowerCase() &&
+    auth.currentUser?.uid === user.uid
+
   // A successful original sign-in is not enough if the person picked another
   // account. Bind the link offer to the email from the conflict and the UID
   // actually authenticated in this tab; never link on email alone.
   const prepareProviderLink = async (user: User): Promise<boolean> => {
     const pending = pendingLink()
     if (!pending) return false
-    if (
-      !user.emailVerified ||
-      user.email?.trim().toLowerCase() !== pending.email.trim().toLowerCase() ||
-      auth.currentUser?.uid !== user.uid
-    ) {
+    if (!matchesPendingLink(user, pending)) {
       setLinkAccountMismatch(true)
       return true
     }

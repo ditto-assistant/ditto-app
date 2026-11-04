@@ -417,8 +417,8 @@ export const SignInSecuritySection: Component<{
             >
               <p class="mt-2 text-xs text-muted-foreground">
                 <T>
-                  Add another available sign-in method before removing your last
-                  one.
+                  Some sign-in methods can only be removed after you add another
+                  available method.
                 </T>
               </p>
             </Show>
