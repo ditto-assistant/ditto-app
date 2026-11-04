@@ -10,7 +10,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 
-import { createSignal } from "solid-js"
+import { createSignal, createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toast } from "@/lib/toast"
 import AppCatalog from "./AppCatalog"
@@ -2086,6 +2086,52 @@ describe("AppCatalog", () => {
       screen.queryByRole("heading", { name: "Manage Notion accounts" })
     ).toBeNull()
     expect(window.location.search).toBe("?connect=notion")
+  })
+
+  it("retires a browsed review only after its live account is healthy, even when filtered out", async () => {
+    const notion = apps.find((app) => app.slug === "notion")!
+    const [lookup, setLookup] = createStore<ComposioApp[]>([
+      structuredClone(notion),
+    ])
+    const [catalog, setCatalog] = createSignal([notion])
+    mocks.lookupState = () => lookup
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+    flush()
+    const review = screen.getByRole("region", {
+      name: "Review Notion connection",
+    })
+    setLookup((rows) => {
+      rows[0].connectionStatus = "connecting"
+      rows[0].connections = [
+        { id: "ca-review", status: "INITIATED", alias: "QA" },
+      ]
+    })
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    )
+    flush()
+    expect(review).toBeVisible()
+    expect(mocks.lookupRefetch).toHaveBeenCalled()
+    // ACTIVE alone is insufficient when the catalog still requires reconnect.
+    setLookup((rows) => {
+      rows[0].connectionStatus = "needs_attention"
+      rows[0].connections[0].status = "ACTIVE"
+      rows[0].connections[0].needsReconnect = true
+    })
+    flush()
+    expect(review).toBeVisible()
+    // Solid Query reconciles this same proxy in place. The directory's
+    // filtered page can omit it; the slug lookup remains authoritative.
+    setCatalog([])
+    setLookup((rows) => {
+      rows[0].connectionStatus = "connected"
+      rows[0].connections[0].needsReconnect = false
+    })
+    flush()
+    await waitFor(() => expect(review).not.toBeInTheDocument())
+    expect(mocks.connect).not.toHaveBeenCalled()
   })
 
   it("opens the requested app's connection panel from a ?connect= link", async () => {

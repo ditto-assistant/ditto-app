@@ -644,7 +644,7 @@ export const AppCatalog: Component<{
   const refreshCatalogs = () => {
     if (suggested()) void recommendations.refetch()
     void catalog.refetch()
-    if (connectRequest()) void connectLookup.refetch()
+    if (connectRequest() || reviewApp()) void connectLookup.refetch()
     if (!props.connectionDirectory) return
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
@@ -973,17 +973,47 @@ export const AppCatalog: Component<{
       { replace: true, scroll: false }
     )
   }
+  // The review owns a snapshot for its copy, but completion must follow a live
+  // slug lookup even if search/status filters omit the newly connected row.
+  const lookupSlug = () => connectRequest() || reviewApp()?.slug || ""
   const connectLookup = useComposioApps(() => ({
-    slugs: [
-      ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
-    ],
+    slugs: [...new Set([lookupSlug(), lookupSlug().replace(/-/g, "_")])],
     limit: 2,
     enabled:
-      !!connectRequest() &&
-      connectSource() !== "ditto" &&
-      connectSource() !== "invalid" &&
+      !!lookupSlug() &&
+      (!connectRequest() ||
+        (connectSource() !== "ditto" && connectSource() !== "invalid")) &&
       !isComposioCallbackPage(),
   }))
+  createEffect(
+    () => {
+      const slug = reviewApp()?.slug
+      const connected =
+        !!slug &&
+        connectLookup.isSuccess &&
+        !connectLookup.isPlaceholderData &&
+        queryData(connectLookup)?.pages.some((page) =>
+          page.apps.some(
+            (app) =>
+              app.slug === slug &&
+              app.connectionStatus === "connected" &&
+              app.connections.some(
+                (connection) =>
+                  connection.status === "ACTIVE" && !connection.needsReconnect
+              )
+          )
+        )
+      return connected ? slug : undefined
+    },
+    (slug) => {
+      // A returned popup is only a refresh signal, never proof of a grant.
+      if (!slug) return
+      if (untrack(connectRequest)) {
+        setReviewApp(undefined)
+        setManagedAppSlug(slug)
+      } else closeReview()
+    }
+  )
   let connectRequestKey = ""
   createEffect(
     () => ({
@@ -1024,7 +1054,7 @@ export const AppCatalog: Component<{
       requested: connectRequest(),
       source: connectSource(),
       opened: openedConnectRequest(),
-      lookup: queryData(connectLookup),
+      lookup: snapshot(deepData(queryData(connectLookup))),
       lookupSuccess: connectLookup.isSuccess,
       lookupPlaceholder: connectLookup.isPlaceholderData,
       lookupError: connectLookup.isError,
@@ -1060,10 +1090,6 @@ export const AppCatalog: Component<{
           setLinkedAppState((state) => {
             if (state.app) reconcile(copyLinkedApp(refreshed))(state.app)
           })
-          if (refreshed.connections.length > 0 && untrack(reviewApp)) {
-            setReviewApp(undefined)
-            setManagedAppSlug(refreshed.slug)
-          }
         } else {
           setManagedAppSlug(undefined)
           setReviewApp(undefined)
