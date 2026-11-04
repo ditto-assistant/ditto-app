@@ -13,6 +13,15 @@ import type { SettingsAppStatus } from "@/components/modals/Settings/SettingsApp
  * metadata, and that its authorization server offers a registration endpoint
  * and S256 PKCE. Composio's copies of these toolkits are DCR-only and hidden
  * from the Composio catalog on purpose (DITTO-1885).
+ *
+ * Two more things the backend's OAuth client (mcp-go) needs, which a vendor
+ * can get wrong while still looking standard:
+ * - The protected-resource metadata's `resource` must be this `url` (a
+ *   trailing slash aside). Otter.ai declares `https://mcp.otter.ai/` for a
+ *   server at `/mcp`, so discovery refuses it (DITTO-1860).
+ * - The `authorization_endpoint` must have no query string: mcp-go appends
+ *   `?…` to it. Ramp's ends in `?auth_level=auto`, which turns the request
+ *   into `…?auth_level=auto?client_id=…` (DITTO-1850).
  */
 export type OfficialMcpApp = {
   slug: string
@@ -30,6 +39,25 @@ export const OFFICIAL_MCP_APPS: readonly OfficialMcpApp[] = [
     name: "Granola",
     categories: ["Productivity"],
     url: "https://mcp.granola.ai/mcp",
+  },
+  {
+    // DITTO-1831. Checked 2026-11-04: answers 401 with resource_metadata for
+    // resource https://netlify-mcp.netlify.app/mcp; the authorization server
+    // (same host) advertises /oauth-server/reg, S256 and offline_access.
+    slug: "netlify",
+    name: "Netlify",
+    categories: ["Developer tools"],
+    url: "https://netlify-mcp.netlify.app/mcp",
+  },
+  {
+    // DITTO-1833. Checked 2026-11-04: answers 401 with resource_metadata and
+    // scope "openid offline_access" for resource
+    // https://api.wisprflow.ai/connect/mcp; mcp-auth.wisprflow.com advertises
+    // /oauth2/register, S256 and client ID metadata documents.
+    slug: "wispr-flow",
+    name: "Wispr Flow",
+    categories: ["Productivity"],
+    url: "https://api.wisprflow.ai/connect/mcp",
   },
 ]
 

@@ -34,6 +34,29 @@ describe("official MCP apps", () => {
     expect(new Set(slugs).size).toBe(slugs.length)
   })
 
+  it.each([
+    ["netlify", "Netlify", "https://netlify-mcp.netlify.app/mcp"],
+    ["wispr-flow", "Wispr Flow", "https://api.wisprflow.ai/connect/mcp"],
+  ])("lists %s's official server", (slug, name, url) => {
+    const app = OFFICIAL_MCP_APPS.find((each) => each.slug === slug)
+    expect(app).toMatchObject({ name, url })
+    expect(officialMcpServerRequest(app!)).toEqual({
+      name,
+      transport: "sse",
+      config: { url, auth_type: "oauth" },
+      enabled: true,
+      metadata: { official_app: slug },
+    })
+  })
+
+  it("leaves out vendors whose sign-in the backend cannot complete", () => {
+    // Otter.ai's metadata names a different resource than its server URL and
+    // Ramp's authorization endpoint carries a query (see officialMcpApps.ts).
+    const hosts = OFFICIAL_MCP_APPS.map((app) => new URL(app.url).host)
+    expect(hosts).not.toContain("mcp.otter.ai")
+    expect(hosts).not.toContain("ramp-mcp-remote.ramp.com")
+  })
+
   it("creates an OAuth server, never a header one", () => {
     expect(officialMcpServerRequest(granola)).toEqual({
       name: "Granola",

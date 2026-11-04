@@ -67,6 +67,18 @@ export function useOfficialMcpApps(): OfficialMcpApps {
             "Search your Granola meeting notes, transcripts and action items. Signs in with your Granola account."
           )
         )
+      case "netlify":
+        return t(
+          msg(
+            "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account."
+          )
+        )
+      case "wispr-flow":
+        return t(
+          msg(
+            "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
+          )
+        )
       default:
         return ""
     }

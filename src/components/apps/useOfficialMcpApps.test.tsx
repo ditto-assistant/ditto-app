@@ -123,6 +123,33 @@ describe("useOfficialMcpApps", () => {
     expect(screen.getByTestId("mcp-granola").dataset.status).toBe("available")
   })
 
+  it.each([
+    ["Netlify", "mcp-netlify", "https://netlify-mcp.netlify.app/mcp"],
+    ["Wispr Flow", "mcp-wispr-flow", "https://api.wisprflow.ai/connect/mcp"],
+  ])(
+    "offers %s and connects it through its own OAuth server",
+    async (name, testId, url) => {
+      mocks.createServer.mockResolvedValue(
+        granolaServer({
+          id: `created-${testId}`,
+          name,
+          config: { url, auth_type: "oauth" },
+        })
+      )
+      render(() => <Harness />)
+      expect(screen.getByTestId(testId).dataset.status).toBe("available")
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Connect ${name}` })
+      )
+      await vi.waitFor(() =>
+        expect(mocks.startOAuth).toHaveBeenCalledWith(`created-${testId}`)
+      )
+      expect(mocks.createServer).toHaveBeenCalledWith(
+        expect.objectContaining({ name, config: { url, auth_type: "oauth" } })
+      )
+    }
+  )
+
   it("creates an OAuth server and sends the sign-in window to its authorization URL", async () => {
     mocks.createServer.mockResolvedValue(granolaServer({ id: "created" }))
     render(() => <Harness />)
