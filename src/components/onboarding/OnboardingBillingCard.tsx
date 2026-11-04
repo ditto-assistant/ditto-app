@@ -107,10 +107,14 @@ export default function OnboardingBillingCard(props: { active: boolean }) {
     queryFn: () => getAutoTopUp(),
     enabled: waitingForReply() && (queryData(count)?.count ?? 0) > 0,
     staleTime: 15_000,
-    retry: false,
+    // Once: a single failed lookup would otherwise drop the card for good.
+    retry: 1,
   }))
 
+  // Inactive (not Main's chat) hides the card outright: the queries above stop,
+  // but their cached answers would still produce a stage.
   const stage = () =>
+    props.active &&
     onboardingBillingStage({
       native: isNativePlatform(),
       flag: flag(),
@@ -123,7 +127,15 @@ export default function OnboardingBillingCard(props: { active: boolean }) {
 
   const resolve = (value: "completed" | "skipped") => {
     setHidden(true)
-    patch.mutate({ steps: { [BILLING_STEP]: value } })
+    // The hook rolls the profile back when the save fails; the card comes
+    // back with it, so the person can skip or finish again.
+    patch.mutate({ steps: { [BILLING_STEP]: value } }).catch((error) => {
+      setHidden(false)
+      notifyError(error, t, {
+        operation: t(msg("Couldn't save your choice")),
+        where: "Main › Billing step",
+      })
+    })
   }
 
   const addCard = async () => {
@@ -173,7 +185,7 @@ export default function OnboardingBillingCard(props: { active: boolean }) {
   }
 
   return (
-    <Show when={stage()}>
+    <Show when={stage() || null}>
       {(current) => (
         <section
           class="mx-auto mb-2 w-full max-w-3xl rounded-2xl border border-border bg-card px-4 py-3.5 shadow-sm sm:px-5"

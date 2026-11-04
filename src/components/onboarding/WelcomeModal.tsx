@@ -197,13 +197,18 @@ export default function WelcomeModal(props: {
     props.onDone(choice)
   }
 
-  // The full-screen welcome covers the whole app, so the app behind it is
-  // taken out of the tab order and the accessibility tree while it shows.
-  const coverApp = () => {
-    const root = document.getElementById("root")
-    if (!root) return
-    root.setAttribute("inert", "")
-    return () => root.removeAttribute("inert")
+  // The full-screen welcome covers the whole app, so everything behind it is
+  // taken out of the tab order and the accessibility tree while it shows:
+  // #root and every body-level portal (toasts, drawers), so focus cannot
+  // leave the welcome. Only what was not already inert is released.
+  const coverApp = (screen: HTMLElement) => {
+    const covered = Array.from(document.body.children).filter(
+      (element) => !element.contains(screen) && !element.hasAttribute("inert")
+    )
+    for (const element of covered) element.setAttribute("inert", "")
+    return () => {
+      for (const element of covered) element.removeAttribute("inert")
+    }
   }
 
   return (
@@ -646,16 +651,18 @@ export default function WelcomeModal(props: {
  */
 function ChatWelcomeScreen(props: {
   onMount: (title: HTMLElement) => void
-  coverApp: () => (() => void) | undefined
+  coverApp: (screen: HTMLElement) => () => void
   children: JSX.Element
 }) {
+  let screen: HTMLDivElement | undefined
   let title: HTMLElement | undefined
   onSettled(() => {
     if (title) props.onMount(title)
-    return props.coverApp()
+    return screen ? props.coverApp(screen) : undefined
   })
   return (
     <div
+      ref={(element: HTMLDivElement) => (screen = element)}
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-title"

@@ -1,4 +1,4 @@
-import type { AutoTopUp } from "@/api/autoTopUp"
+import { type AutoTopUp, validAutoTopUpLimits } from "@/api/autoTopUp"
 import { SIMULATOR_USER_ID } from "../simulatorConfig"
 import catalog from "./billingCatalog.json"
 import { isNewUserScenario } from "../simulatorScenario"
@@ -52,6 +52,17 @@ const updatePersonalAutoTopUp = ({ body: patch }: RouteContext) => {
   const current = freshAutoTopUp()
   if (patch.enabled === true && !current.paymentMethodReady)
     return failure(409, "Add a payment method before enabling auto-top-up")
+  const pick = (value: unknown, fallback: number) =>
+    typeof value === "number" ? value : fallback
+  if (
+    patch.enabled === true &&
+    !validAutoTopUpLimits(
+      pick(patch.amountCents, current.amountCents),
+      pick(patch.thresholdCents, current.thresholdCents),
+      pick(patch.monthlyBudgetCents, current.monthlyBudgetCents)
+    )
+  )
+    return failure(400, "Auto-top-up limits are out of range")
   newUserAutoTopUp = {
     ...current,
     ...(typeof patch.enabled === "boolean" ? { enabled: patch.enabled } : {}),

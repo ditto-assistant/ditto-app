@@ -840,19 +840,32 @@ const SIMULATOR_APP_CONNECTED_NAMES: Record<string, string> = {
   gmail: "Gmail",
   googlecalendar: "Google Calendar",
   googledrive: "Google Drive",
+  googledocs: "Google Docs",
+  googlesheets: "Google Sheets",
+  googlemessages: "Google Messages",
   slack: "Slack",
+  telegram: "Telegram",
+  whatsapp: "WhatsApp",
 }
 const simulatorAppConnectedReplies = new Set<string>()
-const scheduleSimulatorAppConnectedReply = (slug: string) => {
-  if (!isNewUserScenario()) return
+const simulatorChatOnboardingOn = () => {
   const features: Record<string, boolean> = resolvedSimulatorFeatures()
-  if (features.chat_onboarding !== true) return
+  return isNewUserScenario() && features.chat_onboarding === true
+}
+const scheduleSimulatorAppConnectedReply = (slug: string) => {
+  if (!simulatorChatOnboardingOn()) return
   if (simulatorAppConnectedReplies.has(slug)) return
   simulatorAppConnectedReplies.add(slug)
   const name =
     SIMULATOR_APP_CONNECTED_NAMES[slug] ??
     slug.charAt(0).toUpperCase() + slug.slice(1)
   globalThis.setTimeout(() => {
+    // The flag can be switched off in the Dev panel meanwhile: then no reply,
+    // and a later connect of the same app may still get one.
+    if (!simulatorChatOnboardingOn()) {
+      simulatorAppConnectedReplies.delete(slug)
+      return
+    }
     addSimulatorAppConnectedReply(slug, name)
     void globalThis.window?.__dittoSimulator?.invalidateConversations?.()
   }, 2500)
@@ -4115,6 +4128,8 @@ const handleSimulatorRequest = (
       connection,
     ]
     recordSimulatorConnection("other", provider)
+    // The backend replies in Main for a chat connector too.
+    scheduleSimulatorAppConnectedReply(provider)
     return { handled: true, status: 200, body: { connection } }
   }
   const connectionSyncMatch = path.match(

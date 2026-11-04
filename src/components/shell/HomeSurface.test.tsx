@@ -272,11 +272,24 @@ describe("ThreadEmptyState", () => {
   })
 
   it("offers WhatsApp beside the other chat apps where its connector is on", () => {
-    setTestFlags({ chat_onboarding: true, whatsapp: true })
+    setTestFlags({
+      chat_onboarding: true,
+      chat_connectors: true,
+      whatsapp: true,
+    })
     appsMocks.connected = false
     render(() => <ThreadEmptyState />)
     expect(screen.getByTestId("chat-onboarding-tiles")).toHaveTextContent(
       "gmail,googlecalendar,slack,whatsapp,googlemessages,telegram"
+    )
+  })
+
+  it("leaves WhatsApp out while chat connectors are off, as the Apps page does", () => {
+    setTestFlags({ chat_onboarding: true, whatsapp: true })
+    appsMocks.connected = false
+    render(() => <ThreadEmptyState />)
+    expect(screen.getByTestId("chat-onboarding-tiles")).toHaveTextContent(
+      "gmail,googlecalendar,slack,googlemessages,telegram"
     )
   })
 

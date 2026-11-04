@@ -124,6 +124,27 @@ describe("WelcomeModal", () => {
     root.remove()
   })
 
+  it("keeps focus inside the welcome: body-level portals are covered too", async () => {
+    const toasts = document.createElement("div")
+    const alreadyInert = document.createElement("div")
+    alreadyInert.setAttribute("inert", "")
+    document.body.append(toasts, alreadyInert)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <WelcomeModal open={open()} needsTerms chat onDone={vi.fn()} />
+    ))
+
+    await waitFor(() => expect(toasts).toHaveAttribute("inert"))
+    const welcome = document.querySelector('[data-layout="screen"]')
+    expect(welcome?.closest("[inert]")).toBeNull()
+    setOpen(false)
+    await waitFor(() => expect(toasts).not.toHaveAttribute("inert"))
+    // Released only what it covered.
+    expect(alreadyInert).toHaveAttribute("inert")
+    toasts.remove()
+    alreadyInert.remove()
+  })
+
   it("is the overview and a plain Continue when nothing is owed", () => {
     render(() => <WelcomeModal open needsTerms={false} chat onDone={vi.fn()} />)
 
