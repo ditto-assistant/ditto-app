@@ -16,15 +16,17 @@ export default function AgentMessageLabel(props: {
       data-testid="agent-message-label"
     >
       <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span class="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold">
+        <span class="inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs font-semibold">
           <Bot size={14} aria-hidden="true" class="shrink-0" />
           <Show when={peer()} fallback={<T>Agent message</T>}>
             {(message) => (
-              <span>{message().sender.name || message().sender.address}</span>
+              <span class="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+                {message().sender.name || message().sender.address}
+              </span>
             )}
           </Show>
         </span>
-        <span class="min-w-0 text-xs">
+        <span class="min-w-0 max-w-full whitespace-normal text-xs">
           <Show when={peer()} fallback={<T>via MCP</T>}>
             {(message) => (
               <Show
