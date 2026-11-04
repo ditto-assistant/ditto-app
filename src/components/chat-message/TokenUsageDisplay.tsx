@@ -245,7 +245,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
             aria-label={t(msg("Model execution attempts"))}
             class="space-y-1.5"
           >
-            <Show when={requestedMismatch() && execution()}>
+            <Show when={fallbackModel() ? execution() : undefined}>
               {(provenance) => (
                 <div class="text-muted-foreground">
                   <T>

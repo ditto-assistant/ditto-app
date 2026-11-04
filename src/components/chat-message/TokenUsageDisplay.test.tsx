@@ -358,6 +358,10 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByTestId("token-usage-auto-summary")).toHaveTextContent(
       "· gpt-6.1-sol"
     )
+    // Nor do the details claim a provider fallback.
+    fireEvent.click(screen.getByRole("button"))
+    flush()
+    expect(screen.queryByText(/after provider fallback/)).toBeNull()
   })
 
   it("names no fallback when the requested model answered", () => {
