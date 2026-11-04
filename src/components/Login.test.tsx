@@ -1004,6 +1004,76 @@ describe("Login", () => {
       await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
     })
 
+    it("tries the Microsoft conflict credential before asking for another popup", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      const credential = { providerId: "microsoft.com" }
+      mocks.credentialFromError.mockReturnValue(credential)
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      mocks.signInWithEmailAndPassword.mockImplementation(async () => {
+        mocks.authUser = {
+          uid: "existing",
+          email: "person@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return { user: mocks.authUser }
+      })
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+      fillInput("Password", "test-password")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and link" }))
+      await waitFor(() =>
+        expect(mocks.linkWithCredential).toHaveBeenCalledWith(
+          mocks.authUser,
+          credential
+        )
+      )
+      expect(mocks.linkWithPopup).not.toHaveBeenCalled()
+    })
+
+    it("offers a fresh popup if the Microsoft conflict credential cannot be linked", async () => {
+      vi.stubEnv("VITE_MICROSOFT_SIGN_IN", "true")
+      mocks.credentialFromError.mockReturnValue({ providerId: "microsoft.com" })
+      mocks.signInWithPopup.mockRejectedValueOnce(conflict())
+      mocks.linkWithCredential.mockRejectedValueOnce(
+        new FirebaseError("auth/invalid-credential", "expired")
+      )
+      mocks.signInWithEmailAndPassword.mockImplementation(async () => {
+        mocks.authUser = {
+          uid: "existing",
+          email: "person@example.com",
+          emailVerified: true,
+          providerData: [],
+        }
+        return { user: mocks.authUser }
+      })
+      render(() => <Login />)
+      fireEvent.click(microsoftButton()!)
+      await screen.findByRole("heading", { name: "Sign in and link" })
+      fireEvent.click(
+        screen.getByRole("button", { name: "Continue with email" })
+      )
+      flush()
+      fillInput("Password", "test-password")
+      fireEvent.click(screen.getByRole("button", { name: "Sign in and link" }))
+      expect(
+        await screen.findByRole("button", { name: "Link Microsoft" })
+      ).toBeInTheDocument()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Link Microsoft" })
+        ).toBeEnabled()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Link Microsoft" }))
+      await waitFor(() => expect(mocks.linkWithPopup).toHaveBeenCalledOnce())
+    })
+
     it.each(["Apple", "Google", "GitHub", "X.com", "Microsoft"])(
       "offers account recovery after a %s conflict",
       async (provider) => {

@@ -31,6 +31,12 @@ const mocks = vi.hoisted(() => ({
   sendPasswordResetToSelf: vi.fn(async () => ({ email: "old@example.com" })),
   toastSuccess: vi.fn(),
   toastInfo: vi.fn(),
+  unlinkSignInProvider: vi.fn(),
+}))
+
+vi.mock("@/lib/firebase", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/firebase")>()),
+  getActiveAccountID: () => "default",
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -53,6 +59,7 @@ vi.mock("@/lib/authCredentials", async (importOriginal) => {
     changePassword: mocks.changePassword,
     createPassword: mocks.createPassword,
     sendPasswordResetToSelf: mocks.sendPasswordResetToSelf,
+    unlinkSignInProvider: mocks.unlinkSignInProvider,
   }
 })
 
@@ -91,11 +98,54 @@ beforeEach(() => {
   mocks.createPassword.mockImplementation(async () => ({
     needsEmailVerification: false,
   }))
+  mocks.unlinkSignInProvider
+    .mockReset()
+    .mockImplementation(async (providerID: string) => {
+      if (mocks.authUser) {
+        mocks.authUser.providerData = (
+          mocks.authUser.providerData as { providerId: string }[]
+        ).filter((provider) => provider.providerId !== providerID)
+      }
+    })
 })
 
 afterEach(cleanup)
 
 describe("SignInSecuritySection", () => {
+  it("confirms before removing a provider and refreshes the displayed list", async () => {
+    signedInAs({ providers: ["google.com", "microsoft.com"] })
+    renderSection()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove Microsoft sign-in" })
+    )
+    flush()
+    expect(mocks.unlinkSignInProvider).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove sign-in method" })
+    )
+    await waitFor(() =>
+      expect(mocks.unlinkSignInProvider).toHaveBeenCalledWith("microsoft.com", {
+        providerID: "microsoft.com",
+        uid: "uid-1",
+        accountID: "default",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByText("Microsoft")).not.toBeInTheDocument()
+    )
+    expect(
+      screen.getByRole("button", { name: "Remove Google sign-in" })
+    ).toBeDisabled()
+  })
+
+  it("does not allow the only linked method to be removed", () => {
+    signedInAs({ providers: ["google.com"] })
+    renderSection()
+    expect(
+      screen.getByRole("button", { name: "Remove Google sign-in" })
+    ).toBeDisabled()
+  })
+
   it("offers email and password changes to a password account", () => {
     signedInAs({ providers: ["password"] })
     renderSection()

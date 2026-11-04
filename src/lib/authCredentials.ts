@@ -6,6 +6,7 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithCustomToken,
+  unlink,
   updatePassword,
   type User,
   verifyBeforeUpdateEmail,
@@ -27,7 +28,10 @@ import {
   resetNativeAuthBridge,
   webProviderFor,
 } from "@/lib/authProviders"
-import { exchangeMicrosoftSignIn } from "@/lib/microsoftSignIn"
+import {
+  exchangeMicrosoftSignIn,
+  isMicrosoftSignInEnabled,
+} from "@/lib/microsoftSignIn"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 import { remintActiveSession } from "@/lib/sharedSession"
@@ -98,6 +102,60 @@ export function describeProviders(user: User | null): ProviderSummary {
     federated: providerIDs.filter(isFederatedProviderID),
     canSetPassword: !hasPassword && !!email,
   }
+}
+
+export type SignInProviderID = FederatedProviderID | "password"
+
+/** Require another method the current app can actually use for signing in. */
+export function canUnlinkSignInProvider(
+  user: User | null,
+  providerID: SignInProviderID
+): boolean {
+  if (
+    !user ||
+    !user.providerData.some((provider) => provider.providerId === providerID)
+  )
+    return false
+  const summary = describeProviders(user)
+  return (
+    (providerID !== PASSWORD_PROVIDER_ID &&
+      summary.hasPassword &&
+      !!user.email &&
+      user.emailVerified) ||
+    summary.federated.some(
+      (id) =>
+        id !== providerID &&
+        (id !== PROVIDER_MICROSOFT || isMicrosoftSignInEnabled())
+    )
+  )
+}
+
+/** Re-check the active account and the latest provider list immediately before removal. */
+export async function unlinkSignInProvider(
+  providerID: SignInProviderID,
+  expected: { uid: string; accountID: string }
+): Promise<void> {
+  const activeAuth = getActiveAuth()
+  const accountID = getActiveAccountID()
+  const user = requireActiveUser()
+  if (user.uid !== expected.uid || accountID !== expected.accountID)
+    throw new ActiveAccountChangedError()
+  await user.reload()
+  const current = getActiveAuth().currentUser
+  if (
+    getActiveAuth() !== activeAuth ||
+    getActiveAccountID() !== accountID ||
+    current?.uid !== user.uid
+  ) {
+    throw new ActiveAccountChangedError()
+  }
+  if (!canUnlinkSignInProvider(current, providerID)) {
+    throw Object.assign(
+      new Error("Another usable sign-in method is required"),
+      { code: "auth/last-sign-in-method" }
+    )
+  }
+  await unlink(current, providerID)
 }
 
 function requireActiveUser(): User {
@@ -417,6 +475,9 @@ const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
     "Network error. Check your connection and try again."
   ),
   "auth/requires-recent-login": msg("Please confirm it's you and try again."),
+  "auth/last-sign-in-method": msg(
+    "Keep another sign-in method before removing this one."
+  ),
 }
 
 /** Codes that mean the user backed out, not that anything failed. */

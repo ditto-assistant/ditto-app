@@ -170,10 +170,6 @@ const credentialFromProviderError = (error: FirebaseError, method: string) => {
       return GithubAuthProvider.credentialFromError(error)
     case "twitter":
       return TwitterAuthProvider.credentialFromError(error)
-    // Firebase refuses Microsoft credentials in linkWithCredential, so a
-    // Microsoft conflict is linked with a popup after sign-in instead.
-    case "microsoft":
-      return null
     default:
       return OAuthProvider.credentialFromError(error)
   }
@@ -766,7 +762,7 @@ const Login = () => {
   const finishMicrosoftLink = async () => {
     const user = microsoftLinkUser()
     const pending = pendingLink()
-    if (!user || !pending || isLinkingMicrosoft()) return
+    if (!user || !pending || isLinkingMicrosoft() || isAuthBusy()) return
     if (auth.currentUser?.uid !== user.uid) {
       setMicrosoftLinkUser(null)
       setPendingLink(null)
@@ -1819,7 +1815,7 @@ const Login = () => {
                 <Button
                   type="button"
                   class="h-11 w-full font-semibold"
-                  disabled={isLinkingMicrosoft()}
+                  disabled={isLinkingMicrosoft() || isAuthBusy()}
                   onClick={() => void finishMicrosoftLink()}
                 >
                   {isLinkingMicrosoft() ? (
@@ -1834,7 +1830,7 @@ const Login = () => {
                   type="button"
                   variant="ghost"
                   class="w-full"
-                  disabled={isLinkingMicrosoft()}
+                  disabled={isLinkingMicrosoft() || isAuthBusy()}
                   onClick={() => {
                     setMicrosoftLinkUser(null)
                     setPendingLink(null)
@@ -1856,6 +1852,14 @@ const Login = () => {
                     <Var>{linkProviderLabel()}</Var>.
                   </T>
                 </p>
+                <Show when={!linkEmailMode() && linkMethods().length === 0}>
+                  <p class="text-center text-xs leading-5 text-muted-foreground">
+                    <T>
+                      We can't tell which methods are linked. Choose one you've
+                      used before.
+                    </T>
+                  </p>
+                </Show>
                 <Show
                   when={linkEmailMode()}
                   fallback={

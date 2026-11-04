@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
     verifyBeforeUpdateEmail: vi.fn(async () => {}),
     updatePassword: vi.fn(async () => {}),
     linkWithCredential: vi.fn(async () => ({})),
+    unlink: vi.fn(async (_user: unknown, _provider: string) => ({})),
     reauthenticateWithCredential: vi.fn(async () => ({})),
     reauthenticateWithPopup: vi.fn(
       async (_user: unknown, _provider: unknown) => ({})
@@ -79,6 +80,7 @@ vi.mock("firebase/auth", () => ({
     }
   },
   linkWithCredential: mocks.linkWithCredential,
+  unlink: mocks.unlink,
   reauthenticateWithCredential: mocks.reauthenticateWithCredential,
   reauthenticateWithPopup: mocks.reauthenticateWithPopup,
   sendEmailVerification: mocks.sendEmailVerification,
@@ -122,10 +124,12 @@ import {
   createPassword,
   describeProviders,
   isCancelledCredentialError,
+  canUnlinkSignInProvider,
   mapCredentialError,
   ReauthCancelledError,
   sendPasswordResetToSelf,
   withReauth,
+  unlinkSignInProvider,
 } from "./authCredentials"
 
 function codedError(code: string) {
@@ -179,12 +183,61 @@ const withMicrosoft = async (): Promise<{
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.unlink.mockReset().mockResolvedValue({})
   mocks.state.isNativePlatform = false
   mocks.state.platform = "web"
   mocks.state.accountID = "default"
   mocks.state.currentUser = null
   mocks.signInWithGoogle.mockResolvedValue({
     credential: { idToken: "native-id-token" },
+  })
+})
+
+describe("unlinkSignInProvider", () => {
+  it("removes the chosen method after refreshing the same account", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    await unlinkSignInProvider("microsoft.com", {
+      uid: user.uid,
+      accountID: "default",
+    })
+    expect(user.reload).toHaveBeenCalledOnce()
+    expect(mocks.unlink).toHaveBeenCalledWith(user, "microsoft.com")
+  })
+
+  it("refuses to remove the last usable method after refreshing", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    user.reload.mockImplementation(async () => {
+      user.providerData = [{ providerId: "microsoft.com" }]
+    })
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toMatchObject({ code: "auth/last-sign-in-method" })
+    expect(mocks.unlink).not.toHaveBeenCalled()
+  })
+
+  it("refuses to act if the user switches accounts while refreshing", async () => {
+    const user = signIn({ providers: ["google.com", "microsoft.com"] })
+    user.reload.mockImplementation(async () => {
+      mocks.state.accountID = "another-account"
+    })
+    await expect(
+      unlinkSignInProvider("microsoft.com", {
+        uid: user.uid,
+        accountID: "default",
+      })
+    ).rejects.toBeInstanceOf(ActiveAccountChangedError)
+    expect(mocks.unlink).not.toHaveBeenCalled()
+  })
+
+  it("does not count an unverified password or unsupported provider as a way back in", () => {
+    const user = fakeUser({
+      providers: ["microsoft.com", "password", "unknown.example"],
+      emailVerified: false,
+    })
+    expect(canUnlinkSignInProvider(user as never, "microsoft.com")).toBe(false)
   })
 })
 
