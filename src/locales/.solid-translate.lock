@@ -42713,6 +42713,14 @@
     "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back.": {
       "hash": "b4ad821375c5d0ac",
       "source": "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back."
+    },
+    "Keep recalled memories steady while a reply streams": {
+      "hash": "a64f7a39723ed484",
+      "source": "Keep recalled memories steady while a reply streams"
+    },
+    "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in.": {
+      "hash": "f0418f375ddaee51",
+      "source": "The recalled-memory pills no longer disappear and replay their entrance animation as a reply streams in."
     }
   }
 }
