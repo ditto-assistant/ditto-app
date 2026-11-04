@@ -8990,9 +8990,13 @@ export default function SendMessage(props: SendMessageProps) {
     contextPointerStarts.delete(event.pointerId)
   }
 
+  // A factory: call it here, under the composer's owner, so the floating Live
+  // orb measures this composer and lifts above Send (DITTO-1356, FB-3).
+  const dockObstacleRef = liveDockObstacleRef()
+
   return (
     <div
-      ref={liveDockObstacleRef}
+      ref={dockObstacleRef}
       class="composer-shell-root relative w-full z-200 border-t border-border"
       style={{
         background: "var(--footer-background)",

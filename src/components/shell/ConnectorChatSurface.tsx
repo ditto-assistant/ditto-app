@@ -4854,6 +4854,10 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     </Show>
   )
 
+  // A factory: call it here, under the surface's owner, so the floating Live
+  // orb measures this composer and lifts above Send (DITTO-1356, FB-3).
+  const dockObstacleRef = liveDockObstacleRef()
+
   return (
     <section
       class="connector-chat relative"
@@ -5126,7 +5130,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         )}
       </Show>
       <div
-        ref={liveDockObstacleRef}
+        ref={dockObstacleRef}
         class="connector-composer-dock"
         style={props.privateMode ? { display: "none" } : undefined}
       >
