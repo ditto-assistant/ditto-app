@@ -3439,9 +3439,14 @@ export default function SendMessage(props: SendMessageProps) {
       event.id,
       event.clientMessageID,
     ].filter((id): id is string => typeof id === "string" && id.length > 0)
-    for (const id of ids) {
-      endedQueueTurnIDs.delete(id)
-      endedQueueTurnIDs.add(id)
+    // Only turn ids are remembered (a late answer looks up its turn id), so
+    // other ids never crowd one out. A queue row shares its turn's id.
+    const endedTurnID =
+      event.turnID ||
+      (event.type === "message" ? event.messageID || event.id : "")
+    if (endedTurnID) {
+      endedQueueTurnIDs.delete(endedTurnID)
+      endedQueueTurnIDs.add(endedTurnID)
     }
     while (endedQueueTurnIDs.size > ENDED_QUEUE_TURN_IDS_KEPT) {
       const oldest = endedQueueTurnIDs.values().next().value
