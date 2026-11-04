@@ -422,6 +422,9 @@ describe("RemoteControlComposer", () => {
       expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
         "This coding session is closed."
       )
+      expect(screen.getByTestId("remote-control-closed")).toHaveTextContent(
+        "Reopen it with heyditto on the device to reconnect."
+      )
       expect(
         screen.queryByText("Your access to this session has changed.")
       ).toBeNull()
@@ -469,6 +472,27 @@ describe("RemoteControlComposer", () => {
     )
     expect(screen.getByRole("button", { name: "Check access" })).toBeTruthy()
     expect(screen.getByTestId("remote-control-send")).toBeDisabled()
+  })
+
+  it("does not suggest device recovery for a closed cloud session", () => {
+    renderComposer(
+      {
+        ...localOnline,
+        online: false,
+        status: "closed",
+        placement: { kind: "cloud", executionRef: "cloud" },
+      },
+      session,
+      () => ({
+        capabilities: { ...noRemoteSessionCapabilities },
+        permissionReason: "owner",
+      })
+    )
+    const status = screen.getByTestId("remote-control-closed")
+    expect(status).toHaveTextContent("This coding session is closed.")
+    expect(status).not.toHaveTextContent(
+      "Reopen it with heyditto on the device"
+    )
   })
 
   it("retains a failed session's marker through A → B → A and checks without resending", async () => {

@@ -1162,11 +1162,13 @@ export default function RemoteControlComposer(
                 : props.remote.query.isError || !props.remote.control()
                   ? t(msg("Remote control is unavailable for this session."))
                   : sessionClosed()
-                    ? t(
-                        msg(
-                          "This coding session is closed. Reopen it with heyditto on the device to reconnect."
+                    ? control().placement.kind === "local"
+                      ? t(
+                          msg(
+                            "This coding session is closed. Reopen it with heyditto on the device to reconnect."
+                          )
                         )
-                      )
+                      : t(msg("This coding session is closed."))
                     : control().permissionReason === "not_shared"
                       ? t(
                           msg(
