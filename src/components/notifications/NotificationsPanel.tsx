@@ -68,6 +68,7 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import { msg, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { openMCPReconnect } from "@/lib/mcpReconnect"
 import {
   errorPrimaryAction,
   formatErrorDetails,
@@ -526,6 +527,7 @@ export const NotificationList: Component<{
       return
     }
     if (entry.href) {
+      if (openMCPReconnect(entry.href)) return
       const target = new URL(entry.href, window.location.href)
       if (
         target.origin === window.location.origin &&
