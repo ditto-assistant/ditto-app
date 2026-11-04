@@ -158,9 +158,12 @@ try {
   const adhocErrors = readEvents()
     .filter((e) => e.event === "error")
     .slice(errorsBeforeAdhoc)
+  console.log(`Ad-hoc package errors: ${JSON.stringify(adhocErrors)}`)
   assert(
     adhocErrors.some((e) =>
-      /sign|verif|trust|certificate|squirrel|sqrl/i.test(e.detail)
+      /signature|code.?sign|\bsigned\b|signing|certificate|not trusted/i.test(
+        e.detail
+      )
     ),
     `no native signature rejection: ${JSON.stringify(adhocErrors)}`
   )
@@ -173,6 +176,9 @@ try {
   )
   await new Promise((resolve) => setTimeout(resolve, 3000))
   assert.equal(firstExit, null, "updater quit the app without user request")
+  const startsBeforeReopen = readEvents().filter(
+    (e) => e.event === "started"
+  ).length
   writeFileSync(join(dir, "quit"), "yes")
   await waitFor("normal application quit", () => firstExit !== null)
   assert.equal(
@@ -180,9 +186,6 @@ try {
     0,
     `unexpected app exit: ${JSON.stringify(firstExit)}`
   )
-  const startsBeforeReopen = readEvents().filter(
-    (e) => e.event === "started"
-  ).length
   await new Promise((resolve) => setTimeout(resolve, 10_000))
   assert.equal(
     readEvents().filter((e) => e.event === "started").length,
