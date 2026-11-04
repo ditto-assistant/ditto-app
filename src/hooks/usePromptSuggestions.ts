@@ -2,6 +2,7 @@ import type { User } from "firebase/auth"
 import {
   type Accessor,
   createEffect,
+  createMemo,
   createSignal,
   onSettled,
   untrack,
@@ -10,13 +11,39 @@ import {
   type PromptSuggestionRequest,
   streamPromptSuggestion,
 } from "@/api/promptSuggestions"
+import { isVisibleFollowUp, suggestionTextKey } from "@/lib/suggestionText"
 
 // Only eligibility survives reload, scoped to Firebase's sign-in session.
 // Ghost text stays runtime-only and never enters the draft before acceptance.
 const sentThreads = new Map<string, number>()
+// The last few messages sent per scope, as comparison keys. Runtime-only like
+// ghost text: a suggestion that repeats one of them is an echo of what the
+// person just said, not a next step (ditto-assistant/ditto-app#3759). The
+// server's recent turns can lag a send that has not finished, so this check
+// cannot be left to the model's context alone.
+const sentTexts = new Map<string, string[]>()
+const SENT_TEXTS_PER_SCOPE = 5
 const ELIGIBILITY_KEY = "ditto-prompt-suggestion-eligibility-v1"
 let turnRevision = 0
 const DEBOUNCE_MS = 450
+
+/**
+ * Whether a finished suggestion would put a message the person just sent back
+ * in their composer: a follow-up equal to it, or an autocomplete whose
+ * completed draft is.
+ */
+function repeatsSentMessage(
+  scope: string,
+  suggestion: Pick<PromptSuggestion, "mode" | "prefix" | "text">
+): boolean {
+  const recent = sentTexts.get(scope)
+  if (!recent?.length) return false
+  const draft =
+    suggestion.mode === "autocomplete"
+      ? suggestion.prefix + suggestion.text
+      : suggestion.text
+  return recent.includes(suggestionTextKey(draft))
+}
 
 export interface PromptSuggestion {
   text: string
@@ -82,6 +109,7 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
   createEffect(loginKey, (account) => {
     if (account !== currentAccount) {
       sentThreads.clear()
+      sentTexts.clear()
       attempted.clear()
       try {
         const stored: unknown = JSON.parse(
@@ -215,7 +243,11 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
           )
             .then((complete) => {
               if (controller.signal.aborted) return
-              if (complete && state.text.trim())
+              if (
+                complete &&
+                state.text.trim() &&
+                !repeatsSentMessage(scope, state)
+              )
                 setSuggestion({ ...state, complete: true })
               else setSuggestion(null)
             })
@@ -232,6 +264,21 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     }
   )
 
+  // A follow-up that a card in the feed already offers as a button would be the
+  // same suggestion twice on screen. Checked on read, so a card that mounts
+  // after the ghost text finished still hides it.
+  const shown = createMemo(() => {
+    const current = suggestion()
+    if (!current) return null
+    if (
+      current.mode === "followup" &&
+      current.complete &&
+      isVisibleFollowUp(current.text)
+    )
+      return null
+    return current
+  })
+
   const dismiss = () => {
     const scope = scopeFor(
       options.agentId(),
@@ -245,13 +292,26 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
     setSuggestion(null)
   }
   return {
-    suggestion,
+    suggestion: shown,
     dismiss,
-    markSent(agentId: string, kgId: string | undefined) {
+    /**
+     * Record a send in this scope. `text` is the message as sent; later
+     * suggestions that repeat it are dropped rather than offered back.
+     */
+    markSent(agentId: string, kgId: string | undefined, text = "") {
       untrack(() => {
         const scope = scopeFor(agentId, kgId)
         turnRevision = Math.max(turnRevision, sentThreads.get(scope) ?? 0) + 1
         sentThreads.set(scope, turnRevision)
+        const key = suggestionTextKey(text)
+        if (key) {
+          const recent = (sentTexts.get(scope) ?? []).filter((k) => k !== key)
+          recent.push(key)
+          sentTexts.delete(scope)
+          sentTexts.set(scope, recent.slice(-SENT_TEXTS_PER_SCOPE))
+          while (sentTexts.size > 50)
+            sentTexts.delete(sentTexts.keys().next().value!)
+        }
       })
       while (sentThreads.size > 50)
         sentThreads.delete(sentThreads.keys().next().value!)
@@ -266,7 +326,7 @@ export function usePromptSuggestions(options: PromptSuggestionOptions) {
       setSentRevision((revision) => revision + 1)
     },
     accept(): string | null {
-      const current = suggestion()
+      const current = shown()
       if (
         activeController?.signal.aborted ||
         !current?.complete ||

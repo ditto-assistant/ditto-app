@@ -1,8 +1,15 @@
-import { type Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { A2UISurface, createSurface, DITTO_CATALOG_ID } from "@/a2ui"
 import {
   VIEW_FILL_COMPOSER,
   VIEW_SURFACE_CLASS,
+  viewFollowUps,
   viewToA2UI,
 } from "@/a2ui/bridge/viewBridge"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -12,6 +19,7 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { registerVisibleFollowUps } from "@/lib/suggestionText"
 import { toast } from "@/lib/toast"
 import { viewToMarkdownTable } from "./viewMarkdown"
 import type { ViewValue } from "./viewProtocol"
@@ -46,6 +54,12 @@ export const ViewCard: Component<{ view: ViewValue }> = (props) => {
     clearTimeout(copiedTimer)
     copiedTimer = setTimeout(() => setCopied(false), 2000)
   }
+  // While this card's follow-up buttons are on screen the composer does not
+  // offer the same text as its own follow-up ghost (#3759).
+  createEffect(
+    () => viewFollowUps(props.view),
+    (next) => registerVisibleFollowUps(next)
+  )
 
   const surface = createMemo(() => {
     const { components, data } = viewToA2UI(props.view)
