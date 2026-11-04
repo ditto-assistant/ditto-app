@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   openWorkflowTarget: vi.fn(),
   toastLoading: vi.fn(() => "drafting"),
   toastDismiss: vi.fn(),
+  notifyError: vi.fn(),
 }))
 
 vi.mock(
@@ -51,7 +52,44 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: mocks.openWorkflowTarget,
 }))
 
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
+}))
+
+import { DRAFT_TIMEOUT_MS } from "@/components/workflows/workflowDraft"
+import { DittoBackendError } from "@/types/errors"
+import { STILL_BUILDING_RETRY_MS } from "@/components/chat-message/useSaveAsWorkflow"
 import ThreadRowMenu from "./ThreadRowMenu"
+
+const investorDraft = {
+  name: "Monthly investor update",
+  description: "",
+  steps: [
+    {
+      name: "Draft the update",
+      key: "draft",
+      kind: "agentic",
+      goal: "Write it",
+      script: "",
+      outputKey: "draft",
+      control: null,
+      allowedTools: [],
+      autoApproveTools: [],
+      onError: "stop",
+      condition: null,
+    },
+  ],
+  edges: [],
+  inputSchema: [],
+  issues: [],
+  model: "",
+  attempts: 1,
+  ok: true,
+  source: { sessionId: "thread-1", pairIds: ["p1"] },
+  toolsNotInTrace: [],
+  suggestedSchedule: undefined,
+}
 
 const session = {
   id: "thread-1",
@@ -191,6 +229,93 @@ describe("ThreadRowMenu", () => {
     })
     expect(target.draft.origin).toEqual({ entry: "chat_menu" })
     expect(mocks.toastDismiss).toHaveBeenCalledWith("drafting")
+  })
+
+  // FB-60: a long draft is answered "still being built" before Cloudflare
+  // gives up on the request; the app asks again with the same request, which
+  // picks that build up, instead of showing a drafting error.
+  it("asks again while the draft is still being built, then opens it", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const stillBuilding = () => ({
+        err: new DittoBackendError(
+          {
+            status: 503,
+            message:
+              "This workflow is still being built. Try again in a minute to pick it up.",
+            code: "workflow_still_building",
+            action: "retry",
+            ref: "ref-fb60",
+          },
+          { referenceId: "ref-fb60" }
+        ),
+      })
+      mocks.synthesize
+        .mockResolvedValueOnce(stillBuilding())
+        .mockResolvedValueOnce(stillBuilding())
+        .mockResolvedValueOnce({ ok: investorDraft })
+      render(() => <ThreadRowMenu session={session} />)
+      await openMenu()
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+      )
+      flush()
+      await waitFor(() => expect(mocks.synthesize).toHaveBeenCalledTimes(1))
+      await vi.advanceTimersByTimeAsync(STILL_BUILDING_RETRY_MS)
+      await waitFor(() => expect(mocks.synthesize).toHaveBeenCalledTimes(2))
+      await vi.advanceTimersByTimeAsync(STILL_BUILDING_RETRY_MS)
+      await waitFor(() => expect(mocks.openWorkflowTarget).toHaveBeenCalled())
+      expect(mocks.synthesize).toHaveBeenCalledTimes(3)
+      // The same request each time, so the backend joins its build.
+      for (const call of mocks.synthesize.mock.calls)
+        expect(call.slice(0, 2)).toEqual([
+          "menu-user",
+          { sessionId: "thread-1", wholeChat: true, entry: "chat_menu" },
+        ])
+      expect(mocks.notifyError).not.toHaveBeenCalled()
+      expect(mocks.openWorkflowTarget.mock.calls[0][0].draft.draft.name).toBe(
+        "Monthly investor update"
+      )
+    } finally {
+      vi.useRealTimers()
+      // clearAllMocks keeps unused once-values; a failure here must not
+      // hand them to the next test.
+      mocks.synthesize.mockReset()
+    }
+  })
+
+  // A draft that is still building when the wait runs out says so with the
+  // build's ref, not a bare "took too long".
+  it("shows the build's ref if it is still building at the time limit", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const err = new DittoBackendError(
+        {
+          status: 503,
+          message:
+            "This workflow is still being built. Try again in a minute to pick it up.",
+          code: "workflow_still_building",
+          ref: "ref-fb60",
+        },
+        { referenceId: "ref-fb60" }
+      )
+      mocks.synthesize.mockResolvedValue({ err })
+      render(() => <ThreadRowMenu session={session} />)
+      await openMenu()
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Make a workflow from this chat" })
+      )
+      flush()
+      await vi.advanceTimersByTimeAsync(DRAFT_TIMEOUT_MS + 1)
+      await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled())
+      expect(mocks.notifyError.mock.calls[0][0]).toBe(err)
+      expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+      // clearAllMocks keeps unused once-values; a failure here must not
+      // hand them to the next test.
+      mocks.synthesize.mockReset()
+    }
   })
 
   it("stops drafting from the status's Cancel, and opens nothing", async () => {

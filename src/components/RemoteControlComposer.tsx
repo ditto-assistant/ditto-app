@@ -85,6 +85,12 @@ export default function RemoteControlComposer(
       permissionReason: "not_shared" as const,
     }
   const canPrompt = () => control().capabilities.canPrompt
+  const sessionClosed = () =>
+    !props.remote.query.isPending &&
+    !props.remote.query.isError &&
+    control().status === "closed" &&
+    (control().permissionReason === "owner" ||
+      control().permissionReason === "granted")
   const canAttach = () => canPrompt() && control().permissionReason === "owner"
   const files = useRemoteAttachments({
     scope: props.remote.scope,
@@ -94,7 +100,22 @@ export default function RemoteControlComposer(
   const attachments = files.selected
   const uploading = files.uploading
   const [tierLocked, setTierLocked] = createSignal(false)
-  const [hostOffline, setHostOffline] = createSignal(false)
+  // Once an offline marker is evicted, a stale control snapshot cannot prove
+  // that any uncached scope is online. Require an explicit fresh check instead.
+  const maxConnectionScopes = 256
+  const [connectionScopes, setConnectionScopes] = createSignal<{
+    offline: readonly string[]
+    verified: readonly string[]
+    overflowed: boolean
+  }>({ offline: [], verified: [], overflowed: false })
+  const [connectionCheck, setConnectionCheck] = createSignal<{
+    key: string
+  } | null>(null)
+  const [submissionReceipt, setSubmissionReceipt] = createSignal<{
+    key: string
+    turnId: string
+    queued: boolean
+  }>()
   const [continuing, setContinuing] = createSignal(false)
   const tierName = usePlanTierName(REMOTE_CONTROL_TIER)
   const recovery = useRemoteTurnRecovery({
@@ -184,7 +205,6 @@ export default function RemoteControlComposer(
       setText(restored?.prompt ?? "")
       setRetainedAdmission(null)
       files.hydrate(restored?.meta?.attachments ?? [])
-      setHostOffline(false)
       setTierLocked(false)
       setContinuing(false)
       setPromptAnswerState(null)
@@ -378,7 +398,130 @@ export default function RemoteControlComposer(
     deliveryCapabilities()
       ? nativeScheduling()
       : props.session?.metadata?.remoteControl?.transport === "channels"
-  const online = () => (isLocal() ? control().host?.online === true : true)
+  const connectionKey = () => {
+    const scope = props.remote.scope()
+    return scope
+      ? JSON.stringify([
+          getAPIBaseURL(),
+          scope.user.uid,
+          scope.accountVersion,
+          scope.graphKgId,
+          scope.threadId,
+          scope.controlId,
+        ])
+      : ""
+  }
+  const markOffline = (key: string, offline: boolean) =>
+    setConnectionScopes((state) => {
+      const keptOffline = state.offline.filter((entry) => entry !== key)
+      const keptVerified = state.verified.filter((entry) => entry !== key)
+      if (offline) {
+        const overflowed =
+          state.overflowed || keptOffline.length >= maxConnectionScopes
+        return {
+          offline: [...keptOffline.slice(-(maxConnectionScopes - 1)), key],
+          verified: keptVerified,
+          overflowed,
+        }
+      }
+      return {
+        offline: keptOffline,
+        verified: state.overflowed
+          ? [...keptVerified.slice(-(maxConnectionScopes - 1)), key]
+          : keptVerified,
+        overflowed: state.overflowed,
+      }
+    })
+  const connectionOnline = () =>
+    isLocal() ? (control().online ?? control().host?.online === true) : true
+  const connectionNeedsCheck = () =>
+    connectionScopes().overflowed &&
+    !connectionScopes().offline.includes(connectionKey()) &&
+    !connectionScopes().verified.includes(connectionKey())
+  const online = () =>
+    !isLocal() ||
+    (connectionOnline() &&
+      !connectionScopes().offline.includes(connectionKey()) &&
+      !connectionNeedsCheck())
+  let previousConnection: { key: string; online: boolean } | undefined
+  createEffect(
+    () => ({ key: connectionKey(), online: connectionOnline() }),
+    (next) => {
+      if (
+        next.key &&
+        next.key === previousConnection?.key &&
+        next.online &&
+        !previousConnection.online
+      )
+        markOffline(next.key, false)
+      previousConnection = next
+    }
+  )
+  // A different writer can advance the snapshot while our turn remains queued.
+  // Retain the receipt until that exact turn is observed leaving the queue.
+  createEffect(
+    () => ({
+      receipt: submissionReceipt(),
+      key: connectionKey(),
+      turn: control().lastTurn,
+    }),
+    ({ receipt, key, turn }) => {
+      if (
+        receipt?.key === key &&
+        turn?.turnId === receipt.turnId &&
+        turn.status !== "queued" &&
+        turn.status !== "unknown" &&
+        !(turn.status === "host_offline" && turn.queued === true)
+      )
+        setSubmissionReceipt(undefined)
+    }
+  )
+  const hasAcceptedQueue = () => {
+    const receipt = submissionReceipt()
+    const last = control().lastTurn
+    if (receipt?.key === connectionKey() && receipt.queued) return true
+    return (
+      last?.status === "queued" ||
+      (last?.status === "host_offline" && last.queued === true)
+    )
+  }
+  const acceptedQueueUnconfirmed = () => {
+    const receipt = submissionReceipt()
+    const last = control().lastTurn
+    return (
+      receipt?.key === connectionKey() &&
+      receipt.queued &&
+      (last?.turnId !== receipt.turnId || last?.status === "unknown")
+    )
+  }
+  const currentMessageAccepted = () => {
+    const receipt = submissionReceipt()
+    if (receipt?.key === connectionKey() && !receipt.queued) return false
+    return hasAcceptedQueue()
+  }
+  const refreshConnection = async () => {
+    const scope = props.remote.scope()
+    const key = connectionKey()
+    if (!scope || connectionCheck()?.key === key) return
+    const checking = { key }
+    setConnectionCheck(checking)
+    try {
+      const fresh = await props.remote.checkConnection()
+      if (!fresh || !stillCurrent(scope) || connectionKey() !== key) return
+      markOffline(
+        key,
+        fresh.placement.kind === "local" &&
+          !(fresh.online ?? fresh.host?.online === true)
+      )
+    } catch (error) {
+      if (stillCurrent(scope))
+        notifyError(error, t, {
+          operation: t(msg("Couldn't check the session connection")),
+        })
+    } finally {
+      if (connectionCheck() === checking) setConnectionCheck(null)
+    }
+  }
   const turnActive = () =>
     control().lastTurn?.status === "running" ||
     control().lastTurn?.status === "unknown" ||
@@ -426,6 +569,9 @@ export default function RemoteControlComposer(
   }
   const canSend = (mode: PromptDeliveryMode = "queue") =>
     canPrompt() &&
+    // Queue advertises a connected host's FIFO, not offline admission.
+    // Known-offline sends are refused; a disconnect race returns a receipt.
+    online() &&
     !unchangedAdmission() &&
     matchingSubmissions().length === 0 &&
     pendingSubmissions().available &&
@@ -529,7 +675,6 @@ export default function RemoteControlComposer(
     const revision = inputRevision
     const body = text()
     setTierLocked(false)
-    setHostOffline(false)
     const uploaded = await files.stage(scope)
     if (
       !stillCurrent(scope) ||
@@ -701,14 +846,46 @@ export default function RemoteControlComposer(
         refreshIntents()
       return
     }
+    const submittedPlacement = control().placement
     try {
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
+      setSubmissionReceipt({
+        key: connectionKey(),
+        turnId: res.turnId,
+        queued: res.queued ?? res.status === "queued",
+      })
       if (res.status === "host_offline") {
-        setHostOffline(true)
-        return
+        const placement = control().placement
+        const sameLocalHost =
+          submittedPlacement.kind === "local" &&
+          placement.kind === "local" &&
+          !!submittedPlacement.hostId &&
+          submittedPlacement.hostId === placement.hostId
+        if (sameLocalHost) markOffline(connectionKey(), true)
+        if (!res.queued) {
+          if (!sameLocalHost)
+            toast.warning(
+              t(
+                msg(
+                  "Your message was not sent. Check the connection and try again."
+                )
+              )
+            )
+          if (intent) {
+            await releaseRemoteSubmissionIntent(
+              intent,
+              () => stillCurrent(scope) && uploaded.api === getAPIBaseURL()
+            )
+            if (stillCurrent(scope)) refreshIntents()
+          }
+          return
+        }
       }
-      if (!["queued", "delivered", "running", "finished"].includes(res.status))
+      if (
+        res.status !== "host_offline" &&
+        !["queued", "delivered", "running", "finished"].includes(res.status)
+      )
         return
       const saved = recovery.remember(
         recoveryAttempt,
@@ -845,7 +1022,7 @@ export default function RemoteControlComposer(
         setText("")
         draft.discard()
       }
-      setHostOffline(false)
+      markOffline(connectionKey(), false)
       toast.success(t(msg("Continuing in the cloud")))
       if (res.threadId) threads.setActiveThreadId(res.threadId)
     } catch (error) {
@@ -972,7 +1149,9 @@ export default function RemoteControlComposer(
                 ? "remote-control-ended"
                 : props.remote.query.isError || !props.remote.control()
                   ? "remote-control-unavailable"
-                  : "remote-control-permission-denied"
+                  : sessionClosed()
+                    ? "remote-control-closed"
+                    : "remote-control-permission-denied"
           }
         >
           <span>
@@ -982,21 +1161,40 @@ export default function RemoteControlComposer(
                 ? t(msg("This session has ended or is no longer available."))
                 : props.remote.query.isError || !props.remote.control()
                   ? t(msg("Remote control is unavailable for this session."))
-                  : control().permissionReason === "not_shared"
-                    ? t(
-                        msg(
-                          "The session owner has not shared remote control with you."
+                  : sessionClosed()
+                    ? control().placement.kind === "local"
+                      ? t(
+                          msg(
+                            "This coding session is closed. Reopen it with heyditto on the device to reconnect."
+                          )
                         )
-                      )
-                    : t(msg("Your access to this session has changed."))}
+                      : t(msg("This coding session is closed."))
+                    : control().permissionReason === "not_shared"
+                      ? t(
+                          msg(
+                            "The session owner has not shared remote control with you."
+                          )
+                        )
+                      : t(msg("Your access to this session has changed."))}
           </span>
           <Show when={!props.remote.query.isPending}>
             <button
               type="button"
               class="min-h-11 underline"
-              onClick={() => void props.remote.refetch()}
+              onClick={() =>
+                void (sessionClosed()
+                  ? refreshConnection()
+                  : props.remote.refetch())
+              }
+              disabled={
+                sessionClosed() && connectionCheck()?.key === connectionKey()
+              }
             >
-              <T>Check access</T>
+              {sessionClosed()
+                ? connectionCheck()?.key === connectionKey()
+                  ? t(msg("Checking…"))
+                  : t(msg("Check connection"))
+                : t(msg("Check access"))}
             </button>
           </Show>
         </div>
@@ -1232,23 +1430,65 @@ export default function RemoteControlComposer(
         </div>
       </Show>
 
-      <Show when={canPrompt() && (hostOffline() || (isLocal() && !online()))}>
+      <Show when={canPrompt() && !online()}>
         <div
+          role="status"
           class="mb-2 flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
           data-testid="remote-control-host-offline"
         >
           <span>
-            {t(msg("{{host}} is offline."), {
-              host: placementLabel(control()),
-            })}
+            <Show
+              when={connectionOnline() && connectionNeedsCheck()}
+              fallback={
+                <Show
+                  when={isLocal() && control().host?.online === true}
+                  fallback={t(msg("{{host}} is offline."), {
+                    host: placementLabel(control()),
+                  })}
+                >
+                  <T>This session is disconnected. The device is online.</T>
+                </Show>
+              }
+            >
+              <T>Check this session's connection before sending.</T>
+            </Show>{" "}
+            <Show
+              when={currentMessageAccepted()}
+              fallback={
+                <Show
+                  when={text().trim() || files.count() > 0}
+                  fallback={<T>Reconnect this session before sending.</T>}
+                >
+                  <T>Your message has not been sent.</T>
+                </Show>
+              }
+            >
+              <Show
+                when={acceptedQueueUnconfirmed()}
+                fallback={<T>Your message is queued for this session.</T>}
+              >
+                <T>
+                  Your message was accepted. Check the session before resending.
+                </T>
+              </Show>
+            </Show>
           </span>
+          <button
+            type="button"
+            class="min-h-11 px-2 text-sm font-medium underline disabled:opacity-50"
+            onClick={() => void refreshConnection()}
+            disabled={connectionCheck()?.key === connectionKey()}
+          >
+            {connectionCheck()?.key === connectionKey()
+              ? t(msg("Checking…"))
+              : t(msg("Check connection"))}
+          </button>
           <Show
             when={capsuleId() && control().capabilities.canContinueInCloud}
             fallback={
               <span class="text-muted-foreground">
                 <T>
-                  Teleport this session from the device first to continue it in
-                  the cloud.
+                  Reopen this session with heyditto on the device to reconnect.
                 </T>
               </span>
             }
@@ -1257,7 +1497,10 @@ export default function RemoteControlComposer(
               type="button"
               class="ml-auto rounded-md bg-primary px-2.5 py-1 text-xs font-medium text-primary-foreground disabled:opacity-50"
               disabled={
-                continuing() || files.count() > 0 || unchangedAdmission()
+                continuing() ||
+                files.count() > 0 ||
+                unchangedAdmission() ||
+                hasAcceptedQueue()
               }
               onClick={() => void continueInCloud()}
               data-testid="remote-control-continue-cloud"
