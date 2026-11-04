@@ -260,19 +260,22 @@ export function ComposeProvider(props: { children: JSX.Element }) {
             promptStorage.agentId()
           )
         }
+        // A forwarded message is taken on this visit or not at all: text the
+        // person is typing or editing wins, and an unused forward must never
+        // surface later as a starter in some other draft.
+        const forwarded = initialHydration
+          ? consumeAppendComposerPrefill(
+              user()?.uid ?? "",
+              promptStorage.agentId()
+            )
+          : ""
         if (typed || editing) return
-        // A forwarded message joins a draft already waiting here rather than
-        // being held back by it.
-        const existing = resolved.prompt || message
-        const forwarded =
-          initialHydration && existing
-            ? consumeAppendComposerPrefill(
-                user()?.uid ?? "",
-                promptStorage.agentId()
-              )
-            : ""
+        // It joins a draft already waiting here rather than being held back.
         if (forwarded) {
-          const next = `${existing.trimEnd()}\n\n${forwarded}`
+          const existing = resolved.prompt || message
+          const next = existing
+            ? `${existing.trimEnd()}\n\n${forwarded}`
+            : forwarded
           setLocalMessage(next)
           promptStorage.savePrompt(next)
           return

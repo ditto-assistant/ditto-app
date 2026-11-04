@@ -406,6 +406,46 @@ describe("ComposeProvider graph-scoped drafts", () => {
     ).toBeNull()
   })
 
+  it("drops a forward that arrives while the person is typing, so it never resurfaces as a starter", async () => {
+    const [hydration, setHydration] = createSignal<
+      { prompt: string; updatedAt: number; source: string } | undefined
+    >(undefined)
+    Object.defineProperty(promptStorageMock, "hydration", {
+      configurable: true,
+      get: hydration,
+    })
+    try {
+      const compose = renderComposeProvider()
+      compose().setMessage("typing right now")
+      flush()
+      queueComposerPrefill("user-a", "main", "Forwarded message:\n\nOld", {
+        onBlocked: "append",
+      })
+      setHydration({ prompt: "", updatedAt: 1, source: "local" })
+      flush()
+
+      expect(compose().message()).toBe("typing right now")
+      expect(
+        sessionStorage.getItem("ditto.pendingComposerPrefill:user-a:main")
+      ).toBeNull()
+    } finally {
+      Object.defineProperty(promptStorageMock, "hydration", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      })
+    }
+
+    cleanup()
+    flush()
+    promptStorageMock.hydration = { prompt: "", updatedAt: 1, source: "local" }
+    const later = renderComposeProvider()
+    await waitFor(() => expect(later().message()).toBe(""))
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Forwarded message:\n\nOld"
+    )
+  })
+
   it("keeps an existing draft and discards a blocked report starter", async () => {
     promptStorageMock.hydration = {
       prompt: "My unfinished request",
