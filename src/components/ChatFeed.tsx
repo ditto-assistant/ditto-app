@@ -2687,6 +2687,8 @@ const isPlainCompletedTurn = (memory: Memory | undefined) => {
     memory.interrupted ||
     memory.metadata ||
     memory.messageOrigin ||
+    memory.sourceContext ||
+    memory.source ||
     memory.seedMemories?.length ||
     !memory.input?.length ||
     !memory.output?.length
