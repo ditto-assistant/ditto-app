@@ -45,7 +45,7 @@ export function selectUpdateRelease(
   if (!Array.isArray(release.assets)) throw new Error("Missing desktop release assets")
   const base = `${RELEASE_HOST}/${release.tag_name}`
   const zipName = `Ditto-${match[1]}-mac-arm64.zip`
-  const feedName = "desktop-update.json"
+  const feedName = "latest-mac.yml"
   for (const name of [zipName, feedName]) {
     const assets = release.assets.filter((asset: unknown) =>
       Boolean(asset && typeof asset === "object" && (asset as Record<string, unknown>).name === name)

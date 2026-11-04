@@ -6,7 +6,7 @@ function release(v = "3.30.0") {
   const base = `https://github.com/ditto-assistant/ditto-desktop-releases/releases/download/${tag}`
   return {
     draft: false, prerelease: false, published_at: "2026-11-03T00:00:00Z", tag_name: tag,
-    assets: [`Ditto-${v}-mac-arm64.zip`, "desktop-update.json"].map((name) => ({ name, state: "uploaded", browser_download_url: `${base}/${name}` })),
+    assets: [`Ditto-${v}-mac-arm64.zip`, "latest-mac.yml"].map((name) => ({ name, state: "uploaded", browser_download_url: `${base}/${name}` })),
   }
 }
 

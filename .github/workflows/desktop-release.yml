@@ -79,6 +79,12 @@ jobs:
             echo "tag=desktop-v$version-$sha"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Refuse unsigned stable releases
+        if: ${{ !inputs.signed && !inputs.prerelease }}
+        run: |
+          echo "::error::Unsigned builds must remain prereleases and must never be distributed as updates."
+          exit 1
+
       - name: Prepare notarization key
         if: ${{ inputs.signed }}
         env:
@@ -120,6 +126,12 @@ jobs:
           shasum -a 256 Ditto-*-mac-arm64.dmg Ditto-*-mac-arm64.zip > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Generate stable update metadata
+        if: ${{ inputs.signed && !inputs.prerelease }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: node scripts/desktop-update-metadata.mjs "$VERSION" "release/desktop/Ditto-$VERSION-mac-arm64.zip" release/desktop/latest-mac.yml
+
       - name: Packaged default-deny smoke
         run: |
           DITTO_DESKTOP_EXECUTABLE="$PWD/release/desktop/mac-arm64/Ditto.app/Contents/MacOS/Ditto" \
@@ -133,6 +145,7 @@ jobs:
             release/desktop/Ditto-*-mac-arm64.dmg
             release/desktop/Ditto-*-mac-arm64.zip
             release/desktop/SHA256SUMS.txt
+            release/desktop/latest-mac.yml
           retention-days: 14
 
       - name: Create draft release on the download host
@@ -147,8 +160,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "$GH_TOKEN" ]; then
-            echo "::warning::DESKTOP_RELEASES_TOKEN is not configured; artifacts are only on this run."
-            exit 0
+            echo "::error::DESKTOP_RELEASES_TOKEN is not configured; no draft release was created."
+            exit 1
           fi
           notes="$RUNNER_TEMP/notes.md"
           {
@@ -163,8 +176,10 @@ jobs:
           # The tag is created on the host repo's main when the draft is published.
           flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
           [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
+          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/SHA256SUMS.txt)
+          if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
+            assets+=(release/desktop/latest-mac.yml)
+          fi
           gh release create "$TAG" -R ditto-assistant/ditto-desktop-releases "${flags[@]}" \
-            release/desktop/Ditto-*-mac-arm64.dmg \
-            release/desktop/Ditto-*-mac-arm64.zip \
-            release/desktop/SHA256SUMS.txt
+            "${assets[@]}"
           echo "Draft release $TAG created on ditto-assistant/ditto-desktop-releases" >> "$GITHUB_STEP_SUMMARY"
