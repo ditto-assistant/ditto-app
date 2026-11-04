@@ -7,6 +7,12 @@
  * milliseconds (one simulated round trip, requests in parallel as over
  * HTTP/2), and is kept in sessionStorage so a reload keeps it.
  *
+ * `?simSlow=<path substring>:<ms>[,<substring>:<ms>…]` adds an extra delay to
+ * only the requests whose path contains the substring (a trailing `$` matches
+ * the end of the path instead; kept in sessionStorage
+ * like `simLatency`), so a probe can hold one response — the chat list, say —
+ * and see what else waits on it.
+ *
  * Every mocked request is recorded on `window.__dittoSimRequests` with its
  * start and end on the `performance.now()` clock, so a probe can read the
  * order and overlap of the requests a cold load makes.
@@ -53,6 +59,54 @@ function readLatency(): number {
 
 let cached: number | undefined
 
+const SLOW_STORAGE_KEY = "ditto.simulator.slowPaths"
+
+type SlowPath = { match: string; ms: number }
+
+function parseSlowPaths(raw: string | null): SlowPath[] | undefined {
+  if (raw === null) return undefined
+  const rules: SlowPath[] = []
+  for (const part of raw.split(",")) {
+    const at = part.lastIndexOf(":")
+    if (at <= 0) continue
+    const match = part.slice(0, at).trim()
+    const ms = Number(part.slice(at + 1))
+    if (match && Number.isFinite(ms) && ms > 0)
+      rules.push({ match, ms: Math.min(ms, MAX_LATENCY_MS * 3) })
+  }
+  return rules
+}
+
+function readSlowPaths(): SlowPath[] {
+  if (typeof window === "undefined") return []
+  const raw = new URLSearchParams(window.location.search).get("simSlow")
+  try {
+    if (raw !== null) {
+      window.sessionStorage.setItem(SLOW_STORAGE_KEY, raw)
+      return parseSlowPaths(raw) ?? []
+    }
+    return parseSlowPaths(window.sessionStorage.getItem(SLOW_STORAGE_KEY)) ?? []
+  } catch {
+    return parseSlowPaths(raw) ?? []
+  }
+}
+
+let cachedSlow: SlowPath[] | undefined
+
+/** Extra delay for one request path from `?simSlow=` (0 when none match). */
+export function simulatorSlowPathMs(path: string): number {
+  cachedSlow ??= readSlowPaths()
+  let ms = 0
+  const bare = path.split("?")[0]
+  for (const rule of cachedSlow) {
+    const hit = rule.match.endsWith("$")
+      ? bare.endsWith(rule.match.slice(0, -1))
+      : path.includes(rule.match)
+    if (hit) ms = Math.max(ms, rule.ms)
+  }
+  return ms
+}
+
 export function simulatorLatencyMs(): number {
   if (cached === undefined) cached = readLatency()
   return cached
@@ -61,6 +115,7 @@ export function simulatorLatencyMs(): number {
 /** Test-only: re-read the latency after changing location/sessionStorage. */
 export function resetSimulatorLatencyCache(): void {
   cached = undefined
+  cachedSlow = undefined
 }
 
 /** Start recording one mocked request (the start of its round trip). */
@@ -82,7 +137,8 @@ export function beginSimulatorRequest(
 export async function finishSimulatorRequest(
   record: SimulatorRequestRecord | undefined
 ): Promise<void> {
-  const latency = simulatorLatencyMs()
+  const latency =
+    simulatorLatencyMs() + (record ? simulatorSlowPathMs(record.path) : 0)
   if (latency > 0)
     await new Promise<void>((resolve) => setTimeout(resolve, latency))
   if (record) record.end = performance.now()

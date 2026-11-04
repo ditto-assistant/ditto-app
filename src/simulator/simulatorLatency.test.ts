@@ -1,0 +1,44 @@
+import { afterEach, describe, expect, it } from "vitest"
+import {
+  resetSimulatorLatencyCache,
+  simulatorSlowPathMs,
+} from "@/simulator/simulatorLatency"
+
+function setSearch(search: string) {
+  window.history.replaceState({}, "", `/${search}`)
+  resetSimulatorLatencyCache()
+}
+
+afterEach(() => {
+  window.sessionStorage.clear()
+  setSearch("")
+})
+
+describe("simulatorSlowPathMs", () => {
+  it("holds only paths containing a listed substring", () => {
+    setSearch("?simSlow=/chat-sidebar:8000,/api/v5/features:200")
+    expect(simulatorSlowPathMs("/api/v3/users/u/chat-sidebar?kg=")).toBe(8000)
+    expect(simulatorSlowPathMs("/api/v5/features")).toBe(200)
+    expect(simulatorSlowPathMs("/api/v5/companies")).toBe(0)
+  })
+
+  it("anchors a rule ending in $ to the end of the path, ignoring the query", () => {
+    setSearch("?simSlow=/api/v2/users/u$:500")
+    expect(simulatorSlowPathMs("/api/v2/users/u?x=1")).toBe(500)
+    expect(simulatorSlowPathMs("/api/v2/users/u/conversations")).toBe(0)
+  })
+
+  it("keeps the rules across a reload through sessionStorage", () => {
+    setSearch("?simSlow=/chat-sidebar:900")
+    // The first lookup on the page reads the query and stores it.
+    expect(simulatorSlowPathMs("/api/v3/users/u/chat-sidebar")).toBe(900)
+    setSearch("")
+    expect(simulatorSlowPathMs("/api/v3/users/u/chat-sidebar")).toBe(900)
+  })
+
+  it("ignores malformed rules", () => {
+    setSearch("?simSlow=nocolon,:5,/x:-1,/y:abc")
+    expect(simulatorSlowPathMs("/x")).toBe(0)
+    expect(simulatorSlowPathMs("/y")).toBe(0)
+  })
+})
