@@ -327,6 +327,37 @@ const viewTurnParts = (raw: unknown, i: number): ContentV2[] => {
   ]
 }
 
+/**
+ * DITTO-1229: a reply that ends on a show_* call the backend refused, with no
+ * repaired card and no prose after it. The result is the backend's refusal
+ * (pkg/api/v2/chatv2-views.go refusedViewResult): the model-facing repair
+ * error and the turn's error reference.
+ */
+export const SIM_REFUSED_VIEW_REF = "sim1229refusedviewref"
+const refusedViewParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-view-refused-call",
+      name: "show_table",
+      args: JSON.stringify({ columns: [], rows: [] }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-view-refused-call",
+      output: JSON.stringify({
+        error:
+          "show_table was not shown: columns is empty; give at least one. Fix it and call show_table again, or answer in prose.",
+        ref: SIM_REFUSED_VIEW_REF,
+      }),
+    },
+  },
+]
+
 /** The workflow proposal card's tool call and result, under a call id. */
 export const workflowProposalPartsFor = (callId: string): ContentV2[] => [
   {
@@ -556,6 +587,16 @@ export const simulatorSessions: Session[] = [
     metadata: null,
     createdAt: "2026-04-30T01:27:00.000Z",
     updatedAt: "2026-04-30T01:27:00.000Z",
+  },
+  {
+    id: "sim-view-refused",
+    type: "chat",
+    title: "Refused View QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:28:00.000Z",
+    updatedAt: "2026-04-30T01:28:00.000Z",
   },
   {
     id: "sim-workflow-edit",
@@ -1342,6 +1383,17 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         )
       )
       .reverse(),
+  ],
+  [
+    "sim-view-refused",
+    [
+      makeSimulatorPartsMemory(
+        "sim-view-refused-memory",
+        [makeText("Put my flight options in a table.")],
+        refusedViewParts,
+        "2026-04-30T01:28:10.000Z"
+      ),
+    ],
   ],
   [
     "sim-workflow-edit",
