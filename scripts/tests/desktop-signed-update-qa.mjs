@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
+import { randomUUID } from "node:crypto"
 import {
   createReadStream,
   existsSync,
@@ -14,14 +15,19 @@ if (!dir) throw new Error("Missing isolated QA directory")
 const events = join(dir, "events.jsonl")
 const tag = "desktop-v1.0.1-123456789"
 const base = `http://127.0.0.1:39784/download/${tag}`
-let corrupt = true
-let fixtureLoads = []
+let artifact = "corrupt"
+const fixtureLoads = []
+const fixtureToken = randomUUID()
+let firstFixture = true
 const server = createServer((req, res) => {
   if (req.url === "/") {
     res.writeHead(200, { "Content-Type": "text/html" })
+    const seed = firstFixture
+    firstFixture = false
     res.end(`<!doctype html><title>Isolated updater QA</title><script>
-      if (!localStorage.getItem('draft')) { localStorage.setItem('draft','unsent fixture text'); localStorage.setItem('session','fixture session'); }
-      fetch('/fixture?draft='+encodeURIComponent(localStorage.getItem('draft'))+'&session='+encodeURIComponent(localStorage.getItem('session')))
+      if (${seed}) { localStorage.setItem('draft', ${JSON.stringify(fixtureToken)}); localStorage.setItem('session', ${JSON.stringify(fixtureToken)}); }
+      const found=localStorage.getItem('draft') !== null;
+      fetch('/fixture?found='+found+'&draft='+encodeURIComponent(localStorage.getItem('draft'))+'&session='+encodeURIComponent(localStorage.getItem('session')))
     </script>`)
   } else if (req.url?.startsWith("/fixture?")) {
     fixtureLoads.push(req.url)
@@ -42,12 +48,26 @@ const server = createServer((req, res) => {
       })
     )
   } else if (req.url?.startsWith(`/download/${tag}/latest-mac.yml`)) {
-    res.end(readFileSync(join(dir, "latest-mac.yml")))
+    res.end(
+      readFileSync(
+        join(
+          dir,
+          artifact === "adhoc" ? "adhoc/latest-mac.yml" : "latest-mac.yml"
+        )
+      )
+    )
   } else if (
     req.url?.startsWith(`/download/${tag}/Ditto-1.0.1-mac-arm64.zip`)
   ) {
-    if (corrupt) return res.end("tampered test fixture")
-    createReadStream(join(dir, "Ditto-1.0.1-mac-arm64.zip")).pipe(res)
+    if (artifact === "corrupt") return res.end("tampered test fixture")
+    createReadStream(
+      join(
+        dir,
+        artifact === "adhoc"
+          ? "adhoc/Ditto-1.0.1-mac-arm64.zip"
+          : "Ditto-1.0.1-mac-arm64.zip"
+      )
+    ).pipe(res)
   } else {
     res.writeHead(404)
     res.end()
@@ -77,16 +97,16 @@ const waitFor = async (name, fn, timeout = 180_000) => {
 const start = () =>
   spawn(join(dir, "Ditto.app/Contents/MacOS/Ditto"), [], {
     env: {
-    PATH: process.env.PATH,
-    HOME: process.env.HOME,
-    TMPDIR: process.env.TMPDIR,
-    USER: process.env.USER,
-    LOGNAME: process.env.LOGNAME,
+      PATH: process.env.PATH,
+      HOME: process.env.HOME,
+      TMPDIR: process.env.TMPDIR,
+      USER: process.env.USER,
+      LOGNAME: process.env.LOGNAME,
       DITTO_UPDATE_QA_DIR: dir,
       DITTO_DESKTOP_USER_DATA_DIR: join(dir, "profile"),
       DITTO_DESKTOP_URL: "http://127.0.0.1:39784/",
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: "ignore",
   })
 let child
 try {
@@ -111,7 +131,22 @@ try {
     !readEvents().some((e) => e.event === "Update ready"),
     "tampered update became ready"
   )
-  corrupt = false
+  artifact = "adhoc"
+  writeFileSync(join(dir, "retry"), "yes")
+  await waitFor(
+    "ad-hoc signature rejection",
+    () =>
+      readEvents().filter(
+        (e) => e.event === "Couldn’t download or verify the update"
+      ).length >= 2,
+    300_000
+  )
+  assert.equal(firstExit, null, "untrusted signature interrupted the app")
+  assert(
+    !readEvents().some((e) => e.event === "Update ready"),
+    "untrusted signature became ready"
+  )
+  artifact = "valid"
   writeFileSync(join(dir, "retry"), "yes")
   await waitFor(
     "native update staging",
@@ -126,6 +161,15 @@ try {
     firstExit.code,
     0,
     `unexpected app exit: ${JSON.stringify(firstExit)}`
+  )
+  const startsBeforeReopen = readEvents().filter(
+    (e) => e.event === "started"
+  ).length
+  await new Promise((resolve) => setTimeout(resolve, 10_000))
+  assert.equal(
+    readEvents().filter((e) => e.event === "started").length,
+    startsBeforeReopen,
+    "updater relaunched without user action"
   )
   const plist = join(dir, "Ditto.app/Contents/Info.plist")
   const installedVersion = () =>
@@ -144,14 +188,16 @@ try {
     readEvents().some((e) => e.event === "started" && e.version === "1.0.1")
   )
   await waitFor("fixture reload", () => fixtureLoads.length >= 2)
-  assert(
-    fixtureLoads
-      .at(-1)
-      .includes("draft=unsent%20fixture%20text&session=fixture%20session"),
-    "fixture storage was not preserved"
+  const params = new URL(fixtureLoads.at(-1), "http://127.0.0.1").searchParams
+  assert.equal(
+    params.get("found"),
+    "true",
+    "fixture draft was missing after upgrade"
   )
+  assert.equal(params.get("draft"), fixtureToken, "fixture draft changed")
+  assert.equal(params.get("session"), fixtureToken, "fixture session changed")
   console.log(
-    "Signed QA 1.0.0 -> 1.0.1: consent gated, tampered ZIP rejected, retry succeeded, no forced quit, update installed on normal quit, isolated fixture storage survived."
+    "Signed QA 1.0.0 -> 1.0.1: consent gated, tampered ZIP and ad-hoc signature rejected, retry succeeded, no automatic relaunch, update installed on normal quit, isolated fixture storage survived."
   )
 } finally {
   if (child && child.exitCode === null) child.kill("SIGTERM")
