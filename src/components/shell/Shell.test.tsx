@@ -1868,7 +1868,7 @@ describe("Shell desktop sidebar", () => {
       screen.getByRole("tablist", { name: "Settings sections" })
     )
     expect(
-      within(pane).getByRole("button", { name: "Back to app" })
+      within(pane).getByRole("button", { name: "Back to Chats" })
     ).toBeVisible()
     expect(expectDesktopLauncher()).toBeVisible()
     expect(
@@ -3157,7 +3157,7 @@ describe("Shell desktop sidebar", () => {
   })
 
   it.each(["ai", "connections"])(
-    "titles the desktop %s panel Customize and offers the way back to the agents",
+    "titles the desktop %s panel Customize and offers the way back to the chat",
     async (surface) => {
       setMainSurface(surface)
       flush()
@@ -3168,11 +3168,20 @@ describe("Shell desktop sidebar", () => {
       expect(pane).toHaveAccessibleName("Customize")
       expect(within(pane).queryByRole("list", { name: "Agents" })).toBeNull()
       expectDesktopLauncher()
+      // Customize leaves the way Settings does: back to the chat (or page) it
+      // was opened from, named the same in the panel and the top bar
+      // (ditto-app#2962).
+      expect(
+        within(pane).queryByRole("button", { name: "Back to agents" })
+      ).toBeNull()
+      const header = document.querySelector<HTMLElement>(".shell-header")!
+      expect(
+        within(header).getByRole("button", { name: "Back to Chats" })
+      ).toBeVisible()
       await fireEvent.click(
-        within(pane).getByRole("button", { name: "Back to agents" })
+        within(pane).getByRole("button", { name: "Back to Chats" })
       )
-      // Back to the chat that was open, like the old Chats destination.
-      expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+      expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
       expect(screen.getByRole("main")).toHaveTextContent("Configuration canvas")
       expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
       expect(screen.getByText("Compact memory selector")).toBeVisible()
@@ -3344,10 +3353,15 @@ describe("Shell desktop sidebar", () => {
       await fireEvent.click(item)
     }
     expect(mocks.openSettings).toHaveBeenCalledWith("keyboard")
+    // The header's back control leaves Settings for the chat it was opened
+    // from rather than stepping back to Account (ditto-app#2962).
+    expect(
+      within(header).queryByRole("button", { name: "Back to Account" })
+    ).toBeNull()
     await fireEvent.click(
-      within(header).getByRole("button", { name: "Back to Account" })
+      within(header).getByRole("button", { name: "Back to Chats" })
     )
-    expect(mocks.openSettings).toHaveBeenCalledWith("general")
+    expect(mocks.returnFromSettings).toHaveBeenCalled()
   })
 
   it.each([

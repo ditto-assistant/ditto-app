@@ -1634,12 +1634,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             {/* Belt-and-suspenders boundary matching the sibling surfaces:
                 LazyShow provides the inner Settings boundary, but nothing else
                 stands between SettingsSurface and the app-wide AppSkeleton. */}
+            <SettingsEscapeHotkey />
             <Loading fallback={<SettingsSkeleton />}>
               <AccountSurface settingsSurface={<SettingsSurface />} />
             </Loading>
           </Match>
 
           <Match when={showConfiguration()}>
+            <SettingsEscapeHotkey />
             <Loading fallback={<SettingsSkeleton />}>
               <section
                 class="depth-surface settings-surface"
@@ -2073,18 +2075,14 @@ export default ChatFeed
 // Subcomponents
 // ============================================================================
 
-const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
-  const t = useT()
+/**
+ * Escape leaves Settings and Customize for the chat they were opened from.
+ * Mounted beside the whole surface, not inside the section content, so it
+ * also works on Settings → Account, which renders no section content
+ * (ditto-app#2962).
+ */
+const SettingsEscapeHotkey: Component = () => {
   const modal = useModal()
-
-  const closeSettingsSurface = (entry: string) => {
-    track("settings", {
-      action: "close",
-      context: "surface",
-      entry,
-    })
-    returnFromSettings()
-  }
 
   const hasOpenModal = () =>
     Object.values(ModalId).some((id) => modal.getModalState(id))
@@ -2096,7 +2094,12 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
         return
       }
       event.preventDefault()
-      closeSettingsSurface("keyboard_escape")
+      track("settings", {
+        action: "close",
+        context: "surface",
+        entry: "keyboard_escape",
+      })
+      returnFromSettings()
     },
     {
       ignoreInputs: false,
@@ -2104,6 +2107,12 @@ const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
       stopPropagation: false,
     }
   )
+
+  return null
+}
+
+const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
+  const t = useT()
 
   return (
     <section
