@@ -148,8 +148,8 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
-import { notifyError } from "@/lib/errors"
-import { isConnectorSendRejected } from "@/types/errors"
+import { notifyError, toUserFacingError } from "@/lib/errors"
+import { getErrorCode, isConnectorSendRejected } from "@/types/errors"
 import {
   GROUPME_MESSAGE_CHARACTERS,
   groupMeMessageParts,
@@ -3370,6 +3370,9 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
   const [whatsAppBackfill, setWhatsAppBackfill] = createSignal<
     "idle" | "loading" | "available" | "unavailable" | "error"
   >("idle")
+  const [whatsAppBackfillFailure, setWhatsAppBackfillFailure] = createSignal<
+    { syncing: boolean; message: string; ref?: string } | undefined
+  >()
   let attemptedWhatsAppThread = ""
   const requestWhatsAppHistory = async () => {
     const sessionID = props.session.id
@@ -3379,6 +3382,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     const result = await backfillWhatsAppThread(sessionID, threadID)
     if (props.session.id !== sessionID) return
     if (result.err) {
+      // A sync already running is an expected refusal with its own copy; any
+      // other failure keeps the generic one. Both show the reference.
+      const failure = toUserFacingError(result.err, t)
+      setWhatsAppBackfillFailure({
+        syncing: getErrorCode(result.err) === "connection_sync_running",
+        message: failure.message,
+        ref: failure.referenceId,
+      })
       setWhatsAppBackfill("error")
       return
     }
@@ -3396,6 +3407,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       if (key !== whatsAppHistoryThread) {
         whatsAppHistoryThread = key
         setWhatsAppBackfill("idle")
+        setWhatsAppBackfillFailure(undefined)
       }
     }
   )
@@ -4868,8 +4880,25 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               fallback={
                 <p>
                   {whatsAppBackfill() === "error"
-                    ? "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
+                    ? whatsAppBackfillFailure()?.syncing
+                      ? whatsAppBackfillFailure()?.message
+                      : "Couldn’t ask your WhatsApp phone for this chat’s history. Keep it online and try again."
                     : "This chat is listed by WhatsApp, but no messages have arrived. WhatsApp may not provide messages from before this connection. You can try again while your phone is online."}
+                  <Show
+                    when={
+                      whatsAppBackfill() === "error" &&
+                      whatsAppBackfillFailure()?.ref
+                    }
+                  >
+                    {(ref) => (
+                      <>
+                        {" "}
+                        <span class="connector-history-ref">
+                          {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                        </span>
+                      </>
+                    )}
+                  </Show>
                 </p>
               }
             >

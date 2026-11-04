@@ -516,6 +516,69 @@ function classify(
       reportable: false,
     }
   }
+  // A connected chat app mid-lifecycle (DITTO-1228). These 409s protect the
+  // connection on purpose; each clears on its own, so the copy says to wait
+  // rather than "something changed" (the generic 409 below).
+  if (code === "connection_sync_running") {
+    return {
+      title: t(msg("This connection is already syncing")),
+      message: t(msg("Try again in a moment, once the sync finishes.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connection_busy") {
+    return {
+      title: t(msg("This connection is reconnecting")),
+      message: t(
+        msg(
+          "It's reconnecting or disconnecting right now. Try again in a moment."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_in_progress") {
+    return {
+      title: t(msg("Still sending your message")),
+      message: t(msg("Wait a moment before sending it again.")),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "send_receipt_pending") {
+    return {
+      title: t(msg("Your message may already be sent")),
+      message: t(
+        msg(
+          "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+        )
+      ),
+      action: "wait",
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_send_rejected") {
+    return {
+      title: t(msg("Nothing was sent")),
+      message: t(msg("The chat app didn't accept the message. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
+  if (code === "connector_delete_rejected") {
+    return {
+      title: t(msg("The delete didn't go through")),
+      message: t(msg("The chat app didn't accept it. Try again.")),
+      retryable: true,
+      reportable: false,
+    }
+  }
   // Moving a conversation to a new chat. Each refusal says why and, where
   // there is one, what makes it possible.
   if (code === "move_busy") {

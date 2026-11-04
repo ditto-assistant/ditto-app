@@ -550,3 +550,58 @@ describe("chat app connect refusals", () => {
     expect(ue.message).not.toMatch(/HTTP 422/)
   })
 })
+
+// DITTO-1228: the 409s a connected chat or a conversation move hits on
+// purpose say what is happening and to wait, carry the ref, and are not
+// offered as a bug report. An unexpected 409 keeps the generic copy.
+describe("expected conflicts", () => {
+  const conflict = (code: string | undefined, message: string) =>
+    parseDittoErrorResponse(
+      ...response(
+        409,
+        {
+          message,
+          ...(code ? { code, action: "wait" } : {}),
+          status: 409,
+          ref: `ref-${code ?? "none"}`,
+        },
+        { "Request-Id": `ref-${code ?? "none"}` }
+      )
+    )
+
+  it.each([
+    [
+      "connection_sync_running",
+      "This connection is already syncing",
+      "once the sync finishes",
+    ],
+    [
+      "connection_busy",
+      "This connection is reconnecting",
+      "reconnecting or disconnecting",
+    ],
+    ["send_in_progress", "Still sending your message", "Wait a moment"],
+    [
+      "send_receipt_pending",
+      "Your message may already be sent",
+      "confirmation hasn't arrived",
+    ],
+    ["move_busy", "Ditto is still replying", "once the reply has finished"],
+  ])("%s explains the wait", (code, title, text) => {
+    const ue = toUserFacingError(conflict(code, "chatconnect: " + RAW))
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(text)
+    expect(ue.message).not.toContain("chatconnect")
+    expect(ue.action).toBe("wait")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+    expect(ue.referenceId).toBe(`ref-${code}`)
+  })
+
+  it("keeps the generic copy for a 409 without a known code", () => {
+    const ue = toUserFacingError(conflict(undefined, RAW))
+    expect(ue.title).toBe("That changed while you were working")
+    expect(ue.message).toBe("Refresh and try again.")
+    expect(ue.referenceId).toBe("ref-none")
+  })
+})

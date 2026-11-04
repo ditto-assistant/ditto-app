@@ -18,6 +18,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ConnectorMessagesPage } from "@/api/connectors"
 import { toast } from "@/lib/toast"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
   publishChatSocketCapabilities,
@@ -319,6 +320,40 @@ describe("useConnectorMessages send", () => {
     result.send("Retained draft")
     await waitFor(() => expect(onSendError).toHaveBeenCalledOnce())
     expect(toast.error).not.toHaveBeenCalled()
+    cleanup()
+    queryClient.clear()
+  })
+
+  // DITTO-1228: a send refused because the connection is reconnecting says
+  // so, with its reference, instead of the error's own text.
+  it("explains a busy connection on send and shows the reference", async () => {
+    mocks.sendConnectorMessage.mockResolvedValue({
+      err: parseDittoErrorResponse(
+        { status: 409, headers: new Headers() } as unknown as Response,
+        JSON.stringify({
+          message: "chatconnect: this connection is reconnecting",
+          code: "connection_busy",
+          action: "wait",
+          status: 409,
+          ref: "dbcfo9nrfp5k9lmrcjhg",
+        })
+      ),
+    })
+    vi.mocked(toast.error).mockClear()
+    const { result, cleanup } = renderHook(
+      () => useConnectorMessages(() => "thread-A"),
+      { wrapper }
+    )
+    result.send("hello")
+    await waitFor(() => expect(toast.error).toHaveBeenCalled())
+    const [title, options] = vi.mocked(toast.error).mock.lastCall ?? []
+    expect(title).toBe("Couldn't send message")
+    const description = String(
+      (options as { description?: unknown } | undefined)?.description
+    )
+    expect(description).toContain("reconnecting or disconnecting")
+    expect(description).toContain("Reference: dbcfo9nrfp5k9lmrcjhg")
+    expect(description).not.toContain("chatconnect")
     cleanup()
     queryClient.clear()
   })
