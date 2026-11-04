@@ -34,6 +34,10 @@ import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
 } from "@/components/apps/GoogleWorkspaceBundle"
+import {
+  describeGoogleWorkspace,
+  isGoogleWorkspaceConnected,
+} from "@/components/apps/googleWorkspace"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { userAvatarSrc } from "@/lib/userAvatar"
@@ -136,28 +140,16 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   )
   const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
-  const workspaceConnectedCount = () =>
-    workspace.summary().connectedSlugs.length
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
-    return workspaceConnectedCount() > 0 ? "connected" : "available"
+    return isGoogleWorkspaceConnected(workspace.summary())
+      ? "connected"
+      : "available"
   }
-  const workspaceSummary = (): string => {
-    if (workspace.isError())
-      return t(msg("Ditto couldn't check these connections. Open to retry."))
-    if (workspace.summary().needsAttention)
-      return t(msg("One or more Google services need their access reviewed."))
-    const connected = workspaceConnectedCount()
-    if (connected === 0)
-      return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
-    const total = workspace.summary().apps.length
-    const account = workspace.summary().accounts[0]
-    const connectedPart = t(msg("{{connected}} of {{total}} services"), {
-      connected,
-      total,
+  const workspaceSummary = (): string =>
+    describeGoogleWorkspace(workspace.summary(), t, {
+      isError: workspace.isError(),
     })
-    return account ? `${connectedPart} · ${account}` : connectedPart
-  }
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
   // After a Google app connects through the catalog, offer to retire the
@@ -269,7 +261,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         description: workspaceSummary(),
         categories: ["Productivity", "Communication"],
         icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
-        connected: workspaceConnectedCount() > 0,
+        connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
         attentionCountedInCatalog: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),

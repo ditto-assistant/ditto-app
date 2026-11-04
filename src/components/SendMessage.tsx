@@ -3132,6 +3132,10 @@ export default function SendMessage(props: SendMessageProps) {
     // Where a code task works is part of the task, not an option behind a
     // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
+    // On a phone the context chips are the composer's own action row, beside
+    // Add (DITTO-2180), so they are always there. Their panel carries the
+    // summary chip too, which is why a phone never shows the summary preview.
+    if (!isDesktopViewport()) return "context"
     return composerHasText() ||
       isTextareaFocused() ||
       isContextFocused() ||
@@ -5851,6 +5855,55 @@ export default function SendMessage(props: SendMessageProps) {
     updateComposerWidth()
     return () => observer.disconnect()
   })
+  // A growing draft rises over the bottom of the feed instead of shrinking it
+  // (DITTO-2180): the phone stylesheet lifts the command region by this much
+  // and adds it to the feed's bottom reserve, so .messages-scroll-view keeps
+  // its clientHeight and the latest row still ends above the composer. The
+  // observer only fires when the field changes height (a new line), never
+  // per keystroke.
+  const publishComposerGrowth = (textarea: HTMLTextAreaElement) => {
+    const feed = textarea.closest<HTMLElement>(".chat-feed-container")
+    if (!feed) return
+    const rest = Number.parseFloat(getComputedStyle(textarea).minHeight) || 0
+    const growth = `${Math.max(0, Math.round(textarea.offsetHeight - rest))}px`
+    if (feed.style.getPropertyValue("--composer-growth") !== growth)
+      feed.style.setProperty("--composer-growth", growth)
+  }
+  // The usage card replaces the textarea without unmounting SendMessage.
+  createEffect(showUsageLimitCard, (blocked) => {
+    if (blocked) setComposerFieldElement(undefined)
+  })
+  createEffect(
+    () => [composerFieldElement(), showUsageLimitCard()] as const,
+    ([textarea, blocked]) => {
+      const feed = textarea?.closest<HTMLElement>(".chat-feed-container")
+      if (!textarea || !feed || blocked) return
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => {
+              if (!isDesktopViewport()) publishComposerGrowth(textarea)
+            })
+      observer?.observe(textarea)
+      return () => {
+        observer?.disconnect()
+        feed.style.removeProperty("--composer-growth")
+      }
+    }
+  )
+  // The observer alone is a frame late for the feed: the scroll controller's
+  // own observer sees the shrunken feed first and re-anchors a held turn
+  // (27px on a Pixel). Publishing as the draft changes, before that frame's
+  // layout, means the feed never changes size at all. Only a phone lifts the
+  // region, so a desktop skips the forced layout.
+  createEffect(
+    () =>
+      [composerFieldElement(), composerText(), showUsageLimitCard()] as const,
+    ([textarea, , blocked]) => {
+      if (textarea && !blocked && !isDesktopViewport())
+        publishComposerGrowth(textarea)
+    }
+  )
 
   // Code mode's start view: the prompt starts a code task in the picked
   // workspace instead of a chat turn. Mentions travel as structured context,
@@ -8327,10 +8380,15 @@ export default function SendMessage(props: SendMessageProps) {
   )
 
   // Auto-resize when message changes (debounced)
+  // The stylesheet's max-height is the cap (200px on desktop, a third of the
+  // viewport on a phone), so the hook writes the content height uncapped.
   useAutoResizeTextarea(() => textAreaRef, {
-    value: composerText(),
-    maxHeight: 200,
+    value: composerText,
+    maxHeight: Number.POSITIVE_INFINITY,
     debounceMs: 100,
+    onResize: (textarea) => {
+      if (!isDesktopViewport()) publishComposerGrowth(textarea)
+    },
   })
 
   const shouldAutoFocusTextarea = () =>
@@ -9728,6 +9786,9 @@ export default function SendMessage(props: SendMessageProps) {
                   // is state-dependent (queue, streaming, shell variant), so it
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
+                  // One row at rest where field-sizing is missing (WebKit
+                  // before 26); the default two rows would rest taller.
+                  rows={1}
                   // The placeholder is state-dependent, so it cannot be the
                   // accessible name either — and a placeholder is not a label:
                   // it disappears the moment there is text to read it against.
