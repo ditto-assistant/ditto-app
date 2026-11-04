@@ -51,6 +51,15 @@ type OwnerAction =
   | { kind: "answer"; promptId: string; value: string }
   | { kind: "grant" | "revoke"; granteeUid: string }
 
+/**
+ * The backend's definitive "this session ended, or is not yours to reach"
+ * answer (404 `session_not_found`). Polling it again cannot change it, so the
+ * hook stops; "Check access" can still ask once by hand (DITTO-1222).
+ */
+export function isRemoteSessionGone(error: unknown): boolean {
+  return getErrorCode(error) === "session_not_found"
+}
+
 // Persisted capability snapshots must never authorize a newly opened app.
 const remoteScopeRuntime = crypto.randomUUID()
 let remoteScopeGeneration = 0
@@ -106,19 +115,32 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
       queryFn: async ({ signal }) => {
         if (!captured) throw new Error("Remote session is unavailable")
         const observedDenial = denialRevision
-        const control = await getRemoteSessionControl(
-          captured,
-          captured.user,
-          signal
-        )
+        let control: RemoteSessionControl
+        try {
+          control = await getRemoteSessionControl(
+            captured,
+            captured.user,
+            signal
+          )
+        } catch (error) {
+          // A gone session is a stale row in the session directory: refresh
+          // the list so it can drop out instead of offering a dead target.
+          if (isRemoteSessionGone(error) && isCurrent(captured))
+            void queryClient.invalidateQueries({
+              queryKey: ["remoteSessionDirectory"],
+            })
+          throw error
+        }
         // A GET begun before a rejected send cannot restore its old permission.
         if (isCurrent(captured) && observedDenial === denialRevision)
           setDeniedScope(null)
         return { generation: captured.generation, control }
       },
-      refetchInterval: 15_000,
+      refetchInterval: (q: { state: { error: unknown } }) =>
+        isRemoteSessionGone(q.state.error) ? false : 15_000,
       staleTime: 5_000,
-      retry: 1,
+      retry: (failureCount: number, error: unknown) =>
+        !isRemoteSessionGone(error) && failureCount < 1,
     }
   })
   const control = createMemo<RemoteSessionControl | undefined>(() => {
@@ -344,6 +366,8 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
     isCurrent,
     query,
     control,
+    /** The current session ended or is no longer reachable; polling stopped. */
+    gone: () => !!scope() && query.isError && isRemoteSessionGone(query.error),
     catalog,
     grantsQuery,
     grants,
