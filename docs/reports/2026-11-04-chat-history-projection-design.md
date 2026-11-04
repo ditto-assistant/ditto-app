@@ -1,0 +1,95 @@
+# Chat history projection: exploration
+
+Status: proposed; no storage migration or production behavior is implemented.
+
+## Goal and observed constraints
+
+Prioritize opening the newest turns on mobile. Request older pages as the reader
+approaches them, and defer bulky tool details until requested. The lightweight
+feed is a presentation view: canonical history, agent context, memory retrieval,
+exports, and full detail access must retain the complete data.
+
+The conversations endpoint currently returns `input` and `output` arrays in
+five-turn pages. The output array mixes assistant text, tool activity, images,
+and interactive cards. A `tool_result` can be the actual answer or a card, not
+just an expandable log. Code Mode can emit multiple separate approval results
+with synthetic IDs, and the client depends on backend-authored provenance;
+inferring approval safety from a script or tool name is insufficient. The
+renderer also accepts nested or encoded structured results and older shapes.
+
+The endpoint currently opens the whole encrypted output column before
+constructing the response. Filtering after that point can reduce transferred
+bytes and client work, but does not eliminate the full database read or
+decryption. A genuinely cheaper backend read requires independently readable
+storage or a maintained projection. Quantify those costs before choosing it.
+
+## Versioned feed and full details
+
+- Add explicit ordered UI items for visible cards and approvals, alongside the
+  original tool events. Preserve the original event IDs, call and result
+  relationship, backend-authored origin, graph, part order, and all fields needed
+  for rendering and actions. Multiple Code Mode approvals must remain multiple
+  independently actionable cards.
+- Use an opt-in versioned feed projection for new clients. It may send those UI
+  items, normal text and media, plus small tool-activity summaries and stable
+  references, while deferring verbose tool payloads. Old clients continue to
+  receive their existing representation. Keep the canonical tool events intact
+  and ensure new clients do not render both an original card and its projection.
+- Fetch full details on expansion through an authorized graph-scoped endpoint;
+  investigate reusing `GET /api/v2/users/{user_id}/conversations/{pair_id}`.
+  Cache by account, graph, item and content revision, and reauthorize after
+  access changes. Preserve order, loading and retry state, and behavior across
+  reopen, navigation, reconnect, and live streaming.
+- For new writes, derive explicit items at the trusted dispatcher that already
+  emits the card, rather than trying to statically analyze a Code Mode script.
+  Unknown, ambiguous, unsupported or legacy shapes retain their original data;
+  never omit a result solely because its wrapper is unfamiliar.
+
+## Safe migration
+
+First define and test the versioned schema and the authoritative relationship
+between a source event and its derived UI item. Dual-write new records and
+retain old reads. Backfill existing rows in bounded, restartable batches with a
+dry run, counts by type and byte size, checkpoints, and failure reporting that
+does not log user content. Derive and store data under the source graph's
+encryption regime; mixed encryption versions and graph key availability must
+be handled per row. Re-read authorization for shared graphs.
+
+Approval decisions currently compare-and-swap the stored output, including
+encrypted rows. A backfill must not overwrite a concurrent approval, edit, or
+deletion: use the canonical content revision or an equivalent atomic guard and
+retry against the updated source. The derived item must reflect current
+authoritative approval status. Invalidate or delete projections and caches when
+their source is edited, deleted, transferred, revoked or rekeyed. Verify parity
+and rollback on a representative non-production corpus before considering any
+production backfill or removal of old reads. No destructive migration is
+authorized by this document.
+
+## Reusing finalized Markdown
+
+The client already lexes and sanitizes Markdown into cached blocks. Explore
+persisting a finalized representation generated on a client, rather than
+rendering it again on the server. A cache key must bind the source content
+revision, renderer and sanitizer versions, math mode, and all other inputs that
+change the result. Treat client-supplied markup as untrusted on every reader:
+the receiving client still needs an appropriate security boundary and parity
+tests. Never persist ephemeral signed URLs as durable output. Apply the graph's
+encryption, ownership, retention and deletion rules to any stored derivative;
+do not create plaintext caches for encrypted content.
+
+Measure parsing, sanitization, transfer, and DOM creation separately. Reusing
+rendered blocks does not eliminate DOM construction, layout, or the work of
+mounting a single enormous visible answer. Streaming continues on the client;
+only finalized content is a candidate for persistent reuse.
+
+## Required validation
+
+Compare bytes, server read/decrypt time, client parse and render time,
+keystroke-to-paint, scrolling, and memory before and after on mobile-sized
+fixtures and actual devices. Include direct and Code Mode calls, multiple
+simultaneous approvals, feedback, gen UI, nested and malformed payloads,
+images, question/answer cards, unknown types, mixed encrypted and plaintext
+rows, shared graphs, failed requests, stale updates, and older clients. Verify
+against the original full output and exercise card actions after reload. Test
+streaming, backfill races, access revocation and rekeying without relying on
+production account data.
