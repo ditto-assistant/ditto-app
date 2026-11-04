@@ -100,6 +100,11 @@ import {
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
+import {
+  type SavePhase,
+  type SaveStep,
+  WorkflowSaveProgress,
+} from "./WorkflowSaveProgress"
 import { type OutlineEdit, WorkflowOutline } from "./WorkflowOutline"
 import { blockResult } from "./outlineResults"
 import {
@@ -153,6 +158,7 @@ import {
   formatErrorDetails,
   notifyError,
   toUserFacingError,
+  type UserFacingError,
   workflowInvalidReason,
 } from "@/lib/errors"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -258,6 +264,10 @@ const toEditorInputs = (params: InputParam[] = []): EditorInput[] =>
  * reports its live spec through a handle. On save it persists as a step flow
  * (and, when scheduled, wires the trigger) behind the scenes.
  */
+// How long a save runs before the editor says it is taking longer than
+// usual. Creating a workflow is a few small writes; this is well past them.
+const SLOW_SAVE_MS = 8_000
+
 export const WorkflowEditor: Component<{
   // Seed the steps + name (from a template, or an existing workflow being
   // edited). Steps derived from a linear step flow; branches live in the
@@ -429,18 +439,36 @@ export const WorkflowEditor: Component<{
   // shown next to Create (serverError), not as a toast. Creating opens the new
   // workflow's page, which is the confirmation; a toast would cover its title.
   // (Create may promote the autosaved draft, so that is an update too.)
-  const saveOptions = { invalidInline: true, quietSuccess: !isEdit() }
+  // Every other failure is shown there too, with its reference and Try
+  // again (saveFailure); a toast is only for an editor that has gone.
+  const saveOptions = {
+    invalidInline: true,
+    quietSuccess: !isEdit(),
+    quietError: true,
+  }
   const createRecipe = useCreateRecipe(saveOptions)
   const updateRecipe = useUpdateRecipe(saveOptions)
   const [serverError, setServerError] = createSignal("")
+  // While Create/Save runs: the writes it will make, the one it is on, and
+  // whether it has taken longer than a save usually does. A save is never a
+  // silent wait (FB-77).
+  const [saveSteps, setSaveSteps] = createSignal<SaveStep[]>([])
+  const [savePhase, setSavePhase] = createSignal<SavePhase | null>(null)
+  const [saveSlow, setSaveSlow] = createSignal(false)
+  // The last save that failed for a reason other than the workflow itself
+  // (that is serverError): what failed, why, and its reference.
+  const [saveFailure, setSaveFailure] = createSignal<{
+    error: UserFacingError
+    where: string
+  } | null>(null)
   // A new workflow whose schedule didn't save says so next to Create (the
   // workflow itself was created), so that failure is not also a toast.
   const createAutomation = useCreateAutomation({
     quietSuccess: !isEdit(),
     quietError: !isEdit(),
   })
-  const updateAutomation = useUpdateAutomation()
-  const deleteAutomation = useDeleteAutomation()
+  const updateAutomation = useUpdateAutomation({ quietError: true })
+  const deleteAutomation = useDeleteAutomation({ quietError: true })
 
   // Advanced (graph) mode renders the full editor (branches/loops/parallel)
   // INLINE on this same page — no navigation. The embedded RecipeForm reports its
@@ -1739,6 +1767,7 @@ export const WorkflowEditor: Component<{
     () => [f.runMode, f.cronExpr, f.runAt, f.timezone],
     () => {
       setScheduleUnsaved(false)
+      setSaveFailure(null)
     },
     { defer: true }
   )
@@ -1765,6 +1794,45 @@ export const WorkflowEditor: Component<{
     for (const i of f.inputs) fixInputName(i.id)
     setServerError("")
     setScheduleUnsaved(false)
+    setSaveFailure(null)
+    const spec: RecipeWriteSpec = {
+      ...base,
+      name: f.name.trim(),
+      status: "active",
+      // For the backend's created event only; never stored.
+      scheduled: scheduled(),
+      ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
+    }
+    const specKey = JSON.stringify(spec)
+    const plan = planWorkflowSave(props.existing ?? {}, scheduled())
+    // The writes this press will make, in order, for the progress list.
+    const waitsForDraft =
+      !props.existing && !created && (draft.saving() || draft.pending())
+    const writesWorkflow = !(created && created.specKey === specKey)
+    const steps: SaveStep[] = []
+    if (waitsForDraft)
+      steps.push({ phase: "draft", label: t(msg("Saving your last edits")) })
+    if (writesWorkflow)
+      steps.push({
+        phase: "workflow",
+        label: isEdit()
+          ? t(msg("Saving the workflow"))
+          : t(msg("Creating the workflow")),
+      })
+    if (plan.automation !== "none")
+      steps.push({
+        phase: "schedule",
+        label:
+          plan.automation === "delete"
+            ? t(msg("Removing its schedule"))
+            : t(msg("Saving its schedule")),
+      })
+    setSaveSteps(steps)
+    setSavePhase(steps[0]?.phase ?? null)
+    setSaveSlow(false)
+    const slowTimer = setTimeout(() => {
+      if (!disposed) setSaveSlow(true)
+    }, SLOW_SAVE_MS)
     setSubmitting(true)
     try {
       // 1. The steps always live in a recipe. Reuse the workflow this review
@@ -1773,16 +1841,8 @@ export const WorkflowEditor: Component<{
       const existingId =
         props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
       if (disposed || user()?.uid !== editorUserID) return
-      const spec: RecipeWriteSpec = {
-        ...base,
-        name: f.name.trim(),
-        status: "active",
-        // For the backend's created event only; never stored.
-        scheduled: scheduled(),
-        ...(props.entry && !isEdit() ? { entry: props.entry } : {}),
-      }
-      const specKey = JSON.stringify(spec)
       let recipeId = existingId ?? ""
+      if (writesWorkflow) setSavePhase("workflow")
       if (created && created.specKey === specKey) {
         // Already written exactly like this: only the schedule is left.
       } else if (recipeId) {
@@ -1809,7 +1869,7 @@ export const WorkflowEditor: Component<{
       }
       // 2. Reconcile the schedule (an automation that triggers the recipe).
       if (disposed || user()?.uid !== editorUserID) return
-      const plan = planWorkflowSave(props.existing ?? {}, scheduled())
+      if (plan.automation !== "none") setSavePhase("schedule")
       let automationId = props.existing?.automationId
       try {
         switch (plan.automation) {
@@ -1840,7 +1900,15 @@ export const WorkflowEditor: Component<{
         // keep the editor open, and let the next press write only the
         // schedule.
         if (isEdit()) throw err
-        if (!disposed) setScheduleUnsaved(true)
+        if (!disposed) {
+          setScheduleUnsaved(true)
+          setSaveFailure({
+            error: toUserFacingError(err, t, {
+              operation: t(msg("Couldn't schedule the workflow")),
+            }),
+            where: "Workflows › schedule",
+          })
+        }
         // The editor is gone, and the mutation stayed quiet for it: the toast
         // is the only place left to say the workflow has no schedule.
         else
@@ -1860,6 +1928,22 @@ export const WorkflowEditor: Component<{
       // toast by the mutation. Either way keep the editor open and re-enable
       // autosave so the draft is kept. Once the workflow exists it is no
       // longer a draft, so autosave stays off: it would turn it back into one.
+      // Anything else is said here too, with its reference, and the button
+      // becomes Try again. (Retrying is safe: the create carries this
+      // review's idempotency key.) Once the editor is gone, a toast is the
+      // only place left to say it.
+      if (!workflowInvalidReason(err)) {
+        const operation = isEdit()
+          ? t(msg("Couldn't save the workflow"))
+          : t(msg("Couldn't create the workflow"))
+        const where = isEdit() ? "Workflows › update" : "Workflows › create"
+        if (disposed) notifyError(err, t, { operation, where })
+        else {
+          const ue = toUserFacingError(err, t, { operation })
+          console.warn("[workflow save]", ue.referenceId ?? "", ue.technical)
+          setSaveFailure({ error: ue, where })
+        }
+      }
       if (!disposed) {
         const ask = showRefusal(err)
         if (ask)
@@ -1877,8 +1961,23 @@ export const WorkflowEditor: Component<{
       }
       if (!created) draft.resume()
     } finally {
-      if (!disposed) setSubmitting(false)
+      clearTimeout(slowTimer)
+      if (!disposed) {
+        setSubmitting(false)
+        setSavePhase(null)
+        setSaveSlow(false)
+      }
     }
+  }
+  const copySaveFailure = async () => {
+    const failure = saveFailure()
+    if (!failure) return
+    if (
+      await copyTextToClipboard(
+        formatErrorDetails(failure.error, { where: failure.where })
+      )
+    )
+      toast.success(t(msg("Error details copied")))
   }
 
   // The zone a schedule's times are in, as people read it ("America/New
@@ -3482,6 +3581,50 @@ export const WorkflowEditor: Component<{
           </p>
         </Show>
 
+        {/* Why the last save failed, with its reference (FB-77). The
+          button below reads Try again. */}
+        <Show when={saveFailure()}>
+          {(failure) => (
+            <div
+              id="wf-save-failure"
+              role={scheduleUnsaved() ? undefined : "alert"}
+              class="flex flex-col gap-1 text-sm"
+              data-testid="workflow-save-failure"
+            >
+              <Show when={!scheduleUnsaved()}>
+                <p class="font-medium text-destructive">
+                  {failure().error.title}
+                </p>
+              </Show>
+              <p class="text-destructive">{failure().error.message}</p>
+              <p class="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground">
+                <Show when={failure().error.referenceId}>
+                  {(ref) => (
+                    <span data-testid="workflow-save-ref">
+                      {t(msg("Reference: {{ref}}"), { ref: ref() })}
+                    </span>
+                  )}
+                </Show>
+                <TextAction onClick={() => void copySaveFailure()}>
+                  <T>Copy details</T>
+                </TextAction>
+              </p>
+            </div>
+          )}
+        </Show>
+
+        {/* What Create/Save is doing right now, step by step (FB-77). */}
+        <Show when={submitting() && savePhase()}>
+          {(phase) => (
+            <WorkflowSaveProgress
+              steps={saveSteps()}
+              phase={phase()}
+              slow={saveSlow()}
+              edit={isEdit()}
+            />
+          )}
+        </Show>
+
         <ActionRow class={bare() ? "hidden" : undefined}>
           {/* A new workflow nobody has tried yet: trying it is the main thing
             to do next. Creating it untried stays one tap away. */}
@@ -3508,6 +3651,7 @@ export const WorkflowEditor: Component<{
                 createError() ? "wf-create-error" : "",
                 serverError() ? "wf-save-error" : "",
                 scheduleUnsaved() ? "wf-schedule-unsaved" : "",
+                saveFailure() ? "wf-save-failure" : "",
                 triedShort() && !createdId() ? "wf-tried-short" : "",
               ]
                 .filter(Boolean)
@@ -3516,6 +3660,8 @@ export const WorkflowEditor: Component<{
           >
             {saving() ? (
               <T>Saving…</T>
+            ) : saveFailure() && !createdId() ? (
+              <T>Try again</T>
             ) : continuing() ? (
               <T>Create workflow</T>
             ) : isEdit() ? (
