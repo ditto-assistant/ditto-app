@@ -57,6 +57,15 @@
   ) !important;
 }
 
+/* The ghost reserves scroll room with padding-bottom and reads it back to find
+   the base padding, so that one property must not animate. A repeated property
+   takes the last duration, leaving every other transition as it was. */
+textarea[data-has-prompt-suggestion] {
+  transition-property: all, padding-bottom;
+  transition-duration:
+    var(--tw-duration, var(--default-transition-duration, 150ms)), 0s;
+}
+
 .prompt-suggestion-actions {
   display: flex;
   align-items: center;
