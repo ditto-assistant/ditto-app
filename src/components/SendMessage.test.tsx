@@ -1650,14 +1650,26 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(inFeed = false) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
-  ))
+  const result = render(() =>
+    inFeed ? (
+      <div class="chat-feed-container">
+        <SendMessage
+          onCameraOpen={onCameraOpen}
+          onImageCapture={onImageCapture}
+        />
+      </div>
+    ) : (
+      <SendMessage
+        onCameraOpen={onCameraOpen}
+        onImageCapture={onImageCapture}
+      />
+    )
+  )
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -4741,20 +4753,52 @@ describe("SendMessage", () => {
     })
 
     it("opens the V2 composer directly into live context", () => {
+      const originalMatchMedia = window.matchMedia
+      window.matchMedia = vi.fn((query: string) => ({
+        ...originalMatchMedia(query),
+        matches: query === "(min-width: 1024px)",
+      }))
+      try {
+        renderSendMessage()
+
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const deck = document.querySelector(".composer-context-deck")
+        expect(deck).toHaveAttribute("data-layout", "idle")
+
+        fireEvent.focus(textarea)
+        flush()
+
+        expect(deck).toHaveAttribute("data-layout", "context")
+        const contextDeck = within(deck as HTMLElement)
+        expect(
+          contextDeck.queryByRole("button", { name: "Plan" })
+        ).not.toBeInTheDocument()
+        expect(
+          contextDeck.getByRole("button", { name: "Memory recall on" })
+        ).toBeEnabled()
+        expect(
+          contextDeck.getByRole("button", {
+            name: "Claude Sonnet 4, reasoning Auto",
+          })
+        ).toBeEnabled()
+      } finally {
+        window.matchMedia = originalMatchMedia
+      }
+    })
+
+    it("keeps the context chips in the phone composer's action row at rest", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("chat-composer-textarea")
+      // DITTO-2180: on a phone the chips sit beside Add before any focus, and
+      // the composer's in-flow shape is still the idle one.
       const deck = document.querySelector(".composer-context-deck")
-      expect(deck).toHaveAttribute("data-layout", "idle")
-
-      fireEvent.focus(textarea)
-      flush()
-
       expect(deck).toHaveAttribute("data-layout", "context")
+      expect(deck).toHaveAttribute("aria-hidden", "false")
+      expect(deck?.closest(".composer-form-body")).toHaveAttribute(
+        "data-v2-composer-flow",
+        "idle"
+      )
       const contextDeck = within(deck as HTMLElement)
-      expect(
-        contextDeck.queryByRole("button", { name: "Plan" })
-      ).not.toBeInTheDocument()
       expect(
         contextDeck.getByRole("button", { name: "Memory recall on" })
       ).toBeEnabled()
@@ -5065,7 +5109,9 @@ describe("SendMessage", () => {
           ".composer-context-deck"
         ) as HTMLElement
         const textarea = screen.getByTestId("chat-composer-textarea")
-        expect(deck).toHaveAttribute("data-layout", "summary-preview")
+        // A phone shows the summary chip among the context chips at rest
+        // (DITTO-2180), not as a preview of its own.
+        expect(deck).toHaveAttribute("data-layout", "context")
         expect(
           within(deck).getByRole("button", { name: "Conversation summary" })
         ).toBeEnabled()
@@ -5093,8 +5139,8 @@ describe("SendMessage", () => {
         fireEvent.click(trigger, { detail: 1 })
         expect(deck).toHaveAttribute("data-layout", "summary")
         const frame = deck.closest<HTMLElement>(".composer-form-body")!
-        // The summary is an overlay above the context row it opened from,
-        // which a compaction's resting row carries in flow.
+        // The summary is an overlay above the context chips it opened from;
+        // the flow still names the compaction.
         expect(frame).toHaveAttribute(
           "data-v2-composer-flow",
           "summary-preview"
@@ -6644,6 +6690,29 @@ describe("SendMessage", () => {
           screen.queryByText("You’re out of usage")
         ).not.toBeInTheDocument()
         expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+      })
+    })
+
+    it("clears draft growth when the usage card replaces the textarea", async () => {
+      const { container } = renderSendMessage(true)
+      const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
+      feed.style.setProperty("--composer-growth", "80px")
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("")
+      })
+      Object.assign(mockUserData, { balance: 1000, planTier: 1 })
+      mockUserDataUpdatedAt[1](3)
+      mockUserDataVersion[1]((version) => version + 1)
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("0px")
       })
     })
 
@@ -12015,13 +12084,19 @@ describe("SendMessage", () => {
 
     it("hydrates the per-device recall preference after a reload", () => {
       const firstRender = renderSendMessage()
-      const toggle = screen.getByRole("button", { name: "Memory recall on" })
+      // The trailing toggle; a phone also shows the deck's memory chip, which
+      // the stylesheet (absent here) hides on the other side.
+      const trailing = () =>
+        within(screen.getByTestId("composer-trailing-actions"))
+      const toggle = trailing().getByRole("button", {
+        name: "Memory recall on",
+      })
 
       expect(toggle).toHaveAttribute("aria-pressed", "true")
       expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
       expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
       fireEvent.click(
-        screen.getByRole("menuitemcheckbox", { name: "Automatic recall" })
+        trailing().getByRole("menuitemcheckbox", { name: "Automatic recall" })
       )
       expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
       expect(toggle).toHaveAttribute("aria-pressed", "false")
@@ -12038,7 +12113,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(
-        screen.getByRole("button", { name: "Memory recall off" })
+        trailing().getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(
         screen.getAllByRole("button", { name: "Memory recall off" })[0]
