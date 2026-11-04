@@ -42765,6 +42765,22 @@
     "Smoother trace details": {
       "hash": "f0a06013faa27185",
       "source": "Smoother trace details"
+    },
+    "Connect Netlify and Wispr Flow": {
+      "hash": "bf38ae3e1987ca25",
+      "source": "Connect Netlify and Wispr Flow"
+    },
+    "Find Netlify and Wispr Flow in the apps catalog and connect them to Ditto with OAuth sign-in. Once connected, Ditto can use their MCP tools in your conversations.": {
+      "hash": "f93924db155bf4f4",
+      "source": "Find Netlify and Wispr Flow in the apps catalog and connect them to Ditto with OAuth sign-in. Once connected, Ditto can use their MCP tools in your conversations."
+    },
+    "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account.": {
+      "hash": "b203c7f9ed64bc25",
+      "source": "Look up your Netlify projects, deploys and build logs. Signs in with your Netlify account."
+    },
+    "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account.": {
+      "hash": "6bff8dcd6d95dadd",
+      "source": "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
     }
   }
 }
