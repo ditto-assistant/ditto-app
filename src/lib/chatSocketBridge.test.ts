@@ -267,6 +267,45 @@ describe("promptStatusComposerIntent", () => {
     ).toBe(false)
   })
 
+  it("ignores the same thread id in another graph (ditto-app#2243)", () => {
+    const company = "app_42_" + OWNER
+    for (const isStreaming of [true, false]) {
+      // A company graph's Main Agent while the personal main graph is open.
+      expect(
+        promptStatusComposerIntent(
+          event({
+            type: "prompt.status",
+            graphID: company,
+            data: { isStreaming, authorUID: SELF, sessionID: MAIN_SESSION_ID },
+          }),
+          composerScope({ kgID: "" })
+        )
+      ).toBe(null)
+      // The personal main graph's stream while the company graph is open.
+      expect(
+        promptStatusComposerIntent(
+          promptStatus({
+            isStreaming,
+            authorUID: SELF,
+            sessionID: MAIN_SESSION_ID,
+          }),
+          composerScope({ kgID: company })
+        )
+      ).toBe(null)
+      // The same graph still drives the composer.
+      expect(
+        promptStatusComposerIntent(
+          event({
+            type: "prompt.status",
+            graphID: company,
+            data: { isStreaming, authorUID: SELF, sessionID: MAIN_SESSION_ID },
+          }),
+          composerScope({ kgID: company })
+        )
+      ).toBe(isStreaming)
+    }
+  })
+
   it("ignores another member's stream in a shared graph", () => {
     for (const isStreaming of [true, false]) {
       expect(
@@ -857,7 +896,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true, sessionID: "t-1" },
         })
       )
-    ).toEqual({ sessionId: "t-1", waiting: true })
+    ).toEqual({ sessionId: "t-1", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -865,7 +904,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: false, sessionID: "t-1" },
         })
       )
-    ).toEqual({ sessionId: "t-1", waiting: false })
+    ).toEqual({ sessionId: "t-1", graphID: "", waiting: false })
   })
 
   it("does NOT filter by author (background threads still light up)", () => {
@@ -876,7 +915,7 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true, authorUID: OWNER, sessionID: "t-9" },
         })
       )
-    ).toEqual({ sessionId: "t-9", waiting: true })
+    ).toEqual({ sessionId: "t-9", graphID: "", waiting: true })
   })
 
   it("falls back to the thread topic's threadID, then main", () => {
@@ -888,12 +927,12 @@ describe("promptStatusThreadWaiting", () => {
           data: { isStreaming: true },
         })
       )
-    ).toEqual({ sessionId: "t-topic", waiting: true })
+    ).toEqual({ sessionId: "t-topic", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({ type: "prompt.status", data: { isStreaming: true } })
       )
-    ).toEqual({ sessionId: MAIN_SESSION_ID, waiting: true })
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: "", waiting: true })
   })
 
   it("maps stream terminal frames to their thread's waiting state", () => {
@@ -904,7 +943,7 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: true })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: true })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -912,7 +951,7 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: false })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: false })
     expect(
       promptStatusThreadWaiting(
         event({
@@ -920,7 +959,43 @@ describe("promptStatusThreadWaiting", () => {
           topic: threadTopic(OWNER, "t-stream"),
         })
       )
-    ).toEqual({ sessionId: "t-stream", waiting: false })
+    ).toEqual({ sessionId: "t-stream", graphID: "", waiting: false })
+  })
+
+  it("carries the frame's graph so one Ditto's stream stays in that Ditto", () => {
+    // ditto-app#2243: "main" exists in every graph; without the graph a
+    // company graph's stream lit up the personal Main Agent.
+    const company = "app_42_" + OWNER
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          graphID: company,
+          data: { isStreaming: true, sessionID: MAIN_SESSION_ID },
+        })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: company, waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: {
+            isStreaming: false,
+            sessionID: MAIN_SESSION_ID,
+            graphID: company,
+          },
+        })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, graphID: company, waiting: false })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          graphID: company,
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", graphID: company, waiting: false })
   })
 
   it("ignores non-prompt.status and frames without a streaming flag", () => {

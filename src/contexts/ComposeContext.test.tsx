@@ -28,6 +28,19 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
+const activeGraphMock = vi.hoisted(() => ({
+  kgID: (() => "") as () => string,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({
+    alias: activeGraphMock.kgID() || "main",
+    kgID: activeGraphMock.kgID(),
+    status: activeGraphMock.kgID() ? "resolved" : "main",
+    ready: true,
+  }),
+}))
+
 vi.mock("@/hooks/usePromptStorage", () => ({
   usePromptStorage: () => ({
     agentId: () => promptStorageMock.agentId(),
@@ -70,6 +83,7 @@ beforeEach(() => {
   promptStorageMock.discardPrompt.mockClear()
   authMock.user = () => ({ uid: "user-a" })
   authMock.accountScopedStateVersion = () => 0
+  activeGraphMock.kgID = () => ""
 })
 
 afterEach(() => {
@@ -529,5 +543,61 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
     flush()
     expect(compose().message()).not.toContain("B private")
+  })
+})
+
+// ditto-app#2243: every Ditto (graph) has a "main" thread, so a waiting flag
+// keyed by the thread id alone lit up another Ditto's Streaming pill and Stop.
+describe("ComposeProvider graph-scoped thread waiting", () => {
+  const COMPANY = "app_42_owner-uid"
+
+  it("keeps one graph's waiting thread out of another graph", () => {
+    const [kgID, setKgID] = createSignal(COMPANY)
+    activeGraphMock.kgID = kgID
+    const compose = renderComposeProvider()
+
+    // A stream starts on the company Ditto's Main Agent.
+    compose().setThreadWaiting("main", true, "main")
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
+    expect(compose().waitingThreadIds()).toEqual(["main"])
+    expect(compose().isAnyThreadWaiting()).toBe(true)
+
+    // Switching to the personal main graph must not show it as streaming.
+    setKgID("")
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(false)
+    expect(compose().waitingThreadIds()).toEqual([])
+    expect(compose().isAnyThreadWaiting()).toBe(false)
+    expect(compose().threadAgentId("main")).toBeUndefined()
+    // The graph-blind fallback still knows something is in flight.
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(true)
+    // Its own graph still reads it, from anywhere.
+    expect(compose().isThreadWaiting("main", COMPANY)).toBe(true)
+
+    // A frame naming its graph lands there, not in the viewed graph.
+    compose().setThreadWaiting("main", false, undefined, COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main", COMPANY)).toBe(false)
+    expect(compose().isAnyThreadWaitingInAnyGraph()).toBe(false)
+
+    setKgID(COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(false)
+  })
+
+  it("does not let the viewed graph clear another graph's flag", () => {
+    const [kgID, setKgID] = createSignal("")
+    activeGraphMock.kgID = kgID
+    const compose = renderComposeProvider()
+
+    compose().setThreadWaiting("main", true, undefined, COMPANY)
+    flush()
+    // Ditto B (personal main) settles its own idle "main" thread.
+    compose().setThreadWaiting("main", false)
+    flush()
+    setKgID(COMPANY)
+    flush()
+    expect(compose().isThreadWaiting("main")).toBe(true)
   })
 })

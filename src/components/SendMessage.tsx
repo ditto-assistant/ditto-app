@@ -1556,6 +1556,7 @@ export default function SendMessage(props: SendMessageProps) {
     setThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
+    isAnyThreadWaitingInAnyGraph,
     setDepartingPrompt,
   } = useComposeContext()
   // Declared after `message` exists: a Solid 2 effect's compute runs at
@@ -2698,13 +2699,21 @@ export default function SendMessage(props: SendMessageProps) {
   const [localStreamAgentID, setLocalStreamAgentID] = createSignal<
     string | null
   >(null)
-  const startLocalPromptStream = (agentID: string) => {
+  // The graph the local stream runs in: the user can switch Dittos while it
+  // streams, and its waiting flag belongs to the graph it was sent from.
+  const [localStreamGraphID, setLocalStreamGraphID] = createSignal<
+    string | undefined
+  >(undefined)
+  const startLocalPromptStream = (agentID: string, graphID: string) => {
+    setLocalStreamGraphID(graphID)
     setLocalStreamAgentID(agentID)
     setIsLocalStreamActive(true)
   }
   const clearLocalPromptStream = () => {
     const agentID = localStreamAgentID()
-    if (agentID) setThreadWaiting(agentID, false)
+    if (agentID)
+      setThreadWaiting(agentID, false, undefined, localStreamGraphID())
+    setLocalStreamGraphID(undefined)
     setIsLocalStreamActive(false)
     setLocalStreamAgentID(null)
   }
@@ -2963,6 +2972,13 @@ export default function SendMessage(props: SendMessageProps) {
     }
   )
 
+  // This device's own stream is in the visible thread of the visible Ditto.
+  // Thread ids repeat across graphs, so the graph is compared too.
+  const isLocalStreamOnActiveAgent = () =>
+    isLocalStreamActive() &&
+    localStreamAgentID() === activeAgentId() &&
+    localStreamGraphID() === activeKgID()
+
   // Visible-agent streaming drives the composer queue decision. Keep this
   // scoped to the active agent: stale/background waiting flags must not turn an
   // idle visible composer into Queue mode.
@@ -2970,7 +2986,7 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       canUseThreadQueue() &&
       (isThreadWaiting(activeAgentId()) ||
-        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
+        isLocalStreamOnActiveAgent() ||
         isSessionStreaming(activeAgentId()))
   )
   // Visible-agent streaming drives only visible affordances: Stop, the typing
@@ -2985,8 +3001,11 @@ export default function SendMessage(props: SendMessageProps) {
       // reports it here so Stop shows in the composer as it does for a thread.
       ((temporaryComposerActive() && temporaryChatStreaming()) ||
         isActiveAgentStreamingForQueueing() ||
+        // The legacy flag is not graph-scoped: it is only a fallback while NO
+        // thread in ANY Ditto holds a waiting flag, or another Ditto's stream
+        // shows Stop here (ditto-app#2243).
         (isWaitingForResponse() &&
-          !isAnyThreadWaiting() &&
+          !isAnyThreadWaitingInAnyGraph() &&
           localStreamAgentID() === null))
   )
   // Queue routing is app-wide: a concrete local/remote stream in any agent
@@ -4236,7 +4255,8 @@ export default function SendMessage(props: SendMessageProps) {
           setThreadWaiting(
             threadWaiting.sessionId,
             threadWaiting.waiting,
-            threadWaiting.agentId
+            threadWaiting.agentId,
+            threadWaiting.graphID
           )
           flush()
         }
@@ -4305,6 +4325,8 @@ export default function SendMessage(props: SendMessageProps) {
         const intent = promptStatusComposerIntent(event, {
           selfUid: authUser()?.uid ?? "",
           sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+          // Another Ditto's "main" thread is not this one (ditto-app#2243).
+          kgID: activeGraph().ready ? activeKgID() : undefined,
         })
         if (intent === null) return
         if (isArtifactAssistantStreamActive()) return
@@ -4331,10 +4353,26 @@ export default function SendMessage(props: SendMessageProps) {
   // (non-blocking). Enabled only when the socket can't deliver prompt.status
   // pushes (degraded/connecting/idle) AND this device isn't streaming (local
   // SSE owns the state then; other devices' streams still need detection).
+  // Scoped to the open (graph, thread), the same scope the socket path uses
+  // for the composer: an unscoped poll answered for ANY of the user's streams,
+  // so another Ditto's reply showed Stop here (ditto-app#2243).
+  const streamStatusScope = () => ({
+    sessionId: activeAgentId(),
+    kgID: activeKgID(),
+  })
   const streamStatusQuery = useQuery(() => ({
-    queryKey: ["stream-status", authUser()?.uid],
-    queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive() && !socketHealthy(),
+    queryKey: [
+      "stream-status",
+      authUser()?.uid,
+      streamStatusScope().kgID,
+      streamStatusScope().sessionId,
+    ],
+    queryFn: () => getStreamStatus(authUser()!.uid, streamStatusScope()),
+    enabled:
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      !isLocalStreamActive() &&
+      !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -4635,7 +4673,12 @@ export default function SendMessage(props: SendMessageProps) {
             STOPPED_REPLY_MESSAGE
           )
         flush()
-        setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
+        setThreadWaiting(
+          agentID,
+          isSessionStreaming(agentID, graphID),
+          undefined,
+          graphID
+        )
         if (submitting?.turnID === turnID)
           releaseSubmittingTurn(submitting.token)
         flush()
@@ -4646,7 +4689,12 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
       if (!isWaitingForResponse()) return
-      const accepted = await cancelPrompt()
+      // Stop only this Ditto's thread; the unscoped endpoint stops every
+      // stream the user has, in every graph (ditto-app#2243).
+      const accepted = await cancelPrompt({
+        sessionId: activeAgentId(),
+        kgID: activeKgID(),
+      })
       if (!sameAccount()) return
       if (!accepted)
         throw new Error(
@@ -5576,7 +5624,7 @@ export default function SendMessage(props: SendMessageProps) {
         newClientMessageID()
 
       setIsWaitingForResponse(true)
-      startLocalPromptStream(agentID)
+      startLocalPromptStream(agentID, target.kgID)
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
@@ -6481,7 +6529,7 @@ export default function SendMessage(props: SendMessageProps) {
       const finishSubmissionWaiting = () => {
         if (!sameSubmissionAccount()) return
         if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
-        setThreadWaiting(targetAgentID, false)
+        setThreadWaiting(targetAgentID, false, undefined, target.kgID)
         flush()
         setIsWaitingForResponse(isAnyThreadWaiting())
       }
@@ -6513,7 +6561,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       if (!commandDrivenSubmit) {
         setIsWaitingForResponse(true)
-        startLocalPromptStream(targetAgentID)
+        startLocalPromptStream(targetAgentID, target.kgID)
       }
       // Re-assert focus on desktop so the user can immediately type/queue their
       // next message. Native keeps the existing textarea focus as well; sending
@@ -6966,7 +7014,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)
-            setThreadWaiting(targetAgentID, true)
+            setThreadWaiting(targetAgentID, true, undefined, target.kgID)
             setIsWaitingForResponse(true)
             startRemoteStream(
               targetAgentID,
