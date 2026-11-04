@@ -1,18 +1,26 @@
 /**
  * Simulator-only helpers to inspect `.messages-scroll-view` from DevTools or
  * automated browser runs. No impact outside VITE_SIMULATOR builds.
+ *
+ * Foundation B: the scroller is column-reverse, so the native scrollTop is
+ * 0 at the latest message and negative above it. These helpers keep their
+ * historical top-origin contract (`scrollTop` 0 = oldest loaded row) so
+ * harness math still reads the same way; `nativeScrollTop` is the raw value.
  */
 
 import {
-  captureChatScrollState,
-  rememberChatStreamReaderSnapshot,
-} from "@/lib/chat-scroll"
+  captureChatScrollPosition,
+  readChatScroll,
+} from "@/lib/chat/scrollController"
 
 const SCROLL_VIEW = ".messages-scroll-view"
 
 export type DittoChatScrollReading =
   | {
+      /** Distance from the oldest loaded row (historical top-origin value). */
       scrollTop: number
+      /** Raw column-reverse scrollTop: 0 at the latest message, negative above. */
+      nativeScrollTop: number
       clientHeight: number
       scrollHeight: number
       maxScroll: number
@@ -95,19 +103,38 @@ export function installSimulatorScrollProbe(): void {
   window.__dittoReadChatScroll = (): DittoChatScrollReading => {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
-    const snapshot = captureChatScrollState(el)
-    if (!snapshot) return { error: "no_scroll_view" }
+    const metrics = readChatScroll(el)
+    const position = captureChatScrollPosition(el)
+    const fromTop = metrics.fromOldest
 
     return {
-      scrollTop: snapshot.scrollTop,
-      clientHeight: snapshot.clientHeight,
-      scrollHeight: snapshot.scrollHeight,
-      maxScroll: snapshot.maxScroll,
-      distanceFromBottom: snapshot.distanceFromBottom,
-      fractionFromTop: snapshot.fractionFromTop,
-      wasAtBottom: snapshot.wasAtBottom,
-      wasAtTop: snapshot.wasAtTop,
-      anchor: snapshot.anchor,
+      scrollTop: fromTop,
+      nativeScrollTop: metrics.scrollTop,
+      clientHeight: metrics.clientHeight,
+      scrollHeight: metrics.scrollHeight,
+      maxScroll: metrics.maxScroll,
+      distanceFromBottom: metrics.fromLatest,
+      fractionFromTop: metrics.maxScroll > 0 ? fromTop / metrics.maxScroll : 0,
+      wasAtBottom: metrics.atLatest,
+      wasAtTop: metrics.maxScroll > 0 && fromTop <= 2,
+      // The anchor row's TOP edge below the viewport top, as before the
+      // column-reverse feed: a row that grows while its top moves must not
+      // read as still.
+      anchor: position.anchor
+        ? (() => {
+            const { messageId, fromBottom } = position.anchor!
+            const row = el.querySelector<HTMLElement>(
+              `[data-message-id="${CSS.escape(messageId)}"]`
+            )
+            return {
+              messageId,
+              offsetTop: row
+                ? row.getBoundingClientRect().top -
+                  el.getBoundingClientRect().top
+                : el.clientHeight - fromBottom,
+            }
+          })()
+        : undefined,
       visibleMessageIds: visibleRows(el)
         .map((row) => row.dataset.messageId)
         .filter((id): id is string => !!id),
@@ -136,10 +163,9 @@ export function installSimulatorScrollProbe(): void {
     const el = getScrollView()
     if (!el) return { error: "no_scroll_view" }
     const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
-    el.scrollTop = Math.min(Math.max(scrollTop, 0), maxScroll)
-    el.scrollTo({ top: el.scrollTop, behavior: "auto" })
-    const snapshot = captureChatScrollState(el)
-    rememberChatStreamReaderSnapshot(snapshot)
+    const fromTop = Math.min(Math.max(scrollTop, 0), maxScroll)
+    // Top-origin input → column-reverse native value (<= 0).
+    el.scrollTop = fromTop - maxScroll
     el.dispatchEvent(
       new CustomEvent("ditto:simulated-user-scroll", { bubbles: true })
     )

@@ -148,7 +148,6 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     <article
       class="chat-failed-turn flex w-full flex-col items-end"
       data-testid="failed-chat-prompt"
-      data-message-id={props.message.messageID || props.message.id}
       aria-label={t(msg("Failed message"))}
     >
       <div class="flex w-full max-w-[95%] items-end justify-end gap-2 pt-2 sm:max-w-[85%]">

@@ -8,6 +8,9 @@ const remaining = z
   .min(-Number.MAX_SAFE_INTEGER)
   .max(Number.MAX_SAFE_INTEGER)
 export const OrgSpendControlsSchema = z.object({
+  orgCreditUnits: credits.optional(),
+  orgCreditReservedUnits: credits.optional(),
+  fundingBlockedReason: z.string().optional(),
   ownerFunded: z.boolean(),
   ownerUID: z.string(),
   periodStart: z.string(),

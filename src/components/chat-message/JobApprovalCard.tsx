@@ -23,7 +23,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   billingLabelForHarness,
@@ -206,8 +206,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       harness: harness(),
       provider,
     })
-    setSettingsSurfaceTab("usage")
-    requestSettings()
+    openProviderKeys()
   }
   const local = createMemo<CardState>(() => {
     // Guard the .data read: an unguarded read while the query is enabled and

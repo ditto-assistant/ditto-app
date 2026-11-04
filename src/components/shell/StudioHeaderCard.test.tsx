@@ -192,7 +192,7 @@ function fixture() {
       </div>
       <div class="header-history-deck" data-height="54">
         <div class="header-history-panel" data-active="false">
-          <button>Load older messages</button>
+          <button class="header-history-chip">Load older messages</button>
         </div>
       </div>
       <div class="quick-search is-header">
@@ -227,6 +227,15 @@ function fixture() {
     await flush()
   }
   return { ...view, header, backing, drawers, activate }
+}
+
+/** The header margin a drawer reserves below it. The history deck overlays the
+ * feed instead (the feed keeps a matching spacer at its top). */
+function clearanceFor(
+  name: DrawerName,
+  view: ReturnType<typeof fixture>
+): number {
+  return name === "history" ? 0 : Number(view.drawers[name].dataset.height)
 }
 
 beforeEach(() => {
@@ -354,7 +363,7 @@ describe("shared header card motion lifecycle", () => {
         80 + Number(view.drawers[name].dataset.height)
       )
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
     }
   )
@@ -373,7 +382,7 @@ describe("shared header card motion lifecycle", () => {
         expect(view.drawers[name]).toHaveAttribute("aria-hidden", "true")
       }
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
       for (const animation of animations.filter(
         (item) => item.playState === "running"
@@ -381,7 +390,7 @@ describe("shared header card motion lifecycle", () => {
         animation.currentTime = animation.duration / 2
       }
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height) / 2
+        clearanceFor(name, view) / 2
       )
       await finishAnimations()
       expect(view.header.dataset.studioCardVisible).toBe("false")
@@ -420,6 +429,52 @@ describe("shared header card motion lifecycle", () => {
       )
     }
   )
+
+  it("lets the history deck overlay the feed instead of resizing it", async () => {
+    const view = fixture()
+    await flush()
+    const clearances: number[] = []
+    const sample = () =>
+      clearances.push(parseFloat(getComputedStyle(view.header).marginBottom))
+    await view.activate("history")
+    sample()
+    for (const animation of runningFor(view.header))
+      animation.currentTime = animation.duration / 2
+    sample()
+    await finishAnimations()
+    sample()
+    // The deck still opens in the shared backing.
+    expect(view.backing.getBoundingClientRect().bottom).toBe(
+      80 + Number(view.drawers.history.dataset.height)
+    )
+    await view.activate(null)
+    sample()
+    await finishAnimations()
+    sample()
+    // Reaching the top of a chat shows the deck and loading an older page hides
+    // it again; reserving its height would move the text in the feed below.
+    expect(clearances).toEqual([0, 0, 0, 0, 0])
+    expect(runningFor(view.header)).toHaveLength(0)
+  })
+
+  it("does not rescan panels for history button text while still observing deck resizes", async () => {
+    const view = fixture()
+    await view.activate("history")
+    await finishAnimations()
+    const scans = vi.spyOn(view.header, "querySelectorAll")
+    const button = view.header.querySelector(".header-history-chip")!
+    button.append(document.createTextNode(" loading"))
+    await flush()
+    expect(scans).not.toHaveBeenCalled()
+
+    const observer = resizeObservers.find((item) =>
+      item.observed.has(view.drawers.history)
+    )!
+    view.drawers.history.dataset.height = "70"
+    observer.resize(view.drawers.history)
+    await flush()
+    expect(scans).toHaveBeenCalled()
+  })
 
   it("observes drawers inserted after mount and retargets when their contents grow", async () => {
     const view = fixture()
@@ -473,7 +528,7 @@ describe("shared header card motion lifecycle", () => {
       ).toHaveLength(0)
       expect(view.header.dataset.studioCardVisible).toBe("true")
       expect(parseFloat(getComputedStyle(view.header).marginBottom)).toBe(
-        Number(view.drawers[name].dataset.height)
+        clearanceFor(name, view)
       )
       await view.activate(null)
       expect(view.header.dataset.studioCardVisible).toBe("false")

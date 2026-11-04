@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "App connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get setup guidance while connecting apps",
+          "description": "When an app provides extra setup steps, you can see them in the app catalog or in a connection card in chat. The guidance disappears after you connect the app."
+        }
+      ]
+    }
+  ]
+}

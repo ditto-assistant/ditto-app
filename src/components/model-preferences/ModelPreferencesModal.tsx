@@ -16,13 +16,14 @@ import {
   createUniqueId,
   For,
   Show,
+  untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { queryData } from "@/lib/queryData"
 import { Button } from "@/components/ui/button"
 import { manualModelAccess } from "@/api/billingResources"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoModel } from "@/hooks/useAutoModel"
 import { DEFAULT_AUTO_LEVEL } from "@/lib/autoModel"
@@ -78,6 +79,9 @@ import { AutoModelControl } from "./AutoModelControl"
 import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelBillingSource } from "./ModelBillingSource"
+import { ProviderKeysSection } from "./ProviderKeysSection"
+import { providerKeysRevealPending } from "@/lib/providerKeys"
+import { harnessSetupFor } from "@/lib/harnessSetupFlow"
 import { ModelList } from "./ModelList"
 import { SelectedModel } from "./SelectedModel"
 import { ModelComparison } from "./ModelComparison"
@@ -231,6 +235,9 @@ const AutoOnlyModelPreferences: Component<{
       <Button variant="outline" onClick={() => setSettingsSurfaceTab("usage")}>
         <T>Compare plans</T>
       </Button>
+      {/* Adding a key is what unlocks picking models on these plans, so the
+          keys must be reachable from the Auto-only view too (DITTO-2127). */}
+      <ProviderKeysSection />
     </section>
   )
 }
@@ -254,8 +261,20 @@ const ManualModelPreferences: Component<{
   let comparisonTrigger: HTMLButtonElement | undefined
   let optionsTrigger: HTMLButtonElement | undefined
   let filtersTrigger: HTMLButtonElement | undefined
-  const [setupOpen, setSetupOpen] = createSignal(false)
+  // The options panel holds the provider keys, so a request to show them (or
+  // a coding task waiting on an execution key) opens it.
+  // Only this account and graph's coding-task setup counts.
+  const setupAuth = useAuth()
+  const setupKgID = useActiveGraphKgID()
+  const keysWanted = () =>
+    providerKeysRevealPending() ||
+    !!harnessSetupFor(setupAuth.user()?.uid, setupKgID())
+  const [setupOpen, setSetupOpen] = createSignal(untrack(keysWanted))
+  createEffect(keysWanted, (wanted) => {
+    if (wanted) setSetupOpen(true)
+  })
   const [catalogOpen, setCatalogOpen] = createSignal(false)
+  const [keysOpen, setKeysOpen] = createSignal(false)
   const catalogLabelId = createUniqueId()
   const region = useRegionStatus()
   const autoModel = useAutoModel(() => props.billingKGID)
@@ -600,7 +619,12 @@ const ManualModelPreferences: Component<{
           hidden={!setupOpen()}
           inert={!setupOpen()}
           style={{ display: !setupOpen() ? "none" : undefined }}
-          class="mt-2 flex max-h-[36dvh] flex-wrap items-center gap-3 overflow-y-auto border-t pt-3"
+          class={[
+            "mt-2 flex flex-wrap items-center gap-3 overflow-y-auto border-t pt-3",
+            // The provider key editor needs room; the model list yields it
+            // only while the keys are open (DITTO-2127).
+            keysOpen() ? "max-h-[70dvh]" : "max-h-[36dvh]",
+          ]}
         >
           <Show
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
@@ -623,7 +647,8 @@ const ManualModelPreferences: Component<{
               class="w-full min-w-0 shrink-0 sm:w-64"
             />
           </Show>
-          {/* Ditto Router endpoints are managed in the Developer console. */}
+          {/* Ditto Router endpoints are managed in the Developer console;
+              this is a plain link out, not a routing control (DITTO-2127). */}
           <Button
             as="a"
             variant="ghost"
@@ -633,7 +658,7 @@ const ManualModelPreferences: Component<{
             class="inline-flex h-11 min-h-11 gap-2 rounded-full"
           >
             <BrandIcon name="connections-settings" size={18} />
-            <T>Model routing</T>
+            <T>Router endpoints (developer console)</T>
             <BrandIcon name="forward" size={14} />
           </Button>
           <div class="w-full">
@@ -642,6 +667,7 @@ const ManualModelPreferences: Component<{
               provider={filters().catalogProvider || "openrouter"}
             />
           </div>
+          <ProviderKeysSection class="w-full" onOpenChange={setKeysOpen} />
           <label class="model-browser-mobile-view w-full text-sm">
             <span>
               <T>Model view</T>

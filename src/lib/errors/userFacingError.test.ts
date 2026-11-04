@@ -40,6 +40,44 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
+  it("explains org funding policy without showing financial database details", () => {
+    const refusal = toUserFacingError({
+      code: "organization_funding_reconciliation_required",
+      status: 409,
+      ref: "org-funding-ref",
+      message: RAW,
+    })
+    expect(refusal.message).toContain("Your credits have not changed")
+    expect(refusal.message).not.toContain("billing_ledger")
+    expect(refusal.action).toBe("update_settings")
+    expect(refusal.referenceId).toBe("org-funding-ref")
+    expect(refusal.reportable).toBe(false)
+    const pro = toUserFacingError({
+      code: "organization_funding_required",
+      status: 402,
+      message: RAW,
+    })
+    expect(pro.action).toBe("upgrade")
+    expect(pro.title).toContain("Pro")
+    expect(pro.message).not.toMatch(/out of credits|billing_ledger/)
+    const capacity = toUserFacingError({
+      code: "organization_funding_limit_reached",
+      status: 409,
+      message: RAW,
+    })
+    expect(capacity.action).toBe("update_settings")
+    expect(capacity.title).toContain("Pro org slot")
+    expect(capacity.message).not.toContain("billing_ledger")
+    const refill = toUserFacingError({
+      code: "organization_uses_owner_funding",
+      status: 409,
+      message: RAW,
+    })
+    expect(refill.action).toBe("update_settings")
+    expect(refill.message).toContain("owner's billing settings")
+    expect(refill.message).not.toContain("billing_ledger")
+  })
+
   it("explains a stopped Live connection without guessing whether funds are reserved or exhausted", () => {
     const ue = toUserFacingError({
       code: "live_connection_failed",
@@ -360,6 +398,39 @@ describe("handle refusals (DITTO-1774)", () => {
     expect(`${ue.title} ${ue.message}`).not.toContain("billing_ledger")
     expect(handleRefusalMessage(error)).toBe(copy)
   })
+
+  it.each([
+    [
+      422,
+      "public_handle_invalid",
+      "Use 3-30 lowercase letters, numbers, or hyphens.",
+    ],
+    [
+      422,
+      "public_handle_reserved",
+      "That handle is reserved. Try another one.",
+    ],
+    [
+      409,
+      "public_handle_taken",
+      "That handle is already taken. Try another one.",
+    ],
+    [
+      403,
+      "public_handle_denied",
+      "Only a Space owner or company manager can change its public handle.",
+    ],
+  ])(
+    "maps a Space's %i %s to the app's own copy (DITTO-2028)",
+    (status, code, copy) => {
+      const error = refusal(status, code, "invalid public handle")
+      const ue = toUserFacingError(error)
+      expect(ue.message).toBe(copy)
+      expect(ue.reportable).toBe(false)
+      expect(`${ue.title} ${ue.message}`).not.toContain("invalid public handle")
+      expect(handleRefusalMessage(error)).toBe(copy)
+    }
+  )
 
   it("a taken handle is not read as an edit conflict", () => {
     const ue = toUserFacingError(refusal(409, "username_taken", "taken"))

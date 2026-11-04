@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Notifications",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Math displays clearly in reply previews",
+          "description": "Notification rows and reply alerts now show readable math instead of raw TeX markup."
+        }
+      ]
+    }
+  ]
+}

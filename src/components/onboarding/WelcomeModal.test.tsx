@@ -47,6 +47,8 @@ vi.mock("@/components/MarkdownRenderer", () => ({
 describe("WelcomeModal", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    // A test that fails midway must not leave its queued failures behind.
+    terms.accept.mockReset().mockImplementation(async () => true)
     terms.status = { has_accepted: false, ever_accepted: false }
   })
 
@@ -167,6 +169,49 @@ describe("WelcomeModal", () => {
     )
   })
 
+  // DITTO-2164: the box sat at the bottom of the scrolling body, below the
+  // fold on a phone and on a laptop, and nobody knew to scroll for it. It
+  // belongs in the footer with the buttons, which never scrolls. jsdom does no
+  // layout, so this pins the structure; scripts/tests/welcome-consent-fold-probe.ts
+  // checks the geometry in a real browser.
+  it("keeps the consent box in the footer with the buttons, not in the scrolling body", async () => {
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+
+    const footer = screen.getByTestId("welcome-modal-footer")
+    const box = screen.getByRole("checkbox")
+    expect(footer).toContainElement(box)
+    expect(footer).toContainElement(screen.getByTestId("welcome-connect-apps"))
+    expect(footer).toContainElement(
+      screen.getByTestId("welcome-start-chatting")
+    )
+    expect(footer).toContainElement(
+      screen.getByRole("link", { name: "Privacy Policy" })
+    )
+    expect(screen.getByTestId("welcome-modal-consent")).not.toContainElement(
+      box
+    )
+    // The short label carries the full statement as its description.
+    expect(box).toHaveAccessibleDescription(
+      expect.stringContaining("selected AI providers")
+    )
+
+    // The footer's Terms link opens the full Terms in the body.
+    const scrollIntoView = vi.fn()
+    Element.prototype.scrollIntoView = scrollIntoView
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Terms of Service" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Read the full Terms of Service" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Full terms")).toBeInTheDocument()
+    expect(scrollIntoView).toHaveBeenCalled()
+    // DITTO-2166: focus goes to what opened, not left on the footer link.
+    expect(
+      screen.getByRole("button", { name: "Read the full Terms of Service" })
+    ).toHaveFocus()
+  })
+
   it("stays put when the consent could not be saved", async () => {
     terms.accept.mockResolvedValueOnce(false)
     const onDone = vi.fn()
@@ -206,23 +251,42 @@ describe("WelcomeModal", () => {
 
   it("shows a failed save inside the modal with a way to try again", async () => {
     const onDone = vi.fn()
-    terms.accept.mockImplementationOnce(async () => {
-      terms.setSaveError("We couldn't save your agreement.")
+    const full =
+      "We couldn't save your agreement. Try again. If it keeps failing, check your connection."
+    const fail = async () => {
+      terms.setSaveError(full)
       return false
-    })
+    }
+    terms.accept.mockImplementationOnce(fail).mockImplementationOnce(fail)
     render(() => <WelcomeModal open needsTerms onDone={onDone} />)
     await fireEvent.click(screen.getByRole("checkbox"))
     await fireEvent.click(screen.getByTestId("welcome-connect-apps"))
 
+    // DITTO-2166: the first failure is one line, Try again inside it, so the
+    // footer does not grow by the three-line message over a 40px button.
     const alert = await screen.findByTestId("welcome-consent-error")
-    expect(alert).toHaveTextContent("We couldn't save your agreement.")
+    expect(alert.tagName).toBe("P")
+    expect(alert).toHaveTextContent("Couldn't save your agreement. Try again")
+    expect(alert).not.toHaveTextContent("Check your connection")
+    expect(alert).toContainElement(
+      screen.getByRole("button", { name: "Try again" })
+    )
     expect(onDone).not.toHaveBeenCalled()
     expect(screen.getByTestId("welcome-connect-apps")).toBeEnabled()
+
+    // A retry that fails too spells out what to check.
+    await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(terms.accept).toHaveBeenCalledTimes(2))
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-consent-error")).toHaveTextContent(
+        "Still couldn't save. Check your connection"
+      )
+    )
 
     // Try again repeats the press that failed, Connect apps here.
     await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(onDone).toHaveBeenCalledWith("apps"))
-    expect(terms.accept).toHaveBeenCalledTimes(2)
+    expect(terms.accept).toHaveBeenCalledTimes(3)
   })
 
   it("says it is saving while the agreement is in flight", async () => {
@@ -307,5 +371,23 @@ describe("WelcomeModal", () => {
       screen.getByRole("button", { name: "Decline and sign out" })
     )
     expect(terms.decline).toHaveBeenCalled()
+  })
+
+  it("offers a waiting app update while consent is still owed", async () => {
+    render(() => <WelcomeModal open needsTerms onDone={vi.fn()} />)
+    expect(screen.queryByTestId("gate-update-notice")).toBeNull()
+    window.dispatchEvent(
+      new CustomEvent("update-ready", {
+        detail: {
+          status: "update-ready",
+          currentVersion: "3.11.1",
+          needsRefresh: true,
+          justUpdated: false,
+        },
+      })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Update now" })
+    ).toBeInTheDocument()
   })
 })

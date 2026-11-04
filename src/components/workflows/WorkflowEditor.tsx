@@ -535,7 +535,7 @@ export const WorkflowEditor: Component<{
   const [toolsNotInTrace, setToolsNotInTrace] = createSignal(
     props.toolsNotInTrace ?? []
   )
-  // Drafting takes a while: it can be cancelled, and gives up after a minute.
+  // Drafting can be cancelled and has a bounded wait.
   let genAttempt:
     | { abort: AbortController; stopped?: "cancelled" | "timeout" }
     | undefined
@@ -627,13 +627,7 @@ export const WorkflowEditor: Component<{
     const wasStopped = (reply: unknown): reply is "stopped" => {
       if (reply !== "stopped" && !attempt.stopped) return false
       if (attempt.stopped === "timeout")
-        setGenError(
-          t(
-            msg(
-              "Drafting took more than a minute, so it was stopped. Nothing changed. Try again."
-            )
-          )
-        )
+        setGenError(t(msg("Couldn't draft a workflow — try again.")))
       return true
     }
     try {
@@ -833,6 +827,7 @@ export const WorkflowEditor: Component<{
             id: kept[i]?.id,
             model: kept[i]?.model,
             autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+            ...kept[i]?.limits,
           })),
         },
         steps: drafted.steps.map((s, i) => ({
@@ -840,6 +835,7 @@ export const WorkflowEditor: Component<{
           backendId: kept[i]?.id,
           model: kept[i]?.model,
           autoApproveTools: autoApproveFor(s.autoApproveTools, kept[i]),
+          limits: kept[i]?.limits,
         })),
       }
       // Keep the user's name if they've already set one; otherwise adopt the

@@ -23,7 +23,6 @@ import { ChatAppDialog } from "@/components/modals/Settings/ChatAppDialog"
 import { useChatApps } from "@/components/modals/Settings/useChatApps"
 import StepFrame from "@/components/onboarding/StepFrame"
 import {
-  formatTokens,
   type OnboardingAppOption,
   orderAppsForRole,
   rewardFor,
@@ -46,6 +45,7 @@ import {
 import { setOnboardingReturn } from "@/lib/onboardingReturn"
 import { cn } from "@/lib/utils"
 import { getErrorMessage } from "@/types/errors"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import type { JSX } from "@solidjs/web"
 
 const SINGLE_COMPOSIO_SLUGS = ["notion", "linear", "hubspot"]
@@ -272,7 +272,7 @@ export default function AppsStep(props: {
       if (previous === undefined || earned <= previous) return
       toast.success(
         t(msg("{{amount}} free credits added to your balance."), {
-          amount: formatTokens(earned - previous),
+          amount: formatDollarBalance(earned - previous),
         })
       )
     }
@@ -322,7 +322,7 @@ export default function AppsStep(props: {
             <Show when={reward() > 0 && state() !== "connected"}>
               <span class="inline-flex items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 <Coins class="h-3 w-3" aria-hidden="true" />+
-                {formatTokens(reward())}
+                {formatDollarBalance(reward())}
               </span>
             </Show>
           </span>
@@ -433,14 +433,19 @@ export default function AppsStep(props: {
           <div class="min-w-0 flex-1">
             <p class="text-sm font-semibold">
               {t(msg("Earn up to {{amount}} more free credits"), {
-                amount: formatTokens(remainingReward()),
+                amount: formatDollarBalance(remainingReward()),
               })}
             </p>
             <p class="mt-1 text-sm leading-6 text-muted-foreground">
-              <T>
-                Each app you connect now adds 1B credits; GitHub and Google
-                Workspace add 2B each.
-              </T>
+              {t(
+                msg(
+                  "Each app you connect now adds {{app}} in credits; GitHub and Google Workspace add {{featured}} each."
+                ),
+                {
+                  app: formatDollarBalance(1_000_000_000),
+                  featured: formatDollarBalance(2_000_000_000),
+                }
+              )}
             </p>
             <div
               class="mt-3 h-1.5 overflow-hidden rounded-full bg-muted"
@@ -467,11 +472,11 @@ export default function AppsStep(props: {
             </div>
             <p class="mt-2 text-xs text-muted-foreground">
               {t(msg("{{have}} of {{cap}} credits"), {
-                have: formatTokens(
+                have: formatDollarBalance(
                   (props.credits?.signupGrant ?? 0) +
                     (props.credits?.earned ?? 0)
                 ),
-                cap: formatTokens(props.credits?.cap ?? 0),
+                cap: formatDollarBalance(props.credits?.cap ?? 0),
               })}
             </p>
           </div>

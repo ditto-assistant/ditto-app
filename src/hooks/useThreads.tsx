@@ -47,6 +47,8 @@ import {
 } from "@/api/sessions"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { notifyError } from "@/lib/errors"
+import { msg, useT } from "@/i18n"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -56,7 +58,7 @@ import {
 } from "@/hooks/useChatAgentDirectory"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
-import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
+import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 import type { JSX } from "@solidjs/web"
@@ -230,6 +232,7 @@ export function ThreadProvider(props: {
   let settledLaneScope = ""
   const settledLanes = new Map<string, unknown>()
   const queryClient = useQueryClient()
+  const t = useT()
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const readRequestsInFlight = new Set<string>()
@@ -445,6 +448,32 @@ export function ThreadProvider(props: {
       })
     }
   }
+
+  // The selected item lookup is the one request that asks the server whether
+  // an unloaded selection exists in this workspace. A 404/403 there (a link to
+  // a deleted chat, an id from another space or account) means every surface
+  // reading the active thread would keep asking for it, and a send would go
+  // to it. Fall back to Main and say why, with the reference (DITTO-2150).
+  createEffect(
+    () => {
+      const id = activeThreadId()
+      if (!id || selectedQuery.status !== "error") return undefined
+      const error = selectedQuery.error
+      return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
+        ? { id, error }
+        : undefined
+    },
+    (unreadable) => {
+      if (!unreadable || activeThreadId() !== unreadable.id) return
+      if (loadedSessionById(unreadable.id)) return
+      setActiveThreadId(null)
+      notifyError(unreadable.error, t, {
+        operation: t(msg("Couldn't open that chat")),
+        where: "Chat",
+        id: `chat-unreadable-${unreadable.id}`,
+      })
+    }
+  )
 
   onCleanup(
     registerGraphScopedStateReset(() => {

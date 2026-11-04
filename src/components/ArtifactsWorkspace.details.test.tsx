@@ -70,7 +70,7 @@ vi.mock("@/hooks/useActiveGraph", async (original) => ({
     canWrite: false,
     alias: "main",
     kgID: "",
-    label: "Main Memory",
+    label: "Personal Space",
   }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (original) => ({

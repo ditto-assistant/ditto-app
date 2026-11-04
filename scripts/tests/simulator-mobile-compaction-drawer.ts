@@ -131,19 +131,16 @@ export async function runMobileCompactionDrawer(
   await drawer.getByRole("button", { name: "Close", exact: true }).tap()
   await drawer.waitFor({ state: "detached" })
   await composer.focus()
-  await page.evaluate(() => {
-    const vv = window.visualViewport!
-    const height = vv.height - 350
-    Object.defineProperty(vv, "height", {
-      configurable: true,
-      get: () => height,
-    })
-    Object.defineProperty(vv, "offsetTop", {
-      configurable: true,
-      get: () => 60,
-    })
-    vv.dispatchEvent(new Event("resize"))
-    vv.dispatchEvent(new Event("scroll"))
+  // The keyboard, as Android Chrome delivers it with
+  // interactive-widget=resizes-content (index.html): the layout viewport
+  // shrinks by the keyboard's height and nothing pans. The old fixture faked a
+  // visual-viewport pan (offsetTop 60) over a full-height layout, the
+  // resizes-visual model the shell deliberately stopped following, so it
+  // measured a keyboard Android no longer produces for this app.
+  const fullSize = page.viewportSize()!
+  await page.setViewportSize({
+    width: fullSize.width,
+    height: fullSize.height - 350,
   })
   await page.waitForTimeout(350)
   await trigger.tap()
@@ -165,10 +162,13 @@ export async function runMobileCompactionDrawer(
       headerBottom: header.bottom,
       bottom: footer.bottom,
       visibleBottom: vv.offsetTop + vv.height,
+      layoutHeight: window.innerHeight,
+      keyboardOpen: document.body.classList.contains("kb-open"),
       focused: document.activeElement === input,
     }
   })
   if (
+    !keyboardLayout.keyboardOpen ||
     keyboardLayout.top < keyboardLayout.headerBottom - 1 ||
     Math.abs(keyboardLayout.bottom - keyboardLayout.visibleBottom) > 1 ||
     !keyboardLayout.focused

@@ -309,6 +309,13 @@
 .chat-auto-decision-label {
   flex: none;
 }
+/* "Ditto is thinking…" until the first step lands; a long agent name
+   ellipses rather than widening the row. */
+.chat-reply-start-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 /* The rung Auto chose, as a chip that gains weight with capability: a plain
    word for Fast, an outline for Capable, a tint for Strong, solid ink for
    Strongest. The more capable the model, the harder it reads at a glance.

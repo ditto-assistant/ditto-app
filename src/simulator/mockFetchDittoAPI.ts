@@ -1,3 +1,7 @@
+import {
+  CATALOG_SEARCH_MISS,
+  catalogSearchRank,
+} from "@/components/apps/catalogPresentation"
 import { simulatorCodeRouterFeatures } from "./simulatorCodeRouter"
 import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
@@ -12,6 +16,7 @@ import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockAgentSkills } from "./mockAgentSkills"
+import { handleMockAgentModel } from "./mockAgentModel"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleMockRecipes } from "./mockRecipes"
 import {
@@ -32,6 +37,7 @@ import {
   discardSimulatorRequest,
   finishSimulatorRequest,
 } from "./simulatorLatency"
+import { handlePattern } from "@/api/handle"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -523,6 +529,16 @@ function simulatorArtifactMatchesKind(
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 // The completely empty account has not accepted anything yet; onboarding asks.
 let simulatorTOSAccepted = !isEmptyAccountScenario()
+let simulatorTOSAcceptFailures = 0
+
+/** Make the next `count` Terms acceptances answer 500 (see simulatorControls). */
+export function failNextSimulatorTermsAccepts(count: number) {
+  simulatorTOSAcceptFailures = Math.max(0, count)
+}
+
+export function simulatorTermsAcceptFailuresLeft() {
+  return simulatorTOSAcceptFailures
+}
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
 
 /**
@@ -1514,8 +1530,6 @@ const getArtifactIdFromPath = (path: string) => {
   const match = path.match(/^\/api\/v5\/agents\/[^/]+\/artifacts\/([^/?]+)/)
   return match ? decodeURIComponent(match[1]) : ""
 }
-
-const handlePattern = /^[a-zA-Z0-9_]{3,20}$/
 
 const reservedSimulatorHandles = new Set([
   "admin",
@@ -2621,6 +2635,12 @@ const handleSimulatorRequest = (
   }
   const skills = handleMockAgentSkills(path, options)
   if (skills) return skills
+  const agentModel = handleMockAgentModel(
+    path,
+    options,
+    simulatorUser.preferences.preferredModels.mainModel
+  )
+  if (agentModel) return agentModel
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) {
     if (
@@ -5370,6 +5390,15 @@ const handleSimulatorRequest = (
       }
     }
 
+    if (simulatorTOSAcceptFailures > 0) {
+      simulatorTOSAcceptFailures--
+      return {
+        handled: true,
+        status: 500,
+        body: { error: "Simulated Terms save failure" },
+      }
+    }
+
     simulatorTOSAccepted = true
     return {
       handled: true,
@@ -5650,6 +5679,69 @@ const handleSimulatorRequest = (
         connectionStatus: "needs_attention",
         maxConnections: 10,
       },
+      // Apps catalog tickets (DITTO-1888, 1892): a near-name, a substring
+      // name, a description that mentions "target", and a Composio variant
+      // of a native app.
+      {
+        slug: "loomio",
+        name: "Loomio",
+        description: "Group decision making.",
+        categories: ["Collaboration"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "alpha_vantage",
+        name: "Alpha Vantage",
+        description: "Stock market data.",
+        categories: ["Finance"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "klaviyo",
+        name: "Klaviyo",
+        description: "Send targeted email to the right target audience.",
+        categories: ["Marketing"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
+      {
+        slug: "github_mcp",
+        name: "GitHub MCP",
+        description: "Repositories, issues and pull requests.",
+        categories: ["Developer tools"],
+        toolCount: 12,
+        triggerCount: 0,
+        authSchemes: ["API_KEY"],
+        noAuth: false,
+        iconUrl: "",
+        source: "composio",
+        connections: [],
+        connectionStatus: "available",
+        maxConnections: 10,
+      },
     ]
     // The empty account has connected nothing; it does see the Google
     // Workspace services the onboarding bundle offers, and whatever it
@@ -5681,16 +5773,18 @@ const handleSimulatorRequest = (
         )
       : established
     // Renamed accounts (PATCH …/connections/:id in routes/connectionsApps.ts).
-    const filtered = catalog
-      .map(withSimulatorComposioAliases)
-      .filter(
-        (app) =>
-          (!slugs.size || slugs.has(app.slug)) &&
-          (!query ||
-            app.name.toLowerCase().includes(query) ||
-            app.description.toLowerCase().includes(query)) &&
-          (!status || app.connectionStatus === status) &&
-          (!category || app.categories.includes(category))
+    const filtered = catalog.map(withSimulatorComposioAliases).filter(
+      (app) =>
+        (!slugs.size || slugs.has(app.slug)) &&
+        // Same rule as the backend: names, not descriptions.
+        (!query || catalogSearchRank(app, query) !== CATALOG_SEARCH_MISS) &&
+        (!status || app.connectionStatus === status) &&
+        (!category || app.categories.includes(category))
+    )
+    if (query)
+      filtered.sort(
+        (left, right) =>
+          catalogSearchRank(left, query) - catalogSearchRank(right, query)
       )
     return {
       handled: true,
@@ -5699,9 +5793,12 @@ const handleSimulatorRequest = (
         apps: filtered,
         total: filtered.length,
         categories: [
+          "Collaboration",
           "Communication",
           "CRM",
           "Developer tools",
+          "Finance",
+          "Marketing",
           "Productivity",
           "Project management",
         ],

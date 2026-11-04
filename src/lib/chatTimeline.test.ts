@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import type { Memory } from "@/types/memory"
+import {
+  rememberMessageRenderKey,
+  resetMessageRenderKeys,
+} from "./messageRenderKeys"
 import { buildChatTimeline, shouldToastFailedMessage } from "./chatTimeline"
 
 const memory = (id: string, timestamp: string): Memory => ({
@@ -227,7 +231,7 @@ describe("buildChatTimeline", () => {
     )
     expect(timeline.map((entry) => entry.key)).toEqual([
       "memory:pair-earlier",
-      "failed:turn-1",
+      "memory:remote-turn-1",
       "memory:remote-turn-2",
     ])
   })
@@ -243,7 +247,7 @@ describe("buildChatTimeline", () => {
 
     expect(timeline.map((entry) => entry.key)).toEqual([
       "memory:completed-old",
-      "failed:failed-middle",
+      "memory:remote-failed-middle",
       "memory:completed-new",
     ])
   })
@@ -262,7 +266,7 @@ describe("buildChatTimeline", () => {
     )
 
     expect(timeline.map((entry) => entry.key)).toEqual([
-      "failed:old-failure",
+      "memory:remote-old-failure",
       "memory:yesterday",
     ])
   })
@@ -439,7 +443,7 @@ describe("buildChatTimeline compaction markers", () => {
           entry(2, null, "2026-09-06T10:02:00Z"),
         ]
       ).map((e) => e.key)
-    ).toEqual(["compaction:1", "failed:b", "compaction:2", "memory:c"])
+    ).toEqual(["compaction:1", "memory:remote-b", "compaction:2", "memory:c"])
   })
 
   it("shows one summary boundary when there are no loaded messages", () => {
@@ -467,6 +471,75 @@ describe("buildChatTimeline compaction markers", () => {
         ]
       ).map((e) => e.key)
     ).toEqual(["memory:a", "compaction:1", "compaction:2"])
+  })
+})
+
+// DITTO-2108: one row per turn, through every phase and rename.
+describe("buildChatTimeline turn rows", () => {
+  it("keeps a turn's row key when it fails: the Retry card takes over the streamed row", () => {
+    const live = buildChatTimeline(
+      [memory("remote-turn-7", "2026-09-01T10:05:00Z")],
+      []
+    )
+    const failedTurn = buildChatTimeline(
+      [memory("remote-turn-7", "2026-09-01T10:05:00Z")],
+      [failed("turn-7", "2026-09-01T10:05:00Z")]
+    )
+    expect(failedTurn.map((entry) => entry.kind)).toEqual(["failed"])
+    expect(failedTurn[0]!.key).toBe(live[0]!.key)
+  })
+
+  it("keeps a command turn's key from remote-<turn> to its saved pair", () => {
+    try {
+      const before = buildChatTimeline(
+        [memory("remote-turn-8", "2026-09-01T10:05:00Z")],
+        []
+      )
+      rememberMessageRenderKey("pair-8", "remote-turn-8")
+      const after = buildChatTimeline(
+        [memory("pair-8", "2026-09-01T10:05:00Z")],
+        []
+      )
+      expect(after[0]!.key).toBe(before[0]!.key)
+    } finally {
+      resetMessageRenderKeys()
+    }
+  })
+
+  it("keeps the Retry card when the failed turn's live row was already renamed to a saved pair", () => {
+    try {
+      rememberMessageRenderKey("pair-10", "remote-turn-10")
+      const timeline = buildChatTimeline(
+        [memory("pair-10", "2026-09-01T10:05:00Z")],
+        [failed("turn-10", "2026-09-01T10:05:00Z")]
+      )
+      expect(timeline.map((entry) => entry.kind)).toEqual(["failed"])
+      expect(timeline[0]!.key).toBe("memory:remote-turn-10")
+    } finally {
+      resetMessageRenderKeys()
+    }
+  })
+
+  it("draws one row when two copies of a turn share a key", () => {
+    try {
+      rememberMessageRenderKey("pair-9", "remote-turn-9")
+      const timeline = buildChatTimeline(
+        [
+          memory("remote-turn-9", "2026-09-01T10:05:00Z"),
+          memory("pair-9", "2026-09-01T10:05:01Z"),
+        ],
+        []
+      )
+      expect(timeline.map((entry) => entry.key)).toEqual([
+        "memory:remote-turn-9",
+      ])
+      // The row shows the saved pair, not the synthetic copy.
+      expect(
+        timeline[0]!.kind === "memory" ? timeline[0]!.message.id : ""
+      ).toBe("pair-9")
+    } finally {
+      resetMessageRenderKeys()
+    }
   })
 })
 

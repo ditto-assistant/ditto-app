@@ -6,10 +6,14 @@ import {
   type ServerResponse,
 } from "node:http"
 import type { AddressInfo } from "node:net"
+import {
+  BROWSER_SIGN_IN_PROVIDERS,
+  type BrowserSignInProvider,
+} from "./browserSignInProviders"
 
 /**
  * Social sign-in for the desktop app runs in the person's default browser,
- * where their Google, Apple, GitHub or X session already lives, instead of an
+ * where their Google, Apple, GitHub, X or Microsoft session already lives, instead of an
  * embedded Electron window that starts with no cookies.
  *
  * The app opens `<app origin>/oauth/desktop-sign-in?provider=…&port=…&state=…&code=…`.
@@ -29,15 +33,7 @@ const MAX_FIELD_LENGTH = 16 * 1024
 export const BROWSER_SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000
 export const PAIRING_CODE_PATTERN = /^\d{6}$/
 
-/** Providers the desktop app signs in with through the browser. */
-export const BROWSER_SIGN_IN_PROVIDERS = {
-  google: "google.com",
-  apple: "apple.com",
-  github: "github.com",
-  twitter: "twitter.com",
-} as const
-
-export type BrowserSignInProvider = keyof typeof BROWSER_SIGN_IN_PROVIDERS
+export { BROWSER_SIGN_IN_PROVIDERS, type BrowserSignInProvider }
 
 export function isBrowserSignInProvider(
   value: unknown

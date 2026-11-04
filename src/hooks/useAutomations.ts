@@ -46,8 +46,10 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * alias must never fall back to the main endpoint, so the query stays disabled
  * behind a distinct pending key until resolution completes. Mutations
  * invalidate the ["automations"] prefix, covering every workspace variant.
+ * `enabled` holds the request back for a caller that only needs the list some
+ * of the time (⌘K search, while a term is typed); the cache entry is the same.
  */
-export function useAutomationsList() {
+export function useAutomationsList(opts: { enabled?: () => boolean } = {}) {
   const activeGraph = useActiveGraphState()
   const { user } = useAuth()
   return useQuery(() => {
@@ -62,10 +64,35 @@ export function useAutomationsList() {
       queryKey: ["automations", scopeKey, userId],
       queryFn: async () =>
         unwrap(await listAutomations(userId as string, kgID)),
-      enabled: graph.ready && !!userId,
+      enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
       refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
+/**
+ * The personal main scope's automations, whatever workspace is active. Recipes
+ * are actor-global, so a recipe's linked schedule lives here; the workspace
+ * list above would miss it inside a company graph. In the main workspace this
+ * is the same request as that list, so it shares the list's cache entry and
+ * leaves polling to it.
+ */
+export function useMainAutomationsList() {
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const inMain = graph.ready && graph.kgID === ""
+    return {
+      queryKey: ["automations", inMain ? "" : "main", userId],
+      queryFn: async () => unwrap(await listAutomations(userId as string)),
+      enabled: !!userId,
+      staleTime: 15_000,
+      refetchInterval: inMain ? false : 30_000,
       refetchOnWindowFocus: false,
     }
   })

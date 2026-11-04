@@ -14,7 +14,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import type { ScrollOverlayControls } from "@/components/CustomScrollToBottom"
+import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
+import { readChatScroll } from "@/lib/chat/scrollController"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
   formatChatDayDetail,
@@ -112,8 +113,8 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
     frame = undefined
     const container = props.container()
     if (!container) return
-    const fromLatest =
-      container.scrollHeight - container.scrollTop - container.clientHeight
+    // column-reverse feed: distance from the latest is -scrollTop.
+    const { fromLatest } = readChatScroll(container)
     if (fromLatest < AWAY_FROM_LATEST_PX) {
       setReadingAt(null)
       return

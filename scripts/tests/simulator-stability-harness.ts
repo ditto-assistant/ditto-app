@@ -9,6 +9,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { runConnectorSendRecovery } from "./simulator-connector-send-recovery"
 import {
   agentChatScenarios,
   closeMobileAppMenu,
@@ -1695,17 +1696,39 @@ async function withLegacyOrgBilling<T>(page: Page, scenario: () => Promise<T>) {
 }
 
 async function runSettingsUsageQueryStability(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  // Usage nests the whole settings surface inside its own `.usage-page`
-  // scroller, which leaves `.settings-surface-scroll` inert at full content
-  // height. The page element is an ancestor, so it still holds every control
-  // this scenario drives — it is just the one that actually scrolls.
-  const panel = page.locator(".usage-page")
-  await panel.locator(".usage-provider-disclosure > summary").click()
-  await panel.getByText("API Keys", { exact: true }).waitFor({
+  // The provider-key form is the draft-bearing surface these usage and
+  // billing resets must leave alone. It moved from Plans & usage to
+  // Customize > Models, inside the Options panel (DITTO-2127), where the
+  // billing snapshot also gates which Models view renders.
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
+  const options = page.getByRole("button", { name: "Model options" })
+  await options.waitFor({ state: "visible", timeout: 30_000 })
+  if ((await options.getAttribute("aria-expanded")) !== "true")
+    await options.click()
+  const keys = page.locator("#provider-keys")
+  // A pending reveal may already have opened it; a click would close it.
+  if (!(await keys.evaluate((element) => (element as HTMLDetailsElement).open)))
+    await keys.locator(":scope > summary").click()
+  await keys.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
+  // Measure the ancestor that actually scrolls (the Options panel on
+  // desktop, the page on a phone) rather than assuming one.
+  await keys.evaluate((element) => {
+    let node = element.parentElement
+    while (
+      node &&
+      !(
+        node.scrollHeight > node.clientHeight + 1 &&
+        /auto|scroll/.test(getComputedStyle(node).overflowY)
+      )
+    )
+      node = node.parentElement
+    if (!node) throw new Error("Provider keys have no scrolling ancestor")
+    node.setAttribute("data-usage-probe-scroller", "")
+  })
+  const panel = page.locator("[data-usage-probe-scroller]")
   const provider = panel.getByRole("button", { name: /OpenAI-compatible/ })
   await provider.click()
   const keyInput = panel.getByPlaceholder("Paste API key")
@@ -6512,20 +6535,26 @@ type DittoCodeSnapshot = {
   nestedScrolls: number[]
 }
 type DittoCodeProbe = { snapshot: () => DittoCodeSnapshot; dispose: () => void }
+// Matches most simulator models, so the nested list stays scrollable.
+const DITTO_CODE_DRAFT = "o"
 async function runSettingsDittoCodeReset(page: Page) {
   await page.setViewportSize({ width: 1280, height: 600 })
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("ditto-code")
   )
   const panel = page.locator("#settings-surface-panel")
-  const input = panel.getByPlaceholder(/Always write tests/)
+  // Ditto Code's instructions moved to Instructions & style (DITTO-2124);
+  // the model search is the draft this page still owns.
+  const input = panel.getByPlaceholder(/Search tool-capable models/)
   await input.waitFor()
   await panel.locator(".max-h-80 button").first().waitFor()
-  await input.fill("QA unsaved instructions")
+  await input.fill(DITTO_CODE_DRAFT)
   await page.waitForTimeout(500)
   const before = await panel.evaluate(async (element) => {
     await document.fonts.ready
-    const input = element.querySelector("textarea")!
+    const input = element.querySelector<HTMLInputElement>(
+      "input[placeholder^='Search tool-capable models']"
+    )!
     const nested = element.querySelector<HTMLElement>(".max-h-80")!
     input.focus({ preventScroll: true })
     element.scrollTop = Math.min(
@@ -6610,7 +6639,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       if (
         !s.connected ||
         !s.focused ||
-        s.draft !== "QA unsaved instructions" ||
+        s.draft !== DITTO_CODE_DRAFT ||
         s.removals.length ||
         Math.abs(s.top - before.top) > 2 ||
         Math.abs(s.nestedTop - before.nestedTop) > 2 ||
@@ -7079,6 +7108,11 @@ async function main() {
   const connectorParityPage = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
+  // Deadline probing advances the page clock; do not share that clock or its
+  // confirmed fixture message with another scenario.
+  const connectorRecoveryPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
   const connectorHoverVideoDir = process.env.CONNECTOR_HOVER_VIDEO_DIR
   const connectorHoverPage = await browser.newPage({
     viewport: { width: 650, height: 620 },
@@ -7164,6 +7198,7 @@ async function main() {
     deepLinkDesktopPage,
     deepLinkMobilePage,
     connectorParityPage,
+    connectorRecoveryPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -7408,6 +7443,11 @@ async function main() {
       id: "v2-connector-media-send-stays-pinned",
       shell: "v2" as const,
       run: () => runConnectorMediaSendStaysPinned(page),
+    },
+    {
+      id: "v2-connector-send-timeout-recovers-without-reload",
+      page: connectorRecoveryPage,
+      run: () => runConnectorSendRecovery(connectorRecoveryPage),
     },
     {
       /**

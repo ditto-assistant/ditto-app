@@ -223,6 +223,57 @@ function classify(
     }
   }
 
+  if (code === "organization_uses_owner_funding") {
+    return {
+      title: t(msg("This org uses its owner's funding")),
+      message: t(
+        msg("Review automatic refills in the owner's billing settings.")
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_limit_reached") {
+    return {
+      title: t(msg("Your Pro org slot is in use")),
+      message: t(
+        msg(
+          "Review the org already funded by your Pro plan before switching funding."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_reconciliation_required") {
+    return {
+      title: t(msg("Review org billing before switching")),
+      message: t(
+        msg(
+          "Your org's existing billing needs attention before it can use your Pro plan. Your credits have not changed."
+        )
+      ),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "organization_funding_required") {
+    return {
+      title: t(msg("Pro is required to fund this org")),
+      message: t(
+        msg(
+          "Choose an active Pro plan before sharing its credits with your org."
+        )
+      ),
+      action: "upgrade",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   // Funds held by in-flight work are not spent: waiting releases them, and
   // telling the person to buy credits would be wrong (DITTO-1912).
   if (code === "wallet_funds_reserved") {
@@ -338,6 +389,47 @@ function classify(
     return {
       title: t(msg("You can't change your handle yet")),
       message: t(msg("You can change your handle once every 30 days.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A Space's public handle (PUT /api/v5/agents/{agent}/artifacts/{id}/share
+  // with a handle, DITTO-2028). Same inline contract as the username codes.
+  if (code === "public_handle_reserved") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is reserved. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_taken") {
+    return {
+      title: t(msg("Choose a different handle")),
+      message: t(msg("That handle is already taken. Try another one.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_invalid") {
+    return {
+      title: t(msg("Check the handle")),
+      message: t(msg("Use 3-30 lowercase letters, numbers, or hyphens.")),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "public_handle_denied") {
+    return {
+      title: t(msg("You can't change this handle")),
+      message: t(
+        msg(
+          "Only a Space owner or company manager can change its public handle."
+        )
+      ),
       retryable: false,
       reportable: false,
     }
@@ -775,6 +867,10 @@ const HANDLE_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "username_taken",
   "username_invalid",
   "username_cooldown",
+  "public_handle_reserved",
+  "public_handle_taken",
+  "public_handle_invalid",
+  "public_handle_denied",
 ])
 
 /**

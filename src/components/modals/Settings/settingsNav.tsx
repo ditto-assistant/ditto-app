@@ -20,7 +20,6 @@ import {
   McpSettings,
   Megaphone,
   Models,
-  Rocket,
   UsageSettings,
   UserPlus,
   Users,
@@ -104,8 +103,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "instructions",
-    label: msg("Instructions"),
-    pageTitle: msg("Instructions"),
+    label: msg("Instructions & style"),
+    pageTitle: msg("Instructions & style"),
     icon: <BrainCircuit size={16} />,
     section: "Ditto",
     aliases: [
@@ -114,6 +113,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "instruction keeper",
       "personality",
       "writing style",
+      "instructions",
+      "style",
+      "tone",
+      "response length",
+      "headers",
+      "lists",
+      "emoji",
     ],
   },
   {
@@ -156,10 +162,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Memory settings"),
+    label: msg("Spaces & sharing"),
     icon: <BrainCircuit size={16} />,
     section: "Ditto",
     aliases: [
+      "memory settings",
+      "sharing",
+      "personal space",
       "spaces",
       "dittos",
       "groups",
@@ -175,16 +184,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
     section: "Account",
-    aliases: [
-      "credits",
-      "tokens",
-      "billing",
-      "subscription",
-      "plan",
-      "byok",
-      "provider key",
-      "markup",
-    ],
+    aliases: ["credits", "tokens", "billing", "subscription", "plan", "markup"],
   },
   {
     id: "referrals",
@@ -289,15 +289,38 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Ditto Code"),
     pageTitle: msg("Ditto Code"),
     icon: <DittoCodeSettings size={16} />,
-    section: "Connections",
-    aliases: ["code", "developer"],
+    section: "Ditto",
+    // Teleport is a section of this page now (DITTO-2124); keep its terms.
+    aliases: [
+      "code",
+      "developer",
+      "teleport",
+      "capsule",
+      "offload",
+      "cloud session",
+      "backup my repo",
+      "move my project",
+    ],
   },
   {
     id: "models",
     label: msg("Models"),
     icon: <Models size={16} />,
     section: "Ditto",
-    aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
+    aliases: [
+      "ai",
+      "llm",
+      "claude",
+      "openai",
+      "gpt",
+      "gemini",
+      // Provider keys live on Models (DITTO-2127).
+      "byok",
+      "provider key",
+      "provider keys",
+      "api keys",
+      "own key",
+    ],
   },
   {
     id: "voice",
@@ -331,22 +354,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "byo storage",
       "uploads",
       "files",
-    ],
-  },
-  {
-    id: "teleport",
-    label: msg("Teleport"),
-    pageTitle: msg("Teleport"),
-    icon: <Rocket size={16} />,
-    section: "Connections",
-    aliases: [
-      "teleport",
-      "capsule",
-      "offload",
-      "cloud session",
-      "ditto code",
-      "backup my repo",
-      "move my project",
     ],
   },
   {
@@ -480,7 +487,7 @@ export const visibleSettingsNavItems = (
   featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
-    // Memory settings owns everyday memory sharing. Dedicated graph tooling is
+    // Spaces & sharing owns everyday memory sharing. Dedicated graph tooling is
     // gated inside that page so a disabled developer feature never strands the
     // Privacy → Manage sharing shortcut.
     if (item.id === "groups") return true

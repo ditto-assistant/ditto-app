@@ -350,7 +350,7 @@
   },
   {
     "id": "ai-groups",
-    "label": "Memory settings",
+    "label": "Spaces & sharing",
     "group": "Customize",
     "route": "/ai/groups",
     "source": "src/components/modals/Settings/KnowledgeGraphsTabContent.tsx",
@@ -397,8 +397,8 @@
   {
     "id": "connections-ditto-code",
     "label": "Ditto Code",
-    "group": "Connections",
-    "route": "/connections/ditto-code",
+    "group": "Customize",
+    "route": "/ai/ditto-code",
     "source": "src/components/modals/Settings/DittoCodeTabContent.tsx",
     "kind": "screen",
     "capture": "route"
@@ -406,8 +406,8 @@
   {
     "id": "connections-teleport",
     "label": "Teleport",
-    "group": "Connections",
-    "route": "/connections/teleport",
+    "group": "Customize",
+    "route": "/ai/ditto-code",
     "source": "src/components/modals/Settings/TeleportTabContent.tsx",
     "kind": "screen",
     "capture": "route"

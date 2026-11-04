@@ -1,24 +1,149 @@
-import { render, screen } from "@solidjs/testing-library"
+import { render } from "@solidjs/testing-library"
+import { createSignal, flush } from "solid-js"
 import { describe, expect, it } from "vitest"
-import { ComposerMentionOverlay } from "./ComposerMentionOverlay"
+import type { ComposerContextMention } from "@/lib/contextMentions"
+import { syncTextareaOverlay } from "@/lib/chat/textareaOverlay"
+import {
+  ComposerMentionOverlay,
+  composerMentionSegments,
+} from "./ComposerMentionOverlay"
+
+const repo: ComposerContextMention = {
+  displayToken: "@ditto-assistant/ditto-app",
+  mention: {
+    type: "github_repo",
+    id: "ditto-assistant/ditto-app",
+    token: "@repo:ditto-assistant/ditto-app",
+  },
+  iconUrl: "https://avatars.githubusercontent.com/u/1",
+  iconKind: "github",
+}
+const app: ComposerContextMention = {
+  displayToken: "@GitHub",
+  mention: { type: "app", id: "github", token: "@app:github" },
+}
+
+/** The text a reader sees: an icon's SVG title is not part of it. */
+const paintedText = (element: Element | null): string => {
+  if (!element) return ""
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let text = ""
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (!node.parentElement?.closest("svg")) text += node.textContent
+  return text.replace(/\u200b/g, "")
+}
+
+describe("composerMentionSegments", () => {
+  it("keeps every key while text is typed around the mentions", () => {
+    const keys = (message: string) =>
+      composerMentionSegments(message, [repo, app]).map(({ key }) => key)
+    const before = keys("see @ditto-assistant/ditto-app and @GitHub ok")
+    const after = keys("see @ditto-assistant/ditto-app and @GitHub ok then")
+    expect(before).toEqual(after)
+    expect(before).toEqual([
+      "text:0",
+      "mention:github_repo:ditto-assistant/ditto-app:0",
+      "text:2",
+      "mention:app:github:0",
+      "text:4",
+    ])
+  })
+
+  it("matches the longest token, so one mention never splits another", () => {
+    const docs: ComposerContextMention = {
+      displayToken: "@Google Docs",
+      mention: { type: "app", id: "googledocs", token: "@app:googledocs" },
+    }
+    const google: ComposerContextMention = {
+      displayToken: "@Google",
+      mention: { type: "app", id: "google", token: "@app:google" },
+    }
+    expect(
+      composerMentionSegments("@Google Docs and @Google", [google, docs]).map(
+        ({ text, mention }) => [text, mention?.mention.id]
+      )
+    ).toEqual([
+      ["@Google Docs", "googledocs"],
+      [" and ", undefined],
+      ["@Google", "google"],
+    ])
+  })
+})
 
 describe("ComposerMentionOverlay", () => {
-  it("reserves the textarea's exact mention text width for an app chip", () => {
+  it("paints a chip as the textarea's own text, inline, so it wraps with it", () => {
     render(() => (
       <ComposerMentionOverlay
-        message="Ask @GitHub next"
-        mentions={[
-          {
-            displayToken: "@GitHub",
-            mention: { type: "app", id: "github", token: "@app:github" },
-          },
-        ]}
+        message="Look at @ditto-assistant/ditto-app now"
+        mentions={[repo]}
         scrollTop={0}
+        textarea={undefined}
       />
     ))
+    const chip = document.querySelector<HTMLElement>("[data-composer-mention]")!
+    // A block-level box (inline-block, flex) would keep the whole token on
+    // one line where the textarea breaks it at "-" or "/".
+    expect(chip.tagName).toBe("SPAN")
+    expect(chip.className).not.toMatch(/inline-block|inline-flex|flex/)
+    expect(paintedText(chip)).toBe("@ditto-assistant/ditto-app")
+    expect(chip).toHaveAttribute("data-mention-kind", "github_repo")
+    expect(chip.querySelector("img")).toBeInTheDocument()
+  })
 
+  it("does not rebuild a chip or reload its avatar while someone types", () => {
+    const [message, setMessage] = createSignal(
+      "Look at @ditto-assistant/ditto-app"
+    )
+    render(() => (
+      <ComposerMentionOverlay
+        message={message()}
+        mentions={[repo]}
+        scrollTop={0}
+        textarea={undefined}
+      />
+    ))
+    const chip = document.querySelector("[data-composer-mention]")
+    const avatar = chip?.querySelector("img")
+    for (const next of [" ", " n", " no", " now"]) {
+      setMessage(`Look at @ditto-assistant/ditto-app${next}`)
+      flush()
+    }
+    expect(document.querySelector("[data-composer-mention]")).toBe(chip)
+    expect(chip?.querySelector("img")).toBe(avatar)
     expect(
-      screen.getByTestId("composer-mention-reservation")
-    ).toHaveTextContent("@GitHub")
+      paintedText(document.querySelector("[data-composer-mention-overlay]"))
+    ).toBe("Look at @ditto-assistant/ditto-app now")
+  })
+})
+
+describe("syncTextareaOverlay", () => {
+  it("lays the overlay over the textarea and keeps its scrollbar out of the text", () => {
+    const textarea = document.createElement("textarea")
+    textarea.style.padding = "13px 4px"
+    textarea.style.lineHeight = "22px"
+    textarea.style.fontSize = "16px"
+    document.body.append(textarea)
+    // jsdom has no layout: a 564px textarea whose classic scrollbar takes 15px.
+    for (const [name, value] of Object.entries({
+      offsetWidth: 564,
+      clientWidth: 549,
+      offsetHeight: 200,
+      offsetTop: 12,
+      offsetLeft: 0,
+    }))
+      Object.defineProperty(textarea, name, { configurable: true, value })
+    const overlay = document.createElement("div")
+
+    syncTextareaOverlay(textarea, overlay)
+
+    expect(overlay.style.paddingTop).toBe("13px")
+    expect(overlay.style.paddingLeft).toBe("4px")
+    expect(overlay.style.paddingRight).toBe("19px")
+    expect(overlay.style.lineHeight).toBe("22px")
+    expect(overlay.style.fontSize).toBe("16px")
+    expect(overlay.style.width).toBe("564px")
+    expect(overlay.style.height).toBe("200px")
+    expect(overlay.style.top).toBe("12px")
+    textarea.remove()
   })
 })

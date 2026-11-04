@@ -7,7 +7,14 @@ import {
   Play as Run,
   Trash2,
 } from "lucide-solid"
-import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
@@ -27,6 +34,11 @@ import {
   StatusBadge,
 } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
+import {
+  type RunSortOrder,
+  sortRuns,
+} from "@/components/recipes/runPresentation"
+import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
@@ -53,6 +65,18 @@ export const AutomationDetail: Component<{
   const a = () => props.automation
   const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
+  // Newest first unless the person picks another order. The list shows when
+  // each run was queued, so that is what it sorts by.
+  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  // Check isPending before reading data: a cold or re-keyed query read here
+  // would suspend the whole page, not just the run history below.
+  const sortedRuns = createMemo(() =>
+    sortRuns(
+      runs.isPending ? [] : (queryData(runs)?.runs ?? []),
+      runOrder(),
+      (r) => r.createdAt
+    )
+  )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
@@ -325,9 +349,14 @@ export const AutomationDetail: Component<{
 
         {/* Run history */}
         <section>
-          <h4 class="mb-1 text-sm font-medium">
-            <T>Run history</T>
-          </h4>
+          <div class="mb-1 flex items-center justify-between gap-3">
+            <h4 class="text-sm font-medium">
+              <T>Run history</T>
+            </h4>
+            <Show when={!runs.isPending && sortedRuns().length > 1}>
+              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+            </Show>
+          </div>
           {/* Guard cold/re-keyed query reads so loading stays local to run history. */}
           <Show
             when={!runs.isPending && (queryData(runs)?.runs ?? []).length > 0}
@@ -355,12 +384,13 @@ export const AutomationDetail: Component<{
               </Show>
             }
           >
-            <div class="flex flex-col gap-1">
-              <For each={queryData(runs)?.runs ?? []}>
+            <div class="flex flex-col gap-1" data-testid="run-history-list">
+              <For each={sortedRuns()}>
                 {(r) => (
                   <button
                     type="button"
                     class="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent"
+                    data-run-id={r.id}
                     onClick={() => props.onSelectRun(r.id)}
                   >
                     <div class="flex min-w-0 items-center gap-2">

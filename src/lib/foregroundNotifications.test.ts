@@ -111,6 +111,23 @@ describe("foreground native notification policy", () => {
     expect(notificationList()).toHaveLength(1)
   })
 
+  it("consumes a watched Main reply stamped with the canonical graph id", () => {
+    mocks.native = false
+    setVisibleNotificationThread("", "main", "user-1")
+    // The backend names Personal Main `user_memories_<uid>` (DITTO-2156).
+    expect(
+      presentForegroundNotification({
+        id: "canonical-main",
+        kind: "turn_completed",
+        title: "Ditto replied",
+        body: "Ready",
+        graphId: "user_memories_user-1",
+        sessionId: "main",
+      })
+    ).toBe(false)
+    expect(notificationList()).toHaveLength(0)
+  })
+
   it("keeps a hidden web tab's completion eligible instead of treating it as witnessed", () => {
     mocks.native = false
     setVisibleNotificationThread("", "main")

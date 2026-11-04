@@ -327,7 +327,9 @@ export const ToolApprovalCard: Component<{
     () => [state(), decidedHere()] as const,
     ([current, decided]) => {
       if (decided && TERMINAL_STATES.has(current)) {
-        queueMicrotask(() => statusRef?.focus())
+        // The status replaces the buttons in place, so it is already in
+        // view; focusing must not scroll the feed (one scroll writer).
+        queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
       }
     }
   )

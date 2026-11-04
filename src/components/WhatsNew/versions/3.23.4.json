@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clearer names for your Personal Space and sharing settings",
+          "description": "Your main Space is now called your Personal Space throughout the app. The settings page for Spaces and who can access them is now called Spaces & sharing, making its purpose easier to find."
+        }
+      ]
+    }
+  ]
+}

@@ -29,6 +29,7 @@ import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { thinkingNameForAgent } from "@/components/shell/thinkingAgentName"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatChatTimeDistance } from "@/lib/chatTimeDistance"
 import { toast } from "@/lib/toast"
@@ -41,6 +42,8 @@ import ThreadRowMenu from "./ThreadRowMenu"
 import { ThreadTitle } from "./ThreadTitle"
 import {
   APP_LABELS,
+  isOtherAppsContainer,
+  PERSONAL_MAIN_AGENT,
   recentThreadsByAgent,
   setSidebarDrill,
   sidebarDrill,
@@ -118,15 +121,19 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
     useThreadStreaming()
   const pane = useAgentPaneDirectory()
   const { directory, agents, primary } = pane
-  // Every agent with a reply in flight animates, not just the open one.
-  const working = createMemo(() =>
-    workingAgentIds(
+  // Every agent with a reply in flight animates, not just the open one. The
+  // fallback Ditto is not in the directory yet, but its first reply streams
+  // on "main" like any other (DITTO-2163); it is only ever Personal Main, so
+  // a Space's Main threads cannot land on it.
+  const working = createMemo(() => {
+    const main = primary()
+    return workingAgentIds(
       streamingThreadIds(),
       threads.sessions(),
-      agents(),
+      main === PERSONAL_MAIN_AGENT ? [main, ...agents()] : agents(),
       threadAgentId
     )
-  )
+  })
   const isWorking = (agent: ChatAgent): boolean => working().has(agent.id)
   const updateAgent = useUpdateChatAgent()
   const sections = useChatSections()
@@ -493,16 +500,15 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                     <span class="bot-primary__copy">
                       <span class="bot-primary__name">
                         <T>Ditto</T>
-                      </span>{" "}
-                      <span class="bot-row__subtitle">
-                        <T>Your main agent</T>
                       </span>
                     </span>
                     <UnreadCount agent={main()} />
                     <Show when={isThreadStreaming(mainThreadOf(main()))}>
                       <span
                         class="bot-row__live"
-                        aria-label={t(msg("Replying"))}
+                        aria-label={t(msg("{{name}} is thinking…"), {
+                          name: thinkingNameForAgent(main()),
+                        })}
                       />
                     </Show>
                   </button>
@@ -697,7 +703,9 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                               >
                                 <span
                                   class="bot-row__live"
-                                  aria-label={t(msg("Replying"))}
+                                  aria-label={t(msg("{{name}} is thinking…"), {
+                                    name: thinkingNameForAgent(agent()),
+                                  })}
                                 />
                               </Show>
                             </button>
@@ -742,6 +750,67 @@ export default function BotSidebar(props: { onNavigate?: () => void }) {
                 </section>
               )}
             </For>
+          </Show>
+          {/* Connected chat apps open their chats here, in the pane. They
+              were only in the launcher, and people looking for their
+              Telegram chats ended up in Settings › Apps (DITTO-2191). */}
+          <Show when={pane.apps().length}>
+            <section aria-label={t(msg("Chat apps"))}>
+              <h3 class="bot-heading">
+                <span>
+                  <T>Chat apps</T>
+                </span>
+              </h3>
+              <ul class="bot-list" aria-label={t(msg("Chat apps"))}>
+                <For each={pane.apps()} keyed={(app) => app.provider}>
+                  {(app) => (
+                    <li class="bot-row">
+                      <button
+                        type="button"
+                        class="bot-row__open"
+                        data-unread={(app().unread ?? 0) > 0 ? "" : undefined}
+                        onClick={(event) => {
+                          // The list sits below the agents; open the app's
+                          // chats at their header, not at this offset.
+                          const scroller = event.currentTarget.closest(
+                            ".studio-sidebar-scroll"
+                          )
+                          if (scroller) scroller.scrollTop = 0
+                          setSidebarDrill({
+                            kind: "app",
+                            provider: app().provider,
+                          })
+                        }}
+                      >
+                        <span class="bot-row__logo" aria-hidden="true">
+                          <ConnectorLogo provider={app().provider} size={20} />
+                        </span>
+                        <span class="bot-row__copy">
+                          <span class="bot-row__name">
+                            {APP_LABELS[app().provider] ?? app().provider}
+                          </span>
+                        </span>
+                        <Show when={(app().unread ?? 0) > 0}>
+                          <span
+                            class="bot-row__count"
+                            role="img"
+                            aria-label={
+                              app().unread === 1
+                                ? t(msg("1 unread message"))
+                                : t(msg("{{count}} unread messages"), {
+                                    count: app().unread ?? 0,
+                                  })
+                            }
+                          >
+                            {app().unread! > 99 ? "99+" : app().unread}
+                          </span>
+                        </Show>
+                      </button>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </section>
           </Show>
         </Match>
       </Switch>
@@ -844,6 +913,7 @@ function BotThreads(props: {
   }
   const title = () => {
     const current = agent()
+    if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current) return current.name || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }

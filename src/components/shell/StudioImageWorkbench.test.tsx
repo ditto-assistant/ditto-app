@@ -323,10 +323,10 @@ describe("Image Studio in the real app", () => {
     expect(mocks.noteOpenedArtifact).not.toHaveBeenCalled()
   })
 
-  it("disables generation outside Main Memory", () => {
+  it("disables generation outside the personal Space", () => {
     mocks.kgID = "app_12_owner"
     render(() => <StudioImageWorkbench />)
-    expect(screen.getByText(/Main Memory only/)).toBeTruthy()
+    expect(screen.getByText(/your personal Space only/)).toBeTruthy()
     expect(
       screen
         .getByRole("button", { name: "Create image" })

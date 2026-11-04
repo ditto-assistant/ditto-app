@@ -58,6 +58,16 @@ import {
 import { createStore } from "solid-js"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { toast } from "@/lib/toast"
+import { rememberMessageRenderKey } from "@/lib/messageRenderKeys"
+import {
+  composerModeFor,
+  draftStateFor,
+  removeAttachment,
+  sendControlFor,
+  turnIsBusy,
+  turnStateFor,
+} from "@/lib/chat/composerMachines"
+import { createComposerField } from "@/lib/chat/composerField"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
   FLAG_CHAT_PLACEMENT,
@@ -102,7 +112,6 @@ import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
-import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import AgentMessageLabel from "@/components/chat-message/AgentMessageLabel"
 import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
@@ -308,7 +317,6 @@ import {
   A2UIClientActionSchema,
 } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   keyboardShortcut,
   registerableKeyboardShortcut,
@@ -737,7 +745,6 @@ function waitForEnqueueAck(
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
-  scrollToBottomControl?: ScrollToBottomControl | null
 }
 
 /** How long typing must pause on Home before the draft's placement is asked. */
@@ -746,6 +753,11 @@ const HOME_PLACEMENT_PREFETCH_DEBOUNCE_MS = 400
 /** How long an accepted stop may wait for its terminal frame before Stop is
  * offered again. */
 const STOP_TERMINAL_GRACE_MS = 10_000
+
+/** How long a send the server accepted into the queue may hold the turn at
+ * Submitting without any frame for it (start, finish, error). After that the
+ * composer stops claiming a turn it cannot see. */
+const SUBMIT_HANDOFF_GRACE_MS = 15_000
 export default function SendMessage(props: SendMessageProps) {
   const t = useT()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -921,13 +933,12 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  // The drawer, picker and summary are overlays above the composer, so opening
+  // one never resizes the feed and nothing here touches its scroll position.
+  // The flush lands the panel's DOM before any focus move that follows.
   const updateModelDrawerLayout = (action: () => void): void => {
-    const apply = () => {
-      action()
-      flush()
-    }
-    if (isDesktopViewport()) apply()
-    else withScrollPreservationSync(apply)
+    action()
+    flush()
   }
   const openModelSwitch = (
     entry: "inline" | "keyboard_shortcut",
@@ -1149,6 +1160,23 @@ export default function SendMessage(props: SendMessageProps) {
   // prior graph while Solid finishes a graph/new-chat transition.
   const currentComposerMessage = () =>
     textAreaRef?.isConnected ? textAreaRef.value : composerText()
+  // The draft machine's third state: an IME composition is open on the field
+  // (Gboard keeps the word being typed open until it is committed).
+  const [promptComposing, setPromptComposing] = createSignal(false)
+  // The field is uncontrolled and has one writer. What the user types stays
+  // in the DOM; the draft is written into it only when the two disagree, and
+  // never while a composition is open (see composerField).
+  const composerField = createComposerField({
+    onComposingChange: setPromptComposing,
+  })
+  // Set by the textarea's ref. Tracked so a field the user has not typed in
+  // yet is brought back to the draft if anything (the Textarea wrapper's own
+  // initial value) wrote over it after the ref ran.
+  const [composerFieldElement, setComposerFieldElement] = createSignal<
+    HTMLTextAreaElement | undefined
+  >(undefined)
+  // (The effect that writes the draft into the field runs after
+  // useComposeContext below: its compute reads `message` immediately.)
   const liveMode = useLiveMode()
   const modelBilling = useResourceBilling(() => activeGraph().companyID)
   const savedKeys = useSavedKeys()
@@ -1436,6 +1464,8 @@ export default function SendMessage(props: SendMessageProps) {
     setRollbackData,
     addOptimisticMessage,
     addCommandMessage,
+    addSendingCommandMessage,
+    discardSendingCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -1528,6 +1558,15 @@ export default function SendMessage(props: SendMessageProps) {
     isAnyThreadWaiting,
     setDepartingPrompt,
   } = useComposeContext()
+  // Declared after `message` exists: a Solid 2 effect's compute runs at
+  // creation, and reading `composerText()` before this point threw
+  // "Cannot access 'message' before initialization" on every mount.
+  createEffect(
+    () => [composerFieldElement(), composerText()] as const,
+    ([element, text]) => {
+      if (element) composerField.write(text)
+    }
+  )
   const modal = useModal()
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
@@ -2347,15 +2386,13 @@ export default function SendMessage(props: SendMessageProps) {
               skill.name.toLowerCase().includes(q) ||
               skill.description.toLowerCase().includes(q))
         )
-        .map(
-          (skill): MentionOption => ({
-            key: `skill:${skill.name}`,
-            kind: "artifact",
-            label: `/${skill.name}`,
-            detail: skill.description,
-            token: `/${skill.name} `,
-          })
-        )
+        .map((skill): MentionOption => ({
+          key: `skill:${skill.name}`,
+          kind: "artifact",
+          label: `/${skill.name}`,
+          detail: skill.description,
+          token: `/${skill.name} `,
+        }))
     }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
@@ -2472,6 +2509,11 @@ export default function SendMessage(props: SendMessageProps) {
     ...activeComposerContextMentions(value, composerMentions()),
     ...(memoryReferencesEnabled() ? memoryComposerMentions(value) : []),
   ]
+  // The chips in the field right now. Read on every keystroke by the overlay,
+  // the textarea's styling and prompt suggestions, so it is parsed once.
+  const visibleMentions = createMemo(() =>
+    visibleComposerMentions(composerText())
+  )
 
   const transportMessage = (value: string) =>
     serializeComposerMentions(value, composerMentions())
@@ -2714,7 +2756,7 @@ export default function SendMessage(props: SendMessageProps) {
     })
   const summaryEntry = (
     compact: boolean,
-    layout: "context" | "scroll" | "summary-preview"
+    layout: "context" | "summary-preview"
   ) => (
     <Show when={hasDrawerCompaction()}>
       <CompactionDrawerEntry
@@ -2724,7 +2766,7 @@ export default function SendMessage(props: SendMessageProps) {
         enabled={
           layout === "context"
             ? isContextPanelVisible()
-            : composerLayout() === layout
+            : isSummaryPreviewVisible()
         }
         active={openCompactionKey() !== null}
         onOpen={toggleSummaryDrawer}
@@ -2861,6 +2903,12 @@ export default function SendMessage(props: SendMessageProps) {
     consumed: boolean
     cancelBeforeDispatch?: () => boolean
     pairID: string
+    /** The server answered turn.submit (its turn id is known). */
+    acked?: boolean
+    /** Stop was pressed between turn.submit and its answer. */
+    stopOnAck?: boolean
+    /** The composer scope that Stop was pressed in. */
+    stopScope?: string
   }
   let activeSubmission: ActiveSubmission | null = null
   const [stopRequest, setStopRequest] = createSignal<{
@@ -2944,38 +2992,129 @@ export default function SendMessage(props: SendMessageProps) {
     (!temporaryComposerActive() &&
       !codeComposerActive() &&
       (images().length > 0 || documents().length > 0 || audios().length > 0))
-  const showStopInSendSlot = () =>
-    isVisibleAgentStreaming() && !composerHasContent()
-  const showSeparateStop = () =>
-    isVisibleAgentStreaming() && composerHasContent()
-  const visibleScrollToBottomControl = () => {
-    const control = props.scrollToBottomControl
-    return control?.visible &&
-      !isContextMenuOpen() &&
-      openCompactionKey() === null &&
-      !isRecallMenuOpen() &&
-      !isModelSwitchOpen()
-      ? control
-      : null
+
+  // ---- The turn machine's Submitting state (DITTO-2108) ----
+  //
+  // This composer's own share of the turn: from the moment a send consumes
+  // the draft until something from the server holds the turn (a waiting or
+  // streaming signal for the chat, or a terminal frame for the turn). It is
+  // its own signal, not folded into isWaitingForResponse: that one is set by
+  // server events, polling and other devices, and has its own lifecycle.
+  //
+  // `submitting` is the synchronous copy (signal writes are deferred);
+  // `submittingTurn` is what the UI reads.
+  type SubmittingTurn = {
+    token: number
+    /** The chat the turn runs in. */
+    agentID: string
+    /** The chat on screen when the send consumed the draft. A send from a
+     * new-thread draft creates its thread, so the two can differ until the
+     * new thread is activated. */
+    originAgentID: string
+    /** Set once the server accepted the turn into its queue. */
+    turnID: string
+    handedOff: boolean
   }
+  const TEMPORARY_SUBMIT_AGENT = "\u0000temporary"
+  const [submittingTurn, setSubmittingTurn] =
+    createSignal<SubmittingTurn | null>(null)
+  let submitting: SubmittingTurn | null = null
+  let submittingTokenSeq = 0
+  let submitHandoffTimer: ReturnType<typeof setTimeout> | undefined
+  const writeSubmitting = (next: SubmittingTurn | null) => {
+    submitting = next
+    setSubmittingTurn(next)
+  }
+  const beginSubmittingTurn = (
+    agentID: string,
+    originAgentID: string
+  ): number => {
+    if (submitHandoffTimer !== undefined) clearTimeout(submitHandoffTimer)
+    submitHandoffTimer = undefined
+    submittingTokenSeq += 1
+    writeSubmitting({
+      token: submittingTokenSeq,
+      agentID,
+      originAgentID,
+      turnID: "",
+      handedOff: false,
+    })
+    return submittingTokenSeq
+  }
+  const releaseSubmittingTurn = (token: number) => {
+    if (submitting?.token !== token) return
+    if (submitHandoffTimer !== undefined) clearTimeout(submitHandoffTimer)
+    submitHandoffTimer = undefined
+    writeSubmitting(null)
+  }
+  /** The server holds the turn but has not started it: keep Submitting until
+   * a frame for it arrives, bounded by SUBMIT_HANDOFF_GRACE_MS. */
+  const handOffSubmittingTurn = (token: number, turnID: string) => {
+    if (submitting?.token !== token) return
+    writeSubmitting({ ...submitting, turnID, handedOff: true })
+    if (submitHandoffTimer !== undefined) clearTimeout(submitHandoffTimer)
+    submitHandoffTimer = setTimeout(() => {
+      submitHandoffTimer = undefined
+      releaseSubmittingTurn(token)
+    }, SUBMIT_HANDOFF_GRACE_MS)
+  }
+  onCleanup(() => {
+    if (submitHandoffTimer !== undefined) clearTimeout(submitHandoffTimer)
+  })
+  const serverHoldsTurn = (agentID: string): boolean =>
+    agentID === TEMPORARY_SUBMIT_AGENT
+      ? temporaryChatStreaming()
+      : isThreadWaiting(agentID) || isSessionStreaming(agentID)
+  // A handed-off turn is the server's once a waiting or streaming signal for
+  // its chat says so. Released only after that signal is up, so the turn
+  // goes from Submitting to Waiting or Streaming and never reads Idle.
+  createEffect(
+    () => {
+      const turn = submittingTurn()
+      if (!turn?.handedOff) return null
+      return serverHoldsTurn(turn.agentID) ? turn.token : null
+    },
+    (token) => {
+      if (token !== null) releaseSubmittingTurn(token)
+    }
+  )
+  const isSubmittingVisible = createMemo((): boolean => {
+    const turn = submittingTurn()
+    if (!turn || codeComposerActive()) return false
+    if (temporaryComposerActive())
+      return turn.agentID === TEMPORARY_SUBMIT_AGENT
+    const visible = activeAgentId()
+    return turn.agentID === visible || turn.originAgentID === visible
+  })
+
+  // ---- The two machines and the send button as their function ----
+  const composerDraftState = createMemo(() =>
+    draftStateFor({
+      hasContent: composerHasContent(),
+      composing: promptComposing(),
+    })
+  )
+  const composerTurnState = createMemo(() =>
+    turnStateFor({
+      submitting: isSubmittingVisible(),
+      waiting: isVisibleAgentStreaming(),
+      streaming:
+        (temporaryComposerActive() && temporaryChatStreaming()) ||
+        (!temporaryComposerActive() &&
+          !codeComposerActive() &&
+          isSessionStreaming(activeAgentId())),
+    })
+  )
   // "blocked" is the out-of-usage state: the composer's controls are swapped
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
-  const composerLayout = createMemo<
-    | "idle"
-    | "context"
-    | "model"
-    | "picker"
-    | "scroll"
-    | "summary-preview"
-    | "summary"
-    | "blocked"
+  // Which panel the deck shows at rest: the context chips while the
+  // composer is in use, the summary chip when there is a compaction, else
+  // nothing.
+  const composerDeckPanel = createMemo<
+    "idle" | "context" | "summary-preview" | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
-    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
-    if (visibleScrollToBottomControl()) return "scroll"
-    if (isMobileModelPickerOpen()) return "picker"
-    if (isContextMenuOpen()) return "model"
     // Where a code task works is part of the task, not an option behind a
     // focus: the workspace chip stays on the deck in Code mode.
     if (codeComposerActive()) return "context"
@@ -2984,16 +3123,49 @@ export default function SendMessage(props: SendMessageProps) {
       isContextFocused() ||
       isContextMenuOpen() ||
       isRecallMenuOpen() ||
-      isModelSwitchOpen()
+      isModelSwitchOpen() ||
+      isMobileModelPickerOpen()
       ? "context"
       : hasDrawerCompaction()
         ? "summary-preview"
         : "idle"
   })
-  const isContextPanelVisible = () =>
-    composerLayout() === "context" ||
-    composerLayout() === "model" ||
-    composerLayout() === "picker"
+  // The composer's in-flow shape. Only this decides the composer's height,
+  // and nothing a focus does changes it (DITTO-2108): the context chips a
+  // focus reveals are an overlay over the bottom of the feed on a phone, as
+  // the model drawer, the model picker and the summary are. A row is in flow
+  // only when it is there regardless of focus: a code task's workspace chip,
+  // or a chat's resting summary chip (whose row then carries the context
+  // chips while the composer is in use).
+  const composerFlowLayout = createMemo<
+    "idle" | "context" | "summary-preview" | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (codeComposerActive()) return "context"
+    return hasDrawerCompaction() ? "summary-preview" : "idle"
+  })
+  // The flow shape plus the overlay that is open, if any. The device capture
+  // and the stylesheet read these values from data-v2-composer-layout.
+  const composerLayout = createMemo<
+    | "idle"
+    | "context"
+    | "model"
+    | "picker"
+    | "summary-preview"
+    | "summary"
+    | "blocked"
+  >(() => {
+    if (showUsageLimitCard()) return "blocked"
+    if (hasDrawerCompaction() && openCompactionKey() !== null) return "summary"
+    if (isMobileModelPickerOpen()) return "picker"
+    if (isContextMenuOpen()) return "model"
+    return composerDeckPanel()
+  })
+  // The context chips are the handle of every overlay opened from them, so
+  // they stay on the deck while the drawer, picker or summary is open.
+  const isContextPanelVisible = () => composerDeckPanel() === "context"
+  const isSummaryPreviewVisible = () =>
+    composerDeckPanel() === "summary-preview"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -3180,6 +3352,121 @@ export default function SendMessage(props: SendMessageProps) {
   ) => {
     addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
   }
+  // A send this composer expects to start at once, because nothing in its chat
+  // was running or queued. The server still inserts the turn as `queued`,
+  // publishes that row and returns it in the turn.submit result before its
+  // scheduler claims the turn, so for a moment the cache holds one queued row
+  // that is about to run, and the queue panel flashed in the composer for it
+  // on most sends. Keyed by the clientMessageID the
+  // row echoes, and dropped once the turn ends, when the server answers that
+  // it queued the turn after all, or after SUBMIT_HANDOFF_GRACE_MS, so a turn
+  // that really waits is never hidden.
+  // Keyed by clientMessageID. Each mark owns its timer, so an expired timer
+  // can never clear a newer mark for the same id. `ids` gains the turn id once
+  // the server names it, which is what the turn's stream frames carry.
+  type StartingMark = {
+    agentID: string
+    ids: string[]
+    seen: boolean
+    timer: ReturnType<typeof setTimeout>
+  }
+  const startingMarks = new Map<string, StartingMark>()
+  const [startingQueueMessageRefs, setStartingQueueMessageRefs] = createSignal<
+    QueueMessageRef[]
+  >([])
+  const publishStartingMarks = () =>
+    setStartingQueueMessageRefs(
+      [...startingMarks.values()].flatMap((mark) =>
+        mark.ids.map((id) => ({ agentID: mark.agentID, id }))
+      )
+    )
+  const forgetQueueMessageStart = (clientMessageID: string) => {
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark) return
+    clearTimeout(mark.timer)
+    startingMarks.delete(clientMessageID)
+    publishStartingMarks()
+  }
+  const expectQueueMessageToStart = (
+    agentID: string,
+    clientMessageID: string
+  ) => {
+    forgetQueueMessageStart(clientMessageID)
+    const mark: StartingMark = {
+      agentID,
+      ids: [clientMessageID],
+      seen: false,
+      timer: setTimeout(() => {
+        if (startingMarks.get(clientMessageID) === mark)
+          forgetQueueMessageStart(clientMessageID)
+      }, SUBMIT_HANDOFF_GRACE_MS),
+    }
+    startingMarks.set(clientMessageID, mark)
+    publishStartingMarks()
+  }
+  // Turns whose end arrived recently. A short turn can end before its
+  // turn.submit answer names it, and that answer must not mark a finished turn.
+  const endedQueueTurnIDs = new Set<string>()
+  const ENDED_QUEUE_TURN_IDS_KEPT = 64
+  // The server answered `starting`: mark the send if dispatch did not (a turn
+  // ahead of it ended in the meantime), then key the mark by the turn id the
+  // stream frames carry.
+  const linkQueueMessageStart = (
+    agentID: string,
+    clientMessageID: string,
+    turnID: string
+  ) => {
+    if (!turnID) return
+    if (endedQueueTurnIDs.has(turnID)) {
+      forgetQueueMessageStart(clientMessageID)
+      return
+    }
+    if (!startingMarks.has(clientMessageID))
+      expectQueueMessageToStart(agentID, clientMessageID)
+    const mark = startingMarks.get(clientMessageID)
+    if (!mark || mark.ids.includes(turnID)) return
+    mark.ids.push(turnID)
+    publishStartingMarks()
+  }
+  // A turn that ended, in any thread (the composer may be showing another).
+  const forgetEndedQueueMessageStart = (event: ChatSocketEvent) => {
+    if (
+      event.type !== "stream.done" &&
+      event.type !== "stream.error" &&
+      !isTerminalQueueMessage(event)
+    )
+      return
+    const ids = [
+      event.turnID,
+      event.messageID,
+      event.id,
+      event.clientMessageID,
+    ].filter((id): id is string => typeof id === "string" && id.length > 0)
+    // Only turn ids are remembered (a late answer looks up its turn id), so
+    // other ids never crowd one out. As in the listener below, a frame
+    // without turnID names its turn by messageID; a queue row shares its id.
+    const endedTurnID =
+      event.turnID ||
+      event.messageID ||
+      (event.type === "message" ? event.id : "")
+    if (endedTurnID) {
+      endedQueueTurnIDs.delete(endedTurnID)
+      endedQueueTurnIDs.add(endedTurnID)
+    }
+    while (endedQueueTurnIDs.size > ENDED_QUEUE_TURN_IDS_KEPT) {
+      const oldest = endedQueueTurnIDs.values().next().value
+      if (oldest === undefined) break
+      endedQueueTurnIDs.delete(oldest)
+    }
+    for (const [clientMessageID, mark] of startingMarks) {
+      if (mark.ids.some((id) => ids.includes(id)))
+        forgetQueueMessageStart(clientMessageID)
+    }
+  }
+  onCleanup(() => {
+    for (const mark of startingMarks.values()) clearTimeout(mark.timer)
+    startingMarks.clear()
+  })
   const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
     queueRowHasTrackedID(
       row,
@@ -3199,15 +3486,20 @@ export default function SendMessage(props: SendMessageProps) {
   const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
   )
+  const activeStartingQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(startingQueueMessageRefs(), activeAgentId())
+  )
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
+    const startingIDs = activeStartingQueueMessageIDs()
     return (activeQueueState()?.items ?? [])
       .filter(
         (item) =>
           item.status === "queued" &&
           !queueRowHasTrackedID(item, locallyRunningIDs) &&
-          !queueRowHasTrackedID(item, locallyCompletedIDs)
+          !queueRowHasTrackedID(item, locallyCompletedIDs) &&
+          !queueRowHasTrackedID(item, startingIDs)
       )
       .slice()
       .sort(compareQueueRows)
@@ -3334,11 +3626,26 @@ export default function SendMessage(props: SendMessageProps) {
       canUseThreadQueue() &&
       (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
   )
-  const composerVisualMode = (): "idle" | "ready" | "queue" | "stop" => {
-    if (showStopInSendSlot()) return "stop"
-    if (shouldQueueSubmit() && composerHasContent()) return "queue"
-    return composerHasContent() ? "ready" : "idle"
-  }
+  // Whether a send now joins the chat's queue. Submitting counts as busy for
+  // a queue-capable chat: the server will queue a second message behind it.
+  const queuesNextSend = createMemo(
+    () =>
+      shouldQueueSubmit() ||
+      (composerTurnState() === "submitting" &&
+        !codeComposerActive() &&
+        canUseThreadQueue())
+  )
+  const composerSendControl = createMemo(() =>
+    sendControlFor(composerDraftState(), composerTurnState(), {
+      queues: queuesNextSend(),
+    })
+  )
+  const showStopInSendSlot = () => composerSendControl().action === "stop"
+  const showSeparateStop = () =>
+    turnIsBusy(composerTurnState()) && composerDraftState() !== "empty"
+  // What the device capture and the stylesheet read: a projection of the
+  // two machines, with the values they had before the machines existed.
+  const composerVisualMode = () => composerModeFor(composerSendControl())
   // The bot this composer talks to, by name, when it is not Main Ditto:
   // "Message Ditto" in another bot's chat misdirects the reader.
   const activeBotName = createMemo((): string => {
@@ -3379,23 +3686,21 @@ export default function SendMessage(props: SendMessageProps) {
   // the row as queued even after prompt.status has already moved the composer
   // into a streaming state.
   createEffect(
-    () => [
-      activeQueueState(),
-      activeAgentId(),
-      locallyRunningQueueMessageRefs(),
-      locallyCompletedQueueMessageRefs(),
-    ],
-    () => {
-      const state = activeQueueState()
-      const stateAgentID = state?.agentID ?? activeAgentId()
-      const localIDs = queueRefIDsForAgent(
+    () =>
+      [
+        activeQueueState(),
+        activeAgentId(),
         locallyRunningQueueMessageRefs(),
-        stateAgentID
-      )
-      const completedIDs = queueRefIDsForAgent(
         locallyCompletedQueueMessageRefs(),
-        stateAgentID
-      )
+      ] as const,
+    // Use the values the compute read: re-reading the queue query here, in
+    // the callback, threw PENDING_ASYNC_UNTRACKED_READ while it was pending
+    // (a remote stream starting on a thread whose queue had not loaded) and
+    // the feed's error boundary replaced the conversation.
+    ([state, agentID, runningRefs, completedRefs]) => {
+      const stateAgentID = state?.agentID ?? agentID
+      const localIDs = queueRefIDsForAgent(runningRefs, stateAgentID)
+      const completedIDs = queueRefIDsForAgent(completedRefs, stateAgentID)
       if (!state || (localIDs.length === 0 && completedIDs.length === 0)) return
       const existingIDs = new Set(state.items.flatMap(queueRowIDs))
       const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
@@ -3415,6 +3720,36 @@ export default function SendMessage(props: SendMessageProps) {
           stateAgentID,
           removeCompletedIDs
         )
+      }
+    }
+  )
+  // Keep the mark while the turn runs: a duplicate of the inserted row (the
+  // thread-topic copy, or a command answer that lands after `running`) can
+  // still write `queued` over it. Drop it once the turn ends or leaves the
+  // queue, so a later re-queue of the same row (a retry) is a real wait and
+  // shows. A thread out of view is covered by the stream frames instead.
+  createEffect(
+    () =>
+      [
+        activeQueueState(),
+        activeAgentId(),
+        startingQueueMessageRefs(),
+      ] as const,
+    ([state, agentID]) => {
+      if (!state) return
+      const stateAgentID = state.agentID || agentID
+      for (const [clientMessageID, mark] of startingMarks) {
+        if (mark.agentID !== stateAgentID) continue
+        const row = state.items.find((item) =>
+          mark.ids.some((id) => queueRowMatchesID(item, id))
+        )
+        if (!row) {
+          if (mark.seen) forgetQueueMessageStart(clientMessageID)
+          continue
+        }
+        mark.seen = true
+        if (row.status !== "queued" && row.status !== "running")
+          forgetQueueMessageStart(clientMessageID)
       }
     }
   )
@@ -3876,6 +4211,7 @@ export default function SendMessage(props: SendMessageProps) {
       const dispose = client.onEvent((event) => {
         // Socket callbacks run outside any reactive scope; these signal reads
         // are point-in-time snapshots, not subscriptions.
+        forgetEndedQueueMessageStart(event)
 
         // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
         // own session so background threads light up their "Streaming" pill even
@@ -3908,6 +4244,18 @@ export default function SendMessage(props: SendMessageProps) {
           if (eventTurnID === activeCommandTurnID()) {
             setActiveCommandTurnID("")
           }
+        }
+        // A queued send's turn ended before any waiting or streaming signal
+        // showed it (an error, a cancel, a reply between two frames).
+        if (
+          submitting?.handedOff &&
+          eventTurnID &&
+          eventTurnID === submitting.turnID &&
+          (event.type === "stream.done" ||
+            event.type === "stream.error" ||
+            isTerminalQueueMessage(event))
+        ) {
+          releaseSubmittingTurn(submitting.token)
         }
 
         // A Ditto Code task's follow-up runs as a continuation job, not a
@@ -4044,6 +4392,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
+      // A Stop before the temporary stream starts would otherwise hold
+      // Submitting until the handoff grace timer runs out.
+      if (submitting?.agentID === TEMPORARY_SUBMIT_AGENT)
+        releaseSubmittingTurn(submitting.token)
       requestTemporaryChatStop()
       return
     }
@@ -4164,6 +4516,26 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // Submitting, sent, not yet answered: the turn has no id to cancel yet.
+    // Hold the stop and send it the moment the answer names the turn.
+    if (
+      usesBackendQueueScheduler() &&
+      submitInFlight &&
+      submission?.dispatched &&
+      !submission.acked &&
+      isSubmittingVisible()
+    ) {
+      submission.stopOnAck = true
+      submission.stopScope = scope
+      setStopRequest({
+        scope,
+        retryable: true,
+        submission,
+        state: "requesting",
+      })
+      return
+    }
+
     const retryable = usesBackendQueueScheduler()
     if (!retryable && stopRequest() && !stopRequest()!.retryable) return
     const request = {
@@ -4176,11 +4548,19 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       if (
         usesBackendQueueScheduler() &&
-        (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+        (isSessionStreaming(activeAgentId()) ||
+          isWaitingForResponse() ||
+          isSubmittingVisible())
       ) {
         const runningRow = activeRunningMessages()[0]
         const turnID =
-          (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
+          (runningRow && queueRowID(runningRow)) ||
+          activeCommandTurnID() ||
+          // Only a submitting turn in this chat: the cancel goes to this
+          // chat's topic and agent, not the chat the turn was sent to.
+          (isSubmittingVisible() && submitting?.agentID === activeAgentId()
+            ? (submitting?.turnID ?? "")
+            : "")
         const topic = activeThreadTopic()
         if (!turnID || !topic)
           throw new Error("The running response is not available to stop yet.")
@@ -4242,6 +4622,8 @@ export default function SendMessage(props: SendMessageProps) {
           )
         flush()
         setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
+        if (submitting?.turnID === turnID)
+          releaseSubmittingTurn(submitting.token)
         flush()
         if (stillVisible()) {
           if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
@@ -5526,6 +5908,9 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    // Composing + Send: commit the open word first, so it is part of what is
+    // sent and the keyboard no longer holds a copy of it to type back later.
+    if (composerField.composing()) await composerField.commitComposition()
     if (codeComposerActive()) return submitCodeTask()
     const codeReplyBlocked = codeThreadReplyBlockedReason()
     if (codeReplyBlocked) {
@@ -5542,6 +5927,12 @@ export default function SendMessage(props: SendMessageProps) {
         return { status: "blocked", reason: "There is no message to send." }
       }
       requestTemporaryChatSend(text)
+      // One transition: the draft empties as the turn becomes Submitting,
+      // which holds until the temporary surface reports its stream.
+      handOffSubmittingTurn(
+        beginSubmittingTurn(TEMPORARY_SUBMIT_AGENT, TEMPORARY_SUBMIT_AGENT),
+        ""
+      )
       setComposerText("")
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
@@ -5711,6 +6102,16 @@ export default function SendMessage(props: SendMessageProps) {
     }
     activeSubmission = ownedSubmission
     submitInFlight = true
+    // This send's Submitting state, once it consumes the draft. Released in
+    // `finally` unless the server took the turn into its queue.
+    let submittingToken = 0
+    // The `sending-*` row a command send drew before its acknowledgement;
+    // cleared once the acknowledgement renames it (or a local card takes it).
+    let sendingRow: {
+      sessionId: string | null
+      graphID: string
+      clientMessageID: string
+    } | null = null
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
       status: "failed",
@@ -6213,6 +6614,12 @@ export default function SendMessage(props: SendMessageProps) {
           submissionRevision,
           consumeRevision
         )
+        // Send is ONE transition of both machines: the turn becomes
+        // Submitting in the same synchronous step that empties the draft, so
+        // no frame shows an empty, idle composer (the Live button) before
+        // the server answers. Before this the field cleared here and waiting
+        // turned on only when the server said the turn was starting.
+        submittingToken = beginSubmittingTurn(targetAgentID, activeAgentId())
         {
           if (
             composerRevisions.ownsField(
@@ -6308,7 +6715,27 @@ export default function SendMessage(props: SendMessageProps) {
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
         let optimisticPairID = ""
-        if (!commandDrivenSubmit) {
+        if (commandDrivenSubmit) {
+          // Draw the turn now, in the frame the composer clears and turns
+          // Submitting, keyed by the clientMessageID the server will echo. The
+          // acknowledgement renames this row to `remote-<turnID>` in place;
+          // waiting for it drew the row (and lifted it) a round trip late.
+          sendingRow = {
+            sessionId: targetThreadId,
+            graphID: target.kgID,
+            clientMessageID: interactiveClientMessageID,
+          }
+          addSendingCommandMessage(
+            optimisticInput,
+            targetThreadId,
+            interactiveClientMessageID,
+            {
+              ...conversationStartOptions[0],
+              codeTask: submittedCodeThreadID === targetThreadId,
+            }
+          )
+          setDepartingPrompt?.(null)
+        } else {
           optimisticPairID = addOptimisticMessage(
             optimisticInput,
             targetThreadId,
@@ -6407,6 +6834,20 @@ export default function SendMessage(props: SendMessageProps) {
               interactiveClientMessageID,
               ...conversationStartOptions
             )
+            // The card answers here, never the server: the row drawn at send
+            // becomes this local pair, keeping the element it was drawn as.
+            if (sendingRow) {
+              rememberMessageRenderKey(
+                optimisticPairID,
+                `sending-${sendingRow.clientMessageID}`
+              )
+              discardSendingCommandMessage(
+                sendingRow.sessionId,
+                sendingRow.graphID,
+                sendingRow.clientMessageID
+              )
+              sendingRow = null
+            }
             placementPairIds.add(optimisticPairID)
             announceHomePlacement()
           }
@@ -6439,6 +6880,21 @@ export default function SendMessage(props: SendMessageProps) {
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
           ownedSubmission.dispatched = true
+          // Decided now, after any card or upload wait, from what this send
+          // has not touched: its own row already reads as streaming. A turn
+          // the server answers `queued` after all is shown on that answer.
+          const targetQueue = queryClient.getQueryData<ChatQueueState>(
+            chatQueueKey(target.kgID, targetAgentID)
+          )
+          const targetBusy =
+            isThreadWaiting(targetAgentID) ||
+            (targetQueue?.items ?? []).some(
+              (row) =>
+                (row.status === "queued" || row.status === "running") &&
+                !queueRowMatchesID(row, interactiveClientMessageID)
+            )
+          if (!targetBusy)
+            expectQueueMessageToStart(targetAgentID, interactiveClientMessageID)
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -6466,6 +6922,7 @@ export default function SendMessage(props: SendMessageProps) {
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
+          ownedSubmission.acked = true
           placementPairIds.add(
             addCommandMessage(
               optimisticInput,
@@ -6474,11 +6931,28 @@ export default function SendMessage(props: SendMessageProps) {
               {
                 ...conversationStartOptions[0],
                 codeTask: submittedCodeThreadID === targetThreadId,
-              }
+              },
+              // Renames the row drawn at send rather than adding another.
+              interactiveClientMessageID
             )
           )
+          sendingRow = null
           announceHomePlacement()
+          // The server queued it behind another turn after all: show it.
+          if (result.command.disposition === "starting")
+            linkQueueMessageStart(
+              targetAgentID,
+              interactiveClientMessageID,
+              result.command.turnID
+            )
+          else forgetQueueMessageStart(interactiveClientMessageID)
           applyQueueCommandEvent(result.event)
+          if (result.command.disposition !== "starting") {
+            // Queued: the turn is the server's but has not started. Stay at
+            // Submitting until a frame for it arrives, rather than reading
+            // idle between this ack and the turn's stream.start.
+            handOffSubmittingTurn(submittingToken, result.command.turnID)
+          }
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
@@ -6502,6 +6976,21 @@ export default function SendMessage(props: SendMessageProps) {
           if (!user.isLoading) user.refetch()
           if (!submittedGenUIAction && !messageEdit && !submittedCodeThreadID)
             promptSuggestions.markSent(targetAgentID, target.kgID)
+          if (ownedSubmission.stopOnAck) {
+            // Stop was pressed while turn.submit was in flight. Its held
+            // request is cleared by `finally`; stop the now-named turn after
+            // that, from the state this answer just set.
+            // Only in the scope Stop was pressed in: by now the user may be
+            // on another chat or the temporary composer.
+            const heldScope = ownedSubmission.stopScope
+            queueMicrotask(() => {
+              if (!sameSubmissionAccount()) return
+              if (heldScope !== undefined && composerScopeKey() !== heldScope)
+                return
+              flush()
+              void handleStopGeneration()
+            })
+          }
           return {
             status:
               result.command.disposition === "starting" ? "started" : "queued",
@@ -6833,11 +7322,25 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      // A send that never reached the server (rejected, cancelled, failed or
+      // moved to another account) takes the row it drew at send with it.
+      if (sendingRow) {
+        discardSendingCommandMessage(
+          sendingRow.sessionId,
+          sendingRow.graphID,
+          sendingRow.clientMessageID
+        )
+        sendingRow = null
+      }
       setDepartingPrompt?.(null)
       if (stopRequest()?.submission === ownedSubmission) setStopRequest(null)
       if (activeSubmission === ownedSubmission) activeSubmission = null
       submitInFlight = false
       submitCancelled = false
+      // Started (waiting/streaming now hold the turn), finished, failed or
+      // cancelled: this send no longer holds it. A queued handoff keeps it.
+      if (submittingToken && !submitting?.handedOff)
+        releaseSubmittingTurn(submittingToken)
     }
     return receipt
   }
@@ -7203,17 +7706,15 @@ export default function SendMessage(props: SendMessageProps) {
     if (input) input.value = ""
   }
 
-  const handleClearImage = (idx: number) => {
-    setImages((prev) => {
-      const removed = prev[idx]
-      // Revoke blob URL if it's a File object
-      if (removed instanceof File && blobUrlsRef.has(removed)) {
-        const url = blobUrlsRef.get(removed)!
-        URL.revokeObjectURL(url)
-        blobUrlsRef.delete(removed)
-      }
-      return prev.filter((_, i) => i !== idx)
-    })
+  // Keyed by the attachment itself, never by a position captured at render.
+  const handleClearImage = (image: string | File) => {
+    setImages((prev) => removeAttachment(prev, image))
+    // Revoke blob URL if it's a File object
+    if (image instanceof File && blobUrlsRef.has(image)) {
+      const url = blobUrlsRef.get(image)!
+      URL.revokeObjectURL(url)
+      blobUrlsRef.delete(image)
+    }
     // Reset input to allow re-attaching the same file
     resetFileInput("image-upload")
   }
@@ -7298,27 +7799,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    if (
-      e.key === "Backspace" &&
-      e.currentTarget instanceof HTMLTextAreaElement &&
-      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
-    ) {
-      const removal = removeComposerMentionBeforeCaret(
-        e.currentTarget.value,
-        e.currentTarget.selectionStart,
-        visibleComposerMentions(e.currentTarget.value)
-      )
-      if (removal) {
-        e.preventDefault()
-        setComposerText(removal.message)
-        scheduleMentionTextareaFocus({
-          force: true,
-          caretPosition: removal.caret,
-        })
-        return
-      }
-    }
-
     if (e.key === "Escape" && editingMessage()) {
       e.preventDefault()
       cancelMessageEdit()
@@ -7380,9 +7860,12 @@ export default function SendMessage(props: SendMessageProps) {
     const val = e.currentTarget.value
     setComposerText(val)
     updatePromptSelection(e.currentTarget)
-    setComposerMentions((current) =>
-      activeComposerContextMentions(val, current)
-    )
+    // Keep the same list while every mention is still in the text: a new
+    // array on each keystroke re-notifies everything that reads mentions.
+    setComposerMentions((current) => {
+      const active = activeComposerContextMentions(val, current)
+      return active.length === current.length ? current : active
+    })
 
     // A temporary chat sends plain text. Typing "@" here must not open the
     // chat-only repository mention palette or mutate chat draft state.
@@ -7754,10 +8237,10 @@ export default function SendMessage(props: SendMessageProps) {
     modal.createOpenHandler(ModalId.imageViewer)()
   }
 
-  const createImageClearHandler = (idx: number) => (e: MouseEvent) => {
+  const createImageClearHandler = (image: string | File) => (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
-    handleClearImage(idx)
+    handleClearImage(image)
   }
 
   const handleSendPointerDown = (event: PointerEvent) => {
@@ -7770,7 +8253,6 @@ export default function SendMessage(props: SendMessageProps) {
   const [promptSelection, setPromptSelection] = createSignal<
     readonly [number, number]
   >([0, 0])
-  const [promptComposing, setPromptComposing] = createSignal(false)
   const [promptGhostHeight, setPromptGhostHeight] = createSignal(0)
   const updatePromptSelection = (textarea: HTMLTextAreaElement) => {
     const start = textarea.selectionStart ?? 0
@@ -7797,7 +8279,7 @@ export default function SendMessage(props: SendMessageProps) {
       images().length > 0 ||
       documents().length > 0 ||
       audios().length > 0 ||
-      visibleComposerMentions(composerText()).length > 0,
+      visibleMentions().length > 0,
     busy: () =>
       isUploading() ||
       (!pendingAgentThread() &&
@@ -7845,26 +8327,13 @@ export default function SendMessage(props: SendMessageProps) {
   const shouldUseMobileAutofocus = () =>
     (isMobile || isTablet) && !isIOS && (isPWA || isNativeApp)
 
-  const scrollTextareaIntoView = () => {
-    if (!textAreaRef) return
-    if (!textAreaRef.isConnected) return
-    if (isIOS) return
-    if (typeof textAreaRef.scrollIntoView !== "function") return
-    const rect = textAreaRef.getBoundingClientRect()
-    const viewport = window.visualViewport
-    const visibleTop = viewport?.offsetTop ?? 0
-    const visibleBottom = visibleTop + (viewport?.height ?? window.innerHeight)
-    // The composer is sticky and normally already visible. Avoid issuing a
-    // redundant scrollIntoView on every focus event, which otherwise competes
-    // with the feed's streaming scroll. Still adjust when a virtual keyboard or
-    // viewport resize genuinely leaves the textarea outside the viewport.
-    if (rect.top >= visibleTop && rect.bottom <= visibleBottom) return
-    textAreaRef.scrollIntoView({
-      block: "nearest",
-      inline: "nearest",
-      behavior: "auto",
-    })
-  }
+  // There is no "scroll the composer into view" nudge. The platform keeps the
+  // focused field visible: Android Chrome shrinks the layout viewport for the
+  // keyboard (interactive-widget=resizes-content) and the shell follows it,
+  // and on iOS the ViewportModel moves the shell with the visual viewport.
+  // The old nudge chased every visual-viewport resize and scroll with a
+  // scrollIntoView on the textarea, a second writer competing with both
+  // (DITTO-2108).
 
   const isEditableElement = (
     element: Element | null
@@ -7941,9 +8410,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     textarea.focus({ preventScroll: true })
-    if (!isIOS) {
-      requestAnimationFrame(scrollTextareaIntoView)
-    }
   }
 
   const focusNativeComposerOnPointerDown = (
@@ -8033,9 +8499,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       textarea.focus({ preventScroll: true })
-      if (!isIOS) {
-        requestAnimationFrame(scrollTextareaIntoView)
-      }
     },
     { ignoreInputs: true }
   )
@@ -8063,7 +8526,6 @@ export default function SendMessage(props: SendMessageProps) {
           if (!canFocusTextareaNode(textarea)) return
           if (document.activeElement === textarea) return
           textarea.focus({ preventScroll: true })
-          if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
         }, delay)
         pendingFocusTimeouts.add(timeoutId)
       }
@@ -8187,7 +8649,6 @@ export default function SendMessage(props: SendMessageProps) {
           if (active !== textarea) {
             // DOM selection does not guarantee an iOS software keyboard.
             textarea.focus({ preventScroll: true })
-            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
           }
           if (nativeIOSLaunch || !launchDraft) {
             finish()
@@ -8302,25 +8763,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
   )
 
-  onSettled(() => {
-    const viewport = window.visualViewport
-    if (!viewport) return
-
-    const handleViewportChange = () => {
-      if (isTextareaFocused()) {
-        requestAnimationFrame(scrollTextareaIntoView)
-      }
-    }
-
-    viewport.addEventListener("resize", handleViewportChange)
-    viewport.addEventListener("scroll", handleViewportChange)
-
-    return () => {
-      viewport.removeEventListener("resize", handleViewportChange)
-      viewport.removeEventListener("scroll", handleViewportChange)
-    }
-  })
-
   onCleanup(() => {
     clearPendingFocusTimeouts()
     if (pendingMentionFocusFrame !== null) {
@@ -8364,6 +8806,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   const attachTextarea = (textarea: HTMLTextAreaElement) => {
     textAreaRef = textarea
+    composerField.attach(textarea, untrack(composerText))
+    setComposerFieldElement(textarea)
     textarea.addEventListener(
       "pointerdown",
       (event) => {
@@ -8465,6 +8909,7 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={composerLayout()}
+          data-v2-composer-flow={composerFlowLayout()}
           data-voice-recording={isVoiceRecording() ? "true" : undefined}
           style={{
             "--app-picker-viewport-height": composerDrawerViewportHeight()
@@ -9246,8 +9691,9 @@ export default function SendMessage(props: SendMessageProps) {
                 </Loading>
                 <ComposerMentionOverlay
                   message={composerText()}
-                  mentions={visibleComposerMentions(composerText())}
+                  mentions={visibleMentions()}
                   scrollTop={composerScrollTop()}
+                  textarea={composerFieldElement()}
                 />
                 <Textarea
                   ref={attachTextarea}
@@ -9275,16 +9721,12 @@ export default function SendMessage(props: SendMessageProps) {
                   onSelect={(event) =>
                     updatePromptSelection(event.currentTarget)
                   }
-                  onCompositionStart={() => setPromptComposing(true)}
-                  onCompositionEnd={(event) => {
-                    setPromptComposing(false)
+                  // composerField tracks the composition and owns the value.
+                  onCompositionEnd={(event) =>
                     updatePromptSelection(event.currentTarget)
-                  }}
-                  value={composerText()}
+                  }
                   data-has-composer-mentions={
-                    visibleComposerMentions(composerText()).length > 0
-                      ? "true"
-                      : "false"
+                    visibleMentions().length > 0 ? "true" : "false"
                   }
                   data-has-prompt-suggestion={
                     promptSuggestions.suggestion() ? "true" : "false"
@@ -9311,7 +9753,6 @@ export default function SendMessage(props: SendMessageProps) {
                   onFocus={(event) => {
                     setIsTextareaFocused(true)
                     updatePromptSelection(event.currentTarget)
-                    requestAnimationFrame(scrollTextareaIntoView)
                   }}
                   onBlur={(event) => {
                     setIsTextareaFocused(false)
@@ -9358,7 +9799,7 @@ export default function SendMessage(props: SendMessageProps) {
                   disabled={isUploading()}
                   class={cn(
                     textareaClass(),
-                    visibleComposerMentions(composerText()).length > 0 &&
+                    visibleMentions().length > 0 &&
                       "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
                   )}
                   style={{
@@ -9369,7 +9810,7 @@ export default function SendMessage(props: SendMessageProps) {
                       ? `${promptGhostHeight()}px`
                       : undefined,
                     "background-color":
-                      visibleComposerMentions(composerText()).length > 0
+                      visibleMentions().length > 0
                         ? "transparent"
                         : effectiveTheme() === "light"
                           ? "var(--card)"
@@ -9384,7 +9825,7 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <PromptSuggestionGhost
                   suggestion={promptSuggestions.suggestion()}
-                  textarea={textAreaRef}
+                  textarea={composerFieldElement()}
                   scrollTop={composerScrollTop()}
                   onHeight={setPromptGhostHeight}
                   onAccept={acceptPromptSuggestion}
@@ -9597,17 +10038,11 @@ export default function SendMessage(props: SendMessageProps) {
 
                     <div
                       class="composer-deck-panel composer-summary-preview"
-                      data-active={
-                        composerLayout() === "summary-preview"
-                          ? "true"
-                          : "false"
-                      }
+                      data-active={isSummaryPreviewVisible() ? "true" : "false"}
                       aria-hidden={
-                        composerLayout() !== "summary-preview"
-                          ? "true"
-                          : "false"
+                        !isSummaryPreviewVisible() ? "true" : "false"
                       }
-                      inert={composerLayout() !== "summary-preview"}
+                      inert={!isSummaryPreviewVisible()}
                     >
                       {summaryEntry(false, "summary-preview")}
                     </div>
@@ -9775,42 +10210,6 @@ export default function SendMessage(props: SendMessageProps) {
                           />
                         </Loading>
                       </Show>
-                    </div>
-
-                    <div
-                      class="composer-deck-panel composer-scroll-panel"
-                      data-active={
-                        composerLayout() === "scroll" ? "true" : "false"
-                      }
-                      aria-hidden={
-                        composerLayout() !== "scroll" ? "true" : "false"
-                      }
-                    >
-                      <button
-                        type="button"
-                        data-testid="composer-scroll-to-bottom"
-                        class="composer-context-chip composer-scroll-chip"
-                        aria-label={
-                          visibleScrollToBottomControl()?.label ??
-                          "Jump to latest"
-                        }
-                        aria-describedby="composer-scroll-to-bottom-description"
-                        tabindex={composerLayout() === "scroll" ? 0 : -1}
-                        disabled={composerLayout() !== "scroll"}
-                        onClick={() =>
-                          visibleScrollToBottomControl()?.activate()
-                        }
-                      >
-                        <ChevronDown size={16} aria-hidden="true" />
-                        <span>Jump to latest</span>
-                        <span
-                          id="composer-scroll-to-bottom-description"
-                          class="sr-only"
-                        >
-                          {visibleScrollToBottomControl()?.description}
-                        </span>
-                      </button>
-                      {summaryEntry(true, "scroll")}
                     </div>
                   </div>
                 </>
@@ -10225,6 +10624,8 @@ export default function SendMessage(props: SendMessageProps) {
                       <div
                         class="composer-send-slot"
                         data-composer-mode={composerVisualMode()}
+                        data-composer-draft={composerDraftState()}
+                        data-composer-turn={composerTurnState()}
                         data-has-separate-stop={
                           showSeparateStop() ? "true" : undefined
                         }
@@ -10298,7 +10699,7 @@ export default function SendMessage(props: SendMessageProps) {
                                       ? "Uploading files..."
                                       : composerWriteBlockedReason()
                                         ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                        : shouldQueueSubmit()
+                                        : queuesNextSend()
                                           ? "Queue message"
                                           : editingMessage()
                                             ? "Save message edit"
@@ -10355,7 +10756,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 <Match when={isUploading()}>
                                   <T>Uploading files...</T>
                                 </Match>
-                                <Match when={shouldQueueSubmit()}>
+                                <Match when={queuesNextSend()}>
                                   <T>Queue message</T>
                                 </Match>
                                 <Match when={editingMessage()}>
@@ -10445,7 +10846,7 @@ export default function SendMessage(props: SendMessageProps) {
                         type="button"
                         aria-label={t(msg("Remove image"))}
                         class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
-                        onClick={createImageClearHandler(idx())}
+                        onClick={createImageClearHandler(img)}
                       >
                         <X class="h-4 w-4" />
                       </Button>
@@ -10456,7 +10857,7 @@ export default function SendMessage(props: SendMessageProps) {
 
               {/* Document previews */}
               <For each={documents()}>
-                {(doc, idx) => (
+                {(doc) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <FileText class="w-6 h-6 text-muted-foreground" />
                     <AttachmentUploadStatus
@@ -10473,9 +10874,7 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        setDocuments((prev) =>
-                          prev.filter((_, i) => i !== idx())
-                        )
+                        setDocuments((prev) => removeAttachment(prev, doc))
                         // Reset input to allow re-attaching the same file
                         resetFileInput("pdf-upload")
                       }}
@@ -10488,7 +10887,7 @@ export default function SendMessage(props: SendMessageProps) {
 
               {/* Audio previews */}
               <For each={audios()}>
-                {(audio, idx) => (
+                {(audio) => (
                   <div class="bg-background/85 backdrop-blur-md rounded-md flex items-center justify-center shadow-md border border-border overflow-hidden relative w-12 h-12">
                     <AudioLines class="w-6 h-6 text-muted-foreground" />
                     <AttachmentUploadStatus
@@ -10505,7 +10904,7 @@ export default function SendMessage(props: SendMessageProps) {
                       onClick={(e) => {
                         e.preventDefault()
                         e.stopPropagation()
-                        setAudios((prev) => prev.filter((_, i) => i !== idx()))
+                        setAudios((prev) => removeAttachment(prev, audio))
                         // Reset input to allow re-attaching the same file
                         resetFileInput("audio-upload")
                       }}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "More reliable app connections",
+          "description": "Connecting an app is more resilient to repeated clicks, sign-in retries, and temporary refresh errors. Connection issues are clearer, with a retry option when the app list can't load."
+        }
+      ]
+    }
+  ]
+}

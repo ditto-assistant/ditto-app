@@ -386,7 +386,7 @@ export default function ImportTabContent() {
         alias: graph.alias,
         kgID: graph.kgID,
         label:
-          graph.status === "main" ? t(msg("your main memory")) : graph.label,
+          graph.status === "main" ? t(msg("your personal Space")) : graph.label,
       }
       const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
