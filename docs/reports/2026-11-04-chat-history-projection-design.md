@@ -73,7 +73,10 @@ rendering it again on the server. A cache key must bind the source content
 revision, renderer and sanitizer versions, math mode, and all other inputs that
 change the result. Treat client-supplied markup as untrusted on every reader:
 the receiving client still needs an appropriate security boundary and parity
-tests. Never persist ephemeral signed URLs as durable output. Apply the graph's
+tests. A source hash alone does not prove submitted HTML represents that
+source: define cache-write authorization and content-integrity validation so
+a reader cannot poison another reader's displayed content. Never persist
+ephemeral signed URLs as durable output. Apply the graph's
 encryption, ownership, retention and deletion rules to any stored derivative;
 do not create plaintext caches for encrypted content.
 
@@ -81,6 +84,19 @@ Measure parsing, sanitization, transfer, and DOM creation separately. Reusing
 rendered blocks does not eliminate DOM construction, layout, or the work of
 mounting a single enormous visible answer. Streaming continues on the client;
 only finalized content is a candidate for persistent reuse.
+
+An instrumented warm-reopen experiment used the same five-answer, 81,325
+character-per-answer synthetic fixture on a 412 x 915 emulated phone at 4x
+CPU. Across three runs with all five answers mounted, median accumulated time
+inside the renderer was 121 ms lexing, 243 ms parsing cache misses, 2,281 ms
+sanitizing cache misses, and 227 ms patching Markdown blocks. The median
+injected-key event duration was 5,880 ms. With mount-on-approach enabled, only
+one answer mounted and its blocks were all cache hits: parsing and sanitizing
+misses took 0 ms, while the median event duration remained 712 ms. The stage
+instrumentation adds overhead, does not account for all application and browser
+work, and is not a real-device or production measurement. These results support
+testing cache reuse and fewer mounted turns together; they do not prove how much
+an untrusted cross-device cache can avoid after its security checks.
 
 ## Required validation
 
