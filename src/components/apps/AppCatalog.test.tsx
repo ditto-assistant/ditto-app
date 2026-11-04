@@ -88,6 +88,7 @@ const mocks = vi.hoisted(() => ({
   catalogState: undefined as (() => ComposioApp[]) | undefined,
   lookupApps: undefined as ComposioApp[] | undefined,
   lookupState: undefined as (() => ComposioApp[]) | undefined,
+  lookupFetching: (() => false) as () => boolean,
   lookupRefetch: vi.fn(),
   attentionTotal: undefined as number | undefined,
   catalogTotal: undefined as number | undefined,
@@ -210,6 +211,9 @@ vi.mock("@/hooks/useComposioApps", () => ({
         isPending: false,
         isSuccess: true,
         isPlaceholderData: false,
+        get isFetching() {
+          return mocks.lookupFetching()
+        },
         isError: false,
         error: null,
       }
@@ -361,6 +365,7 @@ describe("AppCatalog", () => {
     mocks.catalogState = undefined
     mocks.lookupApps = undefined
     mocks.lookupState = undefined
+    mocks.lookupFetching = () => false
     mocks.lookupRefetch.mockReset()
     mocks.attentionTotal = undefined
     mocks.catalogTotal = undefined
@@ -2088,50 +2093,114 @@ describe("AppCatalog", () => {
     expect(window.location.search).toBe("?connect=notion")
   })
 
-  it("retires a browsed review only after its live account is healthy, even when filtered out", async () => {
-    const notion = apps.find((app) => app.slug === "notion")!
-    const [lookup, setLookup] = createStore<ComposioApp[]>([
-      structuredClone(notion),
+  it.each(["notion", "qa-notion"])(
+    "retires the %s review only after its live account is healthy, even when filtered out",
+    async (slug) => {
+      const notion = { ...apps.find((app) => app.slug === "notion")!, slug }
+      const [lookup, setLookup] = createStore<ComposioApp[]>([
+        structuredClone(notion),
+      ])
+      const [catalog, setCatalog] = createSignal([notion])
+      const [fetching, setFetching] = createSignal(false)
+      mocks.lookupState = () => lookup
+      mocks.lookupFetching = fetching
+      mocks.catalogState = catalog
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
+      flush()
+      const review = screen.getByRole("region", {
+        name: "Review Notion connection",
+      })
+      setLookup((rows) => {
+        rows[0].connectionStatus = "connecting"
+        rows[0].connections = [
+          { id: "ca-review", status: "INITIATED", alias: "QA" },
+        ]
+      })
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "apps:composio-connection-complete",
+        })
+      )
+      flush()
+      expect(review).toBeVisible()
+      expect(mocks.lookupRefetch).toHaveBeenCalled()
+      // ACTIVE alone is insufficient when the catalog still requires reconnect.
+      setLookup((rows) => {
+        rows[0].connectionStatus = "needs_attention"
+        rows[0].connections[0].status = "ACTIVE"
+        rows[0].connections[0].needsReconnect = true
+      })
+      flush()
+      expect(review).toBeVisible()
+      // Solid Query reconciles this same proxy in place. The directory's
+      // filtered page can omit it; the slug lookup remains authoritative.
+      setCatalog([])
+      setFetching(true)
+      setLookup((rows) => {
+        rows[0].slug = slug.replace(/-/g, "_")
+        rows[0].connectionStatus = "connected"
+        rows[0].connections[0].needsReconnect = false
+      })
+      flush()
+      expect(review).toBeVisible()
+      setFetching(false)
+      flush()
+      await waitFor(() => expect(review).not.toBeInTheDocument())
+      expect(mocks.connect).not.toHaveBeenCalled()
+    }
+  )
+
+  it("completes another app's review without consuming the URL-requested connection", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=notion")
+    const notion = structuredClone(apps.find((app) => app.slug === "notion")!)
+    const [rows, setRows] = createStore<ComposioApp[]>([
+      notion,
+      { ...structuredClone(notion), slug: "linear", name: "Linear" },
     ])
-    const [catalog, setCatalog] = createSignal([notion])
-    mocks.lookupState = () => lookup
-    mocks.catalogState = catalog
+    mocks.lookupState = () => rows
+    mocks.catalogState = () => rows
     render(() => <AppCatalog connectionDirectory />)
-    fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
-    flush()
-    const review = screen.getByRole("region", {
-      name: "Review Notion connection",
-    })
-    setLookup((rows) => {
-      rows[0].connectionStatus = "connecting"
-      rows[0].connections = [
-        { id: "ca-review", status: "INITIATED", alias: "QA" },
-      ]
-    })
-    window.dispatchEvent(
-      new StorageEvent("storage", { key: "apps:composio-connection-complete" })
+    await screen.findByRole("region", { name: "Review Notion connection" })
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      {
+        target: { value: "" },
+      }
+    )
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect Linear" })
     )
     flush()
-    expect(review).toBeVisible()
-    expect(mocks.lookupRefetch).toHaveBeenCalled()
-    // ACTIVE alone is insufficient when the catalog still requires reconnect.
-    setLookup((rows) => {
-      rows[0].connectionStatus = "needs_attention"
-      rows[0].connections[0].status = "ACTIVE"
-      rows[0].connections[0].needsReconnect = true
+    expect(
+      screen.getByRole("region", { name: "Review Linear connection" })
+    ).toBeVisible()
+    setRows((draft) => {
+      draft[1].connectionStatus = "connected"
+      draft[1].connections = [
+        { id: "ca-linear", status: "ACTIVE", alias: "QA" },
+      ]
     })
     flush()
-    expect(review).toBeVisible()
-    // Solid Query reconciles this same proxy in place. The directory's
-    // filtered page can omit it; the slug lookup remains authoritative.
-    setCatalog([])
-    setLookup((rows) => {
-      rows[0].connectionStatus = "connected"
-      rows[0].connections[0].needsReconnect = false
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Review Linear connection" })
+      ).toBeNull()
+    )
+    expect(new URL(window.location.href).searchParams.get("connect")).toBe(
+      "notion"
+    )
+    expect(
+      screen.getByRole("region", { name: "Review Notion connection" })
+    ).toBeVisible()
+    setRows((draft) => {
+      draft[0].connectionStatus = "connected"
+      draft[0].connections = [
+        { id: "ca-notion", status: "ACTIVE", alias: "QA" },
+      ]
     })
     flush()
-    await waitFor(() => expect(review).not.toBeInTheDocument())
-    expect(mocks.connect).not.toHaveBeenCalled()
+    await screen.findByRole("heading", { name: "Manage Notion accounts" })
   })
 
   it("opens the requested app's connection panel from a ?connect= link", async () => {

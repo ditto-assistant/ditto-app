@@ -644,7 +644,8 @@ export const AppCatalog: Component<{
   const refreshCatalogs = () => {
     if (suggested()) void recommendations.refetch()
     void catalog.refetch()
-    if (connectRequest() || reviewApp()) void connectLookup.refetch()
+    if (connectRequest()) void connectLookup.refetch()
+    if (reviewApp()) void reviewLookup.refetch()
     if (!props.connectionDirectory) return
     void attentionCatalog.refetch()
     if (showingConnectedIssues()) void connectedIssues.refetch()
@@ -973,44 +974,72 @@ export const AppCatalog: Component<{
       { replace: true, scroll: false }
     )
   }
-  // The review owns a snapshot for its copy, but completion must follow a live
-  // slug lookup even if search/status filters omit the newly connected row.
-  const lookupSlug = () => connectRequest() || reviewApp()?.slug || ""
   const connectLookup = useComposioApps(() => ({
-    slugs: [...new Set([lookupSlug(), lookupSlug().replace(/-/g, "_")])],
+    slugs: [
+      ...new Set([connectRequest(), connectRequest().replace(/-/g, "_")]),
+    ],
     limit: 2,
     enabled:
-      !!lookupSlug() &&
-      (!connectRequest() ||
-        (connectSource() !== "ditto" && connectSource() !== "invalid")) &&
+      !!connectRequest() &&
+      connectSource() !== "ditto" &&
+      connectSource() !== "invalid" &&
       !isComposioCallbackPage(),
+  }))
+  // A reviewed app and a URL-requested app can differ. Keep their lookups
+  // independent, including when filters omit the newly connected row.
+  const reviewLookup = useComposioApps(() => ({
+    slugs: [
+      ...new Set([
+        reviewApp()?.slug ?? "",
+        reviewApp()?.slug.replace(/-/g, "_") ?? "",
+      ]),
+    ],
+    limit: 2,
+    enabled: !!reviewApp() && !isComposioCallbackPage(),
   }))
   createEffect(
     () => {
       const slug = reviewApp()?.slug
-      const connected =
-        !!slug &&
-        connectLookup.isSuccess &&
-        !connectLookup.isPlaceholderData &&
-        queryData(connectLookup)?.pages.some((page) =>
-          page.apps.some(
-            (app) =>
-              app.slug === slug &&
-              app.connectionStatus === "connected" &&
-              app.connections.some(
-                (connection) =>
-                  connection.status === "ACTIVE" && !connection.needsReconnect
-              )
-          )
-        )
-      return connected ? slug : undefined
+      if (
+        !slug ||
+        !reviewLookup.isSuccess ||
+        reviewLookup.isPlaceholderData ||
+        reviewLookup.isFetching
+      )
+        return undefined
+      return queryData(reviewLookup)
+        ?.pages.flatMap((page) => page.apps)
+        .find(
+          (app) =>
+            matchesComposioConnectSlug(app.slug, slug) &&
+            app.connectionStatus === "connected" &&
+            app.connections.some(
+              (connection) =>
+                connection.status === "ACTIVE" && !connection.needsReconnect
+            )
+        )?.slug
     },
     (slug) => {
       // A returned popup is only a refresh signal, never proof of a grant.
       if (!slug) return
-      if (untrack(connectRequest)) {
-        setReviewApp(undefined)
-        setManagedAppSlug(slug)
+      const requested = untrack(connectRequest)
+      if (requested) {
+        if (matchesComposioConnectSlug(slug, requested)) {
+          setReviewApp(undefined)
+          setManagedAppSlug(slug)
+        } else {
+          // Finishing another review must not consume the URL-owned flow.
+          const linked = untrack(() => {
+            const app = linkedApp()
+            return app ? copyLinkedApp(app) : undefined
+          })
+          if (linked && matchesComposioConnectSlug(linked.slug, requested)) {
+            if (linked.connections.length > 0) {
+              setReviewApp(undefined)
+              setManagedAppSlug(linked.slug)
+            } else setReviewApp(linked)
+          } else setReviewApp(undefined)
+        }
       } else closeReview()
     }
   )

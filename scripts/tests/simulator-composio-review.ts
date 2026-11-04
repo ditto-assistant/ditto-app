@@ -90,7 +90,36 @@ try {
       )
     })
     await page.getByRole("button", { name: "Open Notion" }).waitFor()
-    await page.waitForTimeout(300)
+    // Simulator fetches are handled in-page, so Playwright response events
+    // cannot observe them. Require the new result in the DOM and all observed
+    // catalog queries settled before sampling the review after paint.
+    await page.getByText("QA workspace", { exact: true }).waitFor()
+    await page.waitForFunction(() => {
+      const queries = window
+        .__dittoSimulator!.queryStates()
+        .filter(
+          (query) =>
+            query.queryKey[0] === "composio-apps" && query.observerCount > 0
+        )
+      return (
+        queries.length > 0 &&
+        queries.every((query) => query.fetchStatus === "idle")
+      )
+    })
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            const channel = new MessageChannel()
+            channel.port1.onmessage = () => {
+              channel.port1.close()
+              channel.port2.close()
+              resolve()
+            }
+            channel.port2.postMessage(null)
+          })
+        })
+    )
     assert.equal(await review.count(), 1)
     console.log(
       `PASS width=${width} callback plus INITIATED catalog preserves access review`
