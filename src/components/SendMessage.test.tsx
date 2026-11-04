@@ -1946,6 +1946,13 @@ afterEach(() => {
 // ============================================================================
 
 describe("prompt autocomplete in the real composer", () => {
+  // The ghost stays mounted while idle (FB-80); "no suggestion" means idle.
+  const shownGhost = () => {
+    const ghost = screen.queryByTestId("prompt-suggestion-ghost")
+    return ghost && !ghost.hasAttribute("data-prompt-suggestion-idle")
+      ? ghost
+      : null
+  }
   const begin = async (
     prefix = "Make a",
     completion = " checklist of the decisions."
@@ -1993,8 +2000,77 @@ describe("prompt autocomplete in the real composer", () => {
     )
     fireEvent.keyDown(h.textarea, { key: "Tab" })
     expect(h.textarea.value).toBe("Make a checklist of the decisions.")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
     expect(mockPrompt).not.toHaveBeenCalled()
+  })
+
+  it("shows, completes and clears a suggestion without inserting or removing elements (FB-80)", async () => {
+    // Chrome re-runs the shell's :has() rules on html/body for any element
+    // insertion, `hidden` toggle or :disabled flip under them, restyling the
+    // whole sidebar. The ghost must change only text and its own attributes.
+    mockPromptAutocomplete[1](true)
+    const finished = createDeferred<boolean>()
+    let delta!: (text: string) => void
+    mockPromptSuggestionStream.mockImplementation(
+      (_user, _request, _signal, onDelta) => {
+        delta = onDelta
+        return finished.promise
+      }
+    )
+    renderSendMessage()
+    const ghost = screen.getByTestId("prompt-suggestion-ghost")
+    expect(ghost).toHaveAttribute("data-prompt-suggestion-idle")
+    // An idle ghost must not look like a stream to page-wide queries.
+    expect(document.querySelector('[data-streaming="true"]')).toBeNull()
+    const accept = screen.getByTestId("prompt-suggestion-accept")
+    const scope = ghost.parentElement!
+    const structural: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of [...record.addedNodes, ...record.removedNodes])
+          if (node instanceof Element) structural.push(node.outerHTML)
+        if (
+          record.type === "attributes" &&
+          (record.attributeName === "hidden" ||
+            record.attributeName === "disabled")
+        )
+          structural.push(`${record.attributeName} on ${record.target}`)
+      }
+    })
+    observer.observe(scope, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "disabled"],
+    })
+    const textarea = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as HTMLTextAreaElement
+    textarea.focus()
+    fireEvent.input(textarea, { target: { value: "Make a" } })
+    await waitFor(() =>
+      expect(mockPromptSuggestionStream).toHaveBeenCalledOnce()
+    )
+    delta(" checklist")
+    await waitFor(() => expect(shownGhost()).not.toBeNull())
+    expect(accept).toHaveAttribute("aria-disabled", "true")
+    expect(accept).toHaveAttribute("tabindex", "-1")
+    delta(" of the decisions.")
+    finished.resolve(true)
+    await waitFor(() =>
+      expect(ghost.getAttribute("data-streaming")).toBe("false")
+    )
+    expect(accept).not.toHaveAttribute("aria-disabled")
+    expect(accept).not.toHaveAttribute("tabindex")
+    expect(screen.getByTestId("prompt-suggestion-text")).toHaveTextContent(
+      "checklist of the decisions."
+    )
+    fireEvent.input(textarea, { target: { value: "Make a list" } })
+    await waitFor(() => expect(shownGhost()).toBeNull())
+    expect(ghost).not.toHaveAttribute("data-streaming")
+    observer.disconnect()
+    expect(screen.getByTestId("prompt-suggestion-ghost")).toBe(ghost)
+    expect(structural).toEqual([])
   })
 
   it.each(["prompt-suggestion-text", "prompt-suggestion-accept"])(
@@ -2071,7 +2147,7 @@ describe("prompt autocomplete in the real composer", () => {
     flush()
     fireEvent.keyDown(h.textarea, { key: "Tab", isComposing: true })
     expect(h.textarea.value).toBe("Make a")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
   })
 
   it("turning the preference off removes the ghost and aborts its request", async () => {
@@ -2083,7 +2159,7 @@ describe("prompt autocomplete in the real composer", () => {
     h.finished.resolve(true)
     await Promise.resolve()
     expect(h.textarea.value).toBe("Make a")
-    expect(screen.queryByTestId("prompt-suggestion-ghost")).toBeNull()
+    expect(shownGhost()).toBeNull()
   })
 
   it("a successful real send unlocks a full followup while an untouched session offers no starter", async () => {
