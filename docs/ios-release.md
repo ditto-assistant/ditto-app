@@ -30,8 +30,11 @@ Connect API key and securely configure `APP_STORE_CONNECT_API_KEY_BASE64`
 `APP_STORE_CONNECT_ISSUER_ID`. Never commit or print credentials. Check the
 current Apple version/build and any builds still processing before a dispatch.
 The candidate must be a `vX.Y.Z` tag whose commit is on main and which includes
-this workflow and signing settings. Older release tags need a separate
-reviewed catch-up procedure. The packed build number must be acceptable to
+this workflow and signing settings. The owner-authorized v3.41.4 catch-up
+uses the historical tag plus the checked-in signing-only patch and tooling;
+it is constrained to a single exact task-branch SHA by `IOS_CATCHUP_TEST_SHA`.
+Remove that temporary gate immediately after the job starts. Other older tags
+need a separately reviewed catch-up procedure. The packed build number must be acceptable to
 App Store Connect and greater than the previous build for that version.
 
 Once the owner authorizes a specific upload and after this workflow is merged

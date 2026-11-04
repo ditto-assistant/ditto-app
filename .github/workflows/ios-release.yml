@@ -17,6 +17,8 @@ on:
         required: false
   pull_request:
     types: [synchronize]
+  push:
+    branches: [nallen/ditto-1916-ios-release]
 
 permissions:
   contents: read
@@ -31,7 +33,9 @@ jobs:
       (github.event_name == 'pull_request' && github.event.pull_request.number == 3646 &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.head.ref == 'nallen/ditto-1916-ios-release' &&
-       github.event.pull_request.head.sha == vars.IOS_ARTIFACT_TEST_SHA)
+       github.event.pull_request.head.sha == vars.IOS_ARTIFACT_TEST_SHA) ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/nallen/ditto-1916-ios-release' &&
+       github.sha == vars.IOS_CATCHUP_TEST_SHA && vars.IOS_TESTFLIGHT_UPLOAD_ENABLED == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -43,7 +47,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.event.pull_request.head.sha || inputs.ref || 'main' }}
+          ref: ${{ github.event.pull_request.head.sha || (github.event_name == 'push' && github.sha) || inputs.ref || 'main' }}
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -53,6 +57,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
           INPUT_PUBLISH: ${{ inputs.publish }}
+          CATCHUP: ${{ github.event_name == 'push' }}
         run: bash scripts/ios-release/gate.sh
 
   build:
@@ -77,6 +82,18 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Checkout catch-up signing tooling
+        if: github.event_name == 'push'
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          path: .catchup-tools
+          persist-credentials: false
+      - name: Apply signing-only catch-up patch
+        if: github.event_name == 'push'
+        env:
+          TOOL_DIR: ${{ github.workspace }}/.catchup-tools
+        run: bash .catchup-tools/scripts/ios-release/prepare-catchup.sh
       - name: Check signing configuration
         env:
           CERT: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
@@ -162,6 +179,13 @@ jobs:
           ref: ${{ needs.gate.outputs.sha }}
           fetch-depth: 0
           persist-credentials: false
+      - name: Checkout catch-up claim tooling
+        if: github.event_name == 'push'
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.sha }}
+          path: .catchup-tools
+          persist-credentials: false
       - name: Require an exact release tag on main
         env:
           VERSION: ${{ needs.build.outputs.version }}
@@ -196,7 +220,12 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-        run: bash scripts/ios-release/claim.sh
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            bash .catchup-tools/scripts/ios-release/claim.sh
+          else
+            bash scripts/ios-release/claim.sh
+          fi
       - name: Upload IPA to App Store Connect
         id: upload
         env:

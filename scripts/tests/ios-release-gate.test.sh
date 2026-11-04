@@ -38,4 +38,16 @@ git tag -d ios/v3.10.0 >/dev/null
 git tag ios/v3.11.0
 check workflow_run "$release" false false false "$release"
 check pull_request '' false true false "$release"
-printf 'Nine release gate cases passed\n'
+git tag -d ios/v3.11.0 >/dev/null
+git tag v3.41.4
+: > "$tmp/output"
+CATCHUP=true EVENT_NAME=push GITHUB_OUTPUT="$tmp/output" bash "$root/scripts/ios-release/gate.sh"
+grep -qx 'publish=true' "$tmp/output"
+grep -qx 'version=3.41.4' "$tmp/output"
+grep -qx "sha=$release" "$tmp/output"
+git tag ios/v3.41.4
+: > "$tmp/output"
+CATCHUP=true EVENT_NAME=push GITHUB_OUTPUT="$tmp/output" bash "$root/scripts/ios-release/gate.sh"
+grep -qx 'build=false' "$tmp/output"
+grep -qx 'publish=false' "$tmp/output"
+printf 'Eleven release gate cases passed\n'

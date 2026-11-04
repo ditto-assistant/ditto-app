@@ -3,7 +3,9 @@ set -euo pipefail
 : "${EVENT_NAME:?}" "${GITHUB_OUTPUT:?}"
 strict='^v[0-9]+\.[0-9]+\.[0-9]+$'
 tag=''
-if [[ "$EVENT_NAME" == workflow_run ]]; then
+if [[ "${CATCHUP:-false}" == true ]]; then
+  tag=v3.41.4
+elif [[ "$EVENT_NAME" == workflow_run ]]; then
   : "${RELEASE_SHA:?}"
   tag=$(git tag --points-at "$RELEASE_SHA" --list 'v*' | grep -E "$strict" | sort -V | tail -n 1 || true)
 else
@@ -19,12 +21,15 @@ if [[ "$EVENT_NAME" == workflow_run && -n "$tag" &&
 fi
 sha=$(git rev-parse HEAD)
 if [[ "$EVENT_NAME" == workflow_run && -n "$tag" ]]; then sha=$(git rev-parse "$tag^{commit}"); fi
+if [[ "${CATCHUP:-false}" == true ]]; then sha=$(git rev-parse "$tag^{commit}"); fi
 newest=$(git tag --list 'ios/v*' | sed 's#^ios/v##' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
 claimed=false
 if [[ -n "$newest" && "$(printf '%s\n%s\n' "$version" "$newest" | sort -V | tail -n 1)" == "$newest" ]]; then claimed=true; fi
 build=true
 publish=false
-if [[ "$EVENT_NAME" == workflow_run ]]; then
+if [[ "${CATCHUP:-false}" == true ]]; then
+  if [[ "$claimed" == true ]]; then build=false; else publish=true; fi
+elif [[ "$EVENT_NAME" == workflow_run ]]; then
   if [[ -z "$tag" || "$claimed" == true ]]; then build=false; else publish=true; fi
 elif [[ "$EVENT_NAME" == workflow_dispatch && "${INPUT_PUBLISH:-false}" == true ]]; then
   if [[ -n "$tag" && "$claimed" == false && "$sha" == "$(git rev-parse "$tag^{commit}")" ]]; then publish=true;
