@@ -1,5 +1,12 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
 import ChatScroller from "./ChatScroller"
 
 afterEach(() => {
@@ -8,6 +15,103 @@ afterEach(() => {
 })
 
 describe("ChatScroller", () => {
+  it("does not carry a prior thread's scroll intent into the next thread", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const [key, setKey] = createSignal("first")
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller resetKey={key()} onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    fireEvent.wheel(view, { deltaY: -100 })
+    setKey("second")
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+  })
+
+  it("recognizes an upward-history touch gesture", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    fireEvent.touchStart(view, { touches: [{ clientX: 100, clientY: 100 }] })
+    fireEvent.touchMove(view, { touches: [{ clientX: 100, clientY: 160 }] })
+    view.scrollTop = -3600
+    fireEvent.scroll(view)
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+  })
+
+  it("signals approaching older history only while moving toward it", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const approach = vi.fn()
+    render(() => (
+      <ChatScroller onApproachingOlder={approach}>
+        <div />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollTop: { configurable: true, writable: true, value: 0 },
+      scrollHeight: { configurable: true, value: 5000 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    view.scrollTop = -2000
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    view.scrollTop = -3500
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).not.toHaveBeenCalled()
+    view.scrollTop = -3600
+    fireEvent.wheel(view, { deltaY: -100 })
+    fireEvent.scroll(view)
+    await waitFor(() => expect(approach).toHaveBeenCalledTimes(1))
+    view.scrollTop = -3400
+    fireEvent.scroll(view)
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(approach).toHaveBeenCalledTimes(1)
+  })
+
   it("keeps focus in the composer when Jump to latest is pressed", async () => {
     vi.stubGlobal(
       "ResizeObserver",

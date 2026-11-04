@@ -123,3 +123,9 @@ done
 SIMULATOR_URL="$SIMULATOR_URL" \
   bun run test:simulator-atlas-refresh 2>&1 \
   | tee artifacts/simulator-atlas-refresh-report.txt
+
+# Exercise automatic older-history loading using mobile touch gestures.
+SIMULATOR_URL="${SIMULATOR_URL%/}/?scenario=large-account" \
+  EXPECT_AUTO=1 SCROLL_INPUT=touch \
+  bun run test:simulator-auto-history 2>&1 \
+  | tee artifacts/simulator-auto-history-report.txt

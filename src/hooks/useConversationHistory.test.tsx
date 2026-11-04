@@ -2036,6 +2036,59 @@ describe("native connector private history", () => {
 })
 
 describe("cached conversation startup", () => {
+  it("does not start automatic older paging while a refresh is in flight", async () => {
+    const pair = (id: string) => ({
+      id,
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    })
+    let blockRefresh = false
+    let releaseRefresh!: () => void
+    const held = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const cursors: (string | null)[] = []
+    fetchMock.mockImplementation(async (url: () => string) => {
+      const cursor = new URL(url(), "https://example.test").searchParams.get(
+        "cursor"
+      )
+      cursors.push(cursor)
+      if (!cursor && blockRefresh) await held
+      return cursor
+        ? { items: [pair("older")], nextCursor: "" }
+        : { items: [pair("newest")], nextCursor: "older-cursor" }
+    })
+    const ctx = renderProvider()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest"])
+    )
+    blockRefresh = true
+    const beforeRefresh = cursors.length
+    const refresh = ctx().refetch()
+    await waitFor(() => expect(cursors.length).toBeGreaterThan(beforeRefresh))
+    await ctx().fetchNextPageIfIdle()
+    expect(cursors).not.toContain("older-cursor")
+    blockRefresh = false
+    releaseRefresh()
+    await refresh
+    await ctx().fetchNextPageIfIdle()
+    await waitFor(() =>
+      expect(
+        ctx()
+          .messages()
+          .map((m) => m.id)
+      ).toEqual(["newest", "older"])
+    )
+  })
+
   it.each([0, 1, 13])(
     "keeps the loaded message range across a refresh with %s new head pairs",
     async (arrivals) => {

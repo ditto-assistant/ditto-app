@@ -9268,8 +9268,13 @@ async function main() {
               },
             }
           })
-          await page.locator(".messages-scroll-view").hover()
-          await page.mouse.wheel(0, -20_000)
+          // Exercise the manual fallback without arming automatic paging.
+          await page.evaluate(() => {
+            const view = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )!
+            view.scrollTop = -view.scrollHeight
+          })
           await page.waitForFunction(() => {
             const reading = window.__dittoReadChatScroll?.()
             return reading && !("error" in reading) && reading.scrollTop <= 1
@@ -9644,8 +9649,13 @@ async function main() {
           await sendMessage(page, "A message from today")
           await waitForStreamParagraph(page)
           await page.waitForTimeout(500)
-          await page.locator(".messages-scroll-view").hover()
-          await page.mouse.wheel(0, -20_000)
+          // Exercise the manual fallback without arming automatic paging.
+          await page.evaluate(() => {
+            const view = document.querySelector<HTMLElement>(
+              ".messages-scroll-view"
+            )!
+            view.scrollTop = -view.scrollHeight
+          })
           await page.waitForFunction(() => {
             const reading = window.__dittoReadChatScroll?.()
             return reading && !("error" in reading) && reading.scrollTop <= 1

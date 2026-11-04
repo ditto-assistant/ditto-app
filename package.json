@@ -56,6 +56,7 @@
     "test:native-ios-touch-highlight": "bun scripts/tests/native-ios-touch-highlight-smoke.ts",
     "test:native-ios-notification-layout": "bun scripts/tests/native-ios-notification-layout.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
+    "test:simulator-auto-history": "bun scripts/tests/simulator-auto-history-probe.ts",
     "test:simulator-atlas-refresh": "bun scripts/tests/simulator-atlas-refresh.ts",
     "test:simulator-summary-swipe": "bun scripts/tests/simulator-summary-swipe.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",

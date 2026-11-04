@@ -388,6 +388,8 @@ interface ConversationContextType {
   /** Has cached pages not yet revealed (progressive reveal) */
   hasUnrevealedPages: Accessor<boolean>
   fetchNextPage: () => Promise<void>
+  /** Automatic paging must not cancel an in-flight conversation refresh. */
+  fetchNextPageIfIdle: () => Promise<void>
   refetch: InfiniteQueryResult["refetch"]
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
@@ -2332,6 +2334,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // (slice handles visiblePageCount > pages.length gracefully)
     setVisiblePageCount((prev) => prev + 1)
     await query.fetchNextPage()
+  }
+
+  const loadMoreIfIdle = async (): Promise<void> => {
+    if (query.isFetching) return
+    await loadMore()
   }
 
   // Listen for memory updates (deletions) — optimistically remove from cache
@@ -5110,6 +5117,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return visiblePageCount() < cachedPageCount()
     },
     fetchNextPage: loadMore,
+    fetchNextPageIfIdle: loadMoreIfIdle,
     refetch: query.refetch,
     setRollbackData,
     addOptimisticMessage,

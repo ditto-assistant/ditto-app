@@ -836,6 +836,34 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     fetchNextPage()
   }
 
+  // Start the existing cursor request while the reader is still approaching
+  // the oldest visible row. It uses the same query cache and prepend behavior
+  // as the manual fallback; the scroll controller remains the only writer.
+  const autoLoadPending = new Set<string>()
+  const [autoLoadingScope, setAutoLoadingScope] = createSignal<string | null>(
+    null
+  )
+  const fetchApproachingOlderMessages = async () => {
+    const scope = feedKey()
+    if (
+      autoLoadPending.has(scope) ||
+      conversationHistory.isLoading() ||
+      conversationHistory.isFetchingNextPage() ||
+      !conversationHistory.hasNextPage()
+    )
+      return
+    autoLoadPending.add(scope)
+    setAutoLoadingScope(scope)
+    try {
+      await conversationHistory.fetchNextPageIfIdle()
+    } catch {
+      // Keep the existing manual control as the retry path on failure.
+    } finally {
+      autoLoadPending.delete(scope)
+      if (autoLoadingScope() === scope) setAutoLoadingScope(null)
+    }
+  }
+
   const isComposerFocused = () => {
     const activeElement = document.activeElement
     return (
@@ -1336,6 +1364,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         visible:
           isConversationVisible &&
           mainFeedAtTop() &&
+          autoLoadingScope() !== feedKey() &&
           conversationHistory.hasNextPage(),
         isLoading: conversationHistory.isFetchingNextPage(),
         label: t(msg("Load older messages")),
@@ -1790,6 +1819,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                     setFeedScrollReady(!!controller)
                   }}
                   onAtTopChange={setMainFeedAtTop}
+                  onApproachingOlder={() =>
+                    void fetchApproachingOlderMessages()
+                  }
                   overlay={(controls) => (
                     <ChatTimePositionBar
                       {...controls}
