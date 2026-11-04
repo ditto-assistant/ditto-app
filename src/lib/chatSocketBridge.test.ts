@@ -2502,3 +2502,199 @@ describe("withStoppedNotice", () => {
     expect(withStoppedNotice(partial, undefined)).toBe(partial)
   })
 })
+
+// ditto-assistant/ditto-app#3747: a queued message rendered more than once
+// when an optimistic row, live frames and a snapshot named it by different
+// identifiers. Each case fails on the reducers that keyed snapshots by one
+// preferred id and folded a live frame into only the first matching row.
+describe("queue row identity across snapshots and live frames (#3747)", () => {
+  const SERVER_ID = "6d7c3e7e-0000-4000-8000-000000000001"
+  const CLIENT_ID = "client-1"
+  const server = (extra: Record<string, unknown> = {}) =>
+    event({
+      type: "message",
+      id: SERVER_ID,
+      messageID: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "queued",
+      content: "hello",
+      ...extra,
+    })
+
+  it("collapses an optimistic row and its server row inside one snapshot", () => {
+    const optimistic = event({
+      type: "message",
+      id: CLIENT_ID,
+      messageID: CLIENT_ID,
+      clientMessageID: CLIENT_ID,
+      status: "queued",
+      content: "hello",
+    })
+    const state = applyQueueMessages(undefined, "main", [optimistic, server()])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe(SERVER_ID)
+    expect(state.queuedCount).toBe(1)
+  })
+
+  it("collapses rows linked only transitively (client id ↔ server id ↔ message id)", () => {
+    const state = applyQueueMessages(undefined, "main", [
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" }),
+      event({ type: "message", messageID: SERVER_ID, status: "running" }),
+      server({ status: "running" }),
+      event({ type: "message", id: "other", status: "queued" }),
+    ])
+    expect(state.items.map((row) => row.id || row.messageID)).toEqual([
+      SERVER_ID,
+      "other",
+    ])
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(1)
+  })
+
+  it("folds every cached row a live frame names into one", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", messageID: SERVER_ID, status: "running" })
+    )
+    expect(state.items).toHaveLength(2)
+    state = applyQueueMessageEvent(state, "main", server({ status: "running" }))
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes every copy when the turn completes", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", messageID: SERVER_ID, status: "running" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      server({ status: "completed" })
+    )
+    expect(state.items).toEqual([])
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("keeps a row's ids when a stream frame names it by messageID only", () => {
+    const [startPatch] = planQueueMessage(
+      event({
+        type: "stream.start",
+        agentID: "main",
+        messageID: SERVER_ID,
+        content: "hello",
+      })
+    )!
+    let state = applyQueueMessages(undefined, "main", [server()])
+    state = startPatch.apply(state)
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    // A later frame addressed only by the client id (an ack echo) still finds
+    // the row instead of appending a second copy.
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: CLIENT_ID,
+        messageID: CLIENT_ID,
+        clientMessageID: CLIENT_ID,
+        status: "running",
+      })
+    )
+    expect(state.items).toHaveLength(1)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("does not let a snapshot built before a live frame move the row back", () => {
+    let state = applyQueueMessages(undefined, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      server({ status: "running", updatedAt: "2026-11-03T10:00:02Z" })
+    )
+    state = applyQueueMessages(state, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].status).toBe("running")
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(0)
+  })
+
+  it("compares a late snapshot with the newest of several cached copies", () => {
+    // An optimistic row (no stamp) and a live running row (stamped) cached
+    // separately because neither frame carried the other's id.
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        messageID: SERVER_ID,
+        status: "running",
+        updatedAt: "2026-11-03T10:00:02Z",
+      })
+    )
+    expect(state.items).toHaveLength(2)
+    state = applyQueueMessages(state, "main", [
+      server({ updatedAt: "2026-11-03T10:00:00Z" }),
+    ])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0]).toMatchObject({
+      id: SERVER_ID,
+      clientMessageID: CLIENT_ID,
+      status: "running",
+    })
+    expect(state.runningCount).toBe(1)
+    expect(state.queuedCount).toBe(0)
+  })
+
+  it("lets a newer snapshot row replace the cached one", () => {
+    let state = applyQueueMessages(undefined, "main", [
+      server({ status: "running", updatedAt: "2026-11-03T10:00:02Z" }),
+    ])
+    state = applyQueueMessages(state, "main", [
+      server({ status: "failed", updatedAt: "2026-11-03T10:00:05Z" }),
+    ])
+    expect(state.items[0].status).toBe("failed")
+  })
+
+  it("reconciles an optimistic row into the snapshot's server row", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: CLIENT_ID, status: "queued" })
+    )
+    state = applyQueueMessages(state, "main", [server()])
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe(SERVER_ID)
+  })
+})
