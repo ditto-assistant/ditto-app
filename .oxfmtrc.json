@@ -9,6 +9,7 @@
   "arrowParens": "always",
   "ignorePatterns": [
     "desktop/runtime/vendor/**",
+    "src/a2ui/vendor/*.css",
     "desktop/runtime/native/**",
     "desktop/runtime/src/**",
     "desktop/runtime/tests/**",
