@@ -53,7 +53,7 @@ it.each(["failed", "rejected"])(
     ))
     const age = screen.getByLabelText(/I confirm that I am at least 18/)
     const newsletter = screen.getByLabelText(
-      "Email me the Ditto newsletter."
+      /Email me product updates and tips/
     ) as HTMLInputElement
     fireEvent.click(age)
     flush()
@@ -65,10 +65,10 @@ it.each(["failed", "rejected"])(
     fireEvent.click(accept)
     flush()
     expect(acceptTOS).toHaveBeenCalledWith(1, true, {
-      noticeVersion: "signup-email-2026-10-14-v2",
+      noticeVersion: "signup-email-2026-11-04-v3",
       onboarding: true,
       newsletter: true,
-      productUpdates: false,
+      productUpdates: true,
     })
     expect(accept.disabled).toBe(true)
     expect(newsletter.matches(":disabled")).toBe(true)
