@@ -61,7 +61,7 @@ describe("V2 mobile composer drawer styles", () => {
     // Published as the draft changes too, not only from the observer, so the
     // feed never resizes for a frame and the scroll controller never reacts.
     expect(sendMessage).toMatch(
-      /\(\) => \[composerFieldElement\(\), composerText\(\)\] as const,\s*\(\[textarea\]\) => \{\s*if \(textarea && !isDesktopViewport\(\)\) publishComposerGrowth\(textarea\)/
+      /\(\) =>\s*\[composerFieldElement\(\), composerText\(\), showUsageLimitCard\(\)\] as const,\s*\(\[textarea, , blocked\]\) => \{\s*if \(textarea && !blocked && !isDesktopViewport\(\)\)\s*publishComposerGrowth\(textarea\)/
     )
     expect(styles).toMatch(
       /\.product-shell \.mobile-command-region \{[^}]*margin: calc\(-1 \* var\(--composer-growth, 0px\)\) 0 0;/
