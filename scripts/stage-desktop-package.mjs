@@ -16,6 +16,15 @@ import { delimiter, dirname, join, relative, resolve } from "node:path"
 import { spawnSync } from "node:child_process"
 
 const root = resolve(".")
+if (
+  process.platform === "darwin" &&
+  !existsSync(
+    "desktop/runtime/native/bin/Ditto Computer Use.app/Contents/MacOS/DittoComputerUse"
+  )
+)
+  throw new Error(
+    "Computer Use engine is missing. Run bun run desktop:build:computer before packaging."
+  )
 // --release builds the distributable DMG and ZIP from the same immutable
 // snapshot; without it the package is an unpacked app for local smokes.
 const release = process.argv.includes("--release")

@@ -6,6 +6,7 @@ const net = require("node:net");
 const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
+const { installComputerHelper } = require("./computer-helper.cjs");
 
 // Configuration, permissions, process termination and updater tools stay host-only.
 const TOOLS = new Set([
@@ -122,11 +123,15 @@ function socketRequest(socketPath, envelope, { keep = false, sockets = new Set()
 class ComputerService {
   constructor({
     paths = sidecarPaths(),
+    dataDir = path.join(os.homedir(), "Library", "Application Support", "Ditto"),
+    install = installComputerHelper,
     launch = launchSidecar,
     terminate = (pid) => process.kill(pid, "SIGTERM"),
     onChange = () => {},
   } = {}) {
-    this.paths = paths;
+    this.paths = { ...paths };
+    this.bundledApp = paths.app;
+    this.install = () => install(this.bundledApp, path.join(dataDir, "computer-use"));
     this.launch = launch;
     this.terminate = terminate;
     this.onChange = onChange;
@@ -151,6 +156,9 @@ class ComputerService {
   }
 
   async start(generation) {
+    const app = await this.install();
+    if (generation !== this.generation) throw new Error("Computer Use was stopped.");
+    this.paths.app = app;
     const directory = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-cu-"));
     await fsp.chmod(directory, 0o700);
     const runtime = {
