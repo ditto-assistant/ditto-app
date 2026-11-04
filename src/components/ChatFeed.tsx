@@ -12,7 +12,7 @@ import {
   Loading,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -2184,11 +2184,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     new URLSearchParams(window.location.search).get("virtualTurns") === "1"
       ? createVirtualRows(true)
       : undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid assigns this ref in JSX
   let listElement: HTMLDivElement | undefined
-  onMount(() => {
-    const root = listElement?.closest<HTMLElement>(".messages-scroll-view")
-    if (root && virtualRows) onCleanup(virtualRows.attach(root))
-  })
+  if (virtualRows) {
+    onSettled(() => {
+      const root = listElement?.closest<HTMLElement>(".messages-scroll-view")
+      if (root) return virtualRows.attach(root)
+    })
+  }
   // Which compaction summary is open (key from compactionEntryKey), if any.
   const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
     null
@@ -2677,6 +2680,24 @@ interface TurnRowProps {
   children: JSX.Element
 }
 
+/** Keep rich or incomplete turns live until their local state is durable. */
+const isPlainCompletedTurn = (memory: Memory | undefined) => {
+  if (
+    !memory ||
+    memory.interrupted ||
+    memory.metadata ||
+    memory.messageOrigin ||
+    memory.seedMemories?.length ||
+    !memory.input?.length ||
+    !memory.output?.length
+  )
+    return false
+  return [...memory.input, ...memory.output].every(
+    (part) =>
+      part.type === "text" && !part.a2ui && !part.safety && !part.artifactId
+  )
+}
+
 /**
  * A turn keeps this element while its id moves from `pending-*` or
  * `remote-<turn>` to the saved pair id, and while it streams, finishes or
@@ -2684,7 +2705,13 @@ interface TurnRowProps {
  * is the identity that does not change.
  */
 const TurnRow: Component<TurnRowProps> = (props) => {
-  const virtual = props.virtualRows?.register(props.rowKey)
+  const virtual = props.virtualRows?.register(
+    props.rowKey,
+    () =>
+      !props.failed &&
+      isPlainCompletedTurn(props.memory) &&
+      props.memory?.id !== props.streamingAssistant?.pendingMessageId
+  )
   onCleanup(() => virtual?.dispose())
   const messageId = () =>
     props.memory?.id ?? props.failed?.messageID ?? props.failed?.id ?? ""
@@ -2714,10 +2741,19 @@ const TurnRow: Component<TurnRowProps> = (props) => {
       ref={(element) => virtual?.ref(element)}
       style={
         virtual && !virtual.mounted()
-          ? { height: `${virtual.height()}px`, "box-sizing": "border-box" }
+          ? {
+              height: `${virtual.height()}px`,
+              "box-sizing": "border-box",
+              position: "relative",
+            }
           : undefined
       }
-      data-virtual-turn={virtual && !virtual.mounted() ? "placeholder" : undefined}
+      data-virtual-turn={
+        virtual && !virtual.mounted() ? "placeholder" : undefined
+      }
+      data-virtual-eligible={
+        virtual ? String(isPlainCompletedTurn(props.memory)) : undefined
+      }
       data-message-id={messageId()}
       data-turn-key={props.rowKey}
       data-turn-phase={phase()}
@@ -2731,7 +2767,29 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           : undefined
       }
     >
-      {virtual ? <Show when={virtual.mounted()}>{props.children}</Show> : props.children}
+      {virtual ? (
+        <Show
+          when={virtual.mounted()}
+          fallback={
+            <span
+              data-virtual-find-proxy
+              style={{
+                position: "absolute",
+                inset: "0",
+                "clip-path": "inset(100%)",
+                "pointer-events": "none",
+                "white-space": "pre-wrap",
+              }}
+            >
+              {virtual.searchableText()}
+            </span>
+          }
+        >
+          {props.children}
+        </Show>
+      ) : (
+        props.children
+      )}
     </div>
   )
 }
@@ -2757,10 +2815,12 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
     )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
-  createEffect(() => {
-    const tail = props.latestMessageId
-    props.virtualRows?.setTail(tail ? turnRowKey(tail) : undefined)
-  })
+  if (props.virtualRows) {
+    createEffect(
+      () => props.latestMessageId,
+      (tail) => props.virtualRows?.setTail(tail ? turnRowKey(tail) : undefined)
+    )
+  }
   const inferencePresentation = createMemo(() =>
     projectInferenceTurns(
       timeline().flatMap((entry) =>

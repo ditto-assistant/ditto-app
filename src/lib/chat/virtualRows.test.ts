@@ -1,0 +1,209 @@
+import { createRoot, flush } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { createVirtualRows } from "./virtualRows"
+
+vi.mock("./scrollController", () => ({ revealElement: vi.fn() }))
+
+let emit: (entries: Array<{ target: Element; isIntersecting: boolean }>) => void
+
+class Observer {
+  constructor(callback: IntersectionObserverCallback) {
+    emit = (entries) =>
+      callback(
+        entries as IntersectionObserverEntry[],
+        this as unknown as IntersectionObserver
+      )
+  }
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+}
+
+afterEach(() => {
+  document.body.innerHTML = ""
+  document.getSelection()?.removeAllRanges()
+  vi.unstubAllGlobals()
+})
+
+describe("experimental virtual turn window", () => {
+  it("holds the measured wrapper height and keeps focus and selected rows mounted", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    document.body.append(root)
+    const element = document.createElement("div")
+    const input = document.createElement("button")
+    const text = document.createTextNode("selected message")
+    element.append(input, text)
+    root.append(element)
+    element.getBoundingClientRect = () => ({ height: 345 }) as DOMRect
+
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("turn-1")
+      turn.ref(element)
+      const detach = windowing.attach(root)
+
+      input.focus()
+      emit([{ target: element, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(true)
+
+      input.blur()
+      await Promise.resolve()
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      expect(turn.height()).toBe(345)
+
+      emit([{ target: element, isIntersecting: true }])
+      await flush()
+      expect(turn.mounted()).toBe(true)
+      const range = document.createRange()
+      range.selectNodeContents(text)
+      document.getSelection()?.addRange(range)
+      emit([{ target: element, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(true)
+
+      document.getSelection()?.removeAllRanges()
+      document.dispatchEvent(new Event("selectionchange"))
+      await Promise.resolve()
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("never unmounts the latest turn, including after it leaves the overscan area", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    document.body.append(root)
+    root.append(row)
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("latest")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      windowing.setTail("latest")
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(true)
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("keeps media, an editable card, and ineligible turns mounted offscreen", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    document.body.append(root)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const rows = [
+        document.createElement("div"),
+        document.createElement("div"),
+        document.createElement("div"),
+      ]
+      rows[0].append(document.createElement("img"))
+      rows[1].append(document.createElement("textarea"))
+      for (const row of rows) {
+        root.append(row)
+        row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+      }
+      const turns = rows.map((row, index) => {
+        const turn = windowing.register(`row-${index}`, () => index !== 2)
+        turn.ref(row)
+        return turn
+      })
+      const detach = windowing.attach(root)
+      emit(rows.map((target) => ({ target, isIntersecting: false })))
+      await flush()
+      expect(turns.map((turn) => turn.mounted())).toEqual([true, true, true])
+      detach()
+      turns.forEach((turn) => turn.dispose())
+      dispose()
+    })
+  })
+
+  it("ignores an always-mounted hidden menu but pins rows for a visible one", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    const menu = document.createElement("div")
+    menu.setAttribute("role", "menu")
+    menu.setAttribute("aria-hidden", "true")
+    menu.getClientRects = () => ({ length: 1 }) as DOMRectList
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root, menu)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      expect(turn.mounted()).toBe(false)
+      menu.removeAttribute("aria-hidden")
+      document.dispatchEvent(new Event("selectionchange"))
+      await Promise.resolve()
+      await flush()
+      expect(turn.mounted()).toBe(true)
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+
+  it("does not restore a find match over a newer user interaction", async () => {
+    vi.stubGlobal("IntersectionObserver", Observer)
+    vi.stubGlobal("ResizeObserver", undefined)
+    let frame: FrameRequestCallback | undefined
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      frame = callback
+      return 1
+    })
+    const root = document.createElement("div")
+    const row = document.createElement("div")
+    row.className = "message-pair"
+    row.textContent = "searchable text"
+    row.getBoundingClientRect = () => ({ height: 100 }) as DOMRect
+    document.body.append(root)
+    root.append(row)
+    await createRoot(async (dispose) => {
+      const windowing = createVirtualRows(true)
+      const turn = windowing.register("row")
+      turn.ref(row)
+      const detach = windowing.attach(root)
+      emit([{ target: row, isIntersecting: false }])
+      await flush()
+      const proxy = document.createElement("span")
+      proxy.setAttribute("data-virtual-find-proxy", "")
+      proxy.textContent = "searchable text"
+      row.replaceChildren(proxy)
+      const selection = document.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(proxy)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      document.dispatchEvent(new Event("selectionchange"))
+      expect(frame).toBeDefined()
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "x" }))
+      selection.removeAllRanges()
+      row.textContent = "searchable text"
+      frame?.(0)
+      expect(selection.toString()).toBe("")
+      detach()
+      turn.dispose()
+      dispose()
+    })
+  })
+})

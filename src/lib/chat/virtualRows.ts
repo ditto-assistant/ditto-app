@@ -1,4 +1,5 @@
 import { type Accessor, createSignal } from "solid-js"
+import { revealElement } from "./scrollController"
 
 /**
  * Experimental, simulator-only turn window. The wrapper for each turn stays
@@ -9,6 +10,7 @@ import { type Accessor, createSignal } from "solid-js"
 export interface VirtualTurn {
   mounted: Accessor<boolean>
   height: Accessor<number>
+  searchableText: Accessor<string>
   ref: (element: HTMLElement) => void
   dispose: () => void
 }
@@ -16,10 +18,13 @@ export interface VirtualTurn {
 interface TurnState {
   key: string
   element?: HTMLElement
+  mayUnmount: () => boolean
   near: boolean
   mounted: boolean
+  findPending: boolean
   setMounted: (mounted: boolean) => void
   setHeight: (height: number) => void
+  setSearchableText: (text: string) => void
 }
 
 export function createVirtualRows(enabled: boolean) {
@@ -30,11 +35,28 @@ export function createVirtualRows(enabled: boolean) {
   let observer: IntersectionObserver | undefined
   let resizeObserver: ResizeObserver | undefined
   let tailKey: string | undefined
+  let interactionVersion = 0
 
-  const pinned = (turn: TurnState) => {
+  const pinned = (turn: TurnState, overlayOpen: boolean) => {
     const element = turn.element
-    if (!element || turn.key === tailKey) return true
+    if (
+      !element ||
+      overlayOpen ||
+      turn.key === tailKey ||
+      turn.findPending ||
+      !turn.mayUnmount()
+    )
+      return true
     if (element.contains(document.activeElement)) return true
+    // Preserve media, editable drafts and expanded controls while the
+    // prototype only handles ordinary text turns. Avatars are decorative.
+    if (
+      turn.mounted &&
+      element.querySelector(
+        'img:not([data-slot="avatar-image"]), video, audio, canvas, iframe, input, textarea, select, [contenteditable="true"], [aria-expanded="true"], details[open]'
+      )
+    )
+      return true
     const selection = document.getSelection()
     if (!selection || selection.isCollapsed || selection.rangeCount === 0)
       return false
@@ -44,10 +66,96 @@ export function createVirtualRows(enabled: boolean) {
     return false
   }
 
+  // A find match can land in a placeholder's clipped text. Restore that
+  // match in the real row before revealing it through the one scroll owner.
+  // The range may span several markdown text nodes.
+  const rangeForText = (element: HTMLElement, text: string) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+    const nodes: Text[] = []
+    let content = ""
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      nodes.push(node as Text)
+      content += node.textContent ?? ""
+    }
+    const start = content.indexOf(text)
+    if (start < 0) return undefined
+    const end = start + text.length
+    let offset = 0
+    let startNode: Text | undefined
+    let startOffset = 0
+    for (const node of nodes) {
+      const next = offset + node.length
+      if (!startNode && start < next) {
+        startNode = node
+        startOffset = start - offset
+      }
+      if (startNode && end <= next) {
+        const range = document.createRange()
+        range.setStart(startNode, startOffset)
+        range.setEnd(node, end - offset)
+        return range
+      }
+      offset = next
+    }
+    return undefined
+  }
+
+  const restoreFindMatch = () => {
+    const selection = document.getSelection()
+    if (!selection || selection.isCollapsed || !selection.rangeCount)
+      return false
+    const elementFor = (node: Node | null) =>
+      node instanceof Element ? node : node?.parentElement
+    const first = elementFor(selection.anchorNode)?.closest<HTMLElement>(
+      "[data-virtual-find-proxy]"
+    )
+    const last = elementFor(selection.focusNode)?.closest<HTMLElement>(
+      "[data-virtual-find-proxy]"
+    )
+    if (!first || first !== last) return false
+    const row = first.closest<HTMLElement>(".message-pair")
+    const turn = row && elements.get(row)
+    const text = selection.toString()
+    if (!turn || !row || !text || turn.findPending) return false
+    turn.findPending = true
+    turn.mounted = true
+    turn.setMounted(true)
+    const version = interactionVersion
+    requestAnimationFrame(() => {
+      if (!row.isConnected) return
+      const current = document.getSelection()
+      const changed =
+        interactionVersion !== version ||
+        (current && !current.isCollapsed && current.toString() !== text)
+      const range = changed ? undefined : rangeForText(row, text)
+      if (range && current) {
+        current.removeAllRanges()
+        current.addRange(range)
+        const target = range.startContainer.parentElement
+        if (target) revealElement(target, { block: "center" })
+      }
+      turn.findPending = false
+      reconcile([turn])
+    })
+    return true
+  }
+
   const reconcile = (states: Iterable<TurnState>) => {
     const changes: Array<{ turn: TurnState; mounted: boolean }> = []
+    // A menu or dialog may be portaled out of its originating turn. Keep all
+    // turns alive until it closes rather than guessing which row owns it.
+    const overlayOpen = [
+      ...document.querySelectorAll<HTMLElement>(
+        '[role="dialog"], [role="menu"], [role="listbox"]'
+      ),
+    ].some(
+      (element) =>
+        !element.closest('[aria-hidden="true"], [hidden], [inert]') &&
+        getComputedStyle(element).visibility !== "hidden" &&
+        element.getClientRects().length > 0
+    )
     for (const turn of states) {
-      const mounted = turn.near || pinned(turn)
+      const mounted = turn.near || pinned(turn, overlayOpen)
       if (mounted === turn.mounted) continue
       if (!mounted && turn.element) {
         // Read every height before removing its subtree; the stable wrapper
@@ -55,6 +163,12 @@ export function createVirtualRows(enabled: boolean) {
         const height = turn.element.getBoundingClientRect().height
         if (height <= 0) continue
         turn.setHeight(height)
+        // Keep a lightweight, selectable find proxy while the subtree is
+        // absent. This is only a prototype: dynamic cards and search-result
+        // focus still require browser-level verification.
+        turn.setSearchableText(
+          turn.element.innerText ?? turn.element.textContent ?? ""
+        )
       }
       changes.push({ turn, mounted })
     }
@@ -93,11 +207,24 @@ export function createVirtualRows(enabled: boolean) {
     observe()
     const abort = new AbortController()
     const refreshPins = () => queueMicrotask(() => reconcile(turns.values()))
+    // A queued find restoration must not steal the user's newer click or key.
+    for (const type of ["pointerdown", "keydown", "beforeinput"]) {
+      document.addEventListener(type, () => interactionVersion++, {
+        capture: true,
+        signal: abort.signal,
+      })
+    }
     element.addEventListener("focusin", refreshPins, { signal: abort.signal })
     element.addEventListener("focusout", refreshPins, { signal: abort.signal })
-    document.addEventListener("selectionchange", refreshPins, {
-      signal: abort.signal,
-    })
+    document.addEventListener(
+      "selectionchange",
+      () => {
+        if (!restoreFindMatch()) refreshPins()
+      },
+      {
+        signal: abort.signal,
+      }
+    )
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(observe)
       resizeObserver.observe(element)
@@ -112,22 +239,34 @@ export function createVirtualRows(enabled: boolean) {
     }
   }
 
-  const register = (key: string): VirtualTurn => {
+  const register = (
+    key: string,
+    mayUnmount: () => boolean = () => true
+  ): VirtualTurn => {
     // All turns first render with their real height. This avoids replacing a
     // newly prepended page with guesses and gives us an exact placeholder.
-    const [mounted, setMounted] = createSignal(true)
-    const [height, setHeight] = createSignal(0)
+    // Browser callbacks and a tail change from a Solid effect can reconcile
+    // synchronously within an owned scope.
+    const [mounted, setMounted] = createSignal(true, { ownedWrite: true })
+    const [height, setHeight] = createSignal(0, { ownedWrite: true })
+    const [searchableText, setSearchableText] = createSignal("", {
+      ownedWrite: true,
+    })
     const turn: TurnState = {
       key,
+      mayUnmount,
       near: true,
       mounted: true,
+      findPending: false,
       setMounted: (value) => setMounted(value),
       setHeight: (value) => setHeight(value),
+      setSearchableText: (value) => setSearchableText(value),
     }
     turns.set(key, turn)
     return {
       mounted,
       height,
+      searchableText,
       ref(element) {
         turn.element = element
         elements.set(element, turn)
