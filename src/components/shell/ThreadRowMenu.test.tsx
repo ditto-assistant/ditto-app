@@ -273,11 +273,14 @@ describe("ThreadRowMenu", () => {
           { sessionId: "thread-1", wholeChat: true, entry: "chat_menu" },
         ])
       expect(mocks.notifyError).not.toHaveBeenCalled()
-      expect(
-        mocks.openWorkflowTarget.mock.calls[0][0].draft.draft.name
-      ).toBe("Monthly investor update")
+      expect(mocks.openWorkflowTarget.mock.calls[0][0].draft.draft.name).toBe(
+        "Monthly investor update"
+      )
     } finally {
       vi.useRealTimers()
+      // clearAllMocks keeps unused once-values; a failure here must not
+      // hand them to the next test.
+      mocks.synthesize.mockReset()
     }
   })
 
@@ -309,6 +312,9 @@ describe("ThreadRowMenu", () => {
       expect(mocks.openWorkflowTarget).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
+      // clearAllMocks keeps unused once-values; a failure here must not
+      // hand them to the next test.
+      mocks.synthesize.mockReset()
     }
   })
 
