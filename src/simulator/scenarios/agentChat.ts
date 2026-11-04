@@ -359,6 +359,16 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
+            // turn.submit's depth: a turn starts at once only when no earlier
+            // turn in its thread is still queued or running. Otherwise it
+            // waits in the queue, and its row stays `queued`, until they end.
+            const turnsAhead = [...turns.values()].filter(
+              (turn) =>
+                turn.threadID === threadID &&
+                !turn.finished &&
+                !turn.canceled &&
+                !turn.failed
+            )
             // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
             const turnID = messageID
@@ -393,7 +403,11 @@ function agentChatStreams(timing: Timing) {
               data: {
                 turnID,
                 messageID,
-                disposition: routerStarts ? "starting" : "queued",
+                disposition: (
+                  routerThread ? routerStarts : turnsAhead.length === 0
+                )
+                  ? "starting"
+                  : "queued",
                 revision: 1,
                 queuePosition: 0,
                 message: { ...message, topic, eventID: published.eventID },
@@ -431,16 +445,28 @@ function agentChatStreams(timing: Timing) {
               retried: false,
             }
             turns.set(turnID, turn)
-            reply(
-              ctx,
-              socket,
-              topic,
-              threadID,
-              String(payload.content ?? ""),
-              timing,
-              turnID,
-              turn
-            )
+            const startWhenFree = () => {
+              if (turn.canceled) return
+              if (
+                turnsAhead.some(
+                  (ahead) => !ahead.finished && !ahead.canceled && !ahead.failed
+                )
+              ) {
+                ctx.clock.after(timing.chunkMs, startWhenFree, "queued turn")
+                return
+              }
+              reply(
+                ctx,
+                socket,
+                topic,
+                threadID,
+                String(payload.content ?? ""),
+                timing,
+                turnID,
+                turn
+              )
+            }
+            startWhenFree()
             return
           }
           default:
