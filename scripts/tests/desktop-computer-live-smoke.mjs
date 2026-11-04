@@ -15,7 +15,13 @@ const executable = process.env.DITTO_DESKTOP_EXECUTABLE
 assert.ok(executable && existsSync(executable), "DITTO_DESKTOP_EXECUTABLE")
 const resources = resolve(dirname(executable), "../Resources")
 const helpers = join(resources, "channel-sidecars")
-for (const file of ["ditto-computer-launcher", "ditto-computer-use"])
+for (const file of [
+  "ditto-computer-launcher",
+  "ditto-computer-use",
+  "Ditto Computer Use.app/Contents/Info.plist",
+  "Ditto Computer Use.app/Contents/MacOS/DittoComputerUse",
+  "Ditto Computer Use.app/Contents/Resources/ENGINE-LICENSE",
+])
   assert.ok(existsSync(join(helpers, file)), `packaged ${file}`)
 assert.ok(
   existsSync(join(helpers, "licenses/computer-use/ENGINE-LICENSE")),
@@ -38,6 +44,7 @@ const asar = spawnSync(
 assert.equal(asar.status, 0, asar.stderr)
 for (const entry of [
   "/desktop/runtime/computer-live-host.cjs",
+  "/desktop/runtime/src/computer-helper.cjs",
   "/desktop/runtime/src/computer-setup.html",
   "/desktop/runtime/src/computer-setup-preload.cjs",
   "/desktop/runtime/src/live/aura.html",

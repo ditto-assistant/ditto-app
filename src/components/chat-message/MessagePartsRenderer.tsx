@@ -2253,7 +2253,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (interactiveOutput?.kind === "feedback_followup_proposal") {
           const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
           if (proposal) {
-            return <FeedbackFollowUpCard proposal={proposal} />
+            return (
+              <FeedbackFollowUpCard
+                proposal={proposal}
+                toolCallId={part.toolCallResponse?.id}
+              />
+            )
           }
         }
 
