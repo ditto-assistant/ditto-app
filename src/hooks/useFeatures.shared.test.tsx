@@ -109,5 +109,26 @@ describe("shared feature query observer", () => {
         .find({ queryKey: featuresQueryKey("second"), exact: true })
         ?.getObserversCount()
     ).toBe(1)
+
+    client.setQueryData(featuresQueryKey("second"), {
+      features: { apps: true },
+    })
+    flush()
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("flag")
+          .every((node) => node.textContent === "true")
+      ).toBe(true)
+    )
+    setUID(undefined)
+    flush()
+    await waitFor(() =>
+      expect(
+        screen
+          .getAllByTestId("flag")
+          .every((node) => node.textContent === "false")
+      ).toBe(true)
+    )
   })
 })
