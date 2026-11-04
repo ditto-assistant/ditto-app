@@ -3440,10 +3440,12 @@ export default function SendMessage(props: SendMessageProps) {
       event.clientMessageID,
     ].filter((id): id is string => typeof id === "string" && id.length > 0)
     // Only turn ids are remembered (a late answer looks up its turn id), so
-    // other ids never crowd one out. A queue row shares its turn's id.
+    // other ids never crowd one out. As in the listener below, a frame
+    // without turnID names its turn by messageID; a queue row shares its id.
     const endedTurnID =
       event.turnID ||
-      (event.type === "message" ? event.messageID || event.id : "")
+      event.messageID ||
+      (event.type === "message" ? event.id : "")
     if (endedTurnID) {
       endedQueueTurnIDs.delete(endedTurnID)
       endedQueueTurnIDs.add(endedTurnID)
