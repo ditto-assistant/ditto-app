@@ -5712,25 +5712,39 @@ export default function SendMessage(props: SendMessageProps) {
     if (feed.style.getPropertyValue("--composer-growth") !== growth)
       feed.style.setProperty("--composer-growth", growth)
   }
-  createEffect(composerFieldElement, (textarea) => {
-    const feed = textarea?.closest<HTMLElement>(".chat-feed-container")
-    if (!textarea || !feed || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver(() => publishComposerGrowth(textarea))
-    observer.observe(textarea)
-    return () => {
-      observer.disconnect()
-      feed.style.removeProperty("--composer-growth")
-    }
+  // The usage card replaces the textarea without unmounting SendMessage.
+  createEffect(showUsageLimitCard, (blocked) => {
+    if (blocked) setComposerFieldElement(undefined)
   })
+  createEffect(
+    () => [composerFieldElement(), showUsageLimitCard()] as const,
+    ([textarea, blocked]) => {
+      const feed = textarea?.closest<HTMLElement>(".chat-feed-container")
+      if (!textarea || !feed || blocked) return
+      const observer =
+        typeof ResizeObserver === "undefined"
+          ? undefined
+          : new ResizeObserver(() => {
+              if (!isDesktopViewport()) publishComposerGrowth(textarea)
+            })
+      observer?.observe(textarea)
+      return () => {
+        observer?.disconnect()
+        feed.style.removeProperty("--composer-growth")
+      }
+    }
+  )
   // The observer alone is a frame late for the feed: the scroll controller's
   // own observer sees the shrunken feed first and re-anchors a held turn
   // (27px on a Pixel). Publishing as the draft changes, before that frame's
   // layout, means the feed never changes size at all. Only a phone lifts the
   // region, so a desktop skips the forced layout.
   createEffect(
-    () => [composerFieldElement(), composerText()] as const,
-    ([textarea]) => {
-      if (textarea && !isDesktopViewport()) publishComposerGrowth(textarea)
+    () =>
+      [composerFieldElement(), composerText(), showUsageLimitCard()] as const,
+    ([textarea, , blocked]) => {
+      if (textarea && !blocked && !isDesktopViewport())
+        publishComposerGrowth(textarea)
     }
   )
 

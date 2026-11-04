@@ -14173,7 +14173,10 @@ html:not(.dark) .product-shell .composer-form-body:focus-within::before {
     position: static;
     z-index: 2;
     order: 2;
-    flex: 0 1 auto;
+    /* A zero basis keeps flex-wrap from moving the chips to their own line
+       before a long model label has had a chance to shrink. */
+    flex: 1 1 0;
+    min-width: 0;
     height: 44px;
     min-height: 44px;
     overflow: visible;

@@ -185,6 +185,100 @@ export async function runComposerOverlayFeedHeight(
   )
   await trigger.waitFor({ state: "visible" })
   await composer.focus()
+  // Exercise the crowded combination: memory, summary and an unusually long
+  // unbreakable model label beside the fixed add and send controls.
+  const originalViewport = page.viewportSize()!
+  const originalModelLabel = await page
+    .locator(".composer-model-name")
+    .textContent()
+  await page.locator(".composer-model-name").evaluate((node) => {
+    node.textContent = "AnExceptionallyLongUnbreakableModelNameForTestingLayout"
+  })
+  const crowded: unknown[] = []
+  const summaryChip = page.locator(
+    ".composer-context-panel .composer-summary-chip"
+  )
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({ width, height: originalViewport.height })
+    for (const withSummary of [true, false]) {
+      await summaryChip.evaluate((node, show) => {
+        ;(node as HTMLElement).style.display = show ? "" : "none"
+      }, withSummary)
+      const boxes = await page.evaluate((showSummary) => {
+        const selectors = [
+          ".composer-form-body",
+          ".composer-plus-slot",
+          ".composer-context-panel .composer-recall-chip",
+          ".composer-context-panel .composer-model-chip",
+          ...(showSummary
+            ? [".composer-context-panel .composer-summary-chip"]
+            : []),
+          ".composer-send-slot",
+        ]
+        return selectors.map((selector) => {
+          const node = document.querySelector<HTMLElement>(selector)
+          if (!node || getComputedStyle(node).visibility !== "visible")
+            return null
+          const r = node.getBoundingClientRect()
+          return {
+            x: r.x,
+            y: r.y,
+            right: r.right,
+            bottom: r.bottom,
+            width: r.width,
+            height: r.height,
+          }
+        })
+      }, withSummary)
+      crowded.push({ width, withSummary, boxes })
+      const [card, ...controls] = boxes
+      if (
+        !card ||
+        controls.some(
+          (control) => !control || !control.width || !control.height
+        )
+      )
+        throw new Error(
+          `Crowded composer fixture missing a visible control: ${JSON.stringify({ width, withSummary, boxes })}`
+        )
+      for (const [i, control] of controls.entries()) {
+        if (
+          !control ||
+          control.x < card.x - 1 ||
+          control.right > card.right + 1 ||
+          Math.abs(control.y - controls[0]!.y) > 2 ||
+          (i > 0 && control.x < controls[i - 1]!.right - 1)
+        )
+          throw new Error(
+            `Crowded composer controls wrap, overlap or overflow: ${JSON.stringify({ width, withSummary, boxes })}`
+          )
+      }
+      if (withSummary && width === 320) {
+        if (process.env.SCROLL_HARNESS_SCREENSHOTS)
+          await page.screenshot({
+            path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/composer-crowded-${viewportId}.png`,
+          })
+        await chip.tap()
+        await drawer.waitFor({ state: "visible" })
+        await page.keyboard.press("Escape")
+        await drawer.waitFor({ state: "hidden" })
+        await trigger.tap()
+        const narrowSummary = page.getByTestId("compaction-summary-drawer")
+        await narrowSummary.waitFor({ state: "visible" })
+        await narrowSummary
+          .getByRole("button", { name: "Close", exact: true })
+          .tap()
+        await narrowSummary.waitFor({ state: "detached" })
+      }
+    }
+  }
+  await summaryChip.evaluate((node) => {
+    ;(node as HTMLElement).style.display = ""
+  })
+  await page.locator(".composer-model-name").evaluate((node, text) => {
+    node.textContent = text
+  }, originalModelLabel)
+  await page.setViewportSize(originalViewport)
   const summaryBefore = await settled(page)
   await trigger.tap()
   const summary = page.getByTestId("compaction-summary-drawer")
@@ -303,5 +397,6 @@ export async function runComposerOverlayFeedHeight(
     feedHeightsWhileTyping,
     stages: results,
     summaryGeometry,
+    crowded,
   }
 }

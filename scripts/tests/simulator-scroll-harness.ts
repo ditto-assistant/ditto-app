@@ -12226,10 +12226,44 @@ async function main() {
           await page.getByTestId("composer-mode-thread").click()
           await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
+          const connectorGeometry = () =>
+            page.evaluate(() => {
+              const root = document.querySelector<HTMLElement>(
+                ".chat-feed-container.has-inline-connector"
+              )!
+              const scroller = root.querySelector<HTMLElement>(
+                ".connector-chat-scroll"
+              )!
+              const region = root.querySelector<HTMLElement>(
+                ".mobile-command-region:not(.is-composer-hidden)"
+              )!
+              return {
+                feedHeight: scroller.clientHeight,
+                regionTop: region.getBoundingClientRect().top,
+                marginTop: getComputedStyle(region).marginTop,
+                dockOverlap: getComputedStyle(root)
+                  .getPropertyValue("--connector-dock-overlap")
+                  .trim(),
+                growth: root.style.getPropertyValue("--composer-growth"),
+              }
+            })
+          const connectorBeforeGrowth = await connectorGeometry()
           await page
             .getByTestId("chat-composer-textarea")
             .fill(Array(16).fill("Long private draft").join("\n"))
           await page.waitForTimeout(300)
+          const connectorAfterGrowth = await connectorGeometry()
+          if (
+            viewport.id !== "desktop" &&
+            (connectorBeforeGrowth.feedHeight <= 0 ||
+              connectorAfterGrowth.feedHeight !==
+                connectorBeforeGrowth.feedHeight ||
+              connectorAfterGrowth.regionTop >
+                connectorBeforeGrowth.regionTop - 40)
+          )
+            throw new Error(
+              `Growing private draft resized the connector transcript or failed to lift: ${JSON.stringify({ connectorBeforeGrowth, connectorAfterGrowth })}`
+            )
           toggleBefore = await toggle.boundingBox()
           await assertTogglePosition(false)
           await page.getByTestId("composer-mode-thread").click()
@@ -12377,7 +12411,13 @@ async function main() {
             throw new Error("Returning to provider replaced the timeline")
           if ((await pair.count()) !== 1)
             throw new Error("Private pair disappeared on provider toggle")
-          return { platformRows: rows, privatePairs: await pair.count() }
+          return {
+            platformRows: rows,
+            privatePairs: await pair.count(),
+            connectorBeforeGrowth,
+            connectorAfterGrowth,
+            jumpHit,
+          }
         },
       },
       {

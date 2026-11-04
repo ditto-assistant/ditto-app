@@ -45,7 +45,7 @@ describe("useAutoResizeTextarea", () => {
         />
       )
     }
-    render(() => <Field />)
+    const mounted = render(() => <Field />)
     const settle = () => {
       flush()
       vi.advanceTimersByTime(100)
@@ -59,6 +59,7 @@ describe("useAutoResizeTextarea", () => {
         settle()
       },
       settle,
+      unmount: mounted.unmount,
     }
   }
 
@@ -91,5 +92,14 @@ describe("useAutoResizeTextarea", () => {
     const field = mount(true)
     field.type("one line\ntwo\nthree", 86)
     expect(field.textarea().style.height).toBe("")
+  })
+
+  it("cancels a pending resize on unmount", () => {
+    const onResize = vi.fn()
+    const field = mount(false, onResize)
+    flush()
+    field.unmount()
+    vi.runAllTimers()
+    expect(onResize).not.toHaveBeenCalled()
   })
 })

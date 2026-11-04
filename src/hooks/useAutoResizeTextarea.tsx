@@ -1,4 +1,3 @@
-import { debounce } from "perfect-debounce"
 import { Accessor, createEffect } from "solid-js"
 
 interface UseAutoResizeTextareaOptions {
@@ -57,15 +56,14 @@ export function useAutoResizeTextarea(
         }
       }
 
-      const debouncedResize = debounce(() => {
+      const timerId = setTimeout(() => {
         rafId = requestAnimationFrame(() => {
           autoResizeTextarea()
         })
       }, debounceMs)
 
-      debouncedResize()
-
       return () => {
+        clearTimeout(timerId)
         if (rafId !== null) {
           cancelAnimationFrame(rafId)
         }

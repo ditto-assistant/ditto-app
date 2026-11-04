@@ -1649,14 +1649,26 @@ function createDeferred<T>() {
   return { promise, resolve, reject }
 }
 
-function renderSendMessage() {
+function renderSendMessage(inFeed = false) {
   const onCameraOpen = vi.fn()
   const onImageCapture = vi.fn()
 
   flush()
-  const result = render(() => (
-    <SendMessage onCameraOpen={onCameraOpen} onImageCapture={onImageCapture} />
-  ))
+  const result = render(() =>
+    inFeed ? (
+      <div class="chat-feed-container">
+        <SendMessage
+          onCameraOpen={onCameraOpen}
+          onImageCapture={onImageCapture}
+        />
+      </div>
+    ) : (
+      <SendMessage
+        onCameraOpen={onCameraOpen}
+        onImageCapture={onImageCapture}
+      />
+    )
+  )
 
   flush()
   return { ...result, onCameraOpen, onImageCapture }
@@ -6601,6 +6613,29 @@ describe("SendMessage", () => {
           screen.queryByText("You’re out of usage")
         ).not.toBeInTheDocument()
         expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+      })
+    })
+
+    it("clears draft growth when the usage card replaces the textarea", async () => {
+      const { container } = renderSendMessage(true)
+      const feed = container.querySelector<HTMLElement>(".chat-feed-container")!
+      feed.style.setProperty("--composer-growth", "80px")
+      Object.assign(mockUserData, { balance: 0, planTier: 0 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("")
+      })
+      Object.assign(mockUserData, { balance: 1000, planTier: 1 })
+      mockUserDataUpdatedAt[1](3)
+      mockUserDataVersion[1]((version) => version + 1)
+      await vi.waitFor(() => {
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
+        expect(feed.style.getPropertyValue("--composer-growth")).toBe("0px")
       })
     })
 
