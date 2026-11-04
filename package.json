@@ -111,7 +111,7 @@
     "desktop:build:channels": "node scripts/desktop/build-local-channels.mjs",
     "desktop:build:grok": "node scripts/desktop/bundle-grok.mjs",
     "desktop:build:memory-harness": "node scripts/desktop/build-memory-harness.mjs",
-    "desktop:build:computer": "node scripts/desktop/build-computer-sidecar.mjs"
+    "desktop:build:computer": "node scripts/desktop/build-computer-sidecar.mjs --with-engine"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.276",
