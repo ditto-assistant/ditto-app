@@ -577,8 +577,8 @@ describe("expected conflicts", () => {
     ],
     [
       "connection_busy",
-      "This connection is reconnecting",
-      "reconnecting or disconnecting",
+      "This connection is reconnecting or disconnecting",
+      "Wait for it to finish",
     ],
     ["send_in_progress", "Still sending your message", "Wait a moment"],
     [

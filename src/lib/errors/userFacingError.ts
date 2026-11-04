@@ -156,6 +156,22 @@ type Verdict = Omit<
   "code" | "status" | "referenceId" | "technical"
 >
 
+const EXPECTED_CONNECTOR_CONFLICTS: ReadonlySet<string> = new Set([
+  "connection_sync_running",
+  "connection_busy",
+  "send_in_progress",
+  "send_receipt_pending",
+])
+
+/**
+ * A connected-chat refusal the backend sends on purpose while a connection is
+ * syncing, reconnecting or still settling a send. It clears on its own, so a
+ * surface shows its own copy instead of a generic failure (DITTO-1228).
+ */
+export function isExpectedConnectorConflict(code: string | undefined): boolean {
+  return !!code && EXPECTED_CONNECTOR_CONFLICTS.has(code)
+}
+
 /**
  * Turn anything thrown into copy a person can act on. Classification reads the
  * backend's machine fields (`code`, `action`, `retryable`, status) — never its
@@ -530,12 +546,8 @@ function classify(
   }
   if (code === "connection_busy") {
     return {
-      title: t(msg("This connection is reconnecting")),
-      message: t(
-        msg(
-          "It's reconnecting or disconnecting right now. Try again in a moment."
-        )
-      ),
+      title: t(msg("This connection is reconnecting or disconnecting")),
+      message: t(msg("Wait for it to finish, then try again in a moment.")),
       action: "wait",
       retryable: true,
       reportable: false,

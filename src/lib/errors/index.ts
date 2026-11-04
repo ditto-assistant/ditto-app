@@ -4,6 +4,7 @@ export {
   formatErrorDetails,
   workflowInvalidReason,
   handleRefusalMessage,
+  isExpectedConnectorConflict,
   type UserFacingError,
   type UserErrorAction,
 } from "./userFacingError"

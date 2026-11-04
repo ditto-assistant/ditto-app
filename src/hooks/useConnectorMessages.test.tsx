@@ -351,7 +351,7 @@ describe("useConnectorMessages send", () => {
     const description = String(
       (options as { description?: unknown } | undefined)?.description
     )
-    expect(description).toContain("reconnecting or disconnecting")
+    expect(description).toContain("Wait for it to finish")
     expect(description).toContain("Reference: dbcfo9nrfp5k9lmrcjhg")
     expect(description).not.toContain("chatconnect")
     cleanup()

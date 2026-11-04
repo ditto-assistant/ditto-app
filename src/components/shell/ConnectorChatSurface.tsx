@@ -148,7 +148,11 @@ import {
   speakerAccent,
   speakerInitials,
 } from "@/lib/connectorTranscript"
-import { notifyError, toUserFacingError } from "@/lib/errors"
+import {
+  isExpectedConnectorConflict,
+  notifyError,
+  toUserFacingError,
+} from "@/lib/errors"
 import { getErrorCode, isConnectorSendRejected } from "@/types/errors"
 import {
   GROUPME_MESSAGE_CHARACTERS,
@@ -2691,6 +2695,13 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     createSignal<DraftMeta["connectorRetry"]>()
   const [preparingSend, setPreparingSend] = createSignal(false)
   const [failedSendActionId, setFailedSendActionId] = createSignal<string>()
+  // Why the send behind the recovery banner failed, keyed by its actionId so a
+  // later send's banner never shows an earlier failure (DITTO-1228).
+  const [failedSendReason, setFailedSendReason] = createSignal<{
+    actionId: string
+    expected?: string
+    ref?: string
+  }>()
   // Use the same persisted payload identity as submit. A retry banner must
   // never submit an edit or a draft changed since the failed operation.
   const recoveryActionId = (
@@ -2995,7 +3006,17 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     // Even an edited draft can have a late receipt for the captured send.
     // Observe it so delivered files come out of the tray; the payload check
     // still limits the recovery banner to the unchanged intent.
-    if (currentOwner) setFailedSendActionId(actionId)
+    if (currentOwner) {
+      setFailedSendActionId(actionId)
+      const failure = toUserFacingError(error, t)
+      setFailedSendReason({
+        actionId,
+        expected: isExpectedConnectorConflict(failure.code)
+          ? `${failure.title}. ${failure.message}`
+          : undefined,
+        ref: failure.referenceId,
+      })
+    }
     if (currentOwner && draft().trim() === text.trim() && sendIntent()) {
       setSendIntent({ ...sendIntent()!, actionId })
       flush()
@@ -5249,7 +5270,19 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
               data-testid="connector-send-recovery"
             >
               <span class="connector-draft-restored-text">
-                {t(msg("Send not confirmed. Your draft is still here."))}
+                {(() => {
+                  const reason = failedSendReason()
+                  const own =
+                    reason && reason.actionId === recoveryActionId()
+                      ? reason
+                      : undefined
+                  const copy = own?.expected
+                    ? `${own.expected} ${t(msg("Your draft is still here."))}`
+                    : t(msg("Send not confirmed. Your draft is still here."))
+                  return own?.ref
+                    ? `${copy} ${t(msg("Reference: {{ref}}"), { ref: own.ref })}`
+                    : copy
+                })()}
               </span>
               <button
                 type="button"
