@@ -42893,6 +42893,38 @@
     "Your message may already be sent": {
       "hash": "e9140faee4bebae0",
       "source": "Your message may already be sent"
+    },
+    "Clearer messages when a connection is busy": {
+      "hash": "6584342df4a9aade",
+      "source": "Clearer messages when a connection is busy"
+    },
+    "Copy as Markdown": {
+      "hash": "5ef3059cb3923429",
+      "source": "Copy as Markdown"
+    },
+    "Copy table as Markdown": {
+      "hash": "78da85c68227ffab",
+      "source": "Copy table as Markdown"
+    },
+    "If a connected chat is still syncing or finishing another action, Ditto now explains why a send, reaction, edit, or deletion must wait and shows a reference for the issue.": {
+      "hash": "a03082384bd0f9f9",
+      "source": "If a connected chat is still syncing or finishing another action, Ditto now explains why a send, reaction, edit, or deletion must wait and shows a reference for the issue."
+    },
+    "If setup can't start because custom instructions or connected apps add too much context, Ditto now explains the issue and suggests shortening them. You can try again after making changes.": {
+      "hash": "3c4ba9262c487884",
+      "source": "If setup can't start because custom instructions or connected apps add too much context, Ditto now explains the issue and suggests shortening them. You can try again after making changes."
+    },
+    "Live Mode couldn't start": {
+      "hash": "b3485f2f86912e4c",
+      "source": "Live Mode couldn't start"
+    },
+    "Understand why Live Mode couldn't start": {
+      "hash": "fafefca9ef21cf01",
+      "source": "Understand why Live Mode couldn't start"
+    },
+    "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again.": {
+      "hash": "d12c340ba7fe4542",
+      "source": "Your instructions are too long for a voice call. Shorten your custom instructions or turn off some connected apps, then try again."
     }
   }
 }
