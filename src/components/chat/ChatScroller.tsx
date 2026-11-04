@@ -46,6 +46,8 @@ interface ChatScrollerProps {
   onAtTopChange?: (atTop: boolean) => void
   /** A scroll toward older content has come within two viewport heights. */
   onApproachingOlder?: () => void
+  /** A nonempty feed does not fill its viewport, so it cannot be scrolled. */
+  onUnderfilled?: () => void
   onController?: (controller: ChatScrollController | null) => void
   /** Chrome floating over the feed (the time-position bar). */
   overlay?: (controls: ScrollOverlayControls) => JSX.Element
@@ -89,7 +91,11 @@ const ChatScroller: Component<ChatScrollerProps> = (props) => {
     scrollPending = false
     lastFromLatest = metrics.fromLatest
     setAwayFromLatest(metrics.maxScroll > 0 && !metrics.atLatest)
-    setAtTop(metrics.atOldest)
+    const underfilled =
+      metrics.maxScroll === 0 &&
+      !!contentRef.querySelector(".message-pair[data-message-id]")
+    setAtTop(metrics.atOldest || underfilled)
+    if (underfilled) props.onUnderfilled?.()
     if (
       movingOlder &&
       performance.now() <= olderIntentUntil &&

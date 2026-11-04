@@ -840,6 +840,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the oldest visible row. It uses the same query cache and prepend behavior
   // as the manual fallback; the scroll controller remains the only writer.
   const autoLoadPending = new Set<string>()
+  // Avoid draining an entire history on open when several pages are tiny.
+  // If one extra page still does not fill the viewport, expose the fallback.
+  const underfillAttempted = new Set<string>()
   const [autoLoadingScope, setAutoLoadingScope] = createSignal<string | null>(
     null
   )
@@ -862,6 +865,19 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       autoLoadPending.delete(scope)
       if (autoLoadingScope() === scope) setAutoLoadingScope(null)
     }
+  }
+
+  const fillUnderfilledHistory = () => {
+    const scope = feedKey()
+    if (
+      underfillAttempted.has(scope) ||
+      conversationHistory.isLoading() ||
+      conversationHistory.isFetchingNextPage() ||
+      !conversationHistory.hasNextPage()
+    )
+      return
+    underfillAttempted.add(scope)
+    void fetchApproachingOlderMessages()
   }
 
   const isComposerFocused = () => {
@@ -1822,6 +1838,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                   onApproachingOlder={() =>
                     void fetchApproachingOlderMessages()
                   }
+                  onUnderfilled={fillUnderfilledHistory}
                   overlay={(controls) => (
                     <ChatTimePositionBar
                       {...controls}

@@ -15,6 +15,30 @@ afterEach(() => {
 })
 
 describe("ChatScroller", () => {
+  it("exposes nonempty underfilled history for automatic loading and fallback", async () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const underfilled = vi.fn()
+    const atTop = vi.fn()
+    render(() => (
+      <ChatScroller onUnderfilled={underfilled} onAtTopChange={atTop}>
+        <div class="message-pair" data-message-id="short-turn" />
+      </ChatScroller>
+    ))
+    const view = document.querySelector<HTMLElement>(".chat-scroll-view")!
+    Object.defineProperties(view, {
+      scrollHeight: { configurable: true, value: 300 },
+      clientHeight: { configurable: true, value: 500 },
+    })
+    await waitFor(() => expect(underfilled).toHaveBeenCalled())
+    await waitFor(() => expect(atTop).toHaveBeenLastCalledWith(true))
+  })
+
   it("does not carry a prior thread's scroll intent into the next thread", async () => {
     vi.stubGlobal(
       "ResizeObserver",
