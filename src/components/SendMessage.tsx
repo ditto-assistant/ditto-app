@@ -293,6 +293,7 @@ import {
   CODE_NEW_TASK_DRAFT_AGENT,
   codeTaskDraft,
   codeTaskStarting,
+  registerCodeTaskResubmit,
   setCodeTaskDraft,
   setCodeTaskStarting,
   startCodeTaskFromComposer,
@@ -1129,7 +1130,10 @@ export default function SendMessage(props: SendMessageProps) {
   let codeDraftRevision = 0
   const setComposerText = (value: string): void => {
     if (codeComposerActive()) {
-      codeDraftRevision += 1
+      // Only a real change is an edit. Mobile keyboards re-emit the same text
+      // (an autocorrect or composition commit as Send blurs the box); counting
+      // that as an edit kept a started task's prompt in the composer.
+      if (value !== codeTaskDraft()) codeDraftRevision += 1
       setCodeTaskDraft(value)
       if (value === "") codeDraft.discard()
       else codeDraft.save(value)
@@ -5901,6 +5905,14 @@ export default function SendMessage(props: SendMessageProps) {
       setCodeTaskStarting(false)
     }
   }
+  // "Try again" on the start view's failure notice sends the kept draft again.
+  onCleanup(
+    registerCodeTaskResubmit(() => {
+      if (codeComposerActive()) void submitCodeTask()
+    })
+  )
+  const codeTaskStartPending = (): boolean =>
+    codeComposerActive() && codeTaskStarting()
 
   const handleSubmit = async (
     event?: Event,
@@ -10696,6 +10708,7 @@ export default function SendMessage(props: SendMessageProps) {
                                   (showSalesPitch() ||
                                     isUploading() ||
                                     isAuthLoading() ||
+                                    codeTaskStartPending() ||
                                     !!composerWriteBlockedReason() ||
                                     !!codeThreadReplyBlockedReason()))
                               }
@@ -10704,15 +10717,17 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? stopButtonLabel()
                                   : isAuthLoading()
                                     ? "Signing in..."
-                                    : isUploading()
-                                      ? "Uploading files..."
-                                      : composerWriteBlockedReason()
-                                        ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                        : queuesNextSend()
-                                          ? "Queue message"
-                                          : editingMessage()
-                                            ? "Save message edit"
-                                            : "Send message"
+                                    : codeTaskStartPending()
+                                      ? "Starting task..."
+                                      : isUploading()
+                                        ? "Uploading files..."
+                                        : composerWriteBlockedReason()
+                                          ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                          : queuesNextSend()
+                                            ? "Queue message"
+                                            : editingMessage()
+                                              ? "Save message edit"
+                                              : "Send message"
                               }
                               class={cn(
                                 "composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
@@ -10734,7 +10749,15 @@ export default function SendMessage(props: SendMessageProps) {
                                 when={showStopInSendSlot()}
                                 fallback={
                                   <>
-                                    <BrandIcon name="send" />
+                                    <Show
+                                      when={codeTaskStartPending()}
+                                      fallback={<BrandIcon name="send" />}
+                                    >
+                                      <Loader2
+                                        class="h-5 w-5 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    </Show>
                                     <Show
                                       when={composerVisualMode() === "queue"}
                                     >
@@ -10761,6 +10784,9 @@ export default function SendMessage(props: SendMessageProps) {
                                 </Match>
                                 <Match when={isAuthLoading()}>
                                   <T>Signing in...</T>
+                                </Match>
+                                <Match when={codeTaskStartPending()}>
+                                  <T>Starting task...</T>
                                 </Match>
                                 <Match when={isUploading()}>
                                   <T>Uploading files...</T>
