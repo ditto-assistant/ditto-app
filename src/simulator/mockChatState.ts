@@ -970,6 +970,13 @@ export const simulatorSessions: Session[] = [
       ],
       ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
       [
+        "offline",
+        "Reconnect the checkout session",
+        "deadbeef",
+        "claude-code",
+        "09:10",
+      ],
+      [
         "legacy",
         "endpoint-2 · claude-code 0badf00d",
         "0badf00d",

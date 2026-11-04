@@ -128,6 +128,154 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it("fences older polls on both sides of an explicit connection check", async () => {
+  const h = mount()
+  await waitFor(() =>
+    expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
+  )
+  const oldPoll = deferred<RemoteSessionControl>()
+  const checked = deferred<RemoteSessionControl>()
+  const midPoll = deferred<RemoteSessionControl>()
+  mocks.getControl
+    .mockReturnValueOnce(oldPoll.promise)
+    .mockReturnValueOnce(checked.promise)
+    .mockReturnValueOnce(midPoll.promise)
+  const oldRefresh = h.remote.refetch()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  expect((mocks.getControl.mock.calls[1][2] as AbortSignal).aborted).toBe(true)
+  const midRefresh = h.remote.refetch()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(4))
+  checked.resolve({ ...control(), online: false })
+  await checking
+  await waitFor(() => expect(h.remote.control()?.online).toBe(false))
+  expect((mocks.getControl.mock.calls[3][2] as AbortSignal).aborted).toBe(true)
+  oldPoll.resolve({ ...control(), online: true })
+  midPoll.resolve({ ...control(), online: true })
+  await Promise.allSettled([oldRefresh, midRefresh])
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  expect(h.remote.control()?.online).toBe(false)
+  expect(mocks.submit).not.toHaveBeenCalled()
+})
+
+it("does not publish an explicit check after its account changes", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const checked = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(checked.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  h.setUser({ uid: "other" } as User)
+  h.setVersion(2)
+  flush()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  checked.resolve({ ...control(), online: false })
+  expect(await checking).toBeUndefined()
+  expect(h.remote.scope()?.user.uid).toBe("other")
+  expect(h.remote.control()?.online).not.toBe(false)
+})
+
+it("keeps a later poll that completed during a connection check and returns its answer", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const checked = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(checked.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  mocks.getControl.mockResolvedValueOnce({ ...control(), online: false })
+  await h.remote.refetch()
+  await waitFor(() => expect(h.remote.control()?.online).toBe(false))
+  checked.resolve({ ...control(), online: true })
+  expect((await checking)?.online).toBe(false)
+  expect(h.remote.control()?.online).toBe(false)
+})
+
+it("refreshes the directory when an explicit check finds the session gone", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const invalidate = vi.spyOn(h.client, "invalidateQueries")
+  const gone = new DittoHTTPError(404, "session not found", {
+    payload: { code: "session_not_found" },
+  })
+  mocks.getControl.mockRejectedValueOnce(gone)
+  await expect(h.remote.checkConnection()).rejects.toBe(gone)
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ["remoteSessionDirectory"],
+  })
+})
+
+it("rechecks instead of trusting an older result when the newer cache is removed", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const checked = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(checked.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const current = h.remote.scope()!
+  const key = [
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ]
+  h.client.setQueryData(key, {
+    generation: current.generation,
+    control: { ...control(), online: false },
+  })
+  h.client.removeQueries({ queryKey: key, exact: true })
+  mocks.getControl.mockResolvedValueOnce({ ...control(), online: false })
+  checked.resolve({ ...control(), online: true })
+  expect((await checking)?.online).toBe(false)
+  expect(mocks.getControl).toHaveBeenCalledTimes(3)
+})
+
+it("keeps a replacement query's newer answer even if its update count matches", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const checked = deferred<RemoteSessionControl>()
+  mocks.getControl.mockReturnValueOnce(checked.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const current = h.remote.scope()!
+  const key = [
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ]
+  h.client.removeQueries({ queryKey: key, exact: true })
+  h.client.setQueryData(key, {
+    generation: current.generation,
+    control: { ...control(), online: false },
+  })
+  checked.resolve({ ...control(), online: true })
+  expect((await checking)?.online).toBe(false)
+})
+
+it("leaves connectivity unverified after repeated cache replacement races", async () => {
+  const h = mount()
+  await waitFor(() => expect(h.remote.control()).toBeDefined())
+  const first = deferred<RemoteSessionControl>()
+  const second = deferred<RemoteSessionControl>()
+  mocks.getControl
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+  const checking = h.remote.checkConnection()
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(2))
+  const current = h.remote.scope()!
+  const key = [
+    ...remoteSessionScopeKey("sessionControl", current),
+    current.generation,
+  ]
+  h.client.removeQueries({ queryKey: key, exact: true })
+  first.resolve({ ...control(), online: true })
+  await waitFor(() => expect(mocks.getControl).toHaveBeenCalledTimes(3))
+  h.client.setQueryData(key, {
+    generation: current.generation,
+    control: { ...control(), online: false },
+  })
+  h.client.removeQueries({ queryKey: key, exact: true })
+  second.resolve({ ...control(), online: true })
+  expect(await checking).toBeUndefined()
+})
+
 it("does not publish an old graph response after A → B → A", async () => {
   const first = deferred<RemoteSessionControl>(),
     other = deferred<RemoteSessionControl>(),
