@@ -2203,6 +2203,64 @@ describe("AppCatalog", () => {
     await screen.findByRole("heading", { name: "Manage Notion accounts" })
   })
 
+  it("restores review focus without consuming an unmatched URL request", async () => {
+    window.history.replaceState({}, "", "/connections/apps?connect=unavailable")
+    const notion = structuredClone(apps.find((app) => app.slug === "notion")!)
+    const [lookup, setLookup] = createSignal([notion])
+    mocks.lookupState = lookup
+    mocks.catalogApps = [notion]
+    render(() => <AppCatalog connectionDirectory />)
+    await screen.findByRole("alert")
+    fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search connections" }),
+      { target: { value: "" } }
+    )
+    const trigger = await screen.findByRole("button", {
+      name: "Connect Notion",
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+    flush()
+    const continueButton = await screen.findByRole("button", {
+      name: "Continue to Notion",
+    })
+    continueButton.focus()
+    setLookup([
+      {
+        ...notion,
+        connectionStatus: "connected",
+        connections: [{ id: "ca-notion", status: "ACTIVE", alias: "QA" }],
+      },
+    ])
+    flush()
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+    expect(new URL(window.location.href).searchParams.get("connect")).toBe(
+      "unavailable"
+    )
+  })
+
+  it("keeps account management open across equivalent catalog slug variants", async () => {
+    const notion = {
+      ...structuredClone(apps.find((app) => app.slug === "notion")!),
+      slug: "qa-notion",
+      connectionStatus: "connected" as const,
+      connections: [
+        { id: "ca-notion", status: "ACTIVE" as const, alias: "QA" },
+      ],
+    }
+    const [catalog, setCatalog] = createSignal([notion])
+    mocks.catalogState = catalog
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(screen.getByRole("button", { name: "Open Notion" }))
+    flush()
+    await screen.findByRole("heading", { name: "Manage Notion accounts" })
+    setCatalog([{ ...notion, slug: "qa_notion" }])
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Manage Notion accounts" })
+    ).toBeVisible()
+  })
+
   it("opens the requested app's connection panel from a ?connect= link", async () => {
     // The Router sends a member here when an endpoint needs their own Jira.
     // It must land on that app's panel, browsing, without starting the hosted

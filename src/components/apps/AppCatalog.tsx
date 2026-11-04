@@ -509,10 +509,13 @@ export const AppCatalog: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
   let reviewTrigger: HTMLElement | undefined
-  const closeReview = () => {
-    dismissConnectRequest()
+  const dismissReviewPanel = () => {
     setReviewApp(undefined)
     queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
+  }
+  const closeReview = () => {
+    dismissConnectRequest()
+    dismissReviewPanel()
   }
   const reviewConnection = (app: ComposioApp) => {
     reviewTrigger =
@@ -880,11 +883,16 @@ export const AppCatalog: Component<{
     !directoryEntries().some(
       (entry) => catalogSearchRank(entry.app, query()) === 0
     )
-  const managedApp = createMemo(
-    () =>
-      (linkedApp()?.slug === managedAppSlug() ? linkedApp() : undefined) ??
-      apps().find((app) => app.slug === managedAppSlug())
-  )
+  const managedApp = createMemo(() => {
+    const slug = managedAppSlug() ?? ""
+    const linked = linkedApp()
+    return (
+      (linked && matchesComposioConnectSlug(linked.slug, slug)
+        ? linked
+        : undefined) ??
+      apps().find((app) => matchesComposioConnectSlug(app.slug, slug))
+    )
+  })
   const categoryOptions = createMemo<CatalogFilterOption[]>(() => {
     const values = new Map<string, string>()
     // Keep the server's canonical filter value while folding native labels
@@ -1038,7 +1046,7 @@ export const AppCatalog: Component<{
               setReviewApp(undefined)
               setManagedAppSlug(linked.slug)
             } else setReviewApp(linked)
-          } else setReviewApp(undefined)
+          } else dismissReviewPanel()
         }
       } else closeReview()
     }
@@ -2082,7 +2090,7 @@ export const AppCatalog: Component<{
         {(app) => (
           <AccountManagerDialog
             app={app}
-            open={managedAppSlug() === app.slug}
+            open={matchesComposioConnectSlug(app.slug, managedAppSlug() ?? "")}
             connecting={
               connect.isPending && connect.variables?.slug === app.slug
             }
