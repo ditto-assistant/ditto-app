@@ -611,6 +611,29 @@ describe("RemoteControlComposer", () => {
     expect(input().value).toBe("keep cloud draft")
   })
 
+  it("does not call a refused draft queued when another turn is queued", async () => {
+    const view = {
+      ...localOnline,
+      lastTurn: { turnId: "other", status: "queued", queued: true },
+    } as SessionControl
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(view)
+    fireEvent.input(input(), { target: { value: "unsent draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("remote-control-host-offline").textContent
+      ).toContain("Your message has not been sent.")
+    )
+    expect(input().value).toBe("unsent draft")
+    expect(screen.getByTestId("remote-control-continue-cloud")).toBeDisabled()
+  })
+
   it("retains a queued receipt across other turns until its own turn leaves the queue", async () => {
     const [view, setView] = createSignal<SessionControl>({
       ...localOnline,
@@ -646,6 +669,17 @@ describe("RemoteControlComposer", () => {
     expect(
       screen.getByTestId("remote-control-host-offline").textContent
     ).toContain("Your message is queued for this session.")
+    setView({
+      ...localOnline,
+      online: false,
+      lastTurn: { turnId: "accepted", status: "unknown" },
+    })
+    flush()
+    expect(
+      screen.getByTestId("remote-control-host-offline").textContent
+    ).toContain(
+      "Your message was accepted. Check the session before resending."
+    )
     setView({
       ...localOnline,
       online: false,

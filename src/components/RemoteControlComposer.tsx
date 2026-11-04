@@ -464,6 +464,7 @@ export default function RemoteControlComposer(
         receipt?.key === key &&
         turn?.turnId === receipt.turnId &&
         turn.status !== "queued" &&
+        turn.status !== "unknown" &&
         !(turn.status === "host_offline" && turn.queued === true)
       )
         setSubmissionReceipt(undefined)
@@ -480,11 +481,17 @@ export default function RemoteControlComposer(
   }
   const acceptedQueueUnconfirmed = () => {
     const receipt = submissionReceipt()
+    const last = control().lastTurn
     return (
       receipt?.key === connectionKey() &&
       receipt.queued &&
-      control().lastTurn?.turnId !== receipt.turnId
+      (last?.turnId !== receipt.turnId || last?.status === "unknown")
     )
+  }
+  const currentMessageAccepted = () => {
+    const receipt = submissionReceipt()
+    if (receipt?.key === connectionKey() && !receipt.queued) return false
+    return hasAcceptedQueue()
   }
   const refreshConnection = async () => {
     const scope = props.remote.scope()
@@ -1412,7 +1419,7 @@ export default function RemoteControlComposer(
               <T>Check this session's connection before sending.</T>
             </Show>{" "}
             <Show
-              when={hasAcceptedQueue()}
+              when={currentMessageAccepted()}
               fallback={
                 <Show
                   when={text().trim() || files.count() > 0}
