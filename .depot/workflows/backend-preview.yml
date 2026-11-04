@@ -58,14 +58,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install job-local preview SSH route and host pin
-        run: |
-          # Depot attaches the ephemeral tailnet node asynchronously on startup.
-          for attempt in {1..12}; do
-            if python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"; then exit 0; fi
-            sleep 5
-          done
-          echo "Preview tailnet did not become ready within the bounded startup window" >&2
-          exit 1
+        run: python3 scripts/ci/install-preview-transport.py --output "$RUNNER_TEMP/preview-ssh"
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22.23.4
