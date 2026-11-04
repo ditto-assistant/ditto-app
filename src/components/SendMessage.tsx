@@ -3648,7 +3648,11 @@ export default function SendMessage(props: SendMessageProps) {
   const seenStartingQueueMessageIDs = new Set<string>()
   createEffect(
     () =>
-      [activeQueueState(), activeAgentId(), startingQueueMessageRefs()] as const,
+      [
+        activeQueueState(),
+        activeAgentId(),
+        startingQueueMessageRefs(),
+      ] as const,
     ([state, agentID, startingRefs]) => {
       const stateAgentID = state?.agentID ?? agentID
       const startingIDs = queueRefIDsForAgent(startingRefs, stateAgentID)

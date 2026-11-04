@@ -78,7 +78,8 @@ const installProbe = (page: Page) =>
       },
     }
     win.__qp = probe
-    const panel = () => !!document.querySelector('[data-testid="chat-queue-panel"]')
+    const panel = () =>
+      !!document.querySelector('[data-testid="chat-queue-panel"]')
     const observer = new ResizeObserver((entries) => {
       if (!probe.sampling) return
       for (const entry of entries)
@@ -109,7 +110,9 @@ const installProbe = (page: Page) =>
   })
 
 const start = (page: Page) =>
-  page.evaluate(() => (window as unknown as { __qp: { start(): void } }).__qp.start())
+  page.evaluate(() =>
+    (window as unknown as { __qp: { start(): void } }).__qp.start()
+  )
 
 const stop = (page: Page) =>
   page.evaluate(() => {
@@ -216,7 +219,11 @@ async function main(): Promise<void> {
     await page.waitForTimeout(500)
     const firstFrame = frames.length
     await start(page)
-    await send(page, `Reply with the single word "ok" (${index + 1}).`, "Send message")
+    await send(
+      page,
+      `Reply with the single word "ok" (${index + 1}).`,
+      "Send message"
+    )
     await waitForMode(page, "stop", 15_000)
     await page.waitForTimeout(1_500)
     const { samples, resizes } = await stop(page)
@@ -227,10 +234,14 @@ async function main(): Promise<void> {
     ordinary.push(summary)
     console.log(`ordinary ${index + 1}: ${JSON.stringify(summary)}`)
     if (summary.panelFrames > 0)
-      failures.push(`ordinary send ${index + 1} drew the panel in ${summary.panelFrames} frame(s)`)
+      failures.push(
+        `ordinary send ${index + 1} drew the panel in ${summary.panelFrames} frame(s)`
+      )
     const peak = Math.max(summary.maxFrameHeight, summary.maxResizeHeight)
     if (peak > FORM_MAX_PX)
-      failures.push(`ordinary send ${index + 1}: form reached ${peak.toFixed(1)} px`)
+      failures.push(
+        `ordinary send ${index + 1}: form reached ${peak.toFixed(1)} px`
+      )
   }
 
   // Positive control: a send behind a streaming reply queues and shows.
@@ -261,7 +272,9 @@ async function main(): Promise<void> {
   const verdict = failures.length === 0 ? "PASS" : "FAIL"
   console.log(
     `${verdict} sends=${ordinary.length} maxOrdinaryPx=${Math.max(
-      ...ordinary.map((entry) => Math.max(entry.maxFrameHeight, entry.maxResizeHeight))
+      ...ordinary.map((entry) =>
+        Math.max(entry.maxFrameHeight, entry.maxResizeHeight)
+      )
     ).toFixed(1)} queuedPanelFrames=${queuedSummary.panelFrames}`
   )
   if (failures.length > 0) {
