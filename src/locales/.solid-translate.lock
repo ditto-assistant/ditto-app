@@ -42781,6 +42781,118 @@
     "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account.": {
       "hash": "6bff8dcd6d95dadd",
       "source": "Search your Wispr Flow meeting notes, transcripts and tasks. Signs in with your Wispr Flow account."
+    },
+    "Couldn't delete the message": {
+      "hash": "61aa866b2cc755ff",
+      "source": "Couldn't delete the message"
+    },
+    "Couldn't edit the message": {
+      "hash": "d14597c17934b306",
+      "source": "Couldn't edit the message"
+    },
+    "Couldn't save the workflow": {
+      "hash": "b7941d089eabd275",
+      "source": "Couldn't save the workflow"
+    },
+    "Couldn't update the reaction": {
+      "hash": "0e61b3f4ec3141ee",
+      "source": "Couldn't update the reaction"
+    },
+    "Creating the workflow": {
+      "hash": "3842f9bcdf8776ce",
+      "source": "Creating the workflow"
+    },
+    "Creating your workflow": {
+      "hash": "54475155d62186ea",
+      "source": "Creating your workflow"
+    },
+    "Its confirmation hasn't arrived yet. Wait a moment before sending it again.": {
+      "hash": "de4099cc1145a746",
+      "source": "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
+    },
+    "Nothing was sent": {
+      "hash": "c8ee662164d4e6be",
+      "source": "Nothing was sent"
+    },
+    "Reference: {{ref}}": {
+      "hash": "61bad1960617465e",
+      "source": "Reference: {{ref}}"
+    },
+    "Removing its schedule": {
+      "hash": "597dc30929f22132",
+      "source": "Removing its schedule"
+    },
+    "Saving its schedule": {
+      "hash": "202580aac6d1785c",
+      "source": "Saving its schedule"
+    },
+    "Saving the workflow": {
+      "hash": "7d41faf66b2ed0d1",
+      "source": "Saving the workflow"
+    },
+    "Saving your last edits": {
+      "hash": "37a47cc4eec1ada8",
+      "source": "Saving your last edits"
+    },
+    "Saving your workflow": {
+      "hash": "f75b4e4580842f04",
+      "source": "Saving your workflow"
+    },
+    "Still sending your message": {
+      "hash": "51c0febf9585ee17",
+      "source": "Still sending your message"
+    },
+    "The chat app didn't accept it. Try again.": {
+      "hash": "8456fa91579c2ad5",
+      "source": "The chat app didn't accept it. Try again."
+    },
+    "The chat app didn't accept the message. Try again.": {
+      "hash": "1d2271cdfe90413b",
+      "source": "The chat app didn't accept the message. Try again."
+    },
+    "The delete didn't go through": {
+      "hash": "33ed15f0714fcdaa",
+      "source": "The delete didn't go through"
+    },
+    "This connection is already syncing": {
+      "hash": "1c46a0cca9880971",
+      "source": "This connection is already syncing"
+    },
+    "This connection is reconnecting or disconnecting": {
+      "hash": "87c2fa2cecce1951",
+      "source": "This connection is reconnecting or disconnecting"
+    },
+    "This is taking longer than usual. It's still going — no need to press again.": {
+      "hash": "e46506bf33cfb622",
+      "source": "This is taking longer than usual. It's still going — no need to press again."
+    },
+    "Track workflow saves and retry if needed": {
+      "hash": "02782232fb44e57f",
+      "source": "Track workflow saves and retry if needed"
+    },
+    "Try again in a moment, once the sync finishes.": {
+      "hash": "1d5df03b11d49b07",
+      "source": "Try again in a moment, once the sync finishes."
+    },
+    "Wait a moment before sending it again.": {
+      "hash": "3f328e71d99ae6a3",
+      "source": "Wait a moment before sending it again."
+    },
+    "Wait for it to finish, then try again in a moment.": {
+      "hash": "7a0c33a444f73d9e",
+      "source": "Wait for it to finish, then try again in a moment."
+    },
+    "When you create or save a workflow, see the save steps as they happen, including any schedule changes. If something fails, you can review or copy the error details and try again.": {
+      "hash": "cd69742abdcab4c2",
+      "source": "When you create or save a workflow, see the save steps as they happen, including any schedule changes. If something fails, you can review or copy the error details and try again."
+    },
+    "Your draft is still here.": {
+      "hash": "5f04aef31bf095b7",
+      "source": "Your draft is still here."
+    },
+    "Your message may already be sent": {
+      "hash": "e9140faee4bebae0",
+      "source": "Your message may already be sent"
     }
   }
 }
