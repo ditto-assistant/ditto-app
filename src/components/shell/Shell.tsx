@@ -45,8 +45,10 @@ import {
   agentTasksView,
   filesMemoryView,
   mainSurface,
+  settingsReturnSurface,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1172,6 +1174,11 @@ function ShellHeader(props: {
       : null
   }
 
+  const configurationExitLabel = () =>
+    t(msg("Back to {{surface}}"), {
+      surface: t(settingsReturnLabel(settingsReturnSurface())),
+    })
+
   const showWorkspaceInHeader = () => true
   createEffect(
     () => headerSearchOpen() || memoryDrawerOpen() || contextDrawerOpen(),
@@ -1248,18 +1255,17 @@ function ShellHeader(props: {
     >
       <StudioHeaderCard />
       <div class="studio-header-leading">
-        <Show
-          when={
-            props.isDesktop &&
-            mainSurface() === "settings" &&
-            settingsSurfaceTab() !== "general"
-          }
-        >
+        {/* The one exit from Settings and Customize, at every width: back to
+          the chat (or page) they were opened from. Escape does the same on
+          desktop (ditto-app#2962). */}
+        <Show when={configurationSpace()}>
           <button
             type="button"
             class="studio-icon-button studio-back"
-            aria-label={t(msg("Back to Account"))}
-            onClick={() => surfaces.openSettings("general")}
+            data-testid="configuration-exit"
+            aria-label={configurationExitLabel()}
+            title={configurationExitLabel()}
+            onClick={() => surfaces.returnFromSettings()}
           >
             <BrandIcon name="back" />
           </button>

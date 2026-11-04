@@ -18,7 +18,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { mainSurface, settingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  settingsReturnSurface,
+  settingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { destinationForSurface, shouldShowChatHistory } from "@/lib/shell"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
@@ -173,6 +178,10 @@ function StudioDesktopSidebar(props: {
     !codeActive() &&
     !studioActive() &&
     !filesActive()
+  const configurationExitLabel = () =>
+    t(msg("Back to {{surface}}"), {
+      surface: t(settingsReturnLabel(settingsReturnSurface())),
+    })
   const panelTitle = () =>
     settingsActive()
       ? t(msg("Settings"))
@@ -221,20 +230,22 @@ function StudioDesktopSidebar(props: {
           </button>
           <Launcher onNavigate={props.onNavigate} />
         </header>
-        <Show when={settingsActive()}>
+        {/* Settings and Customize leave the same way, named for where they
+          return: the chat (or page) they were opened from (ditto-app#2962). */}
+        <Show when={settingsActive() || customizeActive()}>
           <button
             type="button"
             class="studio-nav-search"
             onClick={() => navigate(surfaces.returnFromSettings)}
           >
             <BrandIcon name="back" />
-            <span>
-              <T>Back to app</T>
-            </span>
+            <span>{configurationExitLabel()}</span>
           </button>
+        </Show>
+        <Show when={settingsActive()}>
           <StudioSidebarSettings onNavigate={props.onNavigate} />
         </Show>
-        <Show when={!agentsActive() && !settingsActive()}>
+        <Show when={!agentsActive() && !settingsActive() && !customizeActive()}>
           <BackToAgents onNavigate={props.onNavigate} />
         </Show>
         <Show when={customizeActive()}>

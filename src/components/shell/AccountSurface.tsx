@@ -56,6 +56,7 @@ import { planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import type { JSX } from "@solidjs/web"
@@ -578,26 +579,9 @@ function AccountLanding(props: {
       )
       .slice(0, 4)
   })
-  const returnLabel = createMemo(() => {
-    switch (settingsReturnSurface()) {
-      case "ai":
-      case "connections":
-        return t(msg("Customize"))
-      case "archived":
-        return t(msg("Archived chats"))
-      case "friends":
-        return t(msg("Friends"))
-      case "files":
-      case "memories":
-        return t(msg("Files"))
-      case "temporary":
-        return t(msg("Temporary chat"))
-      case "agent-tasks":
-        return t(msg("Tasks"))
-      default:
-        return t(msg("Chats"))
-    }
-  })
+  const returnLabel = createMemo(() =>
+    t(settingsReturnLabel(settingsReturnSurface()))
+  )
   const activeAccount = createMemo<AccountIdentity | undefined>(() => {
     const savedAccount = accountSessions().find(
       (account) => account.id === activeAccountID()
