@@ -16,7 +16,11 @@ export default function DesktopMusicController() {
       connecting = true
       try {
         const base = getAPIBaseURL()
-        const result = await api!.omnisynthRelayLink!(user!.uid, await user!.getIdToken(), base)
+        const token = await user!.getIdToken()
+        // Token refresh can finish after sign-out or an account switch. Do not
+        // let that stale completion reactivate the old native account.
+        if (disposed || auth.user()?.uid !== user!.uid) return
+        const result = await api!.omnisynthRelayLink!(user!.uid, token, base)
         if (disposed || auth.user()?.uid !== user!.uid) return
         if (result.ok && result.value.connected) setDesktopMusicLease(user!.uid, result.value.leaseID, base, () => auth.user()?.uid ?? "")
         else clearDesktopMusicLease(user!.uid)
