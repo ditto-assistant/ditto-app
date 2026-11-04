@@ -2954,12 +2954,30 @@ export default function SendMessage(props: SendMessageProps) {
       : stoppingHere()
         ? t(msg("Stopping response"))
         : t(msg("Stop generation"))
+  // This device's own stream is in the visible thread of the visible Ditto.
+  // Thread ids repeat across graphs, so the graph is compared too.
+  // An unresolved graph reads kgID "" like Main, so nothing matches until it
+  // resolves.
+  const isLocalStreamOnActiveAgent = () =>
+    activeGraph().ready &&
+    isLocalStreamActive() &&
+    localStreamAgentID() === activeAgentId() &&
+    localStreamGraphID() === activeKgID()
+
+  // Whether the legacy (unqueued) Stop has something to stop in the open
+  // thread. The graph-blind flag is recomputed for whichever Ditto settles
+  // last, so the open thread's own per-graph signals count too.
+  const isLegacyStopTargetBusy = () =>
+    isWaitingForResponse() ||
+    isThreadWaiting(activeAgentId()) ||
+    isLocalStreamOnActiveAgent()
+
   createEffect(
-    () => [stopRequest(), isWaitingForResponse()],
+    () => [stopRequest(), isLegacyStopTargetBusy()],
     () => {
       const request = stopRequest()
       if (!request || request.state === "requesting") return
-      if (!isWaitingForResponse()) {
+      if (!isLegacyStopTargetBusy()) {
         setStopRequest(null)
         return
       }
@@ -2971,16 +2989,6 @@ export default function SendMessage(props: SendMessageProps) {
       return () => clearTimeout(timeout)
     }
   )
-
-  // This device's own stream is in the visible thread of the visible Ditto.
-  // Thread ids repeat across graphs, so the graph is compared too.
-  // An unresolved graph reads kgID "" like Main, so nothing matches until it
-  // resolves.
-  const isLocalStreamOnActiveAgent = () =>
-    activeGraph().ready &&
-    isLocalStreamActive() &&
-    localStreamAgentID() === activeAgentId() &&
-    localStreamGraphID() === activeKgID()
 
   // Visible-agent streaming drives the composer queue decision. Keep this
   // scoped to the active agent: stale/background waiting flags must not turn an
@@ -4694,13 +4702,7 @@ export default function SendMessage(props: SendMessageProps) {
         }
         return
       }
-      // The graph-blind flag is recomputed for whichever Ditto settles last, so
-      // the open thread's own per-graph signals also count as busy here.
-      const busyHere = () =>
-        isWaitingForResponse() ||
-        isThreadWaiting(activeAgentId()) ||
-        isLocalStreamOnActiveAgent()
-      if (!busyHere()) return
+      if (!isLegacyStopTargetBusy()) return
       // Stop only this Ditto's thread; the unscoped endpoint stops every
       // stream the user has, in every graph (ditto-app#2243).
       const accepted = await cancelPrompt({
@@ -4712,7 +4714,7 @@ export default function SendMessage(props: SendMessageProps) {
         throw new Error(
           "Couldn't confirm cancellation. The response may still be running."
         )
-      if (stillVisible() && busyHere()) {
+      if (stillVisible() && isLegacyStopTargetBusy()) {
         // This endpoint acknowledges the request, not a terminal turn. Keep
         // partial output and real stream/waiting state until the terminal event.
         setStopRequest({ ...request, state: "accepted" })

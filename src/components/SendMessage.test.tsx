@@ -7426,6 +7426,14 @@ describe("SendMessage", () => {
         sessionId: "main",
         kgID: "app_42_owner-uid",
       })
+      // Accepted, not idle: the thread is still waiting for its terminal frame.
+      await waitFor(() =>
+        expect(toast.info).toHaveBeenCalledWith(
+          "Stop request accepted. Waiting for the response to end."
+        )
+      )
+      flush()
+      expect(screen.getByLabelText("Stopping response")).toBeDisabled()
     })
 
     it("does not repeat an untargeted legacy stop after its acknowledgement times out", async () => {
