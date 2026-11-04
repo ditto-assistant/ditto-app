@@ -200,6 +200,50 @@ describe.skipIf(!reachable)(
       ).toBe(false)
     })
 
+    it("rejects a provider link on a disabled synthetic identity", async () => {
+      const github = GithubAuthProvider.credential(
+        JSON.stringify({ sub: `github-disabled-${unique()}` })
+      )
+      const { user } = await signInWithCredential(auth, github)
+      // Force the client to hold an ID token minted before the admin update.
+      await user.getIdToken()
+      const disabled = await fetch(
+        `http://${EMULATOR}/identitytoolkit.googleapis.com/v1/accounts:update?key=fake-api-key`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer owner",
+          },
+          body: JSON.stringify({ localId: user.uid, disableUser: true }),
+        }
+      )
+      expect(disabled.ok).toBe(true)
+      const google = GoogleAuthProvider.credential(
+        JSON.stringify({ sub: `google-disabled-${unique()}` })
+      )
+      await expect(linkWithCredential(user, google)).rejects.toMatchObject({
+        code: "auth/user-disabled",
+      })
+    })
+
+    it("links the same type of provider on an enabled synthetic identity", async () => {
+      const github = GithubAuthProvider.credential(
+        JSON.stringify({ sub: `github-enabled-${unique()}` })
+      )
+      const { user } = await signInWithCredential(auth, github)
+      const googleID = `google-enabled-${unique()}`
+      const google = GoogleAuthProvider.credential(
+        JSON.stringify({ sub: googleID })
+      )
+      const linked = await linkWithCredential(user, google)
+      expect(
+        linked.user.providerData.some(
+          (p) => p.providerId === "google.com" && p.uid === googleID
+        )
+      ).toBe(true)
+    })
+
     it("releases a new no-email GitHub identity after explicit cleanup so an existing account can link it", async () => {
       const credential = GithubAuthProvider.credential(
         JSON.stringify({ sub: `github-no-email-${unique()}` })
