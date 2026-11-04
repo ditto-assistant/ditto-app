@@ -27,7 +27,10 @@ export default function AgentMessageLabel(props: {
         <span class="min-w-0 text-xs">
           <Show when={peer()} fallback={<T>via MCP</T>}>
             {(message) => (
-              <Show when={message().sender.username} fallback={<T>via Ditto</T>}>
+              <Show
+                when={message().sender.username}
+                fallback={<T>via Ditto</T>}
+              >
                 @{message().sender.username}
               </Show>
             )}

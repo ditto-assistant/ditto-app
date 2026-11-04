@@ -3273,12 +3273,22 @@ describe("remote stream ingestion", () => {
 
   it("retains peer context through remote stream updates and pending history", () => {
     const provider = renderProvider()
-    provider().startRemoteStream("main", "Only the peer body", "", { streamID: "peer-stream", messageOrigin: "mcp", messageContext: peerMessageFixture })
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+      messageOrigin: "mcp",
+      messageContext: peerMessageFixture,
+    })
     flush()
-    expect(provider().streamingAssistant()?.messageContext).toEqual(peerMessageFixture)
-    provider().startRemoteStream("main", "Only the peer body", "", { streamID: "peer-stream" })
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
+    provider().startRemoteStream("main", "Only the peer body", "", {
+      streamID: "peer-stream",
+    })
     flush()
-    expect(provider().streamingAssistant()?.messageContext).toEqual(peerMessageFixture)
+    expect(provider().streamingAssistant()?.messageContext).toEqual(
+      peerMessageFixture
+    )
   })
 
   it("does not reuse anonymous row IDs after a provider remount", () => {

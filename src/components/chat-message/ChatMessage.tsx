@@ -651,7 +651,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     )}
                   >
                     <Show when={props.isUser && props.messageOrigin === "mcp"}>
-                      <AgentMessageLabel messageContext={props.messageContext} />
+                      <AgentMessageLabel
+                        messageContext={props.messageContext}
+                      />
                     </Show>
                     <Show when={isAgentMemory()}>
                       <div

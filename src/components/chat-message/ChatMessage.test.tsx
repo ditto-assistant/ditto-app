@@ -1056,11 +1056,22 @@ describe("compact conversation metadata", () => {
 
 describe("MCP message delivery provenance", () => {
   it("uses peer identity and subject instead of the generic MCP wrapper", () => {
-    render(() => <ChatMessage isUser messageOrigin="mcp" messageContext={peerMessageFixture} content="Only the peer body" timestamp={new Date()} menuProps={{ id: "peer-turn" }} />)
+    render(() => (
+      <ChatMessage
+        isUser
+        messageOrigin="mcp"
+        messageContext={peerMessageFixture}
+        content="Only the peer body"
+        timestamp={new Date()}
+        menuProps={{ id: "peer-turn" }}
+      />
+    ))
     const label = screen.getByTestId("agent-message-label")
     expect(label).toHaveTextContent("Research Agent")
     expect(label).toHaveTextContent("@teammate")
-    expect(screen.getByTestId("peer-message-subject")).toHaveTextContent("Project handoff")
+    expect(screen.getByTestId("peer-message-subject")).toHaveTextContent(
+      "Project handoff"
+    )
     expect(label).not.toHaveTextContent("via MCP")
     expect(label).not.toHaveTextContent("Agent message")
     expect(screen.getByText("Only the peer body")).toBeInTheDocument()

@@ -1264,7 +1264,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: slot.pendingMessageId,
       sourceContext: slot.sourceContext,
       messageOrigin: slot.messageOrigin,
-        messageContext: slot.messageContext,
+      messageContext: slot.messageContext,
       localSend: slot.localSend,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
@@ -3886,7 +3886,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // unlabelled stream path, but keep provenance-only turns separate.
     const existingRemote =
       (!!(identity.streamID || identity.turnID) ||
-        (!identity.sourceContext && !identity.messageOrigin && !identity.messageContext)) &&
+        (!identity.sourceContext &&
+          !identity.messageOrigin &&
+          !identity.messageContext)) &&
       remoteStreamMatches(existing, identity)
     const stableRemoteID =
       identity.turnID ||
@@ -3952,7 +3954,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         pendingMessageId: existingRemote
           ? existing.pendingMessageId
           : `remote-${stableRemoteID}`,
-        messageContext: identity.messageContext || (existingRemote ? existing.messageContext : undefined),
+        messageContext:
+          identity.messageContext ||
+          (existingRemote ? existing.messageContext : undefined),
         messageOrigin:
           identity.messageOrigin ||
           (existingRemote ? existing.messageOrigin : undefined),
@@ -4804,7 +4808,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             id: pendingID,
             sourceContext: slot.sourceContext,
             messageOrigin: slot.messageOrigin,
-        messageContext: slot.messageContext,
+            messageContext: slot.messageContext,
             input: slot.pendingInput,
             output: [],
             timestamp: new Date(),

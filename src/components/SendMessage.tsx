@@ -2386,13 +2386,15 @@ export default function SendMessage(props: SendMessageProps) {
               skill.name.toLowerCase().includes(q) ||
               skill.description.toLowerCase().includes(q))
         )
-        .map((skill): MentionOption => ({
-          key: `skill:${skill.name}`,
-          kind: "artifact",
-          label: `/${skill.name}`,
-          detail: skill.description,
-          token: `/${skill.name} `,
-        }))
+        .map(
+          (skill): MentionOption => ({
+            key: `skill:${skill.name}`,
+            kind: "artifact",
+            label: `/${skill.name}`,
+            detail: skill.description,
+            token: `/${skill.name} `,
+          })
+        )
     }
     const q = mentionQuery().trim().toLowerCase()
     const matches = (item: MentionOption) =>
@@ -9295,7 +9297,10 @@ export default function SendMessage(props: SendMessageProps) {
                                   </Show>
                                   <div class="min-w-0 flex-1">
                                     <Show when={row.messageOrigin === "mcp"}>
-                                      <AgentMessageLabel compact messageContext={row.messageContext} />
+                                      <AgentMessageLabel
+                                        compact
+                                        messageContext={row.messageContext}
+                                      />
                                     </Show>
                                     <ContextMentionText
                                       text={row.content}
@@ -9516,7 +9521,10 @@ export default function SendMessage(props: SendMessageProps) {
                             >
                               <div class="min-w-0 flex-1">
                                 <Show when={row.messageOrigin === "mcp"}>
-                                  <AgentMessageLabel compact messageContext={row.messageContext} />
+                                  <AgentMessageLabel
+                                    compact
+                                    messageContext={row.messageContext}
+                                  />
                                 </Show>
                                 <input
                                   class="w-full min-w-0 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
