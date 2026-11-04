@@ -840,6 +840,7 @@ export default function RemoteControlComposer(
         refreshIntents()
       return
     }
+    const submittedPlacement = control().placement
     try {
       const res = await submit.mutate(params)
       if (!stillCurrent(scope) || uploaded.api !== getAPIBaseURL()) return
@@ -849,9 +850,14 @@ export default function RemoteControlComposer(
         queued: res.queued ?? res.status === "queued",
       })
       if (res.status === "host_offline") {
-        markOffline(connectionKey(), true)
+        const placement = control().placement
+        const sameLocalHost =
+          submittedPlacement.kind === "local" &&
+          placement.kind === "local" &&
+          submittedPlacement.hostId === placement.hostId
+        if (sameLocalHost) markOffline(connectionKey(), true)
         if (!res.queued) {
-          if (!isLocal())
+          if (!sameLocalHost)
             toast.warning(
               t(
                 msg(

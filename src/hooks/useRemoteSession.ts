@@ -367,31 +367,51 @@ export function useRemoteSession(target: Accessor<RemoteSessionTarget | null>) {
       ...remoteSessionScopeKey("sessionControl", captured),
       captured.generation,
     ]
-    // An explicit check must not reuse an older poll or let its late result
-    // overwrite this response. A scheduled poll can begin during the GET too.
-    await queryClient.cancelQueries({ queryKey: key, exact: true })
-    if (!isCurrent(captured)) return undefined
-    const observedDenial = denialRevision
-    const observedUpdates = queryClient.getQueryState(key)?.dataUpdateCount ?? 0
-    const fresh = await getRemoteSessionControl(captured, captured.user)
-    await queryClient.cancelQueries({ queryKey: key, exact: true })
-    if (!isCurrent(captured)) return undefined
-    if (
-      (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) !== observedUpdates
-    ) {
-      // A later-started poll already settled. Return its answer too, so the
-      // composer's offline marker agrees with the cache we retain.
-      return queryClient.getQueryData<{
-        generation: number
-        control: RemoteSessionControl
-      }>(key)?.control
+    // If the cache disappears after a newer poll, the older GET cannot safely
+    // establish connectivity. Retry once instead of returning stale state.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await queryClient.cancelQueries({ queryKey: key, exact: true })
+      if (!isCurrent(captured)) return undefined
+      const observedDenial = denialRevision
+      const observedQuery = queryClient
+        .getQueryCache()
+        .find({ queryKey: key, exact: true })
+      const observedUpdates =
+        queryClient.getQueryState(key)?.dataUpdateCount ?? 0
+      let fresh: RemoteSessionControl
+      try {
+        fresh = await getRemoteSessionControl(captured, captured.user)
+      } catch (error) {
+        if (isRemoteSessionGone(error) && isCurrent(captured))
+          void queryClient.invalidateQueries({
+            queryKey: ["remoteSessionDirectory"],
+          })
+        throw error
+      }
+      await queryClient.cancelQueries({ queryKey: key, exact: true })
+      if (!isCurrent(captured)) return undefined
+      if (
+        queryClient.getQueryCache().find({ queryKey: key, exact: true }) !==
+          observedQuery ||
+        (queryClient.getQueryState(key)?.dataUpdateCount ?? 0) !==
+          observedUpdates
+      ) {
+        // A later-started poll already settled. Prefer it to the older GET.
+        const cached = queryClient.getQueryData<{
+          generation: number
+          control: RemoteSessionControl
+        }>(key)?.control
+        if (cached) return cached
+        continue
+      }
+      if (observedDenial === denialRevision) setDeniedScope(null)
+      queryClient.setQueryData(key, {
+        generation: captured.generation,
+        control: fresh,
+      })
+      return fresh
     }
-    if (observedDenial === denialRevision) setDeniedScope(null)
-    queryClient.setQueryData(key, {
-      generation: captured.generation,
-      control: fresh,
-    })
-    return fresh
+    return undefined
   }
   return {
     scope,

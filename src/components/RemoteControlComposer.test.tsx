@@ -611,6 +611,57 @@ describe("RemoteControlComposer", () => {
     expect(input().value).toBe("keep cloud draft")
   })
 
+  it("does not let a cloud refusal mark a later online local session offline", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "refused-cloud",
+      status: "host_offline",
+      queued: false,
+    })
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep this draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    setView(localOnline)
+    flush()
+    expect(input().value).toBe("keep this draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
+  it("does not apply a delayed cloud refusal to a new local placement", async () => {
+    const [view, setView] = createSignal<SessionControl>({
+      ...localOnline,
+      placement: { kind: "cloud", executionRef: "cloud" },
+      host: undefined,
+    })
+    let refuse!: (value: {
+      turnId: string
+      status: "host_offline"
+      queued: false
+    }) => void
+    mocks.submitSessionTurn.mockReturnValue(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    renderComposer(localOnline, session, undefined, () => true, view)
+    fireEvent.input(input(), { target: { value: "keep delayed draft" } })
+    flush()
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.submitSessionTurn).toHaveBeenCalled())
+    setView(localOnline)
+    flush()
+    refuse({ turnId: "delayed-cloud", status: "host_offline", queued: false })
+    await waitFor(() => expect(mocks.toast.warning).toHaveBeenCalled())
+    expect(input().value).toBe("keep delayed draft")
+    expect(screen.getByTestId("remote-control-send")).not.toBeDisabled()
+  })
+
   it("does not call a refused draft queued when another turn is queued", async () => {
     const view = {
       ...localOnline,
