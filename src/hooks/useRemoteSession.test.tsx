@@ -8,7 +8,9 @@ import {
   type RemoteSessionControl,
   type RemoteSessionTarget,
 } from "@/api/remoteSessionAccess"
+import { DittoHTTPError } from "@/types/errors"
 import {
+  isRemoteSessionGone,
   type RemoteSessionController,
   remoteSessionScopeKey,
   useRemoteSession,
@@ -444,3 +446,63 @@ it.each([false, undefined])(
     expect(h.remote.control()?.capabilities.canPrompt).toBe(true)
   }
 )
+
+// DITTO-1222: an ended session answered 404 `session_not_found` every 15 s,
+// twice (one retry), for as long as its thread stayed open.
+function controlQuery(h: ReturnType<typeof mount>) {
+  const current = h.remote.scope()!
+  return h.client.getQueryCache().find({
+    queryKey: [
+      ...remoteSessionScopeKey("sessionControl", current),
+      current.generation,
+    ],
+    exact: true,
+  })!
+}
+type PollOptions = {
+  refetchInterval: (query: unknown) => number | false
+  retry: (failureCount: number, error: unknown) => boolean
+}
+
+it("stops polling and retrying a session the backend says is gone", async () => {
+  const gone = new DittoHTTPError(404, "session not found", {
+    payload: { code: "session_not_found" },
+  })
+  mocks.getControl.mockRejectedValue(gone)
+  const h = mount()
+  const invalidate = vi.spyOn(h.client, "invalidateQueries")
+  await waitFor(() => expect(h.remote.query.isError).toBe(true))
+  // No retry: the first answer is the verdict.
+  expect(mocks.getControl).toHaveBeenCalledTimes(1)
+  expect(isRemoteSessionGone(gone)).toBe(true)
+  expect(h.remote.gone()).toBe(true)
+  const query = controlQuery(h)
+  const options = query.options as unknown as PollOptions
+  expect(options.refetchInterval(query)).toBe(false)
+  expect(options.retry(0, gone)).toBe(false)
+  // The directory still listing it is the stale reference: refresh it.
+  expect(invalidate).toHaveBeenCalledWith({
+    queryKey: ["remoteSessionDirectory"],
+  })
+})
+
+it("keeps polling and retrying through an ordinary failure", async () => {
+  const outage = new DittoHTTPError(503, "unavailable", {
+    payload: { code: "unavailable" },
+  })
+  mocks.getControl.mockRejectedValue(outage)
+  const h = mount()
+  // One retry runs first, after TanStack's default ~1 s backoff.
+  await waitFor(() => expect(h.remote.query.isError).toBe(true), {
+    timeout: 5_000,
+  })
+  expect(mocks.getControl).toHaveBeenCalledTimes(2)
+  expect(h.remote.gone()).toBe(false)
+  const query = controlQuery(h)
+  const options = query.options as unknown as PollOptions
+  expect(options.refetchInterval(query)).toBe(15_000)
+  expect(options.retry(0, outage)).toBe(true)
+  expect(options.retry(1, outage)).toBe(false)
+  // A bare proxy 404 without the backend's code is not a verdict.
+  expect(isRemoteSessionGone(new DittoHTTPError(404, "Not Found"))).toBe(false)
+})
