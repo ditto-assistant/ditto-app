@@ -42665,6 +42665,26 @@
     "Other apps": {
       "hash": "2f4115e8b1a8e819",
       "source": "Other apps"
+    },
+    "Automatically created entries for coding clients and other apps no longer appear as agents. Find recognized coding clients in Launcher > Code, while agents you created yourself remain in your list.": {
+      "hash": "ffc5c4113c4b905b",
+      "source": "Automatically created entries for coding clients and other apps no longer appear as agents. Find recognized coding clients in Launcher > Code, while agents you created yourself remain in your list."
+    },
+    "Chat and agents": {
+      "hash": "435df4f132cb5159",
+      "source": "Chat and agents"
+    },
+    "Keep coding clients out of your agent list": {
+      "hash": "65ae0685c965f17d",
+      "source": "Keep coding clients out of your agent list"
+    },
+    "Long conversations now load with less unnecessary work, making it easier to browse chat history.": {
+      "hash": "d71f711cb1092dc5",
+      "source": "Long conversations now load with less unnecessary work, making it easier to browse chat history."
+    },
+    "Smoother loading in long chat histories": {
+      "hash": "8236ba55e327baf6",
+      "source": "Smoother loading in long chat histories"
     }
   }
 }
