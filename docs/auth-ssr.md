@@ -68,7 +68,7 @@ Before any production activation, the auth ingress must enforce the same country
 Deployment sequence:
 
 1. Deploy the auth artifact at its own origin; configure the exact API pair and verify `/auth/health` identifies `ditto-auth`.
-2. Ensure Firebase authorized domains, OAuth provider callbacks and browser-key referrer restrictions include the new auth origin; keep existing registered callbacks during migration.
+2. Add the new UI hostname to Firebase authorized domains. When `VITE_FIREBASE_AUTH_DOMAIN` stays unchanged, provider OAuth callbacks stay on that Firebase auth domain's existing `/__/auth/handler`; changing the UI hostname does not require migrating those callbacks. The production browser key intentionally has no HTTP-referrer restriction: retain that contract. A restricted development/QA browser key needs the exact new auth origin allowlisted; do not rotate or broaden key policy as part of this extraction.
 3. Prove signed-out login, existing sessions, account switching, optional scopes/spending, allow/deny, native-app return, expired/revoked sessions, errors and preview-cookie isolation with the deployed build and minted preview identities.
 4. Inspect actual initial HTML and browser network assets. Record transferred JS, requests and time to useful UI against the current built PWA route under matching conditions.
 5. Complete the production ingress requirement and current-head review/validation before enabling production routing.

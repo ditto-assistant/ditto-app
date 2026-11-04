@@ -1,8 +1,8 @@
 import type { JSX } from "@solidjs/web"
-import type { AuthPageData } from "./contracts"
 
 export default function Document(props: {
-  page: AuthPageData
+  clientEntry: string
+  nonce?: string
   children: JSX.Element
 }) {
   return (
@@ -13,6 +13,7 @@ export default function Document(props: {
         <meta name="robots" content="noindex, nofollow" />
         <meta name="referrer" content="strict-origin" />
         <title>Sign in with Ditto</title>
+        <script type="module" src={props.clientEntry} nonce={props.nonce} />
       </head>
       <body>{props.children}</body>
     </html>

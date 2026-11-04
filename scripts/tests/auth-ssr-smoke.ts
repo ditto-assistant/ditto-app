@@ -31,7 +31,9 @@ type WireCall = {
 }
 
 const output = resolve(process.env.AUTH_SMOKE_OUTPUT || ".tmp/auth-ssr-smoke")
-const artifact = resolve("apps/auth/dist/server/node.js")
+const artifact = resolve(
+  process.env.AUTH_SMOKE_SERVER_ARTIFACT || "apps/auth/dist/server/node.js"
+)
 const built = await stat(artifact)
 async function sourceFiles(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true })
@@ -245,12 +247,13 @@ const fixture = createServer(async (request, response) => {
       return
     }
     if (url.pathname === "/api/v2/oauth/consent-context") {
+      const trusted = url.searchParams.get("client_id") === "trusted-client"
       json(response, 200, {
         isApp: true,
         allowed: true,
-        member: false,
-        external: true,
-        trusted: false,
+        member: trusted,
+        external: !trusted,
+        trusted,
         canLinkAccounts: false,
         visibility: "public",
         ownerName: "Fixture Organization",
@@ -535,35 +538,68 @@ try {
         "unattachable active agents must not be offered"
       )
       await page.screenshot({ path: `${output}/oauth-ssr.png`, fullPage: true })
-      const csrf = await page.locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]').inputValue()
-      const cookie = (await page.context().cookies(authOrigin)).find((item) => item.name === "ditto_auth_csrf")
-      check(cookie?.value === csrf, `native form CSRF must match its cookie (cookie present: ${!!cookie})`)
-      const nativeSubmit = await page.getByRole("button", { name: "Continue", exact: true }).evaluate((element) => {
-        const button = element as HTMLButtonElement
-        return { type: button.type, form: !!button.form, valid: button.form?.checkValidity() }
-      })
-      check(nativeSubmit.type === "submit" && nativeSubmit.form && nativeSubmit.valid,
-        `Continue must be a valid native submit button: ${JSON.stringify(nativeSubmit)}`)
+      const csrf = await page
+        .locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]')
+        .inputValue()
+      const cookie = (await page.context().cookies(authOrigin)).find(
+        (item) => item.name === "ditto_auth_csrf"
+      )
+      check(
+        cookie?.value === csrf,
+        `native form CSRF must match its cookie (cookie present: ${!!cookie})`
+      )
+      const nativeSubmit = await page
+        .getByRole("button", { name: "Continue", exact: true })
+        .evaluate((element) => {
+          const button = element as HTMLButtonElement
+          return {
+            type: button.type,
+            form: !!button.form,
+            valid: button.form?.checkValidity(),
+          }
+        })
+      check(
+        nativeSubmit.type === "submit" &&
+          nativeSubmit.form &&
+          nativeSubmit.valid,
+        `Continue must be a valid native submit button: ${JSON.stringify(nativeSubmit)}`
+      )
       let blockedRequest = ""
       let cspFormAction = false
       page.on("requestfailed", (request) => {
-        if (new URL(request.url()).pathname === "/auth/oauth/approve") blockedRequest = request.failure()?.errorText || "unknown"
+        if (new URL(request.url()).pathname === "/auth/oauth/approve")
+          blockedRequest = request.failure()?.errorText || "unknown"
       })
       page.on("console", (message) => {
         if (message.text().includes("form-action")) cspFormAction = true
       })
       const [decision] = await Promise.all([
-        page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/auth/oauth/approve", { timeout: 5000 }).catch(() => null),
+        page
+          .waitForResponse(
+            (response) =>
+              response.request().method() === "POST" &&
+              new URL(response.url()).pathname === "/auth/oauth/approve",
+            { timeout: 5000 }
+          )
+          .catch(() => null),
         page.getByRole("button", { name: "Continue", exact: true }).click(),
       ])
-      check(decision, `native POST response missing: requestFailed=${blockedRequest}, CSP form-action=${cspFormAction}`)
+      check(
+        decision,
+        `native POST response missing: requestFailed=${blockedRequest}, CSP form-action=${cspFormAction}`
+      )
       const decisionRequest = decision.request()
       const posted = new URLSearchParams(decisionRequest.postData() || "")
-      check(decision.status() >= 200 && decision.status() < 400,
-        `native approve status=${decision.status()}, origin=${decisionRequest.headers().origin}, contentType=${decisionRequest.headers()["content-type"]}, csrfMatches=${posted.get("csrfToken") === csrf}`)
+      check(
+        decision.status() >= 200 && decision.status() < 400,
+        `native approve status=${decision.status()}, origin=${decisionRequest.headers().origin}, contentType=${decisionRequest.headers()["content-type"]}, csrfMatches=${posted.get("csrfToken") === csrf}`
+      )
       await page.waitForURL(`${apiOrigin}/callback?**`)
       const callbackReferrer = callbackReferrers.at(-1)
-      check(callbackReferrer === authOrigin + "/", "strict-origin callback referrer contains only the auth origin, never OAuth path or parameters")
+      check(
+        callbackReferrer === authOrigin + "/",
+        "strict-origin callback referrer contains only the auth origin, never OAuth path or parameters"
+      )
       const call = latestCall("/api/v2/oauth/authorize")
       check(
         call?.actor === "person-a",
@@ -841,14 +877,24 @@ try {
         leakedRequests === 0,
         "the _api_base leak trap received no requests"
       )
+      // The controlled callback shares a hostname on another port, so browser
+      // favicon requests carry host cookies. Only /api/* calls come from the facade.
+      const proxied = calls.filter((call) => call.path.startsWith("/api/"))
       check(
-        calls.every((call) => !call.cookieNames.includes("unrelated_cookie")),
-        "only the auth session namespace is forwarded"
+        proxied.length > 0,
+        "the namespace check must inspect real proxied API requests"
       )
       check(
-        calls
-          .filter((call) => call.path.startsWith("/api/"))
-          .every((call) => call.origin === authOrigin),
+        proxied.every((call) =>
+          call.cookieNames.every(
+            (name) =>
+              name === "__session" || /^__session_a_[0-9a-f]{16}$/.test(name)
+          )
+        ),
+        "only the auth session namespace is forwarded on every proxied API request"
+      )
+      check(
+        proxied.every((call) => call.origin === authOrigin),
         "server calls use the trusted auth origin"
       )
     }
@@ -880,6 +926,7 @@ try {
       currentPage = page
       const requests: string[] = []
       const scripts: Array<Promise<{ url: string; bytes: number }>> = []
+      const styles: Array<Promise<{ url: string; bytes: number }>> = []
       const sockets: string[] = []
       page.on("request", (request) => {
         requests.push(request.url())
@@ -894,6 +941,12 @@ try {
               .body()
               .then((body) => ({ url: response.url(), bytes: body.length }))
           )
+        if (response.request().resourceType() === "stylesheet")
+          styles.push(
+            response
+              .body()
+              .then((body) => ({ url: response.url(), bytes: body.length }))
+          )
       })
       const response = await page.goto(authOrigin + oauthPath())
       await page.waitForLoadState("networkidle")
@@ -902,10 +955,39 @@ try {
         "private auth HTML cannot be cached"
       )
       const downloaded = await Promise.all(scripts)
+      const downloadedStyles = await Promise.all(styles)
       const bytes = downloaded.reduce((sum, script) => sum + script.bytes, 0)
+      await writeFile(
+        `${output}/network.json`,
+        JSON.stringify(
+          {
+            authOrigin,
+            apiOrigin,
+            scripts: downloaded,
+            styles: downloadedStyles,
+            requests,
+            sockets,
+            scriptTags: await page
+              .locator("script")
+              .evaluateAll((elements) =>
+                elements.map((element) => ({
+                  src: element.getAttribute("src"),
+                  type: element.getAttribute("type"),
+                }))
+              ),
+          },
+          null,
+          2
+        ) + "\n"
+      )
       check(
         downloaded.length > 0 && bytes < 150_000,
         `auth boot should stay small: ${downloaded.length} scripts, ${bytes} bytes`
+      )
+      check(
+        (await page.locator('link[rel="stylesheet"]').count()) > 0 &&
+          downloadedStyles.some((style) => style.bytes > 0),
+        "auth SSR emits a real initial stylesheet that the browser downloads"
       )
       check(
         requests.every(
@@ -927,92 +1009,223 @@ try {
         created.serviceWorkers().length === 0,
         "browser has no service worker process"
       )
-      await writeFile(
-        `${output}/network.json`,
-        JSON.stringify(
-          { authOrigin, apiOrigin, scripts: downloaded, requests, sockets },
-          null,
-          2
-        ) + "\n"
+    }
+  )
+  await runCase(
+    "trusted identity requests auto-submit once and retain a native fallback",
+    async () => {
+      const approvals = () =>
+        calls.filter(
+          (call) =>
+            call.path === "/api/v2/oauth/authorize" &&
+            call.body.client_id === "trusted-client"
+        )
+      const before = approvals().length
+      const fallback = await open(
+        oauthPath("openid email profile", "trusted-client")
+      )
+      check(
+        (await fallback.page
+          .locator("form[data-auth-auto-continue='true']")
+          .count()) === 1,
+        "SSR marks only the verified trusted identity request for continuation"
+      )
+      check(
+        approvals().length === before,
+        "GET never approves even a trusted app without JavaScript"
+      )
+      await fallback.page
+        .getByRole("button", { name: "Continue", exact: true })
+        .click()
+      await fallback.page.waitForURL(`${apiOrigin}/callback?**`)
+      check(
+        approvals().length === before + 1,
+        "trusted sign-in remains usable through native Continue"
+      )
+      const created = await context(true)
+      const page = await created.newPage()
+      currentPage = page
+      await page.goto(
+        authOrigin + oauthPath("openid email profile", "trusted-client")
+      )
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      await page.waitForLoadState("networkidle")
+      check(
+        approvals().length === before + 2,
+        "tiny client auto-submits exactly one real POST for trusted identity"
       )
     }
   )
-  await runCase("Back permits a new native decision; persisted-pageshow guard has a failing control", async () => {
-    const created = await context(true)
-    await created.addInitScript(() => {
-      window.addEventListener("pageshow", (event) => {
-        ;(window as Window & { authSmokeRestored?: boolean }).authSmokeRestored = event.persisted
+  await runCase(
+    "Back permits a new native decision; persisted-pageshow guard has a failing control",
+    async () => {
+      const created = await context(true)
+      await created.addInitScript(() => {
+        // Register before the real client listener; listeners on window itself
+        // retain registration order even when capture is requested later.
+        window.addEventListener(
+          "pageshow",
+          (event) => {
+            if (
+              (window as Window & { authSmokeSuppressReset?: boolean })
+                .authSmokeSuppressReset
+            )
+              event.stopImmediatePropagation()
+          },
+          { capture: true }
+        )
+        window.addEventListener("pageshow", (event) => {
+          ;(
+            window as Window & { authSmokeRestored?: boolean }
+          ).authSmokeRestored = event.persisted
+        })
       })
-    })
-    const page = await created.newPage()
-    currentPage = page
-    await page.goto(authOrigin + oauthPath())
-    await page.waitForLoadState("networkidle")
-    const first = await page.evaluate(() => {
-      const form = document.querySelector<HTMLFormElement>('form[action="/auth/oauth/approve"]')!
-      // Suppress the app's reset only in this negative-control arm.
-      const block = (event: Event) => event.stopImmediatePropagation()
-      window.addEventListener("pageshow", block, { capture: true })
-      form.dataset.authSubmitted = "true"
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
-      const rejected = !form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }))
-      window.removeEventListener("pageshow", block, { capture: true })
-      form.dataset.authSubmitted = "true"
-      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }))
-      const reset = form.dataset.authSubmitted !== "true"
-      return { rejected, reset }
-    })
-    check(first.rejected, "negative control blocks a second submit when pageshow reset is suppressed")
-    check(first.reset, "persisted pageshow clears the stale submission guard")
-    await page.locator('input[name="connection_name"]').fill("Back navigation QA")
-    await page.getByRole("button", { name: "Continue", exact: true }).click()
-    await page.waitForURL(`${apiOrigin}/callback?**`)
-    await page.goBack()
-    await page.waitForLoadState("networkidle")
-    const restored = await page.evaluate(() =>
-      (window as Window & { authSmokeRestored?: boolean }).authSmokeRestored === true)
-    if (restored) bfcacheRestores++
-    if (restored)
-      check(await page.locator('input[name="connection_name"]').inputValue() === "Back navigation QA", "actual BFCache restore preserves native choices")
-    await page.locator('input[name="connection_name"]').fill("Back navigation QA again")
-    const before = calls.filter((call) => call.path === "/api/v2/oauth/authorize").length
-    await page.getByRole("button", { name: "Continue", exact: true }).click()
-    await page.waitForURL(`${apiOrigin}/callback?**`)
-    check(calls.filter((call) => call.path === "/api/v2/oauth/authorize").length === before + 1,
-      "Back followed by Continue performs a new decision")
-  })
-  await runCase("old no-referrer policy rejects the same valid native form", async () => {
-    const created = await context(false)
-    let metaReplacements = 0
-    let originalHeader = ""
-    await created.route("**/oauth/consent?**", async (route) => {
-      if (route.request().method() !== "GET") { await route.continue(); return }
-      const response = await route.fetch()
-      const headers = response.headers()
-      originalHeader = headers["referrer-policy"] || ""
-      const html = await response.text()
-      const pattern = /(<meta\b[^>]*name="referrer"[^>]*content=")strict-origin(")/g
-      metaReplacements += [...html.matchAll(pattern)].length
-      await route.fulfill({ response, headers: { ...headers, "referrer-policy": "no-referrer" },
-        body: html.replace(pattern, "$1no-referrer$2") })
-    })
-    const page = await created.newPage()
-    currentPage = page
-    await page.goto(authOrigin + oauthPath())
-    check(originalHeader === "strict-origin" && metaReplacements === 1,
-      "counterfactual must replace exactly the actual header and one referrer meta")
-    const csrf = await page.locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]').inputValue()
-    check((await created.cookies(authOrigin)).find((cookie) => cookie.name === "ditto_auth_csrf")?.value === csrf,
-      "counterfactual still has valid CSRF cookie/form binding")
-    const before = mutationCalls().length
-    const [decision] = await Promise.all([
-      page.waitForResponse((response) => response.request().method() === "POST" && new URL(response.url()).pathname === "/auth/oauth/approve"),
-      page.getByRole("button", { name: "Continue", exact: true }).click(),
-    ])
-    check(decision.request().headers().origin === "null" && decision.status() === 403,
-      "old policy must reproduce an opaque Origin and rejection")
-    check(mutationCalls().length === before, "old-policy rejection happens before backend mutation")
-  })
+      const page = await created.newPage()
+      currentPage = page
+      await page.goto(authOrigin + oauthPath())
+      await page.waitForLoadState("networkidle")
+      await page
+        .locator('input[name="connection_name"]')
+        .fill("Preserved native choice")
+      const first = await page.evaluate(() => {
+        const form = document.querySelector<HTMLFormElement>(
+          'form[action="/auth/oauth/approve"]'
+        )!
+        form.dataset.authSubmitted = "true"
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: false })
+        )
+        const initialLatch = form.dataset.authSubmitted === "true"
+        // Suppress the app's reset only in this negative-control arm.
+        ;(
+          window as Window & { authSmokeSuppressReset?: boolean }
+        ).authSmokeSuppressReset = true
+        form.dataset.authSubmitted = "true"
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true })
+        )
+        const rejected = !form.dispatchEvent(
+          new SubmitEvent("submit", { bubbles: true, cancelable: true })
+        )
+        ;(
+          window as Window & { authSmokeSuppressReset?: boolean }
+        ).authSmokeSuppressReset = false
+        form.dataset.authSubmitted = "true"
+        window.dispatchEvent(
+          new PageTransitionEvent("pageshow", { persisted: true })
+        )
+        const reset = form.dataset.authSubmitted !== "true"
+        return { rejected, reset, initialLatch }
+      })
+      check(
+        first.initialLatch,
+        "initial pageshow must retain an in-progress submission latch"
+      )
+      check(
+        first.rejected,
+        "negative control blocks a second submit when pageshow reset is suppressed"
+      )
+      check(first.reset, "persisted pageshow clears the stale submission guard")
+      check(
+        (await page.locator('input[name="connection_name"]').inputValue()) ===
+          "Preserved native choice",
+        "persisted pageshow resets only the latch and retains native form choices"
+      )
+      await page
+        .locator('input[name="connection_name"]')
+        .fill("Back navigation QA")
+      await page.getByRole("button", { name: "Continue", exact: true }).click()
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      await page.goBack()
+      await page.waitForLoadState("networkidle")
+      const restored = await page.evaluate(
+        () =>
+          (window as Window & { authSmokeRestored?: boolean })
+            .authSmokeRestored === true
+      )
+      if (restored) bfcacheRestores++
+      if (restored)
+        check(
+          (await page.locator('input[name="connection_name"]').inputValue()) ===
+            "Back navigation QA",
+          "actual BFCache restore preserves native choices"
+        )
+      await page
+        .locator('input[name="connection_name"]')
+        .fill("Back navigation QA again")
+      const before = calls.filter(
+        (call) => call.path === "/api/v2/oauth/authorize"
+      ).length
+      await page.getByRole("button", { name: "Continue", exact: true }).click()
+      await page.waitForURL(`${apiOrigin}/callback?**`)
+      check(
+        calls.filter((call) => call.path === "/api/v2/oauth/authorize")
+          .length ===
+          before + 1,
+        "Back followed by Continue performs a new decision"
+      )
+    }
+  )
+  await runCase(
+    "old no-referrer policy rejects the same valid native form",
+    async () => {
+      const created = await context(false)
+      let metaReplacements = 0
+      let originalHeader = ""
+      await created.route("**/oauth/consent?**", async (route) => {
+        if (route.request().method() !== "GET") {
+          await route.continue()
+          return
+        }
+        const response = await route.fetch()
+        const headers = response.headers()
+        originalHeader = headers["referrer-policy"] || ""
+        const html = await response.text()
+        const pattern =
+          /(<meta\b[^>]*name="referrer"[^>]*content=")strict-origin(")/g
+        metaReplacements += [...html.matchAll(pattern)].length
+        await route.fulfill({
+          response,
+          headers: { ...headers, "referrer-policy": "no-referrer" },
+          body: html.replace(pattern, "$1no-referrer$2"),
+        })
+      })
+      const page = await created.newPage()
+      currentPage = page
+      await page.goto(authOrigin + oauthPath())
+      check(
+        originalHeader === "strict-origin" && metaReplacements === 1,
+        "counterfactual must replace exactly the actual header and one referrer meta"
+      )
+      const csrf = await page
+        .locator('form[action="/auth/oauth/approve"] input[name="csrfToken"]')
+        .inputValue()
+      check(
+        (await created.cookies(authOrigin)).find(
+          (cookie) => cookie.name === "ditto_auth_csrf"
+        )?.value === csrf,
+        "counterfactual still has valid CSRF cookie/form binding"
+      )
+      const before = mutationCalls().length
+      const [decision] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === "/auth/oauth/approve"
+        ),
+        page.getByRole("button", { name: "Continue", exact: true }).click(),
+      ])
+      check(
+        decision.request().headers().origin === "null" &&
+          decision.status() === 403,
+        "old policy must reproduce an opaque Origin and rejection"
+      )
+      check(
+        mutationCalls().length === before,
+        "old-policy rejection happens before backend mutation"
+      )
+    }
+  )
   completed = true
 } finally {
   await Promise.all(contexts.map((created) => created.close()))
@@ -1030,7 +1243,7 @@ try {
   const report = {
     status:
       completed &&
-      cases.length === 14 &&
+      cases.length === 15 &&
       cases.every((entry) => entry.status === "pass")
         ? "pass"
         : "fail",
@@ -1043,13 +1256,23 @@ try {
     assertions,
     negativeControls: cases.filter(
       (entry) =>
-        entry.name.startsWith("SSR assertion") && entry.status === "pass"
+        (entry.name.startsWith("SSR assertion") ||
+          entry.name.startsWith("old no-referrer")) &&
+        entry.status === "pass"
     ).length,
     backendCalls: calls.length,
+    proxiedAPIRequests: calls.filter((call) => call.path.startsWith("/api/"))
+      .length,
+    callbackBrowserAssetRequests: calls.filter(
+      (call) => call.path === "/favicon.ico" && !call.origin
+    ).length,
     backendMutations: mutationCalls().length,
     leakedRequests,
     bfcacheRestores,
-    syntheticPersistedPageShowChecks: cases.filter((entry) => entry.name.startsWith("Back permits") && entry.status === "pass").length,
+    syntheticPersistedPageShowChecks: cases.filter(
+      (entry) =>
+        entry.name.startsWith("Back permits") && entry.status === "pass"
+    ).length,
     teardown: {
       inspected: ownedPID ? 1 : 0,
       killed: ownedPID ? 1 : 0,
