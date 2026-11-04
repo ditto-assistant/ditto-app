@@ -42965,6 +42965,58 @@
     "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in.": {
       "hash": "1836dcf4278a3d6a",
       "source": "When an MCP server needs you to sign in again, its notice takes you to that server in Settings and focuses its Reconnect button. Tap it to start signing in."
+    },
+    "Chat composer": {
+      "hash": "ad3b045839dbbe9a",
+      "source": "Chat composer"
+    },
+    "Checked Discord connection": {
+      "hash": "b24880b1a3f217b8",
+      "source": "Checked Discord connection"
+    },
+    "Checking Discord connection...": {
+      "hash": "fbc4a0796dfec7cc",
+      "source": "Checking Discord connection..."
+    },
+    "Listed Discord channels": {
+      "hash": "17f582509d667aef",
+      "source": "Listed Discord channels"
+    },
+    "Listing Discord channels...": {
+      "hash": "1fa7f7c8aecf048e",
+      "source": "Listing Discord channels..."
+    },
+    "Message results from connected chats now appear as a readable transcript in the tool result, instead of raw JSON. Other kinds of results keep their existing format.": {
+      "hash": "9920f60aa3e6c71d",
+      "source": "Message results from connected chats now appear as a readable transcript in the tool result, instead of raw JSON. Other kinds of results keep their existing format."
+    },
+    "Read connected-chat results as transcripts": {
+      "hash": "766732719bf4d4ca",
+      "source": "Read connected-chat results as transcripts"
+    },
+    "Read Discord messages": {
+      "hash": "7381c1eb17bc657e",
+      "source": "Read Discord messages"
+    },
+    "Reading Discord messages...": {
+      "hash": "fc7cb4ce41315493",
+      "source": "Reading Discord messages..."
+    },
+    "Searched Discord messages": {
+      "hash": "f0ef7cd1b4ae0900",
+      "source": "Searched Discord messages"
+    },
+    "Searching Discord messages...": {
+      "hash": "cf1a70cc4cec4a06",
+      "source": "Searching Discord messages..."
+    },
+    "The composer now updates prompt suggestions with less work across the rest of the app, helping typing stay responsive as suggestions appear and change.": {
+      "hash": "7645d79eddaa5c40",
+      "source": "The composer now updates prompt suggestions with less work across the rest of the app, helping typing stay responsive as suggestions appear and change."
+    },
+    "Typing stays responsive as suggestions update": {
+      "hash": "2fe68ee682bda1ba",
+      "source": "Typing stays responsive as suggestions update"
     }
   }
 }
