@@ -42705,6 +42705,14 @@
     "This workflow has multiple schedules. Edit it from the schedule you want to change.": {
       "hash": "52bed35663e2cbf2",
       "source": "This workflow has multiple schedules. Edit it from the schedule you want to change."
+    },
+    "Jump to the latest without reopening the keyboard": {
+      "hash": "7a07271e8436e072",
+      "source": "Jump to the latest without reopening the keyboard"
+    },
+    "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back.": {
+      "hash": "b4ad821375c5d0ac",
+      "source": "On Android, using the jump-to-latest control after dismissing the keyboard no longer brings the keyboard back."
     }
   }
 }
